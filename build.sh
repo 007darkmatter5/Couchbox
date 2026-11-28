@@ -63,7 +63,8 @@ ensure_host_deps() {
   local pkg
   for pkg in debian-archive-keyring apt-utils dpkg-dev systemd-boot systemd-boot-efi \
     ca-certificates curl gnupg zstd xz-utils unzip cpio dosfstools e2fsprogs mtools \
-    squashfs-tools bubblewrap git python3 python3-venv python3-pip qemu-system-x86 ovmf; do
+    squashfs-tools bubblewrap git python3 python3-venv python3-pip python3-pefile \
+    qemu-system-x86 ovmf; do
     if ! dpkg -s "$pkg" >/dev/null 2>&1; then
       missing+=("$pkg")
     fi
