@@ -1,0 +1,12 @@
+[Unit]
+Description=Grow the Couchbox root filesystem to fill the disk
+After=local-fs.target
+ConditionPathExists=/usr/lib/couchbox/couchbox-grow-root
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/couchbox-grow-root
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

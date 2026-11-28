@@ -1,0 +1,84 @@
+#!/bin/bash
+# cage runs this script. It stays up and keeps Chromium on the launcher.
+set -u
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export XDG_SESSION_TYPE=wayland
+mkdir -p /run/couchbox /var/lib/couchbox
+umask 022
+cat >/run/couchbox/session.env <<EOF
+WAYLAND_DISPLAY=${WAYLAND_DISPLAY}
+XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}
+XDG_SESSION_TYPE=wayland
+EOF
+
+for _ in $(seq 1 50); do
+  [[ -d "$XDG_RUNTIME_DIR" ]] && break
+  sleep 0.1
+done
+
+if command -v plymouth >/dev/null 2>&1; then
+  plymouth quit || true
+fi
+
+for _ in $(seq 1 80); do
+  if /usr/bin/curl -sf -o /dev/null --max-time 1 http://127.0.0.1:8080/api/health; then
+    break
+  fi
+  sleep 0.5
+done
+
+use_gpu=0
+for card in /sys/class/drm/card[0-9]*; do
+  [[ -e $card/device/driver ]] || continue
+  driver=$(basename "$(readlink -f "$card/device/driver")")
+  case "$driver" in
+    i915|xe|amdgpu|radeon|nouveau) use_gpu=1 ;;
+  esac
+done
+
+common=(
+  --ozone-platform=wayland
+  --kiosk
+  --start-fullscreen
+  --no-first-run
+  --no-default-browser-check
+  --disable-translate
+  --disable-infobars
+  --disable-features=Translate
+  --disable-session-crashed-bubble
+  --check-for-update-interval=31536000
+  --autoplay-policy=no-user-gesture-required
+  --password-store=basic
+  --disable-dev-shm-usage
+  --user-data-dir=/var/lib/couchbox/chromium
+  http://127.0.0.1:8080/
+)
+if [[ $use_gpu -eq 0 ]]; then
+  common=(--disable-gpu "${common[@]}")
+fi
+
+sandbox=()
+fail=0
+echo "couchbox-session: starting chromium" >&2
+while true; do
+  # shellcheck disable=SC2093
+  /usr/bin/chromium "${sandbox[@]}" "${common[@]}" >>/var/lib/couchbox/chromium.log 2>&1 &
+  pid=$!
+  echo "$pid" >/run/couchbox/chromium.pid
+  echo "couchbox-session: chromium pid ${pid}" >&2
+  sleep 4
+  if kill -0 "$pid" 2>/dev/null; then
+    wait "$pid" || true
+    echo "couchbox-session: chromium exited" >&2
+  else
+    fail=$((fail + 1))
+    echo "couchbox-session: chromium exited quickly (${fail})" >&2
+    if [[ ${#sandbox[@]} -eq 0 ]]; then
+      echo "couchbox-session: retrying without the chromium sandbox" >&2
+      sandbox=(--no-sandbox)
+      : >/run/couchbox/chromium-no-sandbox
+    fi
+  fi
+  sleep 1
+done

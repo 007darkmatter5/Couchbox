@@ -1,0 +1,263 @@
+#!/bin/bash
+# Build the Couchbox M1 disk image. Run from anywhere; the script finds the repo.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$ROOT"
+# shellcheck disable=SC1091
+source "$ROOT/image/pins.env"
+
+usage() {
+  cat <<EOF
+Usage: ./build.sh [image|qemu|test] [options]
+
+  image    Build out/couchbox-${COUCHBOX_VERSION}.img (the default)
+  qemu     Boot that image and write a launcher screenshot
+  test     Run the unit tests only
+
+Options for image:
+  --ssh-keys-url URL     Bake GitHub (or any) authorized_keys into the admin user
+  --ssh-keys-file PATH   Bake a local authorized_keys file
+  --profile NAME         Copy profiles/NAME into the image (optional; default is generic)
+  --skip-tests           Do not run dotnet test first
+  --no-compress          Do not write the .img.zst next to the image
+
+The image is one generic x86-64 UEFI disk for typical Intel and AMD mini PCs.
+Flash it with dd, Etcher, or Rufus in DD mode.
+Plex HTPC is not inside the image; the Plex tile downloads it.
+EOF
+}
+
+command_name=image
+skip_tests=0
+compress=1
+ssh_url=""
+ssh_file=""
+profile=""
+original=("$@")
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    image|qemu|test) command_name=$1; shift ;;
+    --ssh-keys-url) ssh_url=${2:?}; shift 2 ;;
+    --ssh-keys-file) ssh_file=${2:?}; shift 2 ;;
+    --profile) profile=${2:?}; shift 2 ;;
+    --skip-tests) skip_tests=1; shift ;;
+    --no-compress) compress=0; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ ${EUID} -ne 0 && $command_name != test ]]; then
+  exec sudo -E -- "$ROOT/build.sh" "${original[@]}"
+fi
+
+log() { echo "==> $*"; }
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+ensure_host_deps() {
+  local missing=()
+  local pkg
+  for pkg in debian-archive-keyring apt-utils dpkg-dev systemd-boot systemd-boot-efi \
+    ca-certificates curl gnupg zstd xz-utils unzip cpio dosfstools e2fsprogs mtools \
+    squashfs-tools bubblewrap git python3 python3-venv python3-pip qemu-system-x86 ovmf; do
+    if ! dpkg -s "$pkg" >/dev/null 2>&1; then
+      missing+=("$pkg")
+    fi
+  done
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    log "Installing host packages: ${missing[*]}"
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+  fi
+}
+
+ensure_mkosi() {
+  if [[ -x /opt/mkosi-venv/bin/mkosi ]] && /opt/mkosi-venv/bin/mkosi --version | grep -q '27.1'; then
+    MKOSI=/opt/mkosi-venv/bin/mkosi
+    return
+  fi
+  if [[ -x "$ROOT/.cache/mkosi-venv/bin/mkosi" ]] && "$ROOT/.cache/mkosi-venv/bin/mkosi" --version | grep -q '27.1'; then
+    MKOSI=$ROOT/.cache/mkosi-venv/bin/mkosi
+    return
+  fi
+  log "Installing mkosi ${COUCHBOX_MKOSI_REF}"
+  python3 -m venv "$ROOT/.cache/mkosi-venv"
+  "$ROOT/.cache/mkosi-venv/bin/pip" install "git+https://github.com/systemd/mkosi.git@${COUCHBOX_MKOSI_REF}"
+  MKOSI=$ROOT/.cache/mkosi-venv/bin/mkosi
+}
+
+ensure_dotnet() {
+  if [[ -x "$ROOT/.cache/dotnet/dotnet" ]]; then
+    export DOTNET_ROOT=$ROOT/.cache/dotnet
+    export PATH="$DOTNET_ROOT:$PATH"
+  elif [[ -x /tmp/dotnet/dotnet ]]; then
+    export DOTNET_ROOT=/tmp/dotnet
+    export PATH="$DOTNET_ROOT:$PATH"
+  fi
+  if ! command -v dotnet >/dev/null 2>&1 || ! dotnet --version | grep -q '^10\.0\.'; then
+    log "Installing .NET SDK ${COUCHBOX_DOTNET_SDK}"
+    curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/couchbox-dotnet-install.sh
+    bash /tmp/couchbox-dotnet-install.sh --version "$COUCHBOX_DOTNET_SDK" --install-dir "$ROOT/.cache/dotnet"
+    export DOTNET_ROOT=$ROOT/.cache/dotnet
+    export PATH="$DOTNET_ROOT:$PATH"
+  fi
+  export DOTNET_CLI_TELEMETRY_OPTOUT=1
+  export DOTNET_NOLOGO=1
+}
+
+verify_pins() {
+  local mkosi=$ROOT/image/mkosi.conf
+  grep -q "Snapshot=${COUCHBOX_DEBIAN_SNAPSHOT}" "$mkosi"
+  grep -q "SourceDateEpoch=${COUCHBOX_SOURCE_DATE_EPOCH}" "$mkosi"
+  [[ $(tr -d '[:space:]' <"$ROOT/VERSION") == "$COUCHBOX_VERSION" ]]
+  grep -q "$COUCHBOX_XONE_COMMIT" "$ROOT/image/mkosi.extra/usr/lib/couchbox/couchbox-xone-setup"
+}
+
+stage_payload() {
+  local extra=$ROOT/image/mkosi.extra
+  install -d -m 0755 "$extra/usr/lib/couchbox" "$extra/etc/couchbox/input" "$extra/usr/share/couchbox" "$extra/etc/modprobe.d"
+  rm -f "$extra/etc/modprobe.d"/zz-profile-*.conf
+  local profile_name=none
+  if [[ -n $profile ]]; then
+    local profile_dir=$ROOT/profiles/$profile
+    if [[ ! -d $profile_dir ]]; then
+      echo "Unknown hardware profile '${profile}'. Look in profiles/." >&2
+      exit 1
+    fi
+    if [[ -d $profile_dir/modprobe.d ]]; then
+      local fragment
+      for fragment in "$profile_dir/modprobe.d"/*; do
+        [[ -f $fragment ]] || continue
+        install -m 0644 "$fragment" "$extra/etc/modprobe.d/zz-profile-$(basename "$fragment")"
+      done
+    fi
+    profile_name=$profile
+    log "Hardware profile: ${profile_name}"
+  fi
+  install -m 0644 "$ROOT/image/pins.env" "$extra/usr/lib/couchbox/pins.env"
+  install -m 0644 "$ROOT/config/defaults/couchbox.toml" "$extra/etc/couchbox/couchbox.toml"
+  rm -rf "$extra/etc/couchbox/input"
+  mkdir -p "$extra/etc/couchbox/input"
+  cp -a "$ROOT/config/input/." "$extra/etc/couchbox/input/"
+  rm -rf "$extra/usr/share/couchbox/examples"
+  mkdir -p "$extra/usr/share/couchbox"
+  cp -a "$ROOT/config/examples/." "$extra/usr/share/couchbox/examples/"
+  local commit=unknown
+  if command -v git >/dev/null 2>&1; then
+    commit=$(git -c safe.directory="$ROOT" -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
+  fi
+  cat >"$extra/etc/couchbox/image-build-info" <<EOF
+version=${COUCHBOX_VERSION}
+debian=trixie
+debian_snapshot=${COUCHBOX_DEBIAN_SNAPSHOT}
+source_date_epoch=${COUCHBOX_SOURCE_DATE_EPOCH}
+dotnet_sdk=${COUCHBOX_DOTNET_SDK}
+mkosi=${COUCHBOX_MKOSI_REF}
+git_commit=${commit}
+hardware_profile=${profile_name}
+video_policy=runtime
+EOF
+  rm -f "$extra/usr/lib/couchbox/admin.authorized_keys"
+  if [[ -n $ssh_url ]]; then
+    log "Fetching SSH keys from ${ssh_url}"
+    curl -fsSL "$ssh_url" -o "$extra/usr/lib/couchbox/admin.authorized_keys"
+  elif [[ -n $ssh_file ]]; then
+    install -m 0600 "$ssh_file" "$extra/usr/lib/couchbox/admin.authorized_keys"
+  fi
+  if [[ -f $extra/usr/lib/couchbox/admin.authorized_keys ]]; then
+    if grep -q 'PRIVATE KEY' "$extra/usr/lib/couchbox/admin.authorized_keys"; then
+      echo "Refusing to bake a private key." >&2
+      exit 1
+    fi
+    if ! grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-|sk-ssh-)' "$extra/usr/lib/couchbox/admin.authorized_keys"; then
+      echo "The key file does not look like authorized_keys." >&2
+      exit 1
+    fi
+    chmod 600 "$extra/usr/lib/couchbox/admin.authorized_keys"
+  fi
+}
+
+publish_dotnet() {
+  local stage=$ROOT/.cache/publish
+  rm -rf "$stage"
+  dotnet publish "$ROOT/src/Couchbox.Core/Couchbox.Core.csproj" -c Release -o "$stage/core" --nologo
+  dotnet publish "$ROOT/src/Couchbox.Input.Host/Couchbox.Input.Host.csproj" -c Release -o "$stage/input" --nologo
+  local dest=$ROOT/image/mkosi.extra/usr/lib/couchbox
+  install -m 0755 "$stage/core/couchbox-core" "$dest/couchbox-core"
+  install -m 0644 "$stage/core/appsettings.json" "$dest/appsettings.json"
+  rm -rf "$dest/wwwroot"
+  cp -a "$stage/core/wwwroot" "$dest/wwwroot"
+  install -m 0755 "$stage/input/couchbox-input" "$dest/couchbox-input"
+}
+
+build_image() {
+  local start end elapsed img final
+  start=$(date +%s)
+  verify_pins
+  ensure_host_deps
+  ensure_dotnet
+  if [[ $skip_tests -eq 0 ]]; then
+    log "Unit tests"
+    dotnet test "$ROOT/src/Couchbox.slnx" -c Release --nologo
+  fi
+  log "Publishing couchbox-core and couchbox-input"
+  publish_dotnet
+  stage_payload
+  ensure_mkosi
+  mkdir -p "$ROOT/image/mkosi.pkgcache" "$ROOT/out"
+  log "mkosi build"
+  local mkosi_start mkosi_end
+  mkosi_start=$(date +%s)
+  SOURCE_DATE_EPOCH=$COUCHBOX_SOURCE_DATE_EPOCH \
+    "$MKOSI" --directory "$ROOT/image" --force build
+  mkosi_end=$(date +%s)
+  if [[ -f $ROOT/out/couchbox.raw ]]; then
+    img=$ROOT/out/couchbox.raw
+  elif [[ -f $ROOT/out/couchbox ]]; then
+    img=$ROOT/out/couchbox
+  else
+    echo "mkosi did not write out/couchbox.raw" >&2
+    ls -la "$ROOT/out" >&2
+    exit 1
+  fi
+  final=$ROOT/out/couchbox-${COUCHBOX_VERSION}.img
+  mv -f "$img" "$final"
+  sha256sum "$final" >"${final}.sha256"
+  if [[ $compress -eq 1 ]]; then
+    log "Compressing"
+    zstd -T0 -10 -f "$final" -o "${final}.zst"
+    sha256sum "${final}.zst" >"${final}.zst.sha256"
+  fi
+  end=$(date +%s)
+  elapsed=$((end - start))
+  cat >"$ROOT/out/couchbox-${COUCHBOX_VERSION}.build-info" <<EOF
+version=${COUCHBOX_VERSION}
+image=${final}
+bytes=$(stat -c %s "$final")
+disk_usage=$(du -h "$final" | awk '{print $1}')
+sha256=$(awk '{print $1}' "${final}.sha256")
+elapsed_seconds=${elapsed}
+mkosi_seconds=$((mkosi_end - mkosi_start))
+debian_snapshot=${COUCHBOX_DEBIAN_SNAPSHOT}
+dotnet_sdk=${COUCHBOX_DOTNET_SDK}
+EOF
+  log "Image: ${final}"
+  cat "$ROOT/out/couchbox-${COUCHBOX_VERSION}.build-info"
+}
+
+case "$command_name" in
+  test)
+    ensure_dotnet
+    dotnet test "$ROOT/src/Couchbox.slnx" -c Release --nologo
+    ;;
+  qemu)
+    exec "$ROOT/scripts/qemu-smoke.sh"
+    ;;
+  image)
+    build_image
+    ;;
+esac

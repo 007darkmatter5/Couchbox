@@ -1,0 +1,130 @@
+#!/bin/bash
+# Install the backports kernel, Mesa, and GPU firmware from the pinned snapshot,
+# then point apt at the live mirrors so the test machine can update later.
+set -euo pipefail
+export DEBIAN_FRONTEND=noninteractive
+export APT_LISTCHANGES_FRONTEND=none
+
+# shellcheck disable=SC1091
+source /usr/lib/couchbox/pins.env
+
+echo "couchbox postinst: snapshot ${COUCHBOX_DEBIAN_SNAPSHOT}"
+
+cat >/etc/apt/apt.conf.d/99-couchbox-snapshot <<'EOF'
+Acquire::Check-Valid-Until "false";
+Acquire::Retries "5";
+EOF
+
+mkdir -p /var/lib/couchbox-build /etc/apt/sources.list.d /etc/apt/preferences.d /etc/apt/apt.conf.d
+shopt -s nullglob
+for source in /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list; do
+  mv "$source" /var/lib/couchbox-build/
+done
+
+cat >/etc/apt/sources.list.d/couchbox-build.sources <<EOF
+Types: deb
+URIs: https://snapshot.debian.org/archive/debian/${COUCHBOX_DEBIAN_SNAPSHOT}
+Suites: trixie trixie-backports
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+
+cat >/etc/apt/sources.list.d/couchbox-build-security.sources <<EOF
+Types: deb
+URIs: https://snapshot.debian.org/archive/debian-security/${COUCHBOX_DEBIAN_SNAPSHOT}
+Suites: trixie-security
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+
+cat >/etc/apt/preferences.d/couchbox-backports.pref <<'EOF'
+Package: *
+Pin: release n=trixie-backports
+Pin-Priority: 100
+EOF
+
+/usr/bin/apt-get update
+/usr/bin/apt-get install -y --no-install-recommends \
+  -o Dpkg::Options::=--force-confdef \
+  -o Dpkg::Options::=--force-confold \
+  "mesa-libgallium=${COUCHBOX_MESA}" \
+  "mesa-va-drivers=${COUCHBOX_MESA}" \
+  "mesa-vulkan-drivers=${COUCHBOX_MESA}" \
+  "libegl-mesa0=${COUCHBOX_MESA}" \
+  "libgbm1=${COUCHBOX_MESA}" \
+  "libglx-mesa0=${COUCHBOX_MESA}" \
+  "libgl1-mesa-dri=${COUCHBOX_MESA}" \
+  "firmware-misc-nonfree=${COUCHBOX_FIRMWARE}" \
+  "firmware-intel-graphics=${COUCHBOX_FIRMWARE}" \
+  "firmware-amd-graphics=${COUCHBOX_FIRMWARE}" \
+  "firmware-iwlwifi=${COUCHBOX_FIRMWARE}" \
+  "firmware-realtek=${COUCHBOX_FIRMWARE}" \
+  "firmware-atheros=${COUCHBOX_FIRMWARE}" \
+  "firmware-brcm80211=${COUCHBOX_FIRMWARE}" \
+  "firmware-mediatek=${COUCHBOX_FIRMWARE}" \
+  "firmware-linux-nonfree=${COUCHBOX_FIRMWARE}" \
+  "firmware-linux=${COUCHBOX_FIRMWARE}"
+
+theme=/usr/share/plymouth/themes/couchbox
+if [[ -d /usr/share/plymouth/themes/spinner ]]; then
+  cp -an /usr/share/plymouth/themes/spinner/. "$theme"/
+  rm -f "$theme/spinner.plymouth"
+fi
+if command -v plymouth-set-default-theme >/dev/null; then
+  plymouth-set-default-theme couchbox || echo "couchbox postinst: plymouth theme not selected yet"
+fi
+
+echo "couchbox postinst: installing backports kernel ${COUCHBOX_LINUX_META}"
+/usr/bin/apt-get install -y --no-install-recommends \
+  -o Dpkg::Options::=--force-confdef \
+  -o Dpkg::Options::=--force-confold \
+  "linux-base=${COUCHBOX_LINUX_BASE}" \
+  "linux-image-amd64=${COUCHBOX_LINUX_META}" \
+  "linux-headers-amd64=${COUCHBOX_LINUX_META}"
+
+media=$(dpkg-query -W -f '${Version}' intel-media-va-driver-non-free)
+if [[ "$media" != "$COUCHBOX_MEDIA_DRIVER" ]]; then
+  echo "intel-media-va-driver-non-free is ${media}, expected ${COUCHBOX_MEDIA_DRIVER}" >&2
+  exit 1
+fi
+
+rm -f /etc/apt/sources.list.d/couchbox-build.sources /etc/apt/sources.list.d/couchbox-build-security.sources
+rm -rf /var/lib/couchbox-build
+
+cat >/etc/apt/sources.list.d/debian.sources <<'EOF'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie trixie-updates
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+
+cat >/etc/apt/sources.list.d/debian-security.sources <<'EOF'
+Types: deb
+URIs: http://deb.debian.org/debian-security
+Suites: trixie-security
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+
+cat >/etc/apt/sources.list.d/backports.sources <<'EOF'
+Types: deb
+URIs: http://deb.debian.org/debian
+Suites: trixie-backports
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF
+
+/usr/bin/apt-get clean
+rm -rf /var/lib/apt/lists/*
+
+{
+  echo "kernel_modules=$(ls /lib/modules | tr '\n' ' ')"
+  dpkg-query -W -f 'pkg ${Package} ${Version}\n' \
+    linux-image-amd64 linux-headers-amd64 mesa-libgallium mesa-vulkan-drivers \
+    mesa-va-drivers     intel-media-va-driver-non-free firmware-misc-nonfree \
+    firmware-intel-graphics firmware-amd-graphics firmware-iwlwifi \
+    cage chromium || true
+} >>/etc/couchbox/image-build-info
+
+echo "couchbox postinst: done"

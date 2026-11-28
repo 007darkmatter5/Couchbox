@@ -1,0 +1,56 @@
+#!/bin/bash
+# Best-effort Xbox Wireless Adapter driver (medusalix/xone).
+# Upstream is not actively maintained. The dongle firmware cannot be shipped
+# in this image; pass --firmware to download it when you are ready.
+set -euo pipefail
+
+PIN_FILE=/usr/lib/couchbox/pins.env
+if [[ -f $PIN_FILE ]]; then
+  # shellcheck disable=SC1090
+  source "$PIN_FILE"
+fi
+COMMIT="${COUCHBOX_XONE_COMMIT:-3484f603484782dd7551c64e5a33fc602b127051}"
+SRC=/var/lib/couchbox/xone-src
+firmware=0
+if [[ ${1:-} == "--firmware" ]]; then
+  firmware=1
+fi
+
+if ! command -v dkms >/dev/null 2>&1; then
+  echo "dkms is not installed, so xone cannot be built on this image."
+  exit 1
+fi
+kernel=$(uname -r)
+if [[ ! -d /usr/src/linux-headers-${kernel} && ! -d /lib/modules/${kernel}/build ]]; then
+  echo "Kernel headers for ${kernel} are not installed."
+  exit 1
+fi
+
+mkdir -p /var/lib/couchbox
+if [[ ! -d $SRC/.git ]]; then
+  rm -rf "$SRC"
+  git clone https://github.com/medusalix/xone.git "$SRC"
+fi
+git -C "$SRC" checkout --detach "$COMMIT"
+
+if [[ -f $SRC/install.sh ]]; then
+  # --release skips the debug cflags. Run with bash; the script uses bash syntax.
+  (cd "$SRC" && bash ./install.sh --release) || {
+    echo "xone DKMS build failed. Bluetooth remains the recommended connection."
+    exit 1
+  }
+else
+  echo "This xone checkout has no install.sh. Bluetooth remains the recommended connection."
+  exit 1
+fi
+
+if [[ $firmware -eq 1 && -x $SRC/install/firmware.sh ]]; then
+  bash "$SRC/install/firmware.sh" || {
+    echo "Firmware download failed. The module may be installed without dongle firmware."
+    exit 1
+  }
+else
+  echo "Module step finished. Dongle firmware was not downloaded."
+  echo "Run couchbox-xone-setup --firmware when you want that download."
+fi
+echo "xone is best-effort. If the adapter does not appear, use Bluetooth."

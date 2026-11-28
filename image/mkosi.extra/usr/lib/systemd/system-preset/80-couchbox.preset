@@ -1,0 +1,15 @@
+enable couchbox-core.service
+enable couchbox-input.service
+enable couchbox-kiosk.service
+enable couchbox-diag-boot.service
+enable couchbox-grow-root.service
+enable ssh-keygen.service
+enable ssh.service
+enable systemd-networkd.service
+enable systemd-resolved.service
+enable systemd-timesyncd.service
+enable bluetooth.service
+enable avahi-daemon.service
+enable iwd.service
+disable apt-daily.timer
+disable apt-daily-upgrade.timer

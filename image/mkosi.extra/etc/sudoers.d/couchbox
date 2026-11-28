@@ -1,0 +1,4 @@
+Defaults lecture=never
+Defaults:couch !requiretty
+admin ALL=(ALL) NOPASSWD:ALL
+couch ALL=(root) NOPASSWD: /usr/lib/couchbox/couchbox-diag, /usr/lib/couchbox/couchbox-plex-install, /usr/lib/couchbox/couchbox-xone-setup

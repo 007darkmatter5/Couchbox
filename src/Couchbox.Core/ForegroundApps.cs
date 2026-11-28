@@ -1,0 +1,354 @@
+using System.Diagnostics;
+
+namespace Couchbox.Core;
+
+public sealed class ForegroundApps
+{
+    private readonly object _gate = new();
+    private Process? _process;
+    private string _mode = "none";
+    private readonly string _failuresPath = "/var/lib/couchbox/plex-htpc-failures";
+
+    public async Task<object> HomeAsync()
+    {
+        Process? process;
+        string mode;
+        lock (_gate)
+        {
+            process = _process;
+            mode = _mode;
+            _process = null;
+            _mode = "none";
+        }
+
+        if (mode == "htpc")
+        {
+            ProcessTextQuiet("flatpak", "kill", "tv.plex.PlexHTPC");
+        }
+
+        if (process is null || process.HasExited)
+        {
+            return new { closed = false };
+        }
+
+        await KillTreeAsync(process);
+        Console.WriteLine("couchbox-core: home closed the foreground app");
+        return new { closed = true };
+    }
+
+    public async Task<object> LaunchPlexAsync()
+    {
+        if (FailureCount() >= 2)
+        {
+            var web = await LaunchWebAsync();
+            return new
+            {
+                mode = "web",
+                message = "Plex HTPC closed immediately twice. Opening Plex Web instead.",
+                web,
+            };
+        }
+
+        if (!await HtpcInstalledAsync())
+        {
+            return new
+            {
+                mode = "needs-install",
+                message = "Plex HTPC is not installed yet. Download it, or open Plex Web.",
+            };
+        }
+
+        var launched = await StartTrackedAsync(
+            "htpc",
+            "/usr/bin/flatpak",
+            ["run", "--system", "--socket=wayland", "--socket=pulseaudio", "tv.plex.PlexHTPC"]);
+        if (launched)
+        {
+            Console.WriteLine("couchbox-core: launch plex mode=htpc");
+            WatchEarlyExit();
+            return new { mode = "htpc", message = "Opening Plex HTPC." };
+        }
+
+        return await LaunchWebAsync();
+    }
+
+    public async Task<object> LaunchWebAsync()
+    {
+        var url = "https://app.plex.tv/desktop";
+        var args = new List<string>
+        {
+            "--ozone-platform=wayland",
+            "--app=" + url,
+            "--start-fullscreen",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-translate",
+            "--disable-features=Translate",
+            "--user-data-dir=/var/lib/couchbox/chromium-plex",
+            "--disable-dev-shm-usage",
+            url,
+        };
+        if (File.Exists("/run/couchbox/chromium-no-sandbox"))
+        {
+            args.Insert(0, "--no-sandbox");
+        }
+
+        var launched = await StartTrackedAsync("web", "/usr/bin/chromium", args);
+        Console.WriteLine(launched
+            ? "couchbox-core: launch plex mode=web"
+            : "couchbox-core: launch plex mode=web failed");
+        return new
+        {
+            mode = launched ? "web" : "error",
+            message = launched
+                ? "Opening Plex Web."
+                : "Plex Web did not start. The diagnostics report has the details.",
+        };
+    }
+
+    private async Task<bool> StartTrackedAsync(string mode, string file, IReadOnlyList<string> args)
+    {
+        await HomeAsync();
+        var psi = new ProcessStartInfo(file)
+        {
+            WorkingDirectory = "/home/couch",
+        };
+        foreach (var arg in args)
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        ApplySession(psi);
+        try
+        {
+            var process = Process.Start(psi);
+            if (process is null)
+            {
+                return false;
+            }
+
+            lock (_gate)
+            {
+                _process = process;
+                _mode = mode;
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"couchbox-core: could not start {file}: {ex.Message}");
+            return false;
+        }
+    }
+
+    private void WatchEarlyExit()
+    {
+        Process? process;
+        lock (_gate)
+        {
+            process = _process;
+        }
+
+        if (process is null)
+        {
+            return;
+        }
+
+        var started = DateTimeOffset.UtcNow;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await process.WaitForExitAsync();
+            }
+            catch
+            {
+                return;
+            }
+
+            if (DateTimeOffset.UtcNow - started > TimeSpan.FromSeconds(5))
+            {
+                WriteFailures(0);
+                return;
+            }
+
+            var count = FailureCount() + 1;
+            WriteFailures(count);
+            Console.WriteLine($"couchbox-core: plex htpc exited early ({count})");
+        });
+    }
+
+    private static async Task<bool> HtpcInstalledAsync()
+    {
+        var psi = new ProcessStartInfo("/usr/bin/flatpak", "info tv.plex.PlexHTPC")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        try
+        {
+            using var process = Process.Start(psi);
+            if (process is null)
+            {
+                return false;
+            }
+
+            await process.WaitForExitAsync();
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private int FailureCount()
+    {
+        try
+        {
+            return int.TryParse(File.ReadAllText(_failuresPath).Trim(), out var n) ? n : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private void WriteFailures(int count)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_failuresPath)!);
+            File.WriteAllText(_failuresPath, count.ToString());
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"couchbox-core: could not record htpc failures: {ex.Message}");
+        }
+    }
+
+    private static void ApplySession(ProcessStartInfo psi)
+    {
+        psi.Environment["HOME"] = "/home/couch";
+        psi.Environment["USER"] = "couch";
+        psi.Environment["XDG_RUNTIME_DIR"] = "/run/user/1000";
+        psi.Environment["WAYLAND_DISPLAY"] = "wayland-0";
+        psi.Environment["XDG_SESSION_TYPE"] = "wayland";
+        if (!File.Exists("/run/couchbox/session.env"))
+        {
+            return;
+        }
+
+        foreach (var raw in File.ReadAllLines("/run/couchbox/session.env"))
+        {
+            var line = raw.Trim();
+            var eq = line.IndexOf('=');
+            if (eq <= 0)
+            {
+                continue;
+            }
+
+            psi.Environment[line[..eq]] = line[(eq + 1)..];
+        }
+    }
+
+    private static async Task KillTreeAsync(Process process)
+    {
+        var pids = CollectTree(process.Id);
+        pids.Reverse();
+        Signal(pids, "-TERM");
+        try
+        {
+            await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(3)).Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Signal(CollectTree(process.Id).Concat(pids), "-KILL");
+        }
+    }
+
+    private static List<int> CollectTree(int root)
+    {
+        var children = new Dictionary<int, List<int>>();
+        foreach (var dir in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(dir), out var pid))
+            {
+                continue;
+            }
+
+            string stat;
+            try
+            {
+                stat = File.ReadAllText(Path.Combine(dir, "stat"));
+            }
+            catch
+            {
+                continue;
+            }
+
+            var close = stat.LastIndexOf(')');
+            if (close < 0)
+            {
+                continue;
+            }
+
+            var rest = stat[(close + 1)..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (rest.Length > 1 && int.TryParse(rest[1], out var ppid))
+            {
+                if (!children.TryGetValue(ppid, out var list))
+                {
+                    list = [];
+                    children[ppid] = list;
+                }
+
+                list.Add(pid);
+            }
+        }
+
+        var result = new List<int>();
+        var stack = new Stack<int>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var pid = stack.Pop();
+            result.Add(pid);
+            if (children.TryGetValue(pid, out var kids))
+            {
+                foreach (var kid in kids)
+                {
+                    stack.Push(kid);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private static void Signal(IEnumerable<int> pids, string signal)
+    {
+        foreach (var pid in pids.Distinct())
+        {
+            ProcessTextQuiet("/bin/kill", signal, pid.ToString());
+        }
+    }
+
+    private static void ProcessTextQuiet(string file, params string[] args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(file) { RedirectStandardError = true, RedirectStandardOutput = true };
+            foreach (var arg in args)
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            using var process = Process.Start(psi);
+            process?.WaitForExit(2000);
+        }
+        catch
+        {
+        }
+    }
+}

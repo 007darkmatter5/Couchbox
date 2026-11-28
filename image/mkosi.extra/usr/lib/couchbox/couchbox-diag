@@ -1,0 +1,243 @@
+#!/bin/bash
+# Hardware readiness report for the M1 USB test. Prints the report and saves a copy.
+set -u
+PATH="/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+out_dir=/var/lib/couchbox/diagnostics
+mkdir -p "$out_dir" 2>/dev/null || out_dir=/tmp
+dest="$out_dir/couchbox-diag-$stamp.txt"
+latest="$out_dir/latest.txt"
+body=$(mktemp)
+trap 'rm -f "$body"' EXIT
+
+run() {
+  echo
+  echo "\$ $*"
+  "$@" || echo "(command failed, exit $?)"
+}
+
+{
+  driver="not found"
+  vendor="unknown"
+  pci="not listed"
+  for card in /sys/class/drm/card[0-9]*; do
+    [[ -e $card/device/driver ]] || continue
+    name=$(basename "$(readlink -f "$card/device/driver")")
+    case "$name" in
+      i915|xe|amdgpu|radeon|nouveau) driver="$name"; break ;;
+    esac
+    if [[ $driver == "not found" ]]; then
+      driver="$name"
+    fi
+  done
+  case "$driver" in
+    i915|xe) vendor="Intel" ;;
+    amdgpu|radeon) vendor="AMD" ;;
+    nouveau|nvidia) vendor="NVIDIA" ;;
+    virtio_gpu|virtio-pci|bochs-drm|bochs_drm) vendor="virtual" ;;
+  esac
+  if [[ $vendor == "unknown" ]] && command -v lspci >/dev/null 2>&1; then
+    gpu_ids=$(lspci -nn | awk '/VGA|3D|Display/{print}' || true)
+    if echo "$gpu_ids" | grep -q '\[8086:'; then
+      vendor="Intel"
+    elif echo "$gpu_ids" | grep -q '\[1002:'; then
+      vendor="AMD"
+    elif echo "$gpu_ids" | grep -q '\[10de:'; then
+      vendor="NVIDIA"
+    fi
+  fi
+  if command -v lspci >/dev/null 2>&1; then
+    pci=$(lspci -nn -k | awk '/VGA|3D|Display/{print; getline; print; getline; print}' || true)
+  fi
+
+  vainfo_out=$(timeout 15 vainfo --display drm --device /dev/dri/renderD128 2>&1 || true)
+  if [[ -z $vainfo_out ]]; then
+    vainfo_out=$(timeout 15 vainfo 2>&1 || true)
+  fi
+  has_profile=0
+  has_enc=0
+  if echo "$vainfo_out" | grep -q 'VAProfile'; then
+    has_profile=1
+    vaapi="vainfo listed VA profiles"
+  else
+    vaapi="vainfo did not list VA profiles"
+  fi
+  if echo "$vainfo_out" | grep -E -q 'VAEntrypointEnc'; then
+    has_enc=1
+  fi
+  # Intel uses Quick Sync (iHD). AMD uses Mesa radeonsi VA-API. Anything else
+  # is a software fallback. This does not depend on a particular mini PC.
+  if [[ ! -e /dev/dri/renderD128 ]]; then
+    video_path="software fallback (no render node)"
+  elif [[ $vendor == "Intel" && $has_enc -eq 1 ]]; then
+    video_path="Quick Sync decode and transcode"
+  elif [[ $vendor == "Intel" && $has_profile -eq 1 ]]; then
+    video_path="Quick Sync decode; transcode would fall back to software"
+  elif [[ $vendor == "AMD" && $has_enc -eq 1 ]]; then
+    video_path="VA-API on AMD (decode and transcode)"
+  elif [[ $vendor == "AMD" && $has_profile -eq 1 ]]; then
+    video_path="VA-API on AMD (decode)"
+  elif [[ $has_profile -eq 1 ]]; then
+    video_path="VA-API"
+  else
+    video_path="software fallback"
+  fi
+
+  aplay_out=$(aplay -l 2>&1 || true)
+  if echo "$aplay_out" | grep -Eiq 'hdmi|dp[0-9]|digital'; then
+    audio="an HDMI or DisplayPort device is listed"
+  else
+    audio="no HDMI or DisplayPort device is listed"
+  fi
+
+  controllers=$(awk '
+    BEGIN { RS=""; FS="\n" }
+    {
+      name=""; handlers=""
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^N: Name=/) name=substr($i, 9)
+        if ($i ~ /^H: Handlers=/) handlers=$i
+      }
+      if (name ~ /[Xx]box|[Cc]ontroller|[Gg]amepad|[Jj]oypad|[Dd]ual[Ss]hock|[Dd]ual[Ss]ense|[Nn]intendo|8[Bb]it[Dd]o/) {
+        print name
+      }
+    }
+  ' /proc/bus/input/devices 2>/dev/null || true)
+  if [[ -n ${controllers//[[:space:]]/} ]]; then
+    controller_summary=$(echo "$controllers" | sed '/^$/d' | paste -sd '; ' -)
+  else
+    controller_summary="none detected"
+  fi
+
+  if ip route show default 2>/dev/null | grep -q .; then
+    route="a default route is set"
+  else
+    route="no default route"
+  fi
+  if ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then
+    reach="ping to 1.1.1.1 succeeded"
+  else
+    reach="ping to 1.1.1.1 failed"
+  fi
+
+  kernel=$(uname -r)
+  mesa=$(dpkg-query -W -f '${Version}' mesa-libgallium 2>/dev/null || echo "not installed")
+  if compgen -G '/dev/cec*' >/dev/null || lsusb 2>/dev/null | grep -Eiq '2548:1001|2548:1002|Pulse-Eight'; then
+    cec="present"
+  else
+    cec="not present"
+  fi
+
+  echo "Couchbox hardware readiness report"
+  echo "=================================="
+  echo "Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "Hostname: $(hostname)"
+  if [[ -f /etc/couchbox/image-build-info ]]; then
+    echo
+    echo "Image"
+    echo "-----"
+    cat /etc/couchbox/image-build-info
+  fi
+  echo
+  echo "Summary"
+  echo "-------"
+  echo "GPU vendor: ${vendor}"
+  echo "GPU driver: ${driver}"
+  echo "Video path: ${video_path}"
+  echo "VA-API: ${vaapi}"
+  echo "HDMI audio: ${audio}"
+  echo "Controllers: ${controller_summary}"
+  echo "Network: ${route}; ${reach}"
+  echo "Kernel: ${kernel}"
+  echo "Mesa: ${mesa}"
+  echo "CEC adapter: ${cec}"
+  echo
+  echo "Details"
+  echo "-------"
+  echo
+  echo "GPU and kernel command line"
+  echo "$pci"
+  run cat /proc/cmdline
+  run ls -l /dev/dri
+  run lsmod
+  echo
+  echo "VA-API (vainfo)"
+  echo "$vainfo_out"
+  echo
+  echo "Audio"
+  echo "$aplay_out"
+  run cat /proc/asound/cards
+  echo
+  echo "Input devices"
+  run cat /proc/bus/input/devices
+  if [[ -f /run/couchbox/inputs.json ]]; then
+    echo
+    echo "couchbox-input:"
+    cat /run/couchbox/inputs.json
+  else
+    echo
+    echo "couchbox-input has not written /run/couchbox/inputs.json yet."
+  fi
+  echo
+  echo "xone / xpad"
+  if modinfo xone >/dev/null 2>&1; then
+    echo "xone module: installed"
+    modinfo -n xone || true
+  else
+    echo "xone module: not installed (best effort; run couchbox-xone-setup, Bluetooth is the recommended connection)"
+  fi
+  lsmod | awk 'NR==1 || /xpad|xone|xpadneo/' || true
+  echo
+  echo "Network"
+  run ip -br link
+  run ip -br addr
+  run ip route
+  echo
+  echo "Bluetooth"
+  if [[ -d /sys/class/bluetooth ]]; then
+    ls /sys/class/bluetooth || true
+  else
+    echo "no bluetooth class devices"
+  fi
+  run rfkill list
+  echo
+  echo "CEC"
+  run ls -l /dev/cec0 /dev/cec1
+  run lsusb
+  echo
+  echo "Versions"
+  run uname -a
+  run cat /etc/os-release
+  dpkg-query -W -f '${Package} ${Version}\n' \
+    linux-image-amd64 mesa-libgallium mesa-vulkan-drivers mesa-va-drivers \
+    intel-media-va-driver-non-free firmware-misc-nonfree firmware-intel-graphics \
+    firmware-amd-graphics firmware-iwlwifi cage chromium 2>/dev/null || true
+  echo
+  echo "Plex HTPC"
+  if command -v flatpak >/dev/null 2>&1 && flatpak info --system tv.plex.PlexHTPC >/dev/null 2>&1; then
+    flatpak info --system tv.plex.PlexHTPC || true
+  else
+    echo "Plex HTPC is not installed. The Plex tile can download it, or open Plex Web."
+  fi
+} >"$body"
+
+cp "$body" "$dest"
+cp "$body" "$latest"
+chmod 644 "$dest" "$latest" 2>/dev/null || true
+
+esp_note="ESP copy: not written"
+for mount_point in /efi /boot/efi /boot; do
+  if [[ -d $mount_point && -w $mount_point ]]; then
+    if cp "$latest" "$mount_point/couchbox-diagnostics.txt" 2>/dev/null; then
+      esp_note="ESP copy: ${mount_point}/couchbox-diagnostics.txt"
+      break
+    fi
+  fi
+done
+
+echo "Report file: ${latest}"
+echo "Timestamped copy: ${dest}"
+echo "$esp_note"
+echo
+cat "$body"

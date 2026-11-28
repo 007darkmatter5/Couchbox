@@ -1,0 +1,22 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": [
+    "http://127.0.0.1:8080",
+    "http://127.0.0.1:8080/*",
+    "http://localhost:8080",
+    "http://localhost:8080/*",
+    "https://plex.tv",
+    "https://plex.tv/*",
+    "https://*.plex.tv",
+    "https://*.plex.tv/*",
+    "https://*.plex.direct",
+    "https://*.plex.direct/*"
+  ],
+  "DeveloperToolsAvailability": 2,
+  "DownloadRestrictions": 3,
+  "ExtensionInstallBlocklist": ["*"],
+  "IncognitoModeAvailability": 1,
+  "HomepageLocation": "http://127.0.0.1:8080/",
+  "RestoreOnStartup": 4,
+  "RestoreOnStartupURLs": ["http://127.0.0.1:8080/"]
+}

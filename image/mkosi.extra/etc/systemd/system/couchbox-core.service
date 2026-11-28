@@ -1,0 +1,22 @@
+[Unit]
+Description=Couchbox launcher service
+After=systemd-sysusers.service systemd-tmpfiles-setup.service
+Wants=systemd-tmpfiles-setup.service
+
+[Service]
+Type=simple
+User=couch
+Group=couch
+SupplementaryGroups=video render input audio
+StateDirectory=couchbox
+WorkingDirectory=/var/lib/couchbox
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/couchbox/dotnet
+Environment=HOME=/home/couch
+ExecStart=/usr/lib/couchbox/couchbox-core
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,11 @@
+# Layer 1 defaults. Household-specific values do not belong here.
+# Settings UI overrides land in /var/lib/couchbox later; this file stays generic.
+
+[core]
+listen = "http://127.0.0.1:8080"
+
+[plex]
+# Used when Plex HTPC is not installed or has failed to start twice.
+web_url = "https://app.plex.tv/desktop"
+flatpak_id = "tv.plex.PlexHTPC"
+failure_limit = 2

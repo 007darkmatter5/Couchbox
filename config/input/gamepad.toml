@@ -1,0 +1,15 @@
+# Xbox-style pad via evdev (xpad, generic HID, xone when present).
+# Hold Back (BTN_EAST) and Start (BTN_START) for 2 seconds to emit Home
+# when the pad has no Guide button. D-pad hat axes and the left stick are
+# mapped in code (AxisTracker), not in this table.
+
+[map]
+BTN_DPAD_UP = "Up"
+BTN_DPAD_DOWN = "Down"
+BTN_DPAD_LEFT = "Left"
+BTN_DPAD_RIGHT = "Right"
+BTN_SOUTH = "Select"
+BTN_EAST = "Back"
+BTN_MODE = "Home"
+BTN_START = "Menu"
+BTN_NORTH = "Menu"

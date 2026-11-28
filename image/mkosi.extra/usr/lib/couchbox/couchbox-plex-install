@@ -1,0 +1,21 @@
+#!/bin/bash
+# Download Plex HTPC from Flathub. The public image does not ship Plex.
+set -euo pipefail
+log=/var/lib/couchbox/plex-install.log
+mkdir -p /var/lib/couchbox
+touch "$log"
+exec >>"$log" 2>&1
+echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) plex htpc install ==="
+if ! command -v flatpak >/dev/null 2>&1; then
+  echo "flatpak is not installed on this image."
+  exit 1
+fi
+if flatpak info --system tv.plex.PlexHTPC >/dev/null 2>&1; then
+  echo "Plex HTPC is already installed."
+  flatpak info --system tv.plex.PlexHTPC || true
+  exit 0
+fi
+flatpak remote-add --if-not-exists --system flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install -y --noninteractive --system flathub tv.plex.PlexHTPC
+echo "Installed Plex HTPC."
+flatpak info --system tv.plex.PlexHTPC || true

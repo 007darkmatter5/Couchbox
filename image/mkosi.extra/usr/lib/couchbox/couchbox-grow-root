@@ -1,0 +1,22 @@
+#!/bin/bash
+# Best effort. A failure here must not stop the boot.
+set -u
+root_src=$(findmnt -n -o SOURCE / || true)
+if [[ -z ${root_src} || ! -b ${root_src} ]]; then
+  echo "couchbox-grow-root: no block device for /"
+  exit 0
+fi
+part=$(basename "$root_src")
+pk=$(lsblk -no PKNAME "$root_src" 2>/dev/null || true)
+num=$(cat "/sys/class/block/${part}/partition" 2>/dev/null || true)
+if [[ -z ${pk} || -z ${num} ]]; then
+  echo "couchbox-grow-root: could not find the parent disk"
+  exit 0
+fi
+if command -v growpart >/dev/null 2>&1; then
+  growpart "/dev/${pk}" "$num" || true
+fi
+if command -v resize2fs >/dev/null 2>&1; then
+  resize2fs "$root_src" || true
+fi
+exit 0

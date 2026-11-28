@@ -25,6 +25,11 @@ Couchbox is designed to be **useful in other people's homes, not just Mark's**. 
 (server names, IPs, share names, account types) is hard-coded: it is all configuration with sensible defaults (§3),
 and a sanitized example profile (generic names and addresses) documents a typical setup like Mark's.
 
+The disk image is the same kind of thing: **one generic x86-64 UEFI image**, not a GEEKOM build. It carries
+firmware and VA-API for typical Intel and AMD mini PCs, and at runtime it chooses Quick Sync on Intel, VA-API
+on AMD, or a software fallback. The IT15 is the first reference machine we test on. Machine-specific tweaks
+stay in optional `profiles/` (for example `profiles/geekom-it15`) and are not part of the default image.
+
 ## 2. Goals and non-goals
 
 ### Goals
@@ -46,8 +51,8 @@ and a sanitized example profile (generic names and addresses) documents a typica
 
 ### Non-goals (for v1)
 
-- Being a general-purpose PC, a desktop, or a distro for arbitrary hardware. We keep the code hardware-agnostic where it
-  is cheap (Intel/AMD GPUs through VA-API), but only the IT15 is tested and supported.
+- Being a general-purpose PC or a desktop. The image is generic x86-64 (Intel and AMD GPUs, picked at runtime).
+  Only the IT15 is a tested reference device so far; other machines are welcome, they are just untested.
 - Replacing Plex, or running Jellyfin/Emby.
 - Live TV/DVR, music app, photos, web browsing, app store.
 - Modern PC gaming (Steam). Possible later as a tile.
@@ -98,7 +103,7 @@ flowchart TB
     HDMI["HDMI input"]
   end
 
-  subgraph BOX["Couchbox (GEEKOM IT15, Debian 13)"]
+  subgraph BOX["Couchbox (generic x86-64, Debian 13)"]
     direction TB
     subgraph SESSION["cage kiosk session (user couch)"]
       UI["Launcher UI<br/>Chromium kiosk<br/>Blazor + MudBlazor"]
@@ -150,7 +155,7 @@ flowchart TB
 
 | Component | What it is | Tech |
 |---|---|---|
-| **Base OS** | Minimal Debian 13 + `trixie-backports` kernel, Mesa, `firmware-intel-graphics`/`firmware-misc-nonfree`, `intel-media-va-driver-non-free`. No desktop environment, no display manager. | Debian, systemd |
+| **Base OS** | Minimal Debian 13 + `trixie-backports` kernel and Mesa. Intel: `i915`/`xe`, `firmware-intel-graphics`, `intel-media-va-driver-non-free`. AMD: `amdgpu`, `firmware-amd-graphics`, Mesa radeonsi VA-API. Common Wi-Fi, Bluetooth, and SOF audio firmware. No desktop environment, no display manager. The running system picks Quick Sync, AMD VA-API, or software. | Debian, systemd |
 | **Kiosk session** | `cage` started by a systemd unit on tty1 as unprivileged user `couch` (autologin, no shell prompt). Plymouth hides boot text. | cage, Plymouth |
 | **Launcher UI** | Full-screen 10-foot UI: tile home, Games grid, Status, Settings, PIN pad, on-screen keyboard. | Blazor (Interactive Server) + MudBlazor, custom TV theme, JS spatial-navigation module |
 | **Browser shell** | Chromium in `--kiosk`/`--app` mode, locked by enterprise policy to `http://127.0.0.1:<port>`. | Chromium |
@@ -674,7 +679,7 @@ couchbox/
 | # | Milestone | Done when |
 |---|---|---|
 | **M0** | Design + repo | v0.2 reviewed; decisions recorded. |
-| **M1** | Hardware spike (hand-built Debian 13 on a USB SSD; internal disk untouched) | `vainfo` works; `cage` + Chromium kiosk shows a test page; Plex HTPC plays 4K HEVC with HW decode and passthrough audio; Bluetooth/wired Xbox pad and keyboard/mouse work; (optional) Xbox adapter + `xone` tried; `i915` vs `xe`, HTPC Snap vs Flatpak decided. |
+| **M1** | Hardware spike (generic x86-64 image on a USB SSD; internal disk untouched; IT15 is the first reference box) | `vainfo` works; `cage` + Chromium kiosk shows a test page; the diagnostics report names the video path (Quick Sync, AMD VA-API, or software); Plex HTPC plays 4K HEVC with HW decode and passthrough audio; Bluetooth/wired Xbox pad and keyboard/mouse work; (optional) Xbox adapter + `xone` tried; `i915` vs `xe`, HTPC Snap vs Flatpak decided. |
 | **M2** | Image skeleton | `./build.sh` makes a bootable image; Plymouth → cage → "Hello Couchbox"; CI boots it in QEMU. |
 | **M3** | Launcher + input layer | Blazor TV UI, tiles, spatial navigation with the **pluggable input host** (gamepad + keyboard/mouse sources), PIN-locked Settings (network, controllers/pairing, share manager), global Home, first-run wizard, profile data model in place. |
 | **M4** | Plex | Plex tile (HTPC/Web fallback); health checks; Status tile; optional alert providers (HA webhook, ntfy, email); backup PMS installed, claimed, Plex Pass detection. |

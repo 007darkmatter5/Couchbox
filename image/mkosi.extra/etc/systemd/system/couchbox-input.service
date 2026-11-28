@@ -1,0 +1,19 @@
+[Unit]
+Description=Couchbox input daemon
+After=couchbox-core.service
+Wants=couchbox-core.service
+
+[Service]
+Type=simple
+User=couch
+Group=couch
+SupplementaryGroups=input
+Environment=HOME=/home/couch
+ExecStart=/usr/lib/couchbox/couchbox-input
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

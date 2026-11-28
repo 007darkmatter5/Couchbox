@@ -1,0 +1,19 @@
+# evdev name -> navigation action. The launcher also reads the keyboard and
+# the mouse directly; this map is what couchbox-input understands, and the
+# daemon currently forwards only Home to couchbox-core (so keys are not delivered twice).
+
+[map]
+KEY_UP = "Up"
+KEY_DOWN = "Down"
+KEY_LEFT = "Left"
+KEY_RIGHT = "Right"
+KEY_ENTER = "Select"
+KEY_KPENTER = "Select"
+KEY_SPACE = "Select"
+KEY_ESC = "Back"
+KEY_BACKSPACE = "Back"
+KEY_F12 = "Home"
+KEY_HOMEPAGE = "Home"
+KEY_M = "Menu"
+BTN_MIDDLE = "Home"
+BTN_RIGHT = "Back"

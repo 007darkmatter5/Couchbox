@@ -1,0 +1,43 @@
+name: Image
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned .NET SDK
+        run: |
+          curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+          bash /tmp/dotnet-install.sh --version 10.0.404 --install-dir "$RUNNER_TEMP/dotnet"
+          echo "$RUNNER_TEMP/dotnet" >> "$GITHUB_PATH"
+      - name: Unit tests
+        run: dotnet test src/Couchbox.slnx -c Release --nologo
+
+  image:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the disk image
+        run: sudo ./build.sh --skip-tests
+      - name: Upload the compressed image
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-0.1.0-m1
+          path: |
+            out/*.img.zst
+            out/*.sha256
+            out/*.build-info
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

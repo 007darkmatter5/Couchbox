@@ -1,0 +1,10 @@
+# Which input sources the couchbox-input daemon starts.
+# CEC, Flirc, and RF remotes are recognized so they can be switched on later
+# without a code change. Their drivers are not in this milestone.
+
+[sources]
+keyboard-mouse = true
+gamepad = true
+cec = false
+flirc = false
+rf-remote = false

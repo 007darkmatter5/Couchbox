@@ -2,8 +2,9 @@
 
 **One box under the TV. Turn it on, pick a tile, watch or play. Nobody ever sees Linux.**
 
-Couchbox is a self-hosted, open-source living-room appliance OS for a mini PC
-(first target: GEEKOM IT15, Intel Core Ultra 9 285H with Arc graphics and Quick Sync).
+Couchbox is a self-hosted, open-source living-room appliance OS for a mini PC.
+The image is generic x86-64 (Intel Quick Sync or AMD VA-API, chosen at runtime).
+The first machine we test is a GEEKOM IT15 (Intel Core Ultra 9 285H, Arc graphics).
 It is a thin custom layer on a minimal Debian base that boots straight into a
 full-screen, Roku-style tile launcher:
 
@@ -20,9 +21,22 @@ The whole image is built reproducibly from one script and can be reflashed from 
 
 ## Status
 
-**Design phase (M0), design doc v0.2.** Nothing is built yet. Read the design doc and leave feedback:
+**M1 test image.** `./build.sh` builds a raw Debian 13 disk image that boots to a
+cage + Chromium launcher (Plex, Games, Status, Settings). Games and Settings are
+placeholders. The Status tile and `couchbox-diag` write a hardware report.
+Plex HTPC is downloaded on the machine, not shipped in the image.
 
 - [docs/design.md](docs/design.md)
+- [docs/m1-testing.md](docs/m1-testing.md) — flash the USB drive; the IT15 is the first test machine
+
+```bash
+./build.sh
+# optional, bake a public key set into the admin user:
+./build.sh --ssh-keys-url https://github.com/YOUR_NAME.keys
+```
+
+The image is written to `out/couchbox-0.1.0-m1.img`. GitHub Actions uploads the
+compressed image as a build artifact. It does not publish a release.
 
 ## Stack (planned)
 

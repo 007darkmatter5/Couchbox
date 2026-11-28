@@ -1,0 +1,61 @@
+#!/bin/bash
+# Runs after the bootloader is installed. systemctl enable is unnecessary:
+# /usr/lib/systemd/system-preset/80-couchbox.preset is applied by mkosi earlier.
+set -euo pipefail
+
+if [[ -f /etc/locale.gen ]]; then
+  locale-gen
+fi
+update-locale LANG=en_US.UTF-8 || true
+
+: >/etc/machine-id
+rm -f /var/lib/dbus/machine-id
+
+passwd -l root || true
+passwd -l couch || true
+passwd -l admin || true
+
+install -d -m 0700 -o admin -g admin /home/admin/.ssh
+if [[ -s /usr/lib/couchbox/admin.authorized_keys ]]; then
+  install -m 0600 -o admin -g admin /usr/lib/couchbox/admin.authorized_keys /home/admin/.ssh/authorized_keys
+fi
+rm -f /usr/lib/couchbox/admin.authorized_keys
+
+chmod 440 /etc/sudoers.d/couchbox
+chmod 755 /usr/lib/couchbox/couchbox-session \
+  /usr/lib/couchbox/couchbox-diag \
+  /usr/lib/couchbox/couchbox-plex-install \
+  /usr/lib/couchbox/couchbox-xone-setup \
+  /usr/lib/couchbox/couchbox-grow-root
+ln -sfn /usr/lib/couchbox/couchbox-diag /usr/local/bin/couchbox-diag
+ln -sfn /usr/lib/couchbox/couchbox-xone-setup /usr/local/bin/couchbox-xone-setup
+ln -sfn /dev/null /etc/systemd/system/getty@tty1.service
+
+visudo -cf /etc/sudoers.d/couchbox
+
+mkdir -p /etc/systemd/user/default.target.wants /etc/systemd/user/sockets.target.wants
+for unit in pipewire.socket pipewire.service pipewire-pulse.socket pipewire-pulse.service wireplumber.service; do
+  if [[ -e /usr/lib/systemd/user/$unit ]]; then
+    ln -sfn "/usr/lib/systemd/user/$unit" "/etc/systemd/user/default.target.wants/$unit"
+  fi
+done
+
+if [[ -f /etc/nsswitch.conf ]] && ! grep -q 'mdns' /etc/nsswitch.conf; then
+  sed -i 's/^hosts:.*/hosts: files mdns4_minimal [NOTFOUND=return] dns/' /etc/nsswitch.conf
+fi
+
+if [[ ! -L /etc/resolv.conf ]]; then
+  ln -sfn /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf || true
+fi
+
+for loader in /efi/loader /boot/loader; do
+  if [[ -d $loader ]]; then
+    cat >"$loader/loader.conf" <<'EOF'
+timeout 5
+console-mode keep
+editor yes
+EOF
+  fi
+done
+
+echo "couchbox finalize: done"

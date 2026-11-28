@@ -1,0 +1,40 @@
+# Sanitized example profile, shaped like a typical house: a Windows Plex
+# server, a NAS over SMB, and a Home Assistant webhook.
+# Names and addresses are documentation placeholders (RFC 5737 / .example).
+# This file is not Mark's network. M1 does not apply it; later milestones load
+# profiles like this from /etc/couchbox.
+
+[plex]
+primary_name = "Living Room Primary"
+primary_url = "http://192.0.2.10:32400"
+backup_name = "Couchbox (backup)"
+
+[[shares]]
+type = "smb"
+host = "nas.example"
+share = "Movies"
+purpose = "movies"
+mode = "ro"
+user = "couchbox-read"
+
+[[shares]]
+type = "smb"
+host = "nas.example"
+share = "TV"
+purpose = "tv"
+mode = "ro"
+user = "couchbox-read"
+
+[[shares]]
+type = "smb"
+host = "nas.example"
+share = "ROMs"
+purpose = "games"
+mode = "ro"
+user = "couchbox-read"
+
+[alerts]
+enabled = false
+
+[alerts.home_assistant]
+webhook_url = "http://192.0.2.20:8123/api/webhook/couchbox-example"
