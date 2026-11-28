@@ -68,10 +68,19 @@ ensure_host_deps() {
       missing+=("$pkg")
     fi
   done
+  # Ubuntu 24.04 ships this binary inside systemd. Newer runners split it out,
+  # and mkosi cannot build the disk image without it.
+  if ! command -v systemd-repart >/dev/null 2>&1; then
+    missing+=(systemd-repart)
+  fi
   if [[ ${#missing[@]} -gt 0 ]]; then
     log "Installing host packages: ${missing[*]}"
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+  fi
+  if ! command -v systemd-repart >/dev/null 2>&1; then
+    echo "systemd-repart is not on PATH. mkosi needs it to build the disk image." >&2
+    exit 1
   fi
 }
 
