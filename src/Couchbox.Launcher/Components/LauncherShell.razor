@@ -69,9 +69,7 @@
                 <div class="cb-cats">
                     @foreach (var target in _nav.Targets.Where(item => item.Column == 0))
                     {
-                        <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
-                            @target.Label
-                        </CbButton>
+                        <CbButton @key="@target.Id" Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Text="@target.Label" Clicked="ActivateAsync" />
                     }
                 </div>
                 <div class="cb-options">
@@ -86,25 +84,19 @@
                         }
                         @foreach (var target in _nav.Targets.Where(item => item.Column == 1 && !item.Id.StartsWith("tz-")))
                         {
-                            <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
-                                @OptionLabel(target.Id, target.Label)
-                            </CbButton>
+                            <CbButton @key="@target.Id" Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Text="@OptionLabel(target.Id, target.Label)" Clicked="ActivateAsync" />
                         }
                         <p class="cb-group-label">Time zone</p>
                         @foreach (var target in _nav.Targets.Where(item => item.Id.StartsWith("tz-")))
                         {
-                            <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
-                                @OptionLabel(target.Id, target.Label)
-                            </CbButton>
+                            <CbButton @key="@target.Id" Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Text="@OptionLabel(target.Id, target.Label)" Clicked="ActivateAsync" />
                         }
                     }
                     else
                     {
                         @foreach (var target in _nav.Targets.Where(item => item.Column == 1))
                         {
-                            <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
-                                @OptionLabel(target.Id, target.Label)
-                            </CbButton>
+                            <CbButton @key="@target.Id" Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Text="@OptionLabel(target.Id, target.Label)" Clicked="ActivateAsync" />
                         }
                     }
                 </div>

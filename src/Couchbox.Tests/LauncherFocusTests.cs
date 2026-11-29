@@ -374,6 +374,24 @@ public class LauncherShellTests : BunitContext
     }
 
     [Fact]
+    public async Task Switching_category_replaces_the_option_labels()
+    {
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        await Press(cut, "ArrowDown");
+        Assert.Contains("New launcher", cut.Markup);
+        Assert.Contains("Classic tiles", cut.Markup);
+        await Press(cut, "ArrowDown");
+        Assert.Contains("● TV · Current", cut.Markup);
+        Assert.Contains("LCARS", cut.Markup);
+        Assert.DoesNotContain("New launcher", cut.Markup);
+        Assert.DoesNotContain("Classic tiles", cut.Markup);
+    }
+
+    [Fact]
     public async Task The_current_time_zone_is_labeled_and_the_category_is_not_a_second_ring()
     {
         _host.Zone = "America/Chicago";

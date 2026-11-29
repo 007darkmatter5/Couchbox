@@ -5,7 +5,14 @@
         data-id="@Id"
         autofocus="@Focused"
         @onclick="OnClick">
-    @ChildContent
+    @if (Text is not null)
+    {
+        @Text
+    }
+    else
+    {
+        @ChildContent
+    }
 </button>
 
 @code {
@@ -14,6 +21,8 @@
     private bool _wasFocused;
     private string _wasCss = "";
     private string _wasStyle = "";
+    private string _wasId = "";
+    private string? _wasText;
 
     [Parameter, EditorRequired]
     public string Id { get; set; } = "";
@@ -28,6 +37,9 @@
     public string Style { get; set; } = "";
 
     [Parameter]
+    public string? Text { get; set; }
+
+    [Parameter]
     public EventCallback<string> Clicked { get; set; }
 
     [Parameter]
@@ -35,11 +47,18 @@
 
     protected override bool ShouldRender()
     {
-        var changed = !_seen || Focused != _wasFocused || Css != _wasCss || Style != _wasStyle;
+        var changed = !_seen
+            || Focused != _wasFocused
+            || Css != _wasCss
+            || Style != _wasStyle
+            || Id != _wasId
+            || Text != _wasText;
         _seen = true;
         _wasFocused = Focused;
         _wasCss = Css ?? "";
         _wasStyle = Style ?? "";
+        _wasId = Id ?? "";
+        _wasText = Text;
         return changed;
     }
 
