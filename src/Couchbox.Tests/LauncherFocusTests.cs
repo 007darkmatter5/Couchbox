@@ -123,13 +123,10 @@ public class LauncherNavigationTests
         nav.Apply(NavCommand.Right);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
-        Assert.Equal("system", nav.FocusId);
+        Assert.Equal("cat-system", nav.FocusId);
         nav.Apply(NavCommand.Select);
-        Assert.Equal(LauncherScreen.System, nav.Screen);
-        Assert.Equal(2, nav.Depth);
-        nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
-        Assert.Equal("system", nav.FocusId);
+        Assert.Equal("cat-system", nav.FocusId);
         Assert.Equal(1, nav.Depth);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Home, nav.Screen);
@@ -154,6 +151,9 @@ public class UpdateScreenTests
             new UpdateBody("done", "0.3.1", "finished", "tail"),
             DateTimeOffset.Parse("2026-11-29T15:04:00Z"));
         Assert.Equal("Installed 0.3.1. Reboot to start it.", done.Message);
+        Assert.Equal(100, done.Percent);
+        Assert.Equal("Ready to restart", done.Stage);
+        Assert.False(done.ShowCheck);
         Assert.True(done.ShowReboot);
         Assert.True(done.FocusReboot);
         Assert.False(done.ShowApply);
@@ -330,14 +330,12 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
-        Assert.Equal("Settings", cut.Find(".cb-shell").GetAttribute("data-screen"));
-        await Press(cut, "Enter");
-        Assert.Equal("System", cut.Find(".cb-shell").GetAttribute("data-screen"));
-        Assert.Contains("Installed 0.3.1. Reboot to start it.", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Contains("Restart now", cut.Markup));
         Assert.Equal("settings-reboot", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
         Assert.Contains("reboot-ready", cut.Find(".cb-choice.is-focused").GetAttribute("class"));
-        Assert.Contains("wrote the slot", cut.Find(".cb-log").TextContent);
+        Assert.DoesNotContain("wrote the slot", cut.Markup);
         Assert.DoesNotContain("Update now", cut.Markup);
+        Assert.DoesNotContain("Check for updates", cut.Markup);
     }
 
     [Theory]
@@ -373,12 +371,7 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
         Assert.Equal("Settings", cut.Find(".cb-shell").GetAttribute("data-screen"));
-        Assert.Equal("system", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
-        await Press(cut, "Enter");
-        Assert.Equal("System", cut.Find(".cb-shell").GetAttribute("data-screen"));
-        await Press(cut, "Escape");
-        Assert.Equal("Settings", cut.Find(".cb-shell").GetAttribute("data-screen"));
-        Assert.Equal("system", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
+        Assert.Equal("cat-system", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
         await Press(cut, "Escape");
         Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
         Assert.Equal("settings", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
@@ -393,19 +386,15 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
-        await Press(cut, "Enter");
         var opening = Press(cut, "Enter");
-        Assert.Equal("System", cut.Find(".cb-shell").GetAttribute("data-screen"));
-        await Press(cut, "Escape");
-        await Press(cut, "Escape");
-        Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
         gate.SetResult(new UpdateBody("done", "0.3.2", "finished", "LOG BLEED"));
         await opening;
+        Assert.DoesNotContain("LOG BLEED", cut.Markup);
+        await Press(cut, "Escape");
         Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
         Assert.Equal("settings", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
         Assert.DoesNotContain("LOG BLEED", cut.Markup);
         Assert.DoesNotContain("Check for updates", cut.Markup);
-        Assert.DoesNotContain("Installed 0.3.2", cut.Markup);
     }
 
     [Fact]
@@ -450,6 +439,8 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
+        await Press(cut, "ArrowDown");
+        await Press(cut, "ArrowDown");
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-id=theme-navy]")));
         await cut.Find("[data-id=theme-lcars]").ClickAsync();
         Assert.Equal("lcars", cut.Find(".cb-shell").GetAttribute("data-theme"));
@@ -488,6 +479,17 @@ public class LauncherShellTests : BunitContext
         {
             Theme = id;
             Actions.Add("theme:" + id);
+            return Task.CompletedTask;
+        }
+
+        public string Zone { get; set; } = "";
+
+        public Task<string> TimeZoneAsync() => Task.FromResult(Zone);
+
+        public Task SetTimeZoneAsync(string iana)
+        {
+            Zone = iana;
+            Actions.Add("zone:" + iana);
             return Task.CompletedTask;
         }
 

@@ -2,7 +2,6 @@
 @inject ILauncherHost Host
 @inject IThemeCatalog Themes
 @inject NavigationManager Navigation
-@inject IJSRuntime Js
 
 <style>
     @((MarkupString)Themes.Active.ToRootCss())
@@ -15,7 +14,40 @@
         </div>
     </header>
 
-    @if (_nav.Screen == LauncherScreen.Home)
+    @if (_showUpdate)
+    {
+        <main class="cb-update" @key="@("body-update")">
+            <div class="cb-brand">@UpdateTitle()</div>
+            @if (_update.State == "error")
+            {
+                <p class="cb-copy">@UpdateProgress.FriendlyError(_update.Message)</p>
+            }
+            else if (_update.State == "done")
+            {
+                <p class="cb-copy">Ready to restart.</p>
+            }
+            else
+            {
+                <div class="cb-percent">@_update.Percent%</div>
+                <div class="cb-bar" role="progressbar" aria-valuenow="@_update.Percent" aria-valuemin="0" aria-valuemax="100">
+                    <div style="width: @(_update.Percent + "%")"></div>
+                </div>
+                <p class="cb-copy">@(_update.Stage.Length == 0 ? "Downloading" : _update.Stage)</p>
+            }
+            @if (_nav.Targets.Count > 0)
+            {
+                <div class="cb-actions">
+                    @foreach (var target in _nav.Targets)
+                    {
+                        <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                            @target.Label
+                        </CbButton>
+                    }
+                </div>
+            }
+        </main>
+    }
+    else if (_nav.Screen == LauncherScreen.Home)
     {
         <main class="cb-tiles" @key="@($"body-{_nav.Screen}")">
             @foreach (var tile in _nav.Targets)
@@ -30,6 +62,42 @@
     }
     else
     {
+        @if (_nav.Screen == LauncherScreen.Settings)
+        {
+            <main class="cb-settings" @key="@($"body-{_nav.Screen}")">
+                <div class="cb-cats">
+                    @foreach (var target in _nav.Targets.Where(item => item.Column == 0))
+                    {
+                        <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                            @target.Label
+                        </CbButton>
+                    }
+                </div>
+                <div class="cb-options">
+                    @if (SettingsCategory() == "system")
+                    {
+                        <p class="cb-status-line">Version @_version</p>
+                        <p class="cb-status-line">@SettingsHint()</p>
+                        @if (!string.IsNullOrWhiteSpace(_update.Message) && _update.State != "running")
+                        {
+                            <p class="cb-status-line">@_update.Message</p>
+                        }
+                    }
+                    else
+                    {
+                        <p class="cb-status-line">@SettingsHint()</p>
+                    }
+                    @foreach (var target in _nav.Targets.Where(item => item.Column == 1))
+                    {
+                        <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                            @target.Label
+                        </CbButton>
+                    }
+                </div>
+            </main>
+        }
+        else
+        {
         <main class="cb-panel" @key="@($"body-{_nav.Screen}")">
             @if (_nav.Screen == LauncherScreen.Plex)
             {
@@ -45,21 +113,6 @@
                 <p class="cb-copy">Hardware readiness. Save the report and send that file back.</p>
                 <pre class="cb-report">@_status</pre>
             }
-            else if (_nav.Screen == LauncherScreen.Settings)
-            {
-                <p class="cb-copy">System, the launcher, or the look. Esc returns to the tiles.</p>
-                <p class="cb-hint">This launcher is @(_mode == LauncherChoice.Classic ? "not the one that opens" : "the one that opens"). The look is @Themes.Active.DisplayName. Both are kept across an update and a reboot.</p>
-            }
-            else if (_nav.Screen == LauncherScreen.System)
-            {
-                <p class="cb-copy">This box is running <strong>@_version</strong>. Theme: @Themes.Active.DisplayName.</p>
-                <p class="cb-copy">@_update.Message</p>
-                <p class="cb-hint">@UpdatedLine()</p>
-                @if (!string.IsNullOrEmpty(_update.Log))
-                {
-                    <pre class="cb-log" @ref="_log">@_update.Log</pre>
-                }
-            }
             <div class="cb-actions">
                 @foreach (var target in _nav.Targets)
                 {
@@ -69,10 +122,11 @@
                 }
             </div>
         </main>
+        }
     }
 
     <footer class="cb-footer">Couchbox @_version</footer>
-    @if (_nav.Screen != LauncherScreen.Home)
+    @if (_nav.Screen != LauncherScreen.Home && !_showUpdate)
     {
         <button type="button" class="home-button" @onclick="GoHomeAsync">Home</button>
     }
@@ -80,12 +134,15 @@
 
 @code {
     private readonly LauncherNavigation _nav = new();
+    private readonly NavDeduper _keys = new();
     private string _version = "…";
     private string _mode = LauncherChoice.Blazor;
+    private string _zone = "";
+    private bool _showUpdate;
+    private int _updateGen;
     private string _plexMessage = "Checking whether Plex HTPC is installed.";
     private string _status = "Collecting the hardware report.";
-    private UpdateView _update = UpdateView.Idle("Check when you want to look for a newer release. Nothing installs overnight.");
-    private ElementReference _log;
+    private UpdateView _update = UpdateView.Idle("");
     private CancellationTokenSource _work = new();
     private int _epoch;
     private static int _announced;
@@ -114,6 +171,7 @@
         {
             _version = await Host.VersionAsync();
             _mode = await Host.LauncherModeAsync();
+            _zone = await Host.TimeZoneAsync();
             Themes.Select(await Host.ThemeAsync());
         }
         catch (Exception)
@@ -134,20 +192,6 @@
         {
             _ = PumpInputAsync();
         }
-
-        if (_nav.Screen == LauncherScreen.System && !string.IsNullOrEmpty(_update.Log))
-        {
-            try
-            {
-                await Js.InvokeVoidAsync("couchboxScroll", _log);
-            }
-            catch (InvalidOperationException)
-            {
-            }
-            catch (JSException)
-            {
-            }
-        }
     }
 
     private bool IsFocused(string id) => _nav.FocusId == id;
@@ -160,7 +204,8 @@
     {
         var focused = IsFocused(id) ? " is-focused" : "";
         var ready = id == "settings-reboot" && _update.ShowReboot ? " reboot-ready" : "";
-        return $"cb-choice{focused}{ready}";
+        var check = IsChecked(id) ? " is-checked" : "";
+        return $"cb-choice{focused}{ready}{check}";
     }
 
     private static string Mark(string id) => id switch
@@ -211,11 +256,10 @@
                     {
                         foreach (var action in pending)
                         {
-                            Console.WriteLine($"couchbox-launcher: pad {action}");
                             var key = LauncherInput.KeyFor(action);
                             if (key is not null)
                             {
-                                await OnKey(key);
+                                await OnKey(key, fromHost: true);
                             }
                         }
                     });
@@ -235,7 +279,9 @@
         }
     }
 
-    private async Task OnKey(KeyboardEventArgs args)
+    private Task OnKey(KeyboardEventArgs args) => OnKey(args, fromHost: false);
+
+    private async Task OnKey(KeyboardEventArgs args, bool fromHost)
     {
         var command = KeyMap.From(args.Key, args.Code);
         if (command is null)
@@ -243,8 +289,29 @@
             return;
         }
 
+        if (!_keys.Accept(command.Value.ToString(), fromHost, Environment.TickCount64))
+        {
+            return;
+        }
+
+        Console.WriteLine($"couchbox-launcher: key {command.Value} {(fromHost ? "host" : "page")}");
+        if (UpdateBlocks(command.Value))
+        {
+            return;
+        }
+
         var before = _nav.Screen;
         var action = _nav.Apply(command.Value);
+        if (_nav.Screen != LauncherScreen.Settings && _update.State != "running")
+        {
+            _showUpdate = false;
+        }
+
+        if (_nav.Screen == LauncherScreen.Settings && before == LauncherScreen.Settings)
+        {
+            _nav.SetTargets(SettingsTargets(SettingsCategory()), _nav.FocusId);
+        }
+
         if (_nav.Screen != before)
         {
             StateHasChanged();
@@ -259,6 +326,16 @@
         {
             await RunActionAsync(action);
         }
+    }
+
+    private bool UpdateBlocks(NavCommand command)
+    {
+        if (!_showUpdate || _update.State != "running")
+        {
+            return false;
+        }
+
+        return command is NavCommand.Back or NavCommand.Home or NavCommand.Select;
     }
 
     private async Task ActivateAsync(string id)
@@ -280,6 +357,11 @@
 
     private async Task GoHomeAsync()
     {
+        if (_showUpdate && _update.State == "running")
+        {
+            return;
+        }
+
         var before = _nav.Screen;
         _nav.Apply(NavCommand.Home);
         if (_nav.Screen != before)
@@ -321,11 +403,23 @@
                 case LauncherScreen.Settings:
                     var version = await Host.VersionAsync();
                     var mode = await Host.LauncherModeAsync();
+                    var zone = await Host.TimeZoneAsync();
+                    var status = await Host.UpdateStatusAsync();
                     if (Current(epoch, LauncherScreen.Settings))
                     {
                         _version = version;
                         _mode = mode;
-                        _nav.SetTargets(SettingsTargets(), _nav.FocusId);
+                        _zone = zone;
+                        _update = UpdateScreen.Reduce(_update, status, DateTimeOffset.Now);
+                        if (_update.State is "running" or "done" or "error")
+                        {
+                            _showUpdate = true;
+                            ShowUpdateActions();
+                        }
+                        else
+                        {
+                            _nav.SetTargets(SettingsTargets(SettingsCategory()), _nav.FocusId);
+                        }
                     }
 
                     break;
@@ -413,8 +507,12 @@
                 await ApplyAsync();
                 break;
             case "settings-reboot":
-                _update = _update with { Message = "Rebooting." };
+                _update = _update with { Message = "Restarting." };
                 await Host.RebootAsync();
+                break;
+            case "update-back":
+                _showUpdate = false;
+                _nav.SetTargets(SettingsTargets("system"), "cat-system");
                 break;
             case "launcher-blazor":
                 await Host.SetLauncherModeAsync(LauncherChoice.Blazor);
@@ -429,6 +527,15 @@
                 Navigation.NavigateTo("/classic/index.html", forceLoad: true);
                 break;
             default:
+                if (action.StartsWith("cat-", StringComparison.Ordinal))
+                {
+                    var category = action["cat-".Length..];
+                    var targets = SettingsTargets(category);
+                    var first = targets.FirstOrDefault(item => item.Column == 1);
+                    _nav.SetTargets(targets, first?.Id ?? action);
+                    break;
+                }
+
                 if (action.StartsWith("theme-", StringComparison.Ordinal))
                 {
                     var themeId = action["theme-".Length..];
@@ -436,30 +543,26 @@
                     Themes.Select(themeId);
                     if (_nav.Screen == LauncherScreen.Settings)
                     {
-                        _nav.SetTargets(SettingsTargets(), action);
+                        _nav.SetTargets(SettingsTargets("look"), action);
                     }
+
+                    break;
+                }
+
+                if (action.StartsWith("tz-", StringComparison.Ordinal))
+                {
+                    var zone = TimeZones.Find(action["tz-".Length..]);
+                    if (zone is not null)
+                    {
+                        await Host.SetTimeZoneAsync(zone.Value.Iana);
+                        _zone = zone.Value.Iana;
+                    }
+
+                    break;
                 }
 
                 break;
         }
-    }
-
-    private IReadOnlyList<FocusTarget> SettingsTargets()
-    {
-        var list = new List<FocusTarget>
-        {
-            new("system", "System", 0, 0),
-            new("launcher-blazor", "New launcher", 1, 0),
-            new("launcher-classic", "Classic tiles", 2, 0),
-        };
-        var row = list.Count;
-        foreach (var theme in Themes.All)
-        {
-            list.Add(new FocusTarget("theme-" + theme.Id, theme.DisplayName, row++, 0));
-        }
-
-        list.Add(new FocusTarget("back", "Back", row, 0));
-        return list;
     }
 
     private async Task InstallPlexAsync()
@@ -504,12 +607,13 @@
     {
         _update = _update with { Message = "Checking for a newer release." };
         var (available, message) = await Host.CheckUpdateAsync();
-        if (!string.IsNullOrEmpty(available))
+            if (!string.IsNullOrEmpty(available))
         {
             _update = _update with
             {
                 ShowApply = true,
-                ApplyLabel = "Update now to " + available,
+                Target = available,
+                ApplyLabel = "Update now",
                 Message = string.IsNullOrEmpty(message) ? "Version " + available + " is available." : message,
                 LastUpdated = DateTimeOffset.Now,
             };
@@ -524,44 +628,47 @@
             };
         }
 
-        if (_nav.Screen == LauncherScreen.System)
+        if (_nav.Screen == LauncherScreen.Settings && !_showUpdate)
         {
-            _nav.SetTargets(SystemTargets(), "settings-check");
+            _nav.SetTargets(SettingsTargets("system"), _update.ShowApply ? "settings-apply" : "settings-check");
         }
     }
 
     private async Task ApplyAsync()
     {
+        var gen = ++_updateGen;
+        var target = string.IsNullOrEmpty(_update.Target) ? "" : _update.Target;
+        _showUpdate = true;
         _update = UpdateScreen.Reduce(
             _update,
-            new UpdateBody("running", _update.Target, "Installing the update. This can take several minutes.", _update.Log),
+            new UpdateBody("running", target, "Downloading", ""),
             DateTimeOffset.Now);
-        if (_nav.Screen != LauncherScreen.System)
-        {
-            return;
-        }
-
-        var epoch = _epoch;
-        _nav.SetTargets(SystemTargets(), null);
+        ShowUpdateActions();
+        StateHasChanged();
         try
         {
             await Host.StartUpdateAsync();
         }
         catch (Exception)
         {
-            if (!Current(epoch, LauncherScreen.System))
+            if (gen != _updateGen)
             {
                 return;
             }
 
-            _update = _update with { Message = "The updater did not start.", ShowApply = true };
-            _nav.SetTargets(SystemTargets(), "settings-apply");
+            _update = _update with
+            {
+                State = "error",
+                Message = "The update did not start.",
+                StopPolling = true,
+            };
+            ShowUpdateActions();
+            StateHasChanged();
             return;
         }
 
-        var cancel = _work.Token;
         var polls = 0;
-        while (!cancel.IsCancellationRequested && !_update.StopPolling && polls < 600)
+        while (gen == _updateGen && !_update.StopPolling && polls < 600)
         {
             polls++;
             UpdateBody? body = null;
@@ -575,7 +682,7 @@
                 failed = true;
             }
 
-            if (!Current(epoch, LauncherScreen.System))
+            if (gen != _updateGen)
             {
                 return;
             }
@@ -587,14 +694,18 @@
             else
             {
                 _update = UpdateScreen.Reduce(_update, body, DateTimeOffset.Now);
-                if (body is not null && body.State == "idle" && polls > 5 && _update.State != "done")
+                if (body is not null && body.State == "idle" && polls > 8 && _update.State == "running")
                 {
-                    _update = _update with { Message = "The updater did not start.", ShowApply = true, StopPolling = true };
+                    _update = _update with
+                    {
+                        State = "error",
+                        Message = "The update did not start.",
+                        StopPolling = true,
+                    };
                 }
             }
 
-            var prefer = _update.FocusReboot ? "settings-reboot" : null;
-            _nav.SetTargets(SystemTargets(), prefer);
+            ShowUpdateActions();
             StateHasChanged();
             if (_update.StopPolling)
             {
@@ -603,13 +714,132 @@
 
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(2), cancel);
+                await Task.Delay(TimeSpan.FromSeconds(1));
             }
             catch (OperationCanceledException)
             {
                 return;
             }
         }
+    }
+
+    private void ShowUpdateActions()
+    {
+        if (_update.State == "done")
+        {
+            _nav.SetTargets([new FocusTarget("settings-reboot", "Restart now", 0, 0)], "settings-reboot");
+            return;
+        }
+
+        if (_update.State == "error")
+        {
+            _nav.SetTargets(
+            [
+                new FocusTarget("settings-apply", "Try again", 0, 0),
+                new FocusTarget("update-back", "Back", 1, 0),
+            ],
+            "settings-apply");
+            return;
+        }
+
+        _nav.SetTargets([], null);
+    }
+
+    private string UpdateTitle()
+    {
+        var version = string.IsNullOrEmpty(_update.Target) ? "the new release" : _update.Target;
+        return _update.State switch
+        {
+            "done" => "Ready to restart",
+            "error" => "Update did not finish",
+            _ => "Updating to " + version,
+        };
+    }
+
+    private string SettingsCategory()
+    {
+        var id = _nav.FocusId;
+        if (id is "cat-launcher" || id.StartsWith("launcher-", StringComparison.Ordinal))
+        {
+            return "launcher";
+        }
+
+        if (id is "cat-look" || id.StartsWith("theme-", StringComparison.Ordinal))
+        {
+            return "look";
+        }
+
+        return "system";
+    }
+
+    private string SettingsHint() => SettingsCategory() switch
+    {
+        "launcher" => "Which home screen opens. Kept across an update.",
+        "look" => "Kept across a reboot and an update.",
+        _ => "Times use " + (string.IsNullOrEmpty(_zone) ? "the system zone" : _zone) + ".",
+    };
+
+    private bool IsChecked(string id)
+    {
+        if (id == "launcher-blazor")
+        {
+            return _mode != LauncherChoice.Classic;
+        }
+
+        if (id == "launcher-classic")
+        {
+            return _mode == LauncherChoice.Classic;
+        }
+
+        if (id.StartsWith("theme-", StringComparison.Ordinal))
+        {
+            return id["theme-".Length..] == Themes.Active.Id;
+        }
+
+        var zone = TimeZones.Find(id.StartsWith("tz-", StringComparison.Ordinal) ? id["tz-".Length..] : "");
+        return zone is not null && (_zone == zone.Value.Iana || _zone == zone.Value.Key);
+    }
+
+    private IReadOnlyList<FocusTarget> SettingsTargets(string category)
+    {
+        var list = new List<FocusTarget>
+        {
+            new("cat-system", "System", 0, 0),
+            new("cat-launcher", "Launcher", 1, 0),
+            new("cat-look", "Look", 2, 0),
+        };
+        var row = 0;
+        if (category == "launcher")
+        {
+            list.Add(new FocusTarget("launcher-blazor", "New launcher", row++, 1));
+            list.Add(new FocusTarget("launcher-classic", "Classic tiles", row++, 1));
+        }
+        else if (category == "look")
+        {
+            foreach (var theme in Themes.All)
+            {
+                list.Add(new FocusTarget("theme-" + theme.Id, theme.DisplayName, row++, 1));
+            }
+        }
+        else
+        {
+            if (_update.ShowCheck && _update.State != "running")
+            {
+                list.Add(new FocusTarget("settings-check", "Check for updates", row++, 1));
+            }
+
+            if (_update.ShowApply && _update.State is not ("running" or "done"))
+            {
+                list.Add(new FocusTarget("settings-apply", "Update now", row++, 1));
+            }
+
+            foreach (var zone in TimeZones.Common)
+            {
+                list.Add(new FocusTarget("tz-" + zone.Key, zone.Label, row++, 1));
+            }
+        }
+
+        return list;
     }
 
     private void RestartWork()

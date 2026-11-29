@@ -14,6 +14,10 @@ public interface ILauncherHost
 
     Task SetThemeAsync(string id);
 
+    Task<string> TimeZoneAsync();
+
+    Task SetTimeZoneAsync(string iana);
+
     Task<string> OpenPlexAsync();
 
     Task<string> OpenPlexWebAsync();

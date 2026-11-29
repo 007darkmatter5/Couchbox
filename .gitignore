@@ -21,3 +21,5 @@ image/mkosi.extra/usr/lib/couchbox/fail-health
 *.user
 .DS_Store
 __pycache__/
+
+TestResults/

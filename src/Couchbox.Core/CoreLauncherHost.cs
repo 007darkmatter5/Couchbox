@@ -44,6 +44,36 @@ public sealed class CoreLauncherHost : ILauncherHost
         return Task.CompletedTask;
     }
 
+    public Task<string> TimeZoneAsync()
+    {
+        try
+        {
+            return Task.FromResult(File.Exists(BoxClock.SettingPath)
+                ? File.ReadAllText(BoxClock.SettingPath).Trim()
+                : "");
+        }
+        catch (IOException)
+        {
+            return Task.FromResult("");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Task.FromResult("");
+        }
+    }
+
+    public Task SetTimeZoneAsync(string iana)
+    {
+        var directory = Path.GetDirectoryName(BoxClock.SettingPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        File.WriteAllText(BoxClock.SettingPath, iana.Trim() + "\n");
+        return Task.CompletedTask;
+    }
+
     public async Task<string> OpenPlexAsync()
     {
         var body = await _apps.LaunchPlexAsync();

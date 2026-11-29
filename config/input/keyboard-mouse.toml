@@ -1,6 +1,6 @@
 # evdev name -> navigation action. The launcher also reads the keyboard and
 # the mouse directly; this map is what couchbox-input understands, and the
-# daemon currently forwards only Home to couchbox-core (so keys are not delivered twice).
+# daemon forwards these actions. The launcher keeps a single move when the page sees the key too.
 
 [map]
 KEY_UP = "Up"

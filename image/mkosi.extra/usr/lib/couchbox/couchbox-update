@@ -127,7 +127,7 @@ do_apply() {
   fi
   if ! TMPDIR=/var/tmp "${runner[@]}" --verify=no --definitions="$defs" update "$offer_version" >>"$log" 2>&1; then
     note "couchbox-update: install failed"
-    write_state error "$offer_version" "The update did not install. Details are in Settings."
+    write_state error "$offer_version" "The update did not finish."
     exit 1
   fi
   sync

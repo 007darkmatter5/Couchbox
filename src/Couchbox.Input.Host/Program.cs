@@ -74,9 +74,11 @@ internal sealed class InputWorker : BackgroundService
             _lastActionAt = DateTimeOffset.UtcNow;
         }
 
-        // The browser already sees the keyboard. Only a gamepad is delivered
-        // through the launcher, or each key would move twice.
-        if (info.SourceId == "gamepad")
+        // The page handler only runs when Chromium itself has the key.
+        // A VNC or USB keyboard is often seen here and not by the page, so
+        // both the keyboard and the pad are delivered. The launcher drops
+        // the second copy when the page saw the same press.
+        if (info.SourceId is "gamepad" or "keyboard-mouse")
         {
             _ = PostActionAsync(action);
         }

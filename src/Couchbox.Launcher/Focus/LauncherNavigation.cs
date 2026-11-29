@@ -28,12 +28,10 @@ public sealed class LauncherNavigation
 
     public static IReadOnlyList<FocusTarget> SettingsMenu { get; } =
     [
-        new("system", "System", 0, 0),
-        new("launcher-blazor", "New launcher", 1, 0),
-        new("launcher-classic", "Classic tiles", 2, 0),
-        new("theme-tv", "TV", 3, 0),
-        new("theme-lcars", "LCARS", 4, 0),
-        new("back", "Back", 5, 0),
+        new("cat-system", "System", 0, 0),
+        new("cat-launcher", "Launcher", 1, 0),
+        new("cat-look", "Look", 2, 0),
+        new("settings-check", "Check for updates", 0, 1),
     ];
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
@@ -116,13 +114,6 @@ public sealed class LauncherNavigation
         if (id == "back")
         {
             Pop();
-            return null;
-        }
-
-        if (Screen == LauncherScreen.Settings && id == "system")
-        {
-            Push();
-            Open(LauncherScreen.System);
             return null;
         }
 

@@ -20,6 +20,10 @@ public sealed record UpdateView
 
     public bool ShowCheck { get; init; } = true;
 
+    public int Percent { get; init; }
+
+    public string Stage { get; init; } = "";
+
     public DateTimeOffset LastUpdated { get; init; }
 
     public string Warning { get; init; } = "";
@@ -59,11 +63,15 @@ public static class UpdateScreen
         };
         if (next.State == "running")
         {
+            var progress = UpdateProgress.Measure(next.Log, "running", view.Percent);
             return next with
             {
                 ShowApply = false,
                 ShowReboot = false,
-                Message = string.IsNullOrEmpty(body.Message) ? (string.IsNullOrEmpty(next.Message) ? "Installing the update." : next.Message) : body.Message,
+                ShowCheck = false,
+                Percent = progress.Percent,
+                Stage = progress.Stage,
+                Message = progress.Stage,
             };
         }
 
@@ -74,6 +82,9 @@ public static class UpdateScreen
             {
                 ShowApply = false,
                 ShowReboot = true,
+                ShowCheck = false,
+                Percent = 100,
+                Stage = "Ready to restart",
                 Message = "Installed " + version + ". Reboot to start it.",
                 StopPolling = true,
                 FocusReboot = true,
