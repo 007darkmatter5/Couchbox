@@ -74,7 +74,13 @@ internal sealed class InputWorker : BackgroundService
             _lastActionAt = DateTimeOffset.UtcNow;
         }
 
-        _ = PostActionAsync(action);
+        // The browser already sees the keyboard. Only a gamepad is delivered
+        // through the launcher, or each key would move twice.
+        if (info.SourceId == "gamepad")
+        {
+            _ = PostActionAsync(action);
+        }
+
         if (action != NavAction.Home)
         {
             return;
