@@ -1,6 +1,13 @@
 namespace Couchbox.Launcher.Settings;
 
-public sealed record UpdateBody(string? State, string? Target, string? Message, string? Log);
+public sealed record UpdateBody(string? State, string? Target, string? Message, string? Log)
+{
+    public string? Phase { get; init; }
+
+    public long Written { get; init; }
+
+    public long Total { get; init; }
+}
 
 public sealed record UpdateView
 {
@@ -63,7 +70,7 @@ public static class UpdateScreen
         };
         if (next.State == "running")
         {
-            var progress = UpdateProgress.Measure(next.Log, "running", view.Percent);
+            var progress = UpdateProgress.Measure(body.Phase, body.Written, body.Total, "running", view.Percent);
             return next with
             {
                 ShowApply = false,

@@ -15,6 +15,75 @@ write_state() {
   printf 'state=%s\ntarget=%s\nmessage=%s\n' "$1" "${2:-}" "${3:-}" >"$state"
 }
 
+progress=/run/couchbox/update.progress
+
+write_progress() {
+  mkdir -p /run/couchbox
+  local tmp=${progress}.tmp
+  printf 'phase=%s\nwritten=%s\ntotal=%s\n' "$1" "$2" "$3" >"$tmp"
+  mv -f "$tmp" "$progress"
+}
+
+disk_name() {
+  local src base
+  src=$(findmnt -n -o SOURCE / 2>/dev/null || true)
+  [[ -n $src ]] || src=/dev/vda2
+  src=$(readlink -f "$src" 2>/dev/null || printf '%s' "$src")
+  base=${src##*/}
+  if [[ $base =~ ^(nvme[0-9]+n[0-9]+)p[0-9]+$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  elif [[ $base =~ ^(mmcblk[0-9]+)p[0-9]+$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  elif [[ $base =~ ^([a-z]+)[0-9]+$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    printf '%s\n' "$base"
+  fi
+}
+
+sectors_written() {
+  awk -v name="$1" '$3 == name { print $10; exit }' /proc/diskstats
+}
+
+slot_bytes() {
+  local size
+  size=$(lsblk -b -n -o SIZE,PARTLABEL 2>/dev/null | awk '$2 == "_empty" { print $1; exit }')
+  if [[ -z ${size:-} || $size -lt 1000000 ]]; then
+    size=6442450944
+  fi
+  printf '%s\n' "$size"
+}
+
+# Bytes written to the disk, not the gzip's own percent. The last 1% of the
+# compressed stream is the empty tail of the slot and takes about as long as
+# the rest of the file.
+report_progress() {
+  local disk base total now written got phase
+  disk=$(disk_name)
+  base=$(sectors_written "$disk")
+  base=${base:-0}
+  total=$(slot_bytes)
+  write_progress download 0 "$total"
+  while true; do
+    now=$(sectors_written "$disk")
+    now=${now:-$base}
+    if (( now < base )); then
+      now=$base
+    fi
+    written=$(( (now - base) * 512 ))
+    got=$(grep -E "Got [0-9]+% of .*root\\.gz" "$log" 2>/dev/null | tail -n 1 | grep -oE '[0-9]+' | head -n 1 || true)
+    if grep -q "Successfully acquired '.*root.gz'" "$log" 2>/dev/null; then
+      phase=finish
+    elif [[ ${got:-0} -ge 90 ]] || (( written > total / 5 )); then
+      phase=install
+    else
+      phase=download
+    fi
+    write_progress "$phase" "$written" "$total"
+    sleep 0.5
+  done
+}
+
 note() {
   mkdir -p /var/lib/couchbox
   printf '%s\n' "$*" | tee -a "$log" >/dev/console 2>/dev/null || printf '%s\n' "$*" | tee -a "$log" >&2
@@ -113,8 +182,12 @@ do_apply() {
     exit 1
   fi
   write_definitions "$offer_url"
+  report_progress &
+  local progress_pid=$!
   local bin=/usr/lib/systemd/systemd-sysupdate
   if [[ ! -x $bin ]]; then
+    kill "$progress_pid" 2>/dev/null || true
+    wait "$progress_pid" 2>/dev/null || true
     write_state error "$offer_version" "systemd-sysupdate is not installed."
     exit 1
   fi
@@ -126,10 +199,15 @@ do_apply() {
     runner=(stdbuf -oL -eL "$bin")
   fi
   if ! TMPDIR=/var/tmp "${runner[@]}" --verify=no --definitions="$defs" update "$offer_version" >>"$log" 2>&1; then
+    kill "$progress_pid" 2>/dev/null || true
+    wait "$progress_pid" 2>/dev/null || true
     note "couchbox-update: install failed"
     write_state error "$offer_version" "The update did not finish."
     exit 1
   fi
+  kill "$progress_pid" 2>/dev/null || true
+  wait "$progress_pid" 2>/dev/null || true
+  write_progress finish 0 1
   sync
   note "couchbox-update: installed ${offer_version}"
   note "couchbox-update-ui: done Installed ${offer_version}. Reboot to start it"

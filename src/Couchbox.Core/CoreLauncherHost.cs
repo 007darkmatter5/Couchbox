@@ -112,7 +112,12 @@ public sealed class CoreLauncherHost : ILauncherHost
             Text(body, "state", "idle"),
             Text(body, "target", ""),
             Text(body, "message", ""),
-            Text(body, "log", "")));
+            Text(body, "log", ""))
+        {
+            Phase = Text(body, "phase", ""),
+            Written = Long(body, "written"),
+            Total = Long(body, "total"),
+        });
     }
 
     public async Task<(string? Available, string Message)> CheckUpdateAsync()
@@ -176,6 +181,12 @@ public sealed class CoreLauncherHost : ILauncherHost
 
     public Task<IReadOnlyList<string>?> DrainActionsAsync() =>
         Task.FromResult<IReadOnlyList<string>?>(_actions.Drain());
+
+    private static long Long(object body, string name)
+    {
+        var text = Text(body, name, "0");
+        return long.TryParse(text, out var value) ? value : 0;
+    }
 
     private static string Text(object body, string name, string fallback)
     {

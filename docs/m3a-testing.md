@@ -1,7 +1,7 @@
 # Testing the M3a shell
 
 M3a is the first slice of the launcher in `docs/design.md` §7.1. The disk layout
-is still the M2 layout: two system slots and a data partition. Version 0.3.6
+is still the M2 layout: two system slots and a data partition. Version 0.3.7
 opens the new launcher. A box that was still on the classic tiles is moved
 to the new launcher once, on the first boot of this release. Classic tiles
 stay available under Settings, Launcher.
@@ -31,12 +31,15 @@ and closes Plex or a game the same way the on-screen Home button does.
 There is no desktop and no browser chrome. Games still says it is a placeholder.
 Plex still offers Plex HTPC, the download, or Plex Web. Status still shows the
 hardware report. Settings → System still checks for an update and, when an
-install finishes, says "Installed X. Reboot to start it."
+install finishes, says "Installed X. Reboot to start it." The progress bar
+follows bytes written to the new slot. It says Downloading, then Installing
+while the slot is written, then Finishing up for the boot file and the sync.
+It reaches 100 only when the update is actually done.
 
 ## Switching back to the classic tiles
 
 Settings, Launcher has two choices: New launcher and Classic tiles. A box with
-no choice stored opens the new launcher. The first boot of 0.3.6 also moves a
+no choice stored opens the new launcher. The first boot of 0.3.6 or 0.3.7 also moves a
 saved classic choice over to the new launcher. Choosing classic after that
 stays until someone changes it again.
 

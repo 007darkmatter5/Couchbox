@@ -42,7 +42,7 @@ can take these updates.
 ./build.sh --ssh-keys-url https://github.com/YOUR_NAME.keys
 ```
 
-The image is written to `out/couchbox-0.3.6.img`. GitHub Actions uploads the
+The image is written to `out/couchbox-0.3.7.img`. GitHub Actions uploads the
 compressed image, the per-slot update files, and a QEMU screenshot. A tag
 workflow can publish a later release. It does not replace `v0.1.0-m1-test`.
 

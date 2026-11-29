@@ -203,7 +203,36 @@ internal static class UpdateStatus
             log = string.Join('\n', lines.TakeLast(40));
         }
 
-        return new { state, target, message, log };
+        var phase = "";
+        var written = "0";
+        var total = "0";
+        const string progressPath = "/run/couchbox/update.progress";
+        if (File.Exists(progressPath))
+        {
+            foreach (var line in File.ReadAllLines(progressPath))
+            {
+                var split = line.Split('=', 2);
+                if (split.Length != 2)
+                {
+                    continue;
+                }
+
+                switch (split[0])
+                {
+                    case "phase":
+                        phase = split[1];
+                        break;
+                    case "written":
+                        written = split[1];
+                        break;
+                    case "total":
+                        total = split[1];
+                        break;
+                }
+            }
+        }
+
+        return new { state, target, message, log, phase, written, total };
     }
 }
 

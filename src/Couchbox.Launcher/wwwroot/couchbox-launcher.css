@@ -192,6 +192,7 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   gap: clamp(16px, 2vw, 36px);
   align-content: start;
   padding-top: 8px;
+  padding-bottom: 56px;
 }
 
 .cb-cats, .cb-options {

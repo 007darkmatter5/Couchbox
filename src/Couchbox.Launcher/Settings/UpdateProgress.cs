@@ -1,14 +1,20 @@
-using System.Text.RegularExpressions;
-
 namespace Couchbox.Launcher.Settings;
 
 /// <summary>
-/// Turns the updater log into one percentage and a short stage.
-/// Download fills most of the bar. Install fills the rest. The number never falls.
+/// Turns the bytes the updater has written into one percentage and a stage.
+/// The compressed-file percent is not used: the last sliver of the gzip is
+/// most of the partition, so that number sits still while the disk is busy.
+/// Download is the start of the write, Installing is the rest of the slot,
+/// and Finishing up is the UKI, verify, and sync. 100 is only the done state.
 /// </summary>
-public static partial class UpdateProgress
+public static class UpdateProgress
 {
-    public static (int Percent, string Stage) Measure(string? log, string? state, int previous)
+    public static (int Percent, string Stage) Measure(
+        string? phase,
+        long written,
+        long total,
+        string? state,
+        int previous)
     {
         previous = Math.Clamp(previous, 0, 100);
         if (state == "done")
@@ -16,52 +22,45 @@ public static partial class UpdateProgress
             return (100, "Ready to restart");
         }
 
-        var download = -1;
-        var installing = false;
-        if (!string.IsNullOrEmpty(log))
-        {
-            foreach (Match match in GotPercent().Matches(log))
-            {
-                var raw = FirstGroup(match);
-                if (int.TryParse(raw, out var percent))
-                {
-                    download = Math.Max(download, Math.Clamp(percent, 0, 100));
-                }
-            }
-
-            installing = InstallHint().IsMatch(log);
-        }
-
-        int next;
-        string stage;
         if (state == "error")
         {
-            next = previous;
-            stage = "error";
+            return (Math.Min(previous, 99), "error");
         }
-        else if (download >= 100 || (installing && download >= 95))
+
+        if (total < 1)
         {
-            stage = "Installing";
-            next = Math.Max(previous, 90);
-            if (log?.Contains("Successfully", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                next = Math.Max(next, 96);
-            }
+            total = 6L * 1024 * 1024 * 1024;
         }
-        else if (download >= 0)
+
+        if (written < 0)
         {
-            stage = "Downloading";
-            next = Math.Max(previous, download * 85 / 100);
+            written = 0;
         }
-        else if (state == "running")
+
+        if (written > total)
         {
-            stage = previous >= 86 ? "Installing" : "Downloading";
-            next = Math.Max(previous, 3);
+            written = total;
         }
-        else
+
+        var fromBytes = (int)(written * 96 / total);
+        int next;
+        string stage;
+        switch (phase)
         {
-            stage = "";
-            next = previous;
+            case "install":
+                stage = "Installing";
+                next = Math.Clamp(fromBytes, 0, 96);
+                next = Creep(next, previous, fromBytes + 4, 96);
+                break;
+            case "finish":
+                stage = "Finishing up";
+                next = Math.Clamp(Math.Max(fromBytes, Math.Max(previous + 1, 97)), 97, 99);
+                break;
+            default:
+                stage = "Downloading";
+                next = Math.Clamp(fromBytes, 0, 30);
+                next = Creep(next, previous, fromBytes + 4, 30);
+                break;
         }
 
         if (next < previous)
@@ -69,7 +68,22 @@ public static partial class UpdateProgress
             next = previous;
         }
 
-        return (Math.Clamp(next, 0, 100), stage);
+        return (Math.Min(next, 99), stage);
+    }
+
+    private static int Creep(int next, int previous, int ceiling, int cap)
+    {
+        if (next > previous)
+        {
+            return next;
+        }
+
+        if (previous >= cap)
+        {
+            return previous;
+        }
+
+        return Math.Min(cap, Math.Min(previous + 1, Math.Max(ceiling, previous)));
     }
 
     public static string FriendlyError(string? message)
@@ -88,22 +102,4 @@ public static partial class UpdateProgress
         return line;
     }
 
-    private static string FirstGroup(Match match)
-    {
-        for (var i = 1; i < match.Groups.Count; i++)
-        {
-            if (match.Groups[i].Success && match.Groups[i].Length > 0)
-            {
-                return match.Groups[i].Value;
-            }
-        }
-
-        return "";
-    }
-
-    [GeneratedRegex(@"Got\s+(\d{1,3})\s*%|(\d{1,3})%|^\s*(\d{1,3})\s+\d", RegexOptions.Multiline)]
-    private static partial Regex GotPercent();
-
-    [GeneratedRegex(@"verif|writing the|copying|Successfully installed", RegexOptions.IgnoreCase)]
-    private static partial Regex InstallHint();
 }

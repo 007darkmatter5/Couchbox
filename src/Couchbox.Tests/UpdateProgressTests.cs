@@ -7,20 +7,33 @@ namespace Couchbox.Tests;
 public class UpdateProgressTests
 {
     [Fact]
-    public void Download_fills_most_of_the_bar_and_never_moves_backwards()
+    public void The_bar_follows_bytes_written_and_never_moves_backwards()
     {
-        var (first, stage) = UpdateProgress.Measure("Got 78% of the file, 17s left at 33.6M/s", "running", 0);
-        Assert.Equal("Downloading", stage);
-        Assert.Equal(66, first);
-        var (earlier, _) = UpdateProgress.Measure("Got 40% of the file", "running", first);
-        Assert.Equal(first, earlier);
-        var (installing, installStage) = UpdateProgress.Measure(
-            "Got 100% of the file\nWriting the partition",
-            "running",
-            earlier);
+        var total = 6_442_450_944L;
+        var (early, earlyStage) = UpdateProgress.Measure("download", total / 10, total, "running", 0);
+        Assert.Equal("Downloading", earlyStage);
+        Assert.InRange(early, 1, 30);
+
+        var (stuckDownload, _) = UpdateProgress.Measure("download", total / 20, total, "running", early);
+        Assert.Equal(early, stuckDownload);
+
+        var (installing, installStage) = UpdateProgress.Measure("install", total / 2, total, "running", early);
         Assert.Equal("Installing", installStage);
-        Assert.True(installing >= 88);
-        var (done, doneStage) = UpdateProgress.Measure("installed", "done", installing);
+        Assert.Equal(48, installing);
+
+        var (later, _) = UpdateProgress.Measure("install", total * 9 / 10, total, "running", installing);
+        Assert.True(later > installing);
+        Assert.True(later < 100);
+
+        var (finishing, finishStage) = UpdateProgress.Measure("finish", total, total, "running", later);
+        Assert.Equal("Finishing up", finishStage);
+        Assert.InRange(finishing, 97, 99);
+
+        var (still, _) = UpdateProgress.Measure("finish", total, total, "running", finishing);
+        Assert.True(still >= finishing);
+        Assert.True(still < 100);
+
+        var (done, doneStage) = UpdateProgress.Measure("finish", total, total, "done", still);
         Assert.Equal(100, done);
         Assert.Equal("Ready to restart", doneStage);
     }
