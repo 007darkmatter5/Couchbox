@@ -150,7 +150,7 @@ public class RepoHygieneTests
         Assert.Contains("Update now", settings);
         Assert.Contains("current-version", settings);
         var rootSlot = File.ReadAllText(Path.Combine(root, "image/mkosi.repart/10-root-a.conf"));
-        Assert.Contains("Label=couchbox_0.2.2", rootSlot);
+        Assert.Contains("Label=couchbox_0.2.3", rootSlot);
         Assert.Contains("latest.txt", File.ReadAllText(Path.Combine(root, "src/Couchbox.Core/Program.cs")));
         Assert.Contains("DNS:", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/couchbox-diag")));
         Assert.Contains("RequiresMountsFor=/var/tmp", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/systemd-resolved.service.d/after-var.conf")));

@@ -120,13 +120,19 @@ do_apply() {
   fi
   # Verify=no skips the missing SHA256SUMS.gpg signature. The payload hashes
   # in SHA256SUMS are still checked. Signing the manifest is M8.
-  if ! TMPDIR=/var/tmp "$bin" --verify=no --definitions="$defs" update "$offer_version" >>"$log" 2>&1; then
+  # Line-buffer so the Settings log moves during the long partition write.
+  local runner=( "$bin" )
+  if command -v stdbuf >/dev/null 2>&1; then
+    runner=(stdbuf -oL -eL "$bin")
+  fi
+  if ! TMPDIR=/var/tmp "${runner[@]}" --verify=no --definitions="$defs" update "$offer_version" >>"$log" 2>&1; then
     note "couchbox-update: install failed"
     write_state error "$offer_version" "The update did not install. Details are in Settings."
     exit 1
   fi
   sync
   note "couchbox-update: installed ${offer_version}"
+  note "couchbox-update-ui: done Installed ${offer_version}. Reboot to start it"
   write_state done "$offer_version" "Installed ${offer_version}. Reboot to start it. If it does not come up healthy, the previous version boots on its own."
 }
 

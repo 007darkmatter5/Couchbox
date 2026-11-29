@@ -23,6 +23,8 @@ jobs:
         run: dotnet test src/Couchbox.slnx -c Release --nologo
       - name: Update helper checks
         run: bash scripts/test-update-helper.sh
+      - name: Update screen checks
+        run: node scripts/test-update-ui.mjs
 
   image:
     runs-on: ubuntu-latest
@@ -37,7 +39,7 @@ jobs:
       - name: Upload the compressed image and update artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: couchbox-0.2.2
+          name: couchbox-0.2.3
           path: |
             out/*.img.zst
             out/*.sha256
@@ -51,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: couchbox-0.2.2-smoke
+          name: couchbox-0.2.3-smoke
           path: |
             out/launcher.ppm
             out/launcher.png

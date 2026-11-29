@@ -20,7 +20,9 @@ from pathlib import Path
 REPO = "007darkmatter5/Couchbox"
 ROOT_RE = re.compile(r"^couchbox_(\d+\.\d+\.\d+)_[0-9a-fA-F-]{36}\.root\.gz$")
 EFI_RE = re.compile(r"^couchbox_(\d+\.\d+\.\d+)\.efi$")
-TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
+# v0.2.3 and v0.2.3-m2-test both count. The version used for ordering is the
+# numeric part. Pre-releases stay in the list because we read /releases, not /latest.
+TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)(?:-.*)?$")
 OFFER = Path("/run/couchbox/update-offer")
 BASE_FILE = Path("/var/lib/couchbox/update-base-url")
 

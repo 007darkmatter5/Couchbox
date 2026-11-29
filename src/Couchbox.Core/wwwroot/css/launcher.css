@@ -59,6 +59,10 @@ header {
   align-content: center;
 }
 
+/* display:flex on .choice overrides the hidden attribute, so Update now and
+   Reboot stayed visible during an install. */
+[hidden] { display: none !important; }
+
 .tile, .choice, .back {
   appearance: none;
   border: 3px solid var(--line);
@@ -118,6 +122,13 @@ button:focus, a:focus {
   flex-wrap: wrap;
   gap: 16px;
   margin-top: 28px;
+}
+
+button.choice.reboot-ready {
+  border-color: var(--focus);
+  background: var(--focus);
+  color: #1a1406;
+  min-width: 420px;
 }
 
 .choice, .back, .dialog button {

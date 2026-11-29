@@ -61,4 +61,6 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             --title "Couchbox ${version}" \
             --notes-file /tmp/couchbox-release-notes.md \
+            --prerelease \
+            --latest=false \
             "${assets[@]}"

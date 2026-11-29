@@ -5,8 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <Version>0.2.2</Version>
-    <InformationalVersion>0.2.2</InformationalVersion>
+    <Version>0.2.3</Version>
+    <InformationalVersion>0.2.3</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Couchbox</Product>
     <Company>Couchbox</Company>

@@ -143,7 +143,7 @@ static string ImageVersion()
 
     return Assembly.GetExecutingAssembly()
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? "0.2.2";
+        ?? "0.2.3";
 }
 
 internal static class UpdateStatus
@@ -184,7 +184,7 @@ internal static class UpdateStatus
         if (File.Exists(logPath))
         {
             var lines = File.ReadAllLines(logPath);
-            log = string.Join('\n', lines.TakeLast(8));
+            log = string.Join('\n', lines.TakeLast(40));
         }
 
         return new { state, target, message, log };

@@ -1,28 +1,89 @@
+// Pure view update so tests can reach the done state without a browser.
+function couchboxReduceUpdate(view, body, now) {
+  const next = {
+    state: view.state || "idle",
+    message: view.message || "",
+    log: view.log || "",
+    target: view.target || "",
+    showApply: !!view.showApply,
+    showReboot: !!view.showReboot,
+    showCheck: view.showCheck !== false,
+    lastUpdated: now,
+    warning: "",
+    stopPolling: false,
+    focusReboot: false,
+  };
+  if (!body) {
+    next.warning = "Could not refresh the status.";
+    return next;
+  }
+  next.state = body.state || next.state;
+  next.target = body.target || next.target;
+  if (body.log) next.log = body.log;
+  if (next.state === "running") {
+    next.showApply = false;
+    next.showReboot = false;
+    next.message = body.message || next.message || "Installing the update.";
+    return next;
+  }
+  if (next.state === "done") {
+    const version = next.target || "the update";
+    next.showApply = false;
+    next.showReboot = true;
+    next.message = "Installed " + version + ". Reboot to start it.";
+    next.stopPolling = true;
+    next.focusReboot = true;
+    return next;
+  }
+  if (next.state === "error") {
+    next.showApply = true;
+    next.showReboot = false;
+    next.message = body.message || "The update did not install.";
+    next.stopPolling = true;
+    return next;
+  }
+  if (body.message) next.message = body.message;
+  return next;
+}
+
 (function () {
+  if (typeof document === "undefined") return;
+
   const versionEl = document.getElementById("current-version");
   const statusEl = document.getElementById("update-status");
+  const updatedEl = document.getElementById("update-updated");
   const logEl = document.getElementById("update-log");
   const checkBtn = document.getElementById("check-update");
   const applyBtn = document.getElementById("apply-update");
   const rebootBtn = document.getElementById("reboot");
   let poll = 0;
   let polls = 0;
+  let view = { state: "idle", message: statusEl.textContent, showCheck: true, showApply: false, showReboot: false };
+
+  function paint(next) {
+    view = next;
+    statusEl.textContent = next.message || "";
+    if (updatedEl) {
+      const when = new Date(next.lastUpdated);
+      const stamp = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      updatedEl.textContent = next.warning
+        ? "Last updated " + stamp + ". " + next.warning
+        : "Last updated " + stamp + ".";
+    }
+    if (next.log) {
+      logEl.hidden = false;
+      logEl.textContent = next.log;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    applyBtn.hidden = !next.showApply;
+    rebootBtn.hidden = !next.showReboot;
+    rebootBtn.classList.toggle("reboot-ready", next.state === "done");
+    if (next.focusReboot) rebootBtn.focus();
+  }
 
   function show(body) {
-    if (!body) return;
-    if (body.message) statusEl.textContent = body.message;
-    if (body.log) {
-      logEl.hidden = false;
-      logEl.textContent = body.log;
-    }
-    if (body.state === "done") {
-      applyBtn.hidden = true;
-      rebootBtn.hidden = false;
-      window.clearInterval(poll);
-    } else if (body.state === "error") {
-      applyBtn.disabled = false;
-      window.clearInterval(poll);
-    }
+    paint(couchboxReduceUpdate(view, body, Date.now()));
+    if (view.stopPolling) window.clearInterval(poll);
   }
 
   async function refreshVersion() {
@@ -44,14 +105,13 @@
     try {
       const response = await fetch("/api/system/update/check");
       const body = await response.json();
-      show(body);
       if (body.available) {
-        applyBtn.hidden = false;
-        applyBtn.disabled = false;
+        view.showApply = true;
         applyBtn.textContent = "Update now to " + body.available;
       } else {
-        applyBtn.hidden = true;
+        view.showApply = false;
       }
+      show(body);
     } catch (error) {
       statusEl.textContent = "The check failed. " + error;
     } finally {
@@ -59,31 +119,53 @@
     }
   });
 
-  applyBtn.addEventListener("click", async () => {
-    applyBtn.disabled = true;
-    statusEl.textContent = "Installing the update. This can take several minutes.";
-    polls = 0;
-    await fetch("/api/system/update", { method: "POST" });
-    window.clearInterval(poll);
-    poll = window.setInterval(async () => {
-      polls += 1;
-      const body = await refreshStatus();
-      if (body.state === "idle" && polls > 5) {
+  function pollOnce() {
+    polls += 1;
+    refreshStatus().then((body) => {
+      if (body && body.state === "idle" && polls > 5 && view.state !== "done") {
         statusEl.textContent = "The updater did not start.";
-        applyBtn.disabled = false;
+        applyBtn.hidden = false;
         window.clearInterval(poll);
       }
-    }, 2000);
+    }).catch(() => {
+      paint(couchboxReduceUpdate(view, null, Date.now()));
+    });
+  }
+
+  applyBtn.addEventListener("click", async () => {
+    view = couchboxReduceUpdate(view, {
+      state: "running",
+      message: "Installing the update. This can take several minutes.",
+    }, Date.now());
+    paint(view);
+    polls = 0;
+    try {
+      await fetch("/api/system/update", { method: "POST" });
+    } catch (error) {
+      statusEl.textContent = "The updater did not start. " + error;
+      applyBtn.hidden = false;
+      return;
+    }
+    window.clearInterval(poll);
+    poll = window.setInterval(pollOnce, 2000);
+    pollOnce();
   });
 
   rebootBtn.addEventListener("click", async () => {
     rebootBtn.disabled = true;
     statusEl.textContent = "Rebooting.";
-    await fetch("/api/system/reboot", { method: "POST" });
+    try {
+      await fetch("/api/system/reboot", { method: "POST" });
+    } catch (error) {
+      statusEl.textContent = "Reboot did not start. " + error;
+      rebootBtn.disabled = false;
+    }
   });
 
   refreshVersion().catch(() => {
     versionEl.textContent = "unknown";
   });
-  refreshStatus().catch(() => {});
+  refreshStatus().catch(() => {
+    paint(couchboxReduceUpdate(view, null, Date.now()));
+  });
 })();

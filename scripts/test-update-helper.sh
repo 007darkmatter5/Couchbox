@@ -21,7 +21,11 @@ cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  couchbox-0.2.1
 dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd *couchbox_0.2.2_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.root.gz
 """
 assert mod.versions_in_sums(text) == {"0.2.1"}
-assert mod.TAG_RE.match("v0.2.1")
-assert not mod.TAG_RE.match("v0.1.0-m1-test")
+plain = mod.TAG_RE.match("v0.2.3")
+suffixed = mod.TAG_RE.match("v0.2.3-m2-test")
+assert plain and plain.group(1) == "0.2.3"
+assert suffixed and suffixed.group(1) == "0.2.3"
+assert not mod.TAG_RE.match("latest")
+assert mod.best_newer("0.2.2", {"0.2.2", "0.2.3"}) == "0.2.3"
 print("update helper checks passed")
 PY

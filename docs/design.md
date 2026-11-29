@@ -246,6 +246,32 @@ and runs pairing:
   (Steam, Jellyfin…) don't need core changes. *Default:* the four tiles above.
 - **Errors** are plain sentences ("The main Plex server isn't answering. Using the Couchbox backup."), never stack traces.
 
+### 7.1 M3 plan: TV launcher, input, and themes
+
+M3 replaces the current static tile page with a full-screen Blazor + MudBlazor launcher. No M3 code is in this branch. This section is the plan to review before that work starts.
+
+**What the person on the couch sees.** The screen is the launcher and then the thing they opened. There is no desktop, no window title, no browser chrome, and no Linux text. Plymouth stays up until the launcher is on screen. cage still hosts one full-screen Chromium window. The shell inside that window is the Blazor app.
+
+**Tiles and focus.** One row of large tiles: Plex, Games, Status, Settings. Focus is a single obvious highlight. Move it with a keyboard, a controller, or a TV remote. Activate with Enter, A, or the remote's OK. Back returns one level. Home, from any of those inputs, returns to the tiles and closes whatever was in front. The on-screen Home button from M2 stays until the Blazor shell draws its own, so a VNC session without a keyboard still has a way back.
+
+**Input.** The existing pluggable input host stays the only place that reads devices. Keyboard and mouse are already there. A controller uses the same actions (directions, select, back, home). A CEC remote is another source in that host, not a separate navigation model: arrow keys, OK, back, and home arrive as the same actions the keyboard already sends. CEC itself can land in a later slice of M3 if the adapter is not ready; the launcher must not block on it. The acceptance bar for the first slice is keyboard and controller. CEC is required before M3 is called done.
+
+**Themes.** The launcher has one layout and a replaceable theme. A theme is colors, type, shape, and motion. It is not a second set of screens. Settings has a theme choice. The default theme is the dark TV look already described above (large type, safe margins, a gold focus). The second theme is LCARS, in the spirit of Mark's Aggregatarr project: a black field, amber and blue bars, pill controls, and asymmetric frames, still with the same tiles and the same focus order. Adding a theme later means adding a theme package and a name in the Settings list, not editing each page. The classic HTML launcher is not a theme. It is the current app, kept only for the migration below.
+
+**Migration from the current launcher.** The current UI is static files in couchbox-core, served at `http://127.0.0.1:8080/`. The API behind it stays. M3 adds the Blazor app beside it and a setting, `launcher`, with two values: `classic` and `blazor`. A box already in the house stays on `classic` until someone chooses the new launcher in Settings, or until the acceptance pass below flips the default for new images. Both read the same settings on the data partition, so an update does not wipe the choice. Rollback to the previous OS slot restores the previous launcher binary and leaves that setting in place. When `blazor` is the default, `classic` remains available for one release so a bad theme or a broken focus loop is not a dead end.
+
+**Slices.** These are the review gates inside M3, in order.
+
+| Slice | Done when |
+|---|---|
+| M3a Shell | A new image boots to the Blazor launcher with the four tiles, the default TV theme, and keyboard navigation. No browser chrome. The old page is still selectable. |
+| M3b Controller | The same focus loop works with a gamepad: move, select, back, and home. Home closes Plex or a game and returns to the tiles. |
+| M3c Themes | Settings can switch between the default TV theme and the LCARS theme. A third theme can be added by registering a package, without changing the tile pages. The choice survives reboot and an OS update. |
+| M3d CEC | A CEC remote drives the same actions as the keyboard. If the adapter is missing, the launcher still works and says so. This does not wait on the rest of M9. |
+| M3e Cutover | New images default to the Blazor launcher. The classic page remains one setting change away for that release. QEMU boots to the new launcher and a screenshot shows the focused tile. |
+
+**Acceptance for M3 as a whole.** A person who has never seen Linux can turn the box on, move between the four tiles, open Settings, change the theme, and get home again, using either a controller or a keyboard. The LCARS theme and the default theme show the same destinations. An existing box can move from the current launcher to the new one and back without a reflash. CI boots the image and fails if the Blazor shell is not the screen that comes up on a new image.
+
 ## 8. Plex playback and baseline Plex HA
 
 ### 8.1 Playback on the TV
@@ -682,7 +708,7 @@ couchbox/
 | **M0** | Design + repo | v0.2 reviewed; decisions recorded. |
 | **M1** | Hardware spike (generic x86-64 image on a USB SSD; internal disk untouched; IT15 is the first reference box) | `vainfo` works; `cage` + Chromium kiosk shows a test page; the diagnostics report names the video path (Quick Sync, AMD VA-API, or software); Plex HTPC plays 4K HEVC with HW decode and passthrough audio; Bluetooth/wired Xbox pad and keyboard/mouse work; (optional) Xbox adapter + `xone` tried; `i915` vs `xe`, HTPC Snap vs Flatpak decided. |
 | **M2** | Image skeleton + updates | A/B slots plus a data partition; manual Update now; boot counting with rollback; on-screen Home; CI boots QEMU and runs an update/rollback test. The M3 launcher comes after this. |
-| **M3** | Launcher + input layer | Blazor TV UI, tiles, spatial navigation with the **pluggable input host** (gamepad + keyboard/mouse sources), PIN-locked Settings (network, controllers/pairing, share manager), global Home, first-run wizard, profile data model in place. |
+| **M3** | Launcher + input + themes | Blazor full-screen TV launcher (§7.1): tiles, keyboard, controller, and CEC remote; default TV theme and an LCARS theme; classic launcher kept as a setting until cutover. No M3 code yet. |
 | **M4** | Plex | Plex tile (HTPC/Web fallback); health checks; Status tile; optional alert providers (HA webhook, ntfy, email); backup PMS installed, claimed, Plex Pass detection. |
 | **M5** | Plex HA baseline | Per-user watch sync (single / Home / separate accounts); tile-level failover; tested by stopping only the backup. |
 | **M6** | Failover mode (Option A) spike, then build | Throwaway-account spike validates VIP, address refresh timing, relay, swap behaviour, DB copy/restore; then implementation: identity clone tooling, copy job, journal + sync-back, fencing, role swap. **Never touches the real primary's identity or data until the spike passes and a snapshot of it is taken.** |

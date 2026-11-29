@@ -38,7 +38,7 @@ the image. An M1 disk needs one reflash before it can take these updates.
 ./build.sh --ssh-keys-url https://github.com/YOUR_NAME.keys
 ```
 
-The image is written to `out/couchbox-0.2.2.img`. GitHub Actions uploads the
+The image is written to `out/couchbox-0.2.3.img`. GitHub Actions uploads the
 compressed image, the per-slot update files, and a QEMU screenshot. A tag
 workflow can publish a later release. It does not replace `v0.1.0-m1-test`.
 
