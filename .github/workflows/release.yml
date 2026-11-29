@@ -35,33 +35,30 @@ jobs:
             echo "Tag ${GITHUB_REF_NAME} does not match VERSION v${version}."
             exit 1
           fi
-          notes=$(cat <<EOF
-Couchbox ${version}.
-
-The compressed disk image is the thing you flash. The \`couchbox_${version}_*.root.zst\` file and \`couchbox_${version}.efi\` are the A/B update payloads. \`SHA256SUMS\` covers the files in this release. Signature checking of that manifest is not in this build yet.
-
-A machine still on the M1 single-partition image cannot take this update. Flash this image once. After that, Settings → System → Update now is enough.
-
-See docs/m2-testing.md.
-EOF
-)
-          shopt -s nullglob
-          assets=(
-            "out/couchbox-${version}.img.zst"
-            out/SHA256SUMS
-            "out/couchbox-${version}.update/"*
+          python3 - "$version" <<'PY'
+          import sys
+          from pathlib import Path
+          version = sys.argv[1]
+          Path("/tmp/couchbox-release-notes.md").write_text(
+              f"Couchbox {version}.\n\n"
+              "The compressed disk image is the thing you flash. "
+              f"The couchbox_{version}_*.root.gz file and couchbox_{version}.efi "
+              "are the A/B update payloads. SHA256SUMS covers the files in this release. "
+              "Signature checking of that manifest is not in this build yet.\n\n"
+              "A machine still on the M1 single-partition image cannot take this update. "
+              "Flash this image once. After that, Settings, System, Update now is enough.\n\n"
+              "See docs/m2-testing.md.\n"
           )
-          # The update directory has its own SHA256SUMS. Uploading both would
-          # collide on the asset name, so publish the top-level one only.
-          filtered=()
-          for asset in "${assets[@]}"; do
-            if [[ $(basename "$asset") == "SHA256SUMS" && $asset == *.update/* ]]; then
+          PY
+          shopt -s nullglob
+          assets=("out/couchbox-${version}.img.zst" "out/SHA256SUMS")
+          for asset in "out/couchbox-${version}.update/"*; do
+            if [[ $(basename "$asset") == "SHA256SUMS" ]]; then
               continue
             fi
-            filtered+=("$asset")
+            assets+=("$asset")
           done
           gh release create "${GITHUB_REF_NAME}" \
             --title "Couchbox ${version}" \
-            --notes "$notes" \
-            --verify-tag \
-            "${filtered[@]}"
+            --notes-file /tmp/couchbox-release-notes.md \
+            "${assets[@]}"
