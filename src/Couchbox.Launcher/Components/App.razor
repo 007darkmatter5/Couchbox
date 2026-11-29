@@ -12,6 +12,9 @@
 <body>
     <Routes />
     <div id="blazor-error-ui">The launcher needs to reload.</div>
+    <script>
+        document.body.dataset.launcher = "blazor";
+    </script>
     <script src="_framework/blazor.web.js"></script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
     <script src="/js/input.js"></script>
@@ -28,6 +31,13 @@
         window.couchboxScroll = function (el) {
             if (el) el.scrollTop = el.scrollHeight;
         };
+        document.addEventListener("keydown", function (event) {
+            var key = event.key;
+            var code = event.code;
+            if (key === "Escape" || key === "Backspace" || key === "BrowserBack" || key === "GoBack" || code === "BrowserBack") {
+                event.preventDefault();
+            }
+        }, true);
     </script>
 </body>
 </html>

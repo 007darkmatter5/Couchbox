@@ -159,7 +159,8 @@
   };
 
   function installHomeButton() {
-    if (!document.body || document.querySelector(".home-button")) return;
+    // The Blazor shell draws its own Home button, and only off the tile row.
+    if (!document.body || document.body.dataset.launcher === "blazor" || document.querySelector(".home-button")) return;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "home-button";

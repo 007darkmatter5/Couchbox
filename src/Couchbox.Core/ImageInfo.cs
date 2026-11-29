@@ -27,6 +27,6 @@ public static class ImageInfo
 
         return Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            ?? "0.3.0";
+            ?? "0.3.1";
     }
 }

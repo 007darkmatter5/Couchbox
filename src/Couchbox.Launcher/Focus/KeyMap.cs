@@ -15,6 +15,13 @@ public static class KeyMap
             return NavCommand.Home;
         }
 
+        // BrowserBack is the remote Back key. Handling it here keeps the
+        // browser from walking its own history into a second copy of a page.
+        if (hardware is "BrowserBack" || value is "BrowserBack" or "GoBack")
+        {
+            return NavCommand.Back;
+        }
+
         return value switch
         {
             "ArrowLeft" => NavCommand.Left,

@@ -4,7 +4,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
-<div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" @onkeydown="OnKey" @onkeydown:preventDefault="true">
+<div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" data-depth="@_nav.Depth" @onkeydown="OnKey" @onkeydown:preventDefault="true">
     <header class="cb-top">
         <div>
             <div class="cb-brand">@_title</div>
@@ -28,7 +28,6 @@
     else
     {
         <main class="cb-panel">
-            <div class="cb-brand">@_title</div>
             @if (_nav.Screen == LauncherScreen.Plex)
             {
                 <p class="cb-copy">@_plexMessage</p>
@@ -43,7 +42,12 @@
                 <p class="cb-copy">Hardware readiness. Save the report and send that file back.</p>
                 <pre class="cb-report">@_status</pre>
             }
-            else
+            else if (_nav.Screen == LauncherScreen.Settings)
+            {
+                <p class="cb-copy">System, or which launcher opens. Esc returns to the tiles.</p>
+                <p class="cb-hint">This launcher is @(_mode == LauncherChoice.Classic ? "not the one that opens" : "the one that opens"). The choice is kept across an update and a rollback.</p>
+            }
+            else if (_nav.Screen == LauncherScreen.System)
             {
                 <p class="cb-copy">This box is running <strong>@_version</strong>. Theme: @Themes.Active.DisplayName.</p>
                 <p class="cb-copy">@_update.Message</p>
@@ -52,8 +56,6 @@
                 {
                     <pre class="cb-log" @ref="_log">@_update.Log</pre>
                 }
-                <p class="cb-copy">The new launcher is the one this image opens. Classic tiles stay one choice away. The choice is kept with the rest of the settings, including across an update and a rollback.</p>
-                <p class="cb-hint">This launcher is @(_mode == LauncherChoice.Classic ? "not the one that opens" : "the one that opens").</p>
             }
             <div class="cb-actions">
                 @foreach (var target in _nav.Targets)
@@ -67,6 +69,10 @@
     }
 
     <footer class="cb-footer">Couchbox @_version</footer>
+    @if (_nav.Screen != LauncherScreen.Home)
+    {
+        <button type="button" class="home-button" @onclick="GoHomeAsync">Home</button>
+    }
 </div>
 
 @code {
@@ -78,7 +84,11 @@
     private UpdateView _update = UpdateView.Idle("Check when you want to look for a newer release. Nothing installs overnight.");
     private ElementReference _log;
     private CancellationTokenSource _work = new();
+    private int _epoch;
     private static int _announced;
+
+    private bool Current(int epoch, LauncherScreen screen) =>
+        epoch == _epoch && _nav.Screen == screen;
 
     private string _title => _nav.Screen switch
     {
@@ -86,6 +96,7 @@
         LauncherScreen.Games => "Games",
         LauncherScreen.Status => "Status",
         LauncherScreen.Settings => "Settings",
+        LauncherScreen.System => "System",
         _ => "Couchbox",
     };
 
@@ -114,7 +125,7 @@
             Console.Out.Flush();
         }
 
-        if (_nav.Screen == LauncherScreen.Settings && !string.IsNullOrEmpty(_update.Log))
+        if (_nav.Screen == LauncherScreen.System && !string.IsNullOrEmpty(_update.Log))
         {
             try
             {
@@ -194,27 +205,36 @@
 
     private async Task ActivateAsync(string id)
     {
-        if (_nav.Screen == LauncherScreen.Home)
-        {
-            _nav.FocusIdAt(id);
-            _nav.Apply(NavCommand.Select);
-            await LoadScreenAsync();
-            return;
-        }
-
         _nav.FocusIdAt(id);
-        if (id == "back")
+        var before = _nav.Screen;
+        var action = _nav.Apply(NavCommand.Select);
+        if (_nav.Screen != before)
         {
-            _nav.Apply(NavCommand.Back);
-            return;
+            await LoadScreenAsync();
         }
 
-        await RunActionAsync(id);
+        if (action is not null)
+        {
+            await RunActionAsync(action);
+        }
+    }
+
+    private async Task GoHomeAsync()
+    {
+        var before = _nav.Screen;
+        _nav.Apply(NavCommand.Home);
+        if (_nav.Screen != before)
+        {
+            await LoadScreenAsync();
+        }
+
+        await Host.HomeAsync();
     }
 
     private async Task LoadScreenAsync()
     {
         RestartWork();
+        var epoch = _epoch;
         var cancel = _work.Token;
         try
         {
@@ -222,19 +242,34 @@
             {
                 case LauncherScreen.Plex:
                     _plexMessage = "Checking Plex.";
-                    _nav.SetTargets(LauncherNavigation.PlaceholderTargets(LauncherScreen.Plex), "plex-install");
-                    _plexMessage = await Host.OpenPlexAsync();
+                    var plex = await Host.OpenPlexAsync();
+                    if (Current(epoch, LauncherScreen.Plex))
+                    {
+                        _plexMessage = plex;
+                    }
+
                     break;
                 case LauncherScreen.Status:
                     _status = "Collecting the hardware report.";
-                    _nav.SetTargets(LauncherNavigation.PlaceholderTargets(LauncherScreen.Status), "status-refresh");
-                    _status = await Host.DiagnosticsAsync(false);
-                    break;
-                case LauncherScreen.Games:
-                    _nav.SetTargets(LauncherNavigation.PlaceholderTargets(LauncherScreen.Games), "back");
+                    var report = await Host.DiagnosticsAsync(false);
+                    if (Current(epoch, LauncherScreen.Status))
+                    {
+                        _status = report;
+                    }
+
                     break;
                 case LauncherScreen.Settings:
-                    await LoadSettingsAsync();
+                    var version = await Host.VersionAsync();
+                    var mode = await Host.LauncherModeAsync();
+                    if (Current(epoch, LauncherScreen.Settings))
+                    {
+                        _version = version;
+                        _mode = mode;
+                    }
+
+                    break;
+                case LauncherScreen.System:
+                    await LoadSystemAsync(epoch);
                     break;
             }
         }
@@ -243,28 +278,33 @@
         }
         catch (Exception)
         {
-            if (_nav.Screen == LauncherScreen.Status)
+            if (Current(epoch, LauncherScreen.Status))
             {
                 _status = "The hardware report did not load.";
             }
-            else if (_nav.Screen == LauncherScreen.Plex)
+            else if (Current(epoch, LauncherScreen.Plex))
             {
                 _plexMessage = "Plex did not open. You can try Plex Web.";
             }
         }
     }
 
-    private async Task LoadSettingsAsync()
+    private async Task LoadSystemAsync(int epoch)
     {
-        _version = await Host.VersionAsync();
-        _mode = await Host.LauncherModeAsync();
+        var version = await Host.VersionAsync();
         var body = await Host.UpdateStatusAsync();
+        if (!Current(epoch, LauncherScreen.System))
+        {
+            return;
+        }
+
+        _version = version;
         _update = UpdateScreen.Reduce(_update, body, DateTimeOffset.Now);
         var prefer = _update.FocusReboot ? "settings-reboot" : "settings-check";
-        _nav.SetTargets(SettingsTargets(), prefer);
+        _nav.SetTargets(SystemTargets(), prefer);
     }
 
-    private IReadOnlyList<FocusTarget> SettingsTargets()
+    private IReadOnlyList<FocusTarget> SystemTargets()
     {
         var list = new List<FocusTarget>();
         var row = 0;
@@ -283,8 +323,6 @@
             list.Add(new FocusTarget("settings-reboot", "Reboot", row++, 0));
         }
 
-        list.Add(new FocusTarget("launcher-blazor", "New launcher", row++, 0));
-        list.Add(new FocusTarget("launcher-classic", "Classic tiles", row++, 0));
         list.Add(new FocusTarget("back", "Back", row, 0));
         return list;
     }
@@ -319,8 +357,11 @@
                 break;
             case "launcher-blazor":
                 await Host.SetLauncherModeAsync(LauncherChoice.Blazor);
-                _mode = LauncherChoice.Blazor;
-                _update = _update with { Message = "This launcher stays on after a reboot." };
+                if (_nav.Screen == LauncherScreen.Settings)
+                {
+                    _mode = LauncherChoice.Blazor;
+                }
+
                 break;
             case "launcher-classic":
                 await Host.SetLauncherModeAsync(LauncherChoice.Classic);
@@ -391,7 +432,10 @@
             };
         }
 
-        _nav.SetTargets(SettingsTargets(), "settings-check");
+        if (_nav.Screen == LauncherScreen.System)
+        {
+            _nav.SetTargets(SystemTargets(), "settings-check");
+        }
     }
 
     private async Task ApplyAsync()
@@ -400,15 +444,26 @@
             _update,
             new UpdateBody("running", _update.Target, "Installing the update. This can take several minutes.", _update.Log),
             DateTimeOffset.Now);
-        _nav.SetTargets(SettingsTargets(), null);
+        if (_nav.Screen != LauncherScreen.System)
+        {
+            return;
+        }
+
+        var epoch = _epoch;
+        _nav.SetTargets(SystemTargets(), null);
         try
         {
             await Host.StartUpdateAsync();
         }
         catch (Exception)
         {
+            if (!Current(epoch, LauncherScreen.System))
+            {
+                return;
+            }
+
             _update = _update with { Message = "The updater did not start.", ShowApply = true };
-            _nav.SetTargets(SettingsTargets(), "settings-apply");
+            _nav.SetTargets(SystemTargets(), "settings-apply");
             return;
         }
 
@@ -417,22 +472,37 @@
         while (!cancel.IsCancellationRequested && !_update.StopPolling && polls < 600)
         {
             polls++;
+            UpdateBody? body = null;
+            var failed = false;
             try
             {
-                var body = await Host.UpdateStatusAsync();
+                body = await Host.UpdateStatusAsync();
+            }
+            catch (Exception)
+            {
+                failed = true;
+            }
+
+            if (!Current(epoch, LauncherScreen.System))
+            {
+                return;
+            }
+
+            if (failed)
+            {
+                _update = UpdateScreen.Reduce(_update, null, DateTimeOffset.Now);
+            }
+            else
+            {
                 _update = UpdateScreen.Reduce(_update, body, DateTimeOffset.Now);
                 if (body is not null && body.State == "idle" && polls > 5 && _update.State != "done")
                 {
                     _update = _update with { Message = "The updater did not start.", ShowApply = true, StopPolling = true };
                 }
             }
-            catch (Exception)
-            {
-                _update = UpdateScreen.Reduce(_update, null, DateTimeOffset.Now);
-            }
 
             var prefer = _update.FocusReboot ? "settings-reboot" : null;
-            _nav.SetTargets(SettingsTargets(), prefer);
+            _nav.SetTargets(SystemTargets(), prefer);
             StateHasChanged();
             if (_update.StopPolling)
             {
@@ -452,6 +522,7 @@
 
     private void RestartWork()
     {
+        _epoch++;
         _work.Cancel();
         _work.Dispose();
         _work = new CancellationTokenSource();

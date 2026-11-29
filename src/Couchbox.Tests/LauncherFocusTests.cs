@@ -50,6 +50,8 @@ public class LauncherNavigationTests
     {
         Assert.Equal(NavCommand.Back, KeyMap.From("Escape", "Escape"));
         Assert.Equal(NavCommand.Back, KeyMap.From("Backspace", "Backspace"));
+        Assert.Equal(NavCommand.Back, KeyMap.From("BrowserBack", "BrowserBack"));
+        Assert.Equal(NavCommand.Back, KeyMap.From("GoBack", "GoBack"));
         Assert.Equal(NavCommand.Select, KeyMap.From("Enter", "Enter"));
         Assert.Equal(NavCommand.Home, KeyMap.From("F12", "F12"));
         Assert.Equal(NavCommand.Home, KeyMap.From("GoHome", "BrowserHome"));
@@ -87,6 +89,52 @@ public class LauncherNavigationTests
         Assert.Equal("settings-check", nav.FocusId);
         nav.Apply(NavCommand.Left);
         Assert.Equal("settings-check", nav.FocusId);
+    }
+
+    [Theory]
+    [InlineData("games", 1)]
+    [InlineData("status", 2)]
+    [InlineData("settings", 3)]
+    [InlineData("plex", 0)]
+    public void Esc_from_a_first_level_page_returns_to_that_tile(string tile, int stepsRight)
+    {
+        var nav = new LauncherNavigation();
+        for (var i = 0; i < stepsRight; i++)
+        {
+            nav.Apply(NavCommand.Right);
+        }
+
+        nav.Apply(NavCommand.Select);
+        Assert.NotEqual(LauncherScreen.Home, nav.Screen);
+        Assert.Equal(1, nav.Depth);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
+        Assert.Equal(0, nav.Depth);
+        Assert.Equal(tile, nav.FocusId);
+        Assert.Equal(LauncherNavigation.HomeTargets, nav.Targets);
+    }
+
+    [Fact]
+    public void Esc_from_system_returns_to_settings_then_to_the_tiles()
+    {
+        var nav = new LauncherNavigation();
+        nav.Apply(NavCommand.Right);
+        nav.Apply(NavCommand.Right);
+        nav.Apply(NavCommand.Right);
+        nav.Apply(NavCommand.Select);
+        Assert.Equal(LauncherScreen.Settings, nav.Screen);
+        Assert.Equal("system", nav.FocusId);
+        nav.Apply(NavCommand.Select);
+        Assert.Equal(LauncherScreen.System, nav.Screen);
+        Assert.Equal(2, nav.Depth);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Settings, nav.Screen);
+        Assert.Equal("system", nav.FocusId);
+        Assert.Equal(1, nav.Depth);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
+        Assert.Equal("settings", nav.FocusId);
+        Assert.Equal(0, nav.Depth);
     }
 }
 
@@ -213,11 +261,81 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
         Assert.Equal("Settings", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        await Press(cut, "Enter");
+        Assert.Equal("System", cut.Find(".cb-shell").GetAttribute("data-screen"));
         Assert.Contains("Installed 0.3.1. Reboot to start it.", cut.Markup);
         Assert.Equal("settings-reboot", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
         Assert.Contains("reboot-ready", cut.Find(".cb-choice.is-focused").GetAttribute("class"));
         Assert.Contains("wrote the slot", cut.Find(".cb-log").TextContent);
         Assert.DoesNotContain("Update now", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData(0, "plex")]
+    [InlineData(1, "games")]
+    [InlineData(2, "status")]
+    [InlineData(3, "settings")]
+    public async Task Esc_from_each_tile_returns_to_that_tile(int steps, string tile)
+    {
+        var cut = Render<LauncherShell>();
+        Assert.Empty(cut.FindAll(".home-button"));
+        for (var i = 0; i < steps; i++)
+        {
+            await Press(cut, "ArrowRight");
+        }
+
+        await Press(cut, "Enter");
+        Assert.NotEqual("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.NotEmpty(cut.FindAll(".home-button"));
+        await Press(cut, "Escape");
+        Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.Equal("0", cut.Find(".cb-shell").GetAttribute("data-depth"));
+        Assert.Equal(tile, cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
+        Assert.Empty(cut.FindAll(".home-button"));
+    }
+
+    [Fact]
+    public async Task Esc_from_system_returns_to_settings_then_the_tiles()
+    {
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        Assert.Equal("Settings", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.Equal("system", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
+        await Press(cut, "Enter");
+        Assert.Equal("System", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        await Press(cut, "Escape");
+        Assert.Equal("Settings", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.Equal("system", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
+        await Press(cut, "Escape");
+        Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.Equal("settings", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
+    }
+
+    [Fact]
+    public async Task A_late_system_load_cannot_paint_over_the_tiles()
+    {
+        var gate = new TaskCompletionSource<UpdateBody?>();
+        _host.PendingUpdate = gate.Task;
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        var opening = Press(cut, "Enter");
+        Assert.Equal("System", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        await Press(cut, "Escape");
+        await Press(cut, "Escape");
+        Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        gate.SetResult(new UpdateBody("done", "0.3.2", "finished", "LOG BLEED"));
+        await opening;
+        Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.Equal("settings", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
+        Assert.DoesNotContain("LOG BLEED", cut.Markup);
+        Assert.DoesNotContain("Check for updates", cut.Markup);
+        Assert.DoesNotContain("Installed 0.3.2", cut.Markup);
     }
 
     [Fact]
@@ -245,7 +363,9 @@ public class LauncherShellTests : BunitContext
 
         public UpdateBody? Update { get; set; } = new("idle", "", "", "");
 
-        public Task<string> VersionAsync() => Task.FromResult("0.3.0");
+        public Task<UpdateBody?>? PendingUpdate { get; set; }
+
+        public Task<string> VersionAsync() => Task.FromResult("0.3.1");
 
         public Task<string> LauncherModeAsync() => Task.FromResult(LauncherChoice.Blazor);
 
@@ -271,7 +391,7 @@ public class LauncherShellTests : BunitContext
         public Task<string> DiagnosticsAsync(bool refresh) =>
             Task.FromResult("Video path: software");
 
-        public Task<UpdateBody?> UpdateStatusAsync() => Task.FromResult(Update);
+        public Task<UpdateBody?> UpdateStatusAsync() => PendingUpdate ?? Task.FromResult(Update);
 
         public Task<(string? Available, string Message)> CheckUpdateAsync() =>
             Task.FromResult<(string?, string)>((null, "This is the newest one this box can see."));

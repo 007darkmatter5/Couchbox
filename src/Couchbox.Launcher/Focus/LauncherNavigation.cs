@@ -7,14 +7,17 @@ public enum LauncherScreen
     Games,
     Status,
     Settings,
+    System,
 }
 
 /// <summary>
-/// One focus loop for every screen. Pages ask this where focus goes.
-/// They do not special-case a theme or a device.
+/// One back stack for the launcher. Esc pops a single level. Home clears the
+/// stack. A screen never writes over a page the person has already left.
 /// </summary>
 public sealed class LauncherNavigation
 {
+    private readonly Stack<Frame> _back = new();
+
     public static IReadOnlyList<FocusTarget> HomeTargets { get; } =
     [
         new("plex", "Plex", 0, 0),
@@ -23,11 +26,19 @@ public sealed class LauncherNavigation
         new("settings", "Settings", 0, 3),
     ];
 
-    private int _homeIndex;
+    public static IReadOnlyList<FocusTarget> SettingsMenu { get; } =
+    [
+        new("system", "System", 0, 0),
+        new("launcher-blazor", "New launcher", 1, 0),
+        new("launcher-classic", "Classic tiles", 2, 0),
+        new("back", "Back", 3, 0),
+    ];
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
 
     public int Index { get; private set; }
+
+    public int Depth => _back.Count;
 
     public IReadOnlyList<FocusTarget> Targets { get; private set; } = HomeTargets;
 
@@ -56,15 +67,15 @@ public sealed class LauncherNavigation
                 Index = Move(Targets, Index, command);
                 return null;
             case NavCommand.Home:
-                GoHome();
+                ClearToHome();
                 return "home";
             case NavCommand.Back:
-                if (Screen == LauncherScreen.Home)
+                if (_back.Count == 0)
                 {
                     return null;
                 }
 
-                GoHome();
+                Pop();
                 return null;
             case NavCommand.Select:
                 return Select();
@@ -89,36 +100,78 @@ public sealed class LauncherNavigation
         var id = FocusId;
         if (Screen == LauncherScreen.Home)
         {
-            _homeIndex = Index;
-            Screen = id switch
+            Push();
+            Open(id switch
             {
                 "games" => LauncherScreen.Games,
                 "status" => LauncherScreen.Status,
                 "settings" => LauncherScreen.Settings,
                 _ => LauncherScreen.Plex,
-            };
-            Targets = PlaceholderTargets(Screen);
-            Index = 0;
+            });
             return null;
         }
 
         if (id == "back")
         {
-            GoHome();
+            Pop();
+            return null;
+        }
+
+        if (Screen == LauncherScreen.Settings && id == "system")
+        {
+            Push();
+            Open(LauncherScreen.System);
             return null;
         }
 
         return id;
     }
 
-    private void GoHome()
+    private void Open(LauncherScreen screen)
     {
-        Screen = LauncherScreen.Home;
-        Targets = HomeTargets;
-        Index = Math.Clamp(_homeIndex, 0, HomeTargets.Count - 1);
+        Screen = screen;
+        Targets = DefaultTargets(screen);
+        Index = 0;
     }
 
-    public static IReadOnlyList<FocusTarget> PlaceholderTargets(LauncherScreen screen) => screen switch
+    private void Push() => _back.Push(new Frame(Screen, Index, Targets));
+
+    private void Pop()
+    {
+        if (_back.Count == 0)
+        {
+            return;
+        }
+
+        var frame = _back.Pop();
+        Screen = frame.Screen;
+        Targets = frame.Targets;
+        Index = frame.Index;
+    }
+
+    private void ClearToHome()
+    {
+        Frame? home = null;
+        while (_back.Count > 0)
+        {
+            var frame = _back.Pop();
+            if (frame.Screen == LauncherScreen.Home)
+            {
+                home = frame;
+            }
+        }
+
+        if (home is null)
+        {
+            return;
+        }
+
+        Screen = home.Screen;
+        Targets = home.Targets;
+        Index = home.Index;
+    }
+
+    public static IReadOnlyList<FocusTarget> DefaultTargets(LauncherScreen screen) => screen switch
     {
         LauncherScreen.Plex =>
         [
@@ -132,7 +185,13 @@ public sealed class LauncherNavigation
             new("status-refresh", "Save report", 0, 0),
             new("back", "Back", 1, 0),
         ],
-        _ => [new("back", "Back", 0, 0)],
+        LauncherScreen.Settings => SettingsMenu,
+        LauncherScreen.System =>
+        [
+            new("settings-check", "Check for updates", 0, 0),
+            new("back", "Back", 1, 0),
+        ],
+        _ => HomeTargets,
     };
 
     public static int Move(IReadOnlyList<FocusTarget> items, int index, NavCommand direction)
@@ -180,4 +239,6 @@ public sealed class LauncherNavigation
 
         return best < 0 ? index : best;
     }
+
+    private sealed record Frame(LauncherScreen Screen, int Index, IReadOnlyList<FocusTarget> Targets);
 }
