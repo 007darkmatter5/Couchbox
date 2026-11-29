@@ -68,7 +68,8 @@ app.MapPost("/api/input/action", (InputActionQueue queue, InputActionBody body) 
     return Results.Json(new { ok = true });
 });
 app.MapGet("/api/input/action", (InputActionQueue queue) => Results.Json(queue.Drain()));
-app.MapGet("/api/input/pending", (InputActionQueue queue) => Results.Json(new { pending = queue.Pending }));
+app.MapGet("/api/input/pending", (InputActionQueue queue) =>
+    Results.Json(new { pending = queue.Pending, consumed = queue.Consumed }));
 app.MapPost("/api/apps/plex", async (ForegroundApps apps) => Results.Json(await apps.LaunchPlexAsync()));
 app.MapPost("/api/apps/plex/web", async (ForegroundApps apps) => Results.Json(await apps.LaunchWebAsync()));
 app.MapPost("/api/apps/plex/install", (PlexInstaller installer) =>

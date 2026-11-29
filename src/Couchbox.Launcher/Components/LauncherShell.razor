@@ -246,6 +246,10 @@
             StateHasChanged();
             await LoadScreenAsync();
         }
+        else
+        {
+            StateHasChanged();
+        }
 
         if (action is not null)
         {

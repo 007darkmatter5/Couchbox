@@ -74,23 +74,36 @@ def main():
     print("couchbox-pad-demo: device", flush=True)
     time.sleep(3)
 
-    def wait_idle():
+    def consumed():
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8080/api/input/pending", timeout=1) as reply:
+                body = reply.read().replace(b" ", b"")
+            marker = b'"consumed":'
+            start = body.find(marker)
+            if start < 0:
+                return -1
+            start += len(marker)
+            end = start
+            while end < len(body) and body[end:end + 1].isdigit():
+                end += 1
+            return int(body[start:end] or b"0")
+        except Exception:
+            return -1
+
+    def wait_taken(before):
         deadline = time.time() + 4
         while time.time() < deadline:
-            try:
-                with urllib.request.urlopen("http://127.0.0.1:8080/api/input/pending", timeout=1) as reply:
-                    if b'"pending":0' in reply.read().replace(b" ", b""):
-                        return
-            except Exception:
-                pass
+            now = consumed()
+            if now > before:
+                return
             time.sleep(0.05)
-        print("couchbox-pad-demo: still pending", flush=True)
+        print("couchbox-pad-demo: action was not taken", flush=True)
 
     def step(name, fn):
+        before = consumed()
         fn()
-        time.sleep(0.25)
-        wait_idle()
-        time.sleep(0.45)
+        wait_taken(before)
+        time.sleep(0.5)
         print(f"couchbox-pad-demo: {name}", flush=True)
         time.sleep(1.6)
 

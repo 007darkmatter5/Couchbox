@@ -3,6 +3,7 @@ namespace Couchbox.Core;
 public sealed class InputActionQueue
 {
     private readonly Queue<string> _items = new();
+    private int _consumed;
 
     public void Enqueue(string action)
     {
@@ -27,6 +28,17 @@ public sealed class InputActionQueue
         }
     }
 
+    public int Consumed
+    {
+        get
+        {
+            lock (_items)
+            {
+                return _consumed;
+            }
+        }
+    }
+
     public IReadOnlyList<string> Drain()
     {
         lock (_items)
@@ -37,6 +49,7 @@ public sealed class InputActionQueue
             }
 
             var copy = _items.ToArray();
+            _consumed += copy.Length;
             _items.Clear();
             return copy;
         }
