@@ -32,6 +32,13 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   box-sizing: border-box;
   padding: max(48px, 5vh) max(64px, 6vw);
   overflow: hidden;
+  background:
+    radial-gradient(1200px 600px at 50% -10%, var(--cb-glow) 0%, var(--cb-bg) 55%),
+    var(--cb-bg);
+}
+
+.cb-top, .cb-tiles, .cb-panel, .cb-footer, .cb-brand, .cb-hint, .cb-copy {
+  background-color: var(--cb-bg);
 }
 
 .cb-top {

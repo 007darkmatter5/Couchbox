@@ -32,9 +32,7 @@
             if (el) el.scrollTop = el.scrollHeight;
         };
         document.addEventListener("keydown", function (event) {
-            var key = event.key;
-            var code = event.code;
-            if (key === "Escape" || key === "Backspace" || key === "BrowserBack" || key === "GoBack" || code === "BrowserBack") {
+            if (event.key === "Escape" || event.key === "Backspace" || event.key === "BrowserBack" || event.key === "GoBack" || event.code === "BrowserBack") {
                 event.preventDefault();
             }
         }, true);

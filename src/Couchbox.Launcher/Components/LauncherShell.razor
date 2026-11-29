@@ -5,7 +5,7 @@
 @inject IJSRuntime Js
 
 <div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" data-depth="@_nav.Depth" @onkeydown="OnKey" @onkeydown:preventDefault="true">
-    <header class="cb-top">
+    <header class="cb-top" @key="@($"head-{_nav.Screen}")">
         <div>
             <div class="cb-brand">@_title</div>
             <div class="cb-hint">@_hint</div>
@@ -14,7 +14,7 @@
 
     @if (_nav.Screen == LauncherScreen.Home)
     {
-        <main class="cb-tiles">
+        <main class="cb-tiles" @key="@($"body-{_nav.Screen}")">
             @foreach (var tile in _nav.Targets)
             {
                 <CbButton Id="@tile.Id" Focused="@IsFocused(tile.Id)" Css="@TileCss(tile.Id)" Style="@TileStyle(tile.Id)" Clicked="ActivateAsync">
@@ -27,7 +27,7 @@
     }
     else
     {
-        <main class="cb-panel">
+        <main class="cb-panel" @key="@($"body-{_nav.Screen}")">
             @if (_nav.Screen == LauncherScreen.Plex)
             {
                 <p class="cb-copy">@_plexMessage</p>
@@ -194,6 +194,7 @@
         var action = _nav.Apply(command.Value);
         if (_nav.Screen != before)
         {
+            StateHasChanged();
             await LoadScreenAsync();
         }
 
@@ -210,6 +211,7 @@
         var action = _nav.Apply(NavCommand.Select);
         if (_nav.Screen != before)
         {
+            StateHasChanged();
             await LoadScreenAsync();
         }
 
@@ -225,6 +227,7 @@
         _nav.Apply(NavCommand.Home);
         if (_nav.Screen != before)
         {
+            StateHasChanged();
             await LoadScreenAsync();
         }
 
