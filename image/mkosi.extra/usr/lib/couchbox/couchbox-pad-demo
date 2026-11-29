@@ -4,8 +4,7 @@
 Started only when /var/lib/couchbox/demo-pad exists. Each step is one line on
 the console, which the walk reads from the serial log.
 """
-import ctypes
-import ctypes.util
+import fcntl
 import os
 import struct
 import time
@@ -26,23 +25,12 @@ BTN_START = 0x13b
 BTN_DPAD_RIGHT = 0x223
 ABS_X = 0
 
-libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
-libc.ioctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p]
-libc.ioctl.restype = ctypes.c_int
-
-
 def ioctl(fd, request, arg):
+    # Bit ioctls take the code in the argument itself. Setup ioctls take a pointer.
     if isinstance(arg, int):
-        holder = ctypes.c_int(arg)
-        ptr = ctypes.addressof(holder)
-    else:
-        holder = ctypes.create_string_buffer(arg)
-        ptr = ctypes.addressof(holder)
-    rc = libc.ioctl(fd, request, ptr)
-    if rc < 0:
-        err = ctypes.get_errno()
-        raise OSError(err, os.strerror(err))
-    return rc
+        fcntl.ioctl(fd, request, arg)
+        return
+    fcntl.ioctl(fd, request, bytearray(arg))
 
 
 def emit(fd, type_, code, value):
