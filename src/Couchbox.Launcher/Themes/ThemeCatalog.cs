@@ -7,6 +7,8 @@ public interface IThemeCatalog
     IReadOnlyList<LauncherTheme> All { get; }
 
     LauncherTheme Get(string id);
+
+    void Select(string? id);
 }
 
 /// <summary>
@@ -16,21 +18,35 @@ public interface IThemeCatalog
 /// </summary>
 public sealed class ThemeCatalog : IThemeCatalog
 {
-    private readonly Dictionary<string, LauncherTheme> _themes;
+    private readonly LauncherTheme _tv = TvTheme.Create();
+    private readonly LauncherTheme _lcars = LcarsTheme.Create();
+    private string _active = TvTheme.Id;
 
-    public ThemeCatalog()
+    public LauncherTheme Active => Get(_active);
+
+    public IReadOnlyList<LauncherTheme> All
     {
-        var tv = TvTheme.Create();
-        _themes = new Dictionary<string, LauncherTheme>(StringComparer.Ordinal)
+        get
         {
-            [tv.Id] = tv,
-        };
+            var list = new List<LauncherTheme> { _tv, _lcars };
+            foreach (var extra in ThemeRegistry.Snapshot())
+            {
+                if (list.All(theme => theme.Id != extra.Id))
+                {
+                    list.Add(extra);
+                }
+            }
+
+            return list;
+        }
     }
 
-    public LauncherTheme Active => _themes[TvTheme.Id];
-
-    public IReadOnlyList<LauncherTheme> All => _themes.Values.ToList();
-
     public LauncherTheme Get(string id) =>
-        _themes.TryGetValue(id, out var theme) ? theme : Active;
+        All.FirstOrDefault(theme => theme.Id == id) ?? _tv;
+
+    public void Select(string? id)
+    {
+        var theme = Get(id ?? "");
+        _active = theme.Id;
+    }
 }

@@ -223,13 +223,14 @@ public class LauncherChoiceTests
 public class ThemeCatalogTests
 {
     [Fact]
-    public void The_tv_theme_is_the_only_registered_look_and_pages_do_not_own_its_colors()
+    public void The_default_look_is_tv_and_pages_do_not_own_its_colors()
     {
         var catalog = new ThemeCatalog();
         Assert.Equal("tv", catalog.Active.Id);
         Assert.Equal("TV", catalog.Active.DisplayName);
         Assert.Equal("#f0b429", catalog.Active.Focus);
-        Assert.Single(catalog.All);
+        Assert.Equal(["tv", "lcars"], catalog.All.Select(theme => theme.Id).Take(2));
+        Assert.Equal("#ff9900", catalog.Get("lcars").Focus);
         var root = RepoRoot();
         var css = File.ReadAllText(Path.Combine(root, "src/Couchbox.Launcher/wwwroot/couchbox-launcher.css"));
         Assert.DoesNotContain("#f0b429", css);
@@ -421,6 +422,41 @@ public class LauncherShellTests : BunitContext
         Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
     }
 
+    [Fact]
+    public async Task Lcars_can_be_chosen_and_a_package_can_register_another_look()
+    {
+        ThemeRegistry.Register(new LauncherTheme
+        {
+            Id = "navy",
+            DisplayName = "Navy",
+            Background = "#000814",
+            Glow = "#001233",
+            Surface = "#001233",
+            Tile = "#001233",
+            TileFocus = "#002855",
+            Text = "#ffffff",
+            Muted = "#8ecae6",
+            Line = "#0077b6",
+            Focus = "#90e0ef",
+            FocusText = "#001233",
+            FontFamily = "sans-serif",
+            Radius = "28px",
+            FocusScale = "1.04",
+            BodyPx = 28,
+            TileAccents = new Dictionary<string, string>(),
+        });
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-id=theme-navy]")));
+        await cut.Find("[data-id=theme-lcars]").ClickAsync();
+        Assert.Equal("lcars", cut.Find(".cb-shell").GetAttribute("data-theme"));
+        Assert.Contains("theme:lcars", _host.Actions);
+        Assert.Contains("#ff9900", cut.Markup);
+    }
+
     private static async Task Press(IRenderedComponent<LauncherShell> cut, string key)
     {
         await cut.Find(".cb-shell").KeyDownAsync(new KeyboardEventArgs { Key = key, Code = key });
@@ -441,6 +477,17 @@ public class LauncherShellTests : BunitContext
         public Task SetLauncherModeAsync(string mode)
         {
             Actions.Add(mode);
+            return Task.CompletedTask;
+        }
+
+        public string Theme { get; set; } = "tv";
+
+        public Task<string> ThemeAsync() => Task.FromResult(Theme);
+
+        public Task SetThemeAsync(string id)
+        {
+            Theme = id;
+            Actions.Add("theme:" + id);
             return Task.CompletedTask;
         }
 

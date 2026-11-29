@@ -31,7 +31,9 @@ public sealed class LauncherNavigation
         new("system", "System", 0, 0),
         new("launcher-blazor", "New launcher", 1, 0),
         new("launcher-classic", "Classic tiles", 2, 0),
-        new("back", "Back", 3, 0),
+        new("theme-tv", "TV", 3, 0),
+        new("theme-lcars", "LCARS", 4, 0),
+        new("back", "Back", 5, 0),
     ];
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;

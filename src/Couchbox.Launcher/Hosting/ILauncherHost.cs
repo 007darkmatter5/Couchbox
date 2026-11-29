@@ -10,6 +10,10 @@ public interface ILauncherHost
 
     Task SetLauncherModeAsync(string mode);
 
+    Task<string> ThemeAsync();
+
+    Task SetThemeAsync(string id);
+
     Task<string> OpenPlexAsync();
 
     Task<string> OpenPlexWebAsync();

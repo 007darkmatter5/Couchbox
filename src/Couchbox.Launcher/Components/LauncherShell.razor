@@ -4,7 +4,10 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
 
-<div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" data-depth="@_nav.Depth" @onkeydown="OnKey" @onkeydown:preventDefault="true">
+<style>
+    @((MarkupString)Themes.Active.ToRootCss())
+</style>
+<div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" data-depth="@_nav.Depth" data-theme="@Themes.Active.Id" @onkeydown="OnKey" @onkeydown:preventDefault="true">
     <header class="cb-top" @key="@($"head-{_nav.Screen}")">
         <div>
             <div class="cb-brand">@_title</div>
@@ -44,8 +47,8 @@
             }
             else if (_nav.Screen == LauncherScreen.Settings)
             {
-                <p class="cb-copy">System, or which launcher opens. Esc returns to the tiles.</p>
-                <p class="cb-hint">This launcher is @(_mode == LauncherChoice.Classic ? "not the one that opens" : "the one that opens"). The choice is kept across an update and a rollback.</p>
+                <p class="cb-copy">System, the launcher, or the look. Esc returns to the tiles.</p>
+                <p class="cb-hint">This launcher is @(_mode == LauncherChoice.Classic ? "not the one that opens" : "the one that opens"). The look is @Themes.Active.DisplayName. Both are kept across an update and a reboot.</p>
             }
             else if (_nav.Screen == LauncherScreen.System)
             {
@@ -111,6 +114,7 @@
         {
             _version = await Host.VersionAsync();
             _mode = await Host.LauncherModeAsync();
+            Themes.Select(await Host.ThemeAsync());
         }
         catch (Exception)
         {
@@ -150,7 +154,7 @@
 
     private string TileCss(string id) => "cb-tile" + (IsFocused(id) ? " is-focused" : "");
 
-    private string TileStyle(string id) => "box-shadow: inset 0 8px 0 " + Themes.Active.AccentFor(id);
+    private string TileStyle(string id) => "--cb-accent:" + Themes.Active.AccentFor(id);
 
     private string ChoiceCss(string id)
     {
@@ -321,6 +325,7 @@
                     {
                         _version = version;
                         _mode = mode;
+                        _nav.SetTargets(SettingsTargets(), _nav.FocusId);
                     }
 
                     break;
@@ -423,7 +428,38 @@
                 await Host.SetLauncherModeAsync(LauncherChoice.Classic);
                 Navigation.NavigateTo("/classic/index.html", forceLoad: true);
                 break;
+            default:
+                if (action.StartsWith("theme-", StringComparison.Ordinal))
+                {
+                    var themeId = action["theme-".Length..];
+                    await Host.SetThemeAsync(themeId);
+                    Themes.Select(themeId);
+                    if (_nav.Screen == LauncherScreen.Settings)
+                    {
+                        _nav.SetTargets(SettingsTargets(), action);
+                    }
+                }
+
+                break;
         }
+    }
+
+    private IReadOnlyList<FocusTarget> SettingsTargets()
+    {
+        var list = new List<FocusTarget>
+        {
+            new("system", "System", 0, 0),
+            new("launcher-blazor", "New launcher", 1, 0),
+            new("launcher-classic", "Classic tiles", 2, 0),
+        };
+        var row = list.Count;
+        foreach (var theme in Themes.All)
+        {
+            list.Add(new FocusTarget("theme-" + theme.Id, theme.DisplayName, row++, 0));
+        }
+
+        list.Add(new FocusTarget("back", "Back", row, 0));
+        return list;
     }
 
     private async Task InstallPlexAsync()

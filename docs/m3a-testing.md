@@ -1,7 +1,7 @@
 # Testing the M3a shell
 
 M3a is the first slice of the launcher in `docs/design.md` §7.1. The disk layout
-is still the M2 layout: two system slots and a data partition. Version 0.3.3
+is still the M2 layout: two system slots and a data partition. Version 0.3.4
 opens the Blazor launcher instead of the static tile page.
 
 ## What you should see
@@ -31,10 +31,11 @@ is stored on the data partition, so an update or a rollback does not clear it.
 A box with no choice stored opens the new launcher. Classic tiles remain one
 choice away.
 
-## Not in this slice
+## The look
 
-The LCARS theme and a CEC remote are later slices. The TV theme is the only
-theme, and pages take their colors from it so the next theme does not require
-page edits. A walk can turn on a virtual pad by creating
+Settings also chooses the look: TV or LCARS. The choice is a file on the data
+partition, so a reboot or an update keeps it. A later theme is another
+registered package, not a new set of pages. A CEC remote is a later slice.
+A walk can turn on a virtual pad by creating
 `/var/lib/couchbox/demo-pad` on the data partition before boot. The guest then
 logs `couchbox-pad-demo:` steps on the serial console.

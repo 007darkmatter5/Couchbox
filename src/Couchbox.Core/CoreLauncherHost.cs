@@ -9,17 +9,20 @@ public sealed class CoreLauncherHost : ILauncherHost
     private readonly ForegroundApps _apps;
     private readonly PlexInstaller _installer;
     private readonly LauncherChoice _choice;
+    private readonly ThemeChoice _theme;
     private readonly InputActionQueue _actions;
 
     public CoreLauncherHost(
         ForegroundApps apps,
         PlexInstaller installer,
         LauncherChoice choice,
+        ThemeChoice theme,
         InputActionQueue actions)
     {
         _apps = apps;
         _installer = installer;
         _choice = choice;
+        _theme = theme;
         _actions = actions;
     }
 
@@ -30,6 +33,14 @@ public sealed class CoreLauncherHost : ILauncherHost
     public Task SetLauncherModeAsync(string mode)
     {
         _choice.Write(mode);
+        return Task.CompletedTask;
+    }
+
+    public Task<string> ThemeAsync() => Task.FromResult(_theme.Read());
+
+    public Task SetThemeAsync(string id)
+    {
+        _theme.Write(id);
         return Task.CompletedTask;
     }
 

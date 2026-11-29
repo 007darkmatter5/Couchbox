@@ -23,6 +23,7 @@ var builder = WebApplication.CreateBuilder(options);
 builder.Services.AddSingleton<ForegroundApps>();
 builder.Services.AddSingleton<PlexInstaller>();
 builder.Services.AddSingleton<LauncherChoice>();
+builder.Services.AddSingleton<ThemeChoice>();
 builder.Services.AddSingleton<IThemeCatalog, ThemeCatalog>();
 builder.Services.AddSingleton<InputActionQueue>();
 builder.Services.AddSingleton<ILauncherHost, CoreLauncherHost>();
