@@ -176,7 +176,7 @@
             return "";
         }
 
-        var stamp = _update.LastUpdated.ToLocalTime().ToString("HH:mm:ss");
+        var stamp = BoxClock.Format(_update.LastUpdated, BoxClock.Resolve());
         return string.IsNullOrEmpty(_update.Warning)
             ? "Last updated " + stamp + "."
             : "Last updated " + stamp + ". " + _update.Warning;

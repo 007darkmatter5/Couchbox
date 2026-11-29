@@ -30,7 +30,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  padding: max(48px, 5vh) max(64px, 6vw);
+  /* Safe margin, and enough inset that a scaled focus ring is not clipped. */
+  padding: max(28px, 3.5vh) max(36px, 4vw);
   overflow: hidden;
   background:
     radial-gradient(1200px 600px at 50% -10%, var(--cb-glow) 0%, var(--cb-bg) 55%),
@@ -45,12 +46,13 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  gap: 24px;
-  margin-bottom: clamp(28px, 4vh, 56px);
+  gap: 16px;
+  margin-bottom: clamp(8px, 1.6vh, 28px);
+  flex: 0 0 auto;
 }
 
 .cb-brand {
-  font-size: clamp(40px, 4vw, 64px);
+  font-size: clamp(32px, 3.2vw, 56px);
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1.1;
@@ -63,10 +65,12 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 
 .cb-tiles {
   flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: clamp(16px, 2vw, 36px);
+  gap: clamp(12px, 1.6vw, 28px);
   align-content: center;
+  padding: 18px 16px;
 }
 
 .cb-tile, .cb-choice {
@@ -78,8 +82,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   border-radius: var(--cb-radius);
   text-align: left;
   font: inherit;
-  padding: clamp(20px, 2vw, 36px);
-  min-height: clamp(180px, 28vh, 320px);
+  padding: clamp(14px, 1.4vw, 28px);
+  min-height: clamp(120px, 22vh, 260px);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -87,8 +91,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 }
 
 .cb-choice {
-  min-height: 88px;
-  min-width: 280px;
+  min-height: 64px;
+  min-width: 240px;
   justify-content: center;
   font-weight: 700;
 }
@@ -129,8 +133,8 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   max-width: 1100px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  overflow: auto;
+  gap: 10px;
+  overflow: hidden;
 }
 
 .cb-actions {
@@ -140,7 +144,13 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   margin-top: 12px;
 }
 
-.cb-panel .cb-actions { flex-direction: column; align-items: flex-start; }
+.cb-panel .cb-actions {
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 16px 4px;
+  margin: 0;
+}
 
 .cb-shell pre.cb-report,
 .cb-shell pre.cb-log {
@@ -163,7 +173,7 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 
 .cb-log { max-height: 280px; }
 
-.cb-footer { margin-top: 24px; }
+.cb-footer { margin-top: 8px; flex: 0 0 auto; }
 
 .home-button {
   position: fixed;

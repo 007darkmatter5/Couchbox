@@ -1,7 +1,7 @@
 # Testing the M3a shell
 
 M3a is the first slice of the launcher in `docs/design.md` §7.1. The disk layout
-is still the M2 layout: two system slots and a data partition. Version 0.3.1
+is still the M2 layout: two system slots and a data partition. Version 0.3.2
 opens the Blazor launcher instead of the static tile page.
 
 ## What you should see

@@ -161,6 +161,48 @@ public class UpdateScreenTests
     }
 }
 
+public class BoxClockTests
+{
+    [Fact]
+    public void A_named_zone_converts_utc_and_a_missing_file_uses_the_system_zone()
+    {
+        var instant = new DateTimeOffset(2026, 11, 29, 17, 40, 28, TimeSpan.Zero);
+        var eastern = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        Assert.Equal("12:40:28 America/New_York", BoxClock.Format(instant, eastern));
+        Assert.Equal("17:40:28 UTC", BoxClock.Format(instant, TimeZoneInfo.Utc));
+
+        var path = Path.Combine(Path.GetTempPath(), "couchbox-tz-" + Guid.NewGuid().ToString("N"));
+        Assert.Equal(TimeZoneInfo.Utc.Id, BoxClock.Resolve(path, TimeZoneInfo.Utc).Id);
+        File.WriteAllText(path, "America/New_York\n");
+        Assert.Equal("America/New_York", BoxClock.Resolve(path, TimeZoneInfo.Utc).Id);
+        File.WriteAllText(path, "Not/AZone\n");
+        Assert.Equal(TimeZoneInfo.Utc.Id, BoxClock.Resolve(path, TimeZoneInfo.Utc).Id);
+        File.Delete(path);
+
+        var css = File.ReadAllText(Path.Combine(FindRepo(), "src/Couchbox.Launcher/wwwroot/couchbox-launcher.css"));
+        Assert.Contains(".cb-panel", css);
+        Assert.Contains("overflow: hidden;", css);
+        Assert.DoesNotContain("overflow: auto;\n}", css);
+        Assert.Contains("padding: 18px 16px;", css);
+    }
+
+    private static string FindRepo()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "VERSION")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new InvalidOperationException("Could not find the repository root.");
+    }
+}
+
 public class LauncherChoiceTests
 {
     [Fact]
