@@ -29,4 +29,9 @@ public interface ILauncherHost
     Task RebootAsync();
 
     Task HomeAsync();
+
+    /// <summary>
+    /// Actions from the input host. Null means this host does not supply them.
+    /// </summary>
+    Task<IReadOnlyList<string>?> DrainActionsAsync();
 }

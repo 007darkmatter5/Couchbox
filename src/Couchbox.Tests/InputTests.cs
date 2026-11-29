@@ -60,6 +60,41 @@ public class InputTests
         Assert.Null(axes.Apply(KeyCodes.Require("ABS_X"), 0));
         Assert.Equal(NavAction.Up, axes.Apply(KeyCodes.Require("ABS_HAT0Y"), -1));
         Assert.Null(axes.Apply(KeyCodes.Require("ABS_HAT0Y"), 0));
+        var again = new AxisTracker();
+        Assert.True(again.TryApply(KeyCodes.Require("ABS_X"), 20000, out var moved));
+        Assert.Equal(NavAction.Right, moved);
+        Assert.False(again.TryApply(KeyCodes.Require("ABS_X"), 22000, out _));
+        Assert.True(again.TryApply(KeyCodes.Require("ABS_X"), 0, out var released));
+        Assert.Null(released);
+    }
+
+    [Fact]
+    public void A_held_direction_repeats_after_the_initial_delay()
+    {
+        var hold = new DirectionHold();
+        var start = DateTimeOffset.UnixEpoch;
+        hold.Set(NavAction.Right, start);
+        Assert.Null(hold.Poll(start.AddMilliseconds(349)));
+        Assert.Equal(NavAction.Right, hold.Poll(start.AddMilliseconds(350)));
+        Assert.Null(hold.Poll(start.AddMilliseconds(489)));
+        Assert.Equal(NavAction.Right, hold.Poll(start.AddMilliseconds(490)));
+        hold.Set(null, start.AddSeconds(1));
+        Assert.Null(hold.Poll(start.AddSeconds(2)));
+    }
+
+    [Fact]
+    public void Gamepad_repeat_comes_from_the_hold_not_a_second_key_event()
+    {
+        var root = RepoRoot();
+        var source = (EvdevNavSource)InputSourceFactory.Create("gamepad", Path.Combine(root, "config/input"));
+        var actions = new List<NavAction>();
+        source.Emitted += (action, _) => actions.Add(action);
+        var node = new InputNode("/dev/input/event0", "Xbox Wireless Controller", true);
+        var right = KeyCodes.Require("BTN_DPAD_RIGHT");
+        source.Handle(new EvdevEvent(EvdevEvent.EvKey, right, 1), node);
+        source.Handle(new EvdevEvent(EvdevEvent.EvKey, right, 2), node);
+        source.Handle(new EvdevEvent(EvdevEvent.EvKey, right, 0), node);
+        Assert.Equal([NavAction.Right], actions);
     }
 
     [Fact]
@@ -150,7 +185,7 @@ public class RepoHygieneTests
         Assert.Contains("Update now", settings);
         Assert.Contains("current-version", settings);
         var rootSlot = File.ReadAllText(Path.Combine(root, "image/mkosi.repart/10-root-a.conf"));
-        Assert.Contains("Label=couchbox_0.3.2", rootSlot);
+        Assert.Contains("Label=couchbox_0.3.3", rootSlot);
         Assert.Contains("latest.txt", File.ReadAllText(Path.Combine(root, "src/Couchbox.Core/DiagnosticsReport.cs")));
         Assert.Contains("id=\"launcher-classic\"", settings);
         Assert.Contains("DNS:", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/couchbox-diag")));

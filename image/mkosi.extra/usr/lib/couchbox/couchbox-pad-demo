@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Press a virtual Xbox pad so a QEMU walk can see D-pad, stick, A, B, and Home.
+
+Started only when /var/lib/couchbox/demo-pad exists. Each step is one line on
+the console, which the walk reads from the serial log.
+"""
+import ctypes
+import ctypes.util
+import os
+import struct
+import time
+import urllib.request
+
+UI_SET_EVBIT = 0x40045564
+UI_SET_KEYBIT = 0x40045565
+UI_SET_ABSBIT = 0x40045566
+UI_DEV_SETUP = 0x405c5503
+UI_ABS_SETUP = 0x401c5504
+UI_DEV_CREATE = 0x5501
+EV_KEY = 1
+EV_ABS = 3
+BTN_SOUTH = 0x130
+BTN_EAST = 0x131
+BTN_MODE = 0x13c
+BTN_START = 0x13b
+BTN_DPAD_RIGHT = 0x223
+ABS_X = 0
+
+libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+libc.ioctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p]
+libc.ioctl.restype = ctypes.c_int
+
+
+def ioctl(fd, request, arg):
+    if isinstance(arg, int):
+        holder = ctypes.c_int(arg)
+        ptr = ctypes.addressof(holder)
+    else:
+        holder = ctypes.create_string_buffer(arg)
+        ptr = ctypes.addressof(holder)
+    rc = libc.ioctl(fd, request, ptr)
+    if rc < 0:
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+    return rc
+
+
+def emit(fd, type_, code, value):
+    os.write(fd, struct.pack("llHHi", 0, 0, type_, code, value))
+
+
+def tap(fd, code):
+    emit(fd, EV_KEY, code, 1)
+    emit(fd, 0, 0, 0)
+    time.sleep(0.05)
+    emit(fd, EV_KEY, code, 0)
+    emit(fd, 0, 0, 0)
+
+
+def main():
+    os.system("modprobe uinput")
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        try:
+            urllib.request.urlopen("http://127.0.0.1:8080/api/input/action", timeout=1)
+            break
+        except Exception:
+            time.sleep(1)
+    else:
+        print("couchbox-pad-demo: launcher never answered", flush=True)
+        return
+    time.sleep(2)
+
+    fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    ioctl(fd, UI_SET_EVBIT, EV_KEY)
+    ioctl(fd, UI_SET_EVBIT, EV_ABS)
+    for code in (BTN_SOUTH, BTN_EAST, BTN_MODE, BTN_START, 0x220, 0x221, 0x222, BTN_DPAD_RIGHT):
+        ioctl(fd, UI_SET_KEYBIT, code)
+    ioctl(fd, UI_SET_ABSBIT, ABS_X)
+    ioctl(fd, UI_SET_ABSBIT, 1)
+    setup = struct.pack("HHHH", 0x03, 0x045e, 0x028e, 0) + b"Xbox Wireless Controller".ljust(80, b"\0") + struct.pack("I", 0)
+    ioctl(fd, UI_DEV_SETUP, setup)
+    for code in (ABS_X, 1):
+        ioctl(fd, UI_ABS_SETUP, struct.pack("HHiiiiii", code, 0, 0, -32768, 32767, 0, 0, 0))
+    ioctl(fd, UI_DEV_CREATE, 0)
+    print("couchbox-pad-demo: device", flush=True)
+    time.sleep(3)
+
+    def step(name, fn):
+        print(f"couchbox-pad-demo: {name}", flush=True)
+        fn()
+        time.sleep(1.6)
+
+    step("right", lambda: tap(fd, BTN_DPAD_RIGHT))
+    step("select", lambda: tap(fd, BTN_SOUTH))
+    step("back", lambda: tap(fd, BTN_EAST))
+    step("stick-right", lambda: (
+        emit(fd, EV_ABS, ABS_X, 25000),
+        emit(fd, 0, 0, 0),
+        time.sleep(0.1),
+        emit(fd, EV_ABS, ABS_X, 0),
+        emit(fd, 0, 0, 0),
+    ))
+    step("select", lambda: tap(fd, BTN_SOUTH))
+    step("guide", lambda: tap(fd, BTN_MODE))
+    step("right", lambda: tap(fd, BTN_DPAD_RIGHT))
+    step("select", lambda: tap(fd, BTN_SOUTH))
+    print("couchbox-pad-demo: hold-home", flush=True)
+    emit(fd, EV_KEY, BTN_EAST, 1)
+    emit(fd, EV_KEY, BTN_START, 1)
+    emit(fd, 0, 0, 0)
+    time.sleep(2.3)
+    emit(fd, EV_KEY, BTN_EAST, 0)
+    emit(fd, EV_KEY, BTN_START, 0)
+    emit(fd, 0, 0, 0)
+    time.sleep(1.5)
+    print("couchbox-pad-demo: done", flush=True)
+    os.close(fd)
+
+
+if __name__ == "__main__":
+    main()

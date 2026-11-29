@@ -1,0 +1,14 @@
+[Unit]
+Description=Couchbox virtual gamepad walk
+After=couchbox-input.service couchbox-core.service
+Wants=couchbox-input.service
+ConditionPathExists=/var/lib/couchbox/demo-pad
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/couchbox-pad-demo
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

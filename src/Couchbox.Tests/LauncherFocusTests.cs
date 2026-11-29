@@ -281,6 +281,33 @@ public class LauncherShellTests : BunitContext
     }
 
     [Fact]
+    public async Task Gamepad_actions_open_games_and_come_back()
+    {
+        _host.Pad = new Queue<string>(["Right", "Select", "Back"]);
+        try
+        {
+            var cut = Render<LauncherShell>();
+            cut.WaitForAssertion(() => Assert.Equal("Games", cut.Find(".cb-shell").GetAttribute("data-screen")), TimeSpan.FromSeconds(3));
+            cut.WaitForAssertion(() => Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen")), TimeSpan.FromSeconds(3));
+            Assert.Equal("games", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
+        }
+        finally
+        {
+            _host.Pad = null;
+        }
+    }
+
+    [Fact]
+    public void Pad_names_use_the_same_keys_as_the_keyboard()
+    {
+        Assert.Equal("ArrowLeft", LauncherInput.KeyFor("Left")!.Key);
+        Assert.Equal("Enter", LauncherInput.KeyFor("Select")!.Key);
+        Assert.Equal("Escape", LauncherInput.KeyFor("Back")!.Key);
+        Assert.Equal("F12", LauncherInput.KeyFor("Home")!.Key);
+        Assert.Null(LauncherInput.KeyFor("Menu"));
+    }
+
+    [Fact]
     public async Task Enter_then_escape_returns_to_the_same_tile()
     {
         var cut = Render<LauncherShell>();
@@ -446,6 +473,23 @@ public class LauncherShellTests : BunitContext
         {
             Actions.Add("home");
             return Task.CompletedTask;
+        }
+
+        public Queue<string>? Pad { get; set; }
+
+        public Task<IReadOnlyList<string>?> DrainActionsAsync()
+        {
+            if (Pad is null)
+            {
+                return Task.FromResult<IReadOnlyList<string>?>(null);
+            }
+
+            if (Pad.Count == 0)
+            {
+                return Task.FromResult<IReadOnlyList<string>?>(Array.Empty<string>());
+            }
+
+            return Task.FromResult<IReadOnlyList<string>?>(new[] { Pad.Dequeue() });
         }
     }
 }

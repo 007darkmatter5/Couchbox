@@ -1,7 +1,7 @@
 # Testing the M3a shell
 
 M3a is the first slice of the launcher in `docs/design.md` §7.1. The disk layout
-is still the M2 layout: two system slots and a data partition. Version 0.3.2
+is still the M2 layout: two system slots and a data partition. Version 0.3.3
 opens the Blazor launcher instead of the static tile page.
 
 ## What you should see
@@ -13,6 +13,11 @@ and leaves the focus on the tile that was opened. Settings → System is one
 level further: Esc returns to Settings, and Esc again returns to the tiles.
 F12, or a keyboard that sends the Home page key, returns to the tiles from
 any of those pages. The Home button is on the inner pages, not on the tile row.
+
+An Xbox-style pad does the same through the input host. The D-pad and the
+left stick move (the stick ignores a small deadzone, and a held direction
+repeats). A selects. B goes back. Guide, or holding B and Start, goes Home
+and closes Plex or a game the same way the on-screen Home button does.
 
 There is no desktop and no browser chrome. Games still says it is a placeholder.
 Plex still offers Plex HTPC, the download, or Plex Web. Status still shows the
@@ -28,6 +33,8 @@ choice away.
 
 ## Not in this slice
 
-A controller, the LCARS theme, and a CEC remote are later slices. The TV theme
-is the only theme, and pages take their colors from it so the next theme does
-not require page edits.
+The LCARS theme and a CEC remote are later slices. The TV theme is the only
+theme, and pages take their colors from it so the next theme does not require
+page edits. A walk can turn on a virtual pad by creating
+`/var/lib/couchbox/demo-pad` on the data partition before boot. The guest then
+logs `couchbox-pad-demo:` steps on the serial console.

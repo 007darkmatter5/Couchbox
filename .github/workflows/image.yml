@@ -21,6 +21,8 @@ jobs:
           echo "$RUNNER_TEMP/dotnet" >> "$GITHUB_PATH"
       - name: Unit tests
         run: dotnet test src/Couchbox.slnx -c Release --nologo
+      - name: Virtual gamepad
+        run: bash scripts/test-uinput-gamepad.sh
       - name: Update helper checks
         run: bash scripts/test-update-helper.sh
       - name: Update screen checks
@@ -39,7 +41,7 @@ jobs:
       - name: Upload the compressed image and update artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: couchbox-0.3.2
+          name: couchbox-0.3.3
           path: |
             out/*.img.zst
             out/*.sha256
@@ -53,7 +55,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: couchbox-0.3.2-smoke
+          name: couchbox-0.3.3-smoke
           path: |
             out/launcher.ppm
             out/launcher.png

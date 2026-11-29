@@ -24,6 +24,7 @@ builder.Services.AddSingleton<ForegroundApps>();
 builder.Services.AddSingleton<PlexInstaller>();
 builder.Services.AddSingleton<LauncherChoice>();
 builder.Services.AddSingleton<IThemeCatalog, ThemeCatalog>();
+builder.Services.AddSingleton<InputActionQueue>();
 builder.Services.AddSingleton<ILauncherHost, CoreLauncherHost>();
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
@@ -57,6 +58,16 @@ var version = ImageInfo.Version();
 
 app.MapGet("/api/health", () => Results.Json(new { status = "ok", version = ImageInfo.Version() }));
 app.MapPost("/api/home", async (ForegroundApps apps) => Results.Json(await apps.HomeAsync()));
+app.MapPost("/api/input/action", (InputActionQueue queue, InputActionBody body) =>
+{
+    if (!string.IsNullOrWhiteSpace(body.Action))
+    {
+        queue.Enqueue(body.Action);
+    }
+
+    return Results.Json(new { ok = true });
+});
+app.MapGet("/api/input/action", (InputActionQueue queue) => Results.Json(queue.Drain()));
 app.MapPost("/api/apps/plex", async (ForegroundApps apps) => Results.Json(await apps.LaunchPlexAsync()));
 app.MapPost("/api/apps/plex/web", async (ForegroundApps apps) => Results.Json(await apps.LaunchWebAsync()));
 app.MapPost("/api/apps/plex/install", (PlexInstaller installer) =>
@@ -144,6 +155,8 @@ app.MapRazorComponents<App>()
 app.Run();
 
 internal sealed record LauncherRequest(string? Launcher);
+
+internal sealed record InputActionBody(string? Action);
 
 internal static class UpdateStatus
 {

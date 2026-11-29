@@ -9,12 +9,18 @@ public sealed class CoreLauncherHost : ILauncherHost
     private readonly ForegroundApps _apps;
     private readonly PlexInstaller _installer;
     private readonly LauncherChoice _choice;
+    private readonly InputActionQueue _actions;
 
-    public CoreLauncherHost(ForegroundApps apps, PlexInstaller installer, LauncherChoice choice)
+    public CoreLauncherHost(
+        ForegroundApps apps,
+        PlexInstaller installer,
+        LauncherChoice choice,
+        InputActionQueue actions)
     {
         _apps = apps;
         _installer = installer;
         _choice = choice;
+        _actions = actions;
     }
 
     public Task<string> VersionAsync() => Task.FromResult(ImageInfo.Version());
@@ -121,6 +127,9 @@ public sealed class CoreLauncherHost : ILauncherHost
     {
         await _apps.HomeAsync();
     }
+
+    public Task<IReadOnlyList<string>?> DrainActionsAsync() =>
+        Task.FromResult<IReadOnlyList<string>?>(_actions.Drain());
 
     private static string Text(object body, string name, string fallback)
     {

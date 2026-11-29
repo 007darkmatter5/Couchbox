@@ -1,5 +1,6 @@
 enable couchbox-core.service
 enable couchbox-input.service
+enable couchbox-pad-demo.service
 enable couchbox-kiosk.service
 enable couchbox-diag-boot.service
 enable couchbox-grow-root.service

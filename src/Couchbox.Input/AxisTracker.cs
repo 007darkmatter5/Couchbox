@@ -14,18 +14,27 @@ public sealed class AxisTracker
     private NavAction? _hat;
     private NavAction? _stick;
 
-    public NavAction? Apply(ushort code, int value)
+    public NavAction? Apply(ushort code, int value) =>
+        TryApply(code, value, out var action) ? action : null;
+
+    /// <summary>
+    /// True when the direction changed, including a release back to center
+    /// (<paramref name="action"/> is then null).
+    /// </summary>
+    public bool TryApply(ushort code, int value, out NavAction? action)
     {
+        action = null;
         if (code == _hatX || code == _hatY)
         {
             var next = Hat(code, value);
             if (next == _hat)
             {
-                return null;
+                return false;
             }
 
             _hat = next;
-            return next;
+            action = next;
+            return true;
         }
 
         if (code == _x || code == _y)
@@ -33,14 +42,15 @@ public sealed class AxisTracker
             var next = Stick(code, value);
             if (next == _stick)
             {
-                return null;
+                return false;
             }
 
             _stick = next;
-            return next;
+            action = next;
+            return true;
         }
 
-        return null;
+        return false;
     }
 
     private NavAction? Hat(ushort code, int value)

@@ -74,6 +74,7 @@ internal sealed class InputWorker : BackgroundService
             _lastActionAt = DateTimeOffset.UtcNow;
         }
 
+        _ = PostActionAsync(action);
         if (action != NavAction.Home)
         {
             return;
@@ -98,6 +99,20 @@ internal sealed class InputWorker : BackgroundService
                 Console.WriteLine($"couchbox-input: home request failed: {ex.Message}");
             }
         });
+    }
+
+    private async Task PostActionAsync(NavAction action)
+    {
+        try
+        {
+            await _http.PostAsJsonAsync(
+                "http://127.0.0.1:8080/api/input/action",
+                new { action = action.ToString() });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"couchbox-input: action {action} failed: {ex.Message}");
+        }
     }
 
     private void WriteState(IReadOnlyList<IInputSource> sources)

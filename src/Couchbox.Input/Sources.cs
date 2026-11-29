@@ -95,6 +95,8 @@ public sealed class EvdevNavSource : IInputSource
     private CancellationTokenSource? _cts;
     private HomeChord? _chord;
     private AxisTracker? _axesTracker;
+    private DirectionHold? _hold;
+    private NavAction? _heldFromKey;
 
     public EvdevNavSource(string id, string displayName, string keymapPath, Func<InputNode, bool> match, bool axes)
     {
@@ -112,6 +114,7 @@ public sealed class EvdevNavSource : IInputSource
         if (id == "gamepad")
         {
             _chord = new HomeChord();
+            _hold = new DirectionHold();
         }
     }
 
@@ -177,9 +180,15 @@ public sealed class EvdevNavSource : IInputSource
                     Emitted?.Invoke(NavAction.Home, new SourceInfo(Id, "Back+Start", null));
                 }
 
+                var repeated = _hold?.Poll(now);
+                if (repeated is not null)
+                {
+                    Emitted?.Invoke(repeated.Value, new SourceInfo(Id, "repeat", null));
+                }
+
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+                    await Task.Delay(TimeSpan.FromMilliseconds(40), cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -225,7 +234,7 @@ public sealed class EvdevNavSource : IInputSource
 
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+                await Task.Delay(TimeSpan.FromMilliseconds(40), cancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -307,11 +316,28 @@ public sealed class EvdevNavSource : IInputSource
 
             if (ev.Value == 0)
             {
+                if (_hold is not null && Keymap.TryGetValue(ev.Code, out var released) && released == _heldFromKey)
+                {
+                    _heldFromKey = null;
+                    _hold.Set(null, DateTimeOffset.UtcNow);
+                }
+
+                return;
+            }
+
+            if (ev.Value == 2 && _hold is not null)
+            {
                 return;
             }
 
             if (Keymap.TryGetValue(ev.Code, out var action))
             {
+                if (_hold is not null && IsDirection(action))
+                {
+                    _heldFromKey = action;
+                    _hold.Set(action, DateTimeOffset.UtcNow);
+                }
+
                 Emitted?.Invoke(action, info);
             }
 
@@ -320,11 +346,19 @@ public sealed class EvdevNavSource : IInputSource
 
         if (ev.Type == EvdevEvent.EvAbs && _axesTracker is not null)
         {
-            var action = _axesTracker.Apply(ev.Code, ev.Value);
+            if (!_axesTracker.TryApply(ev.Code, ev.Value, out var action))
+            {
+                return;
+            }
+
+            _hold?.Set(action, DateTimeOffset.UtcNow);
             if (action is not null)
             {
                 Emitted?.Invoke(action.Value, info);
             }
         }
     }
+
+    private static bool IsDirection(NavAction action) =>
+        action is NavAction.Up or NavAction.Down or NavAction.Left or NavAction.Right;
 }
