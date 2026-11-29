@@ -74,9 +74,24 @@ def main():
     print("couchbox-pad-demo: device", flush=True)
     time.sleep(3)
 
+    def wait_idle():
+        deadline = time.time() + 4
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:8080/api/input/pending", timeout=1) as reply:
+                    if b'"pending":0' in reply.read().replace(b" ", b""):
+                        return
+            except Exception:
+                pass
+            time.sleep(0.05)
+        print("couchbox-pad-demo: still pending", flush=True)
+
     def step(name, fn):
-        print(f"couchbox-pad-demo: {name}", flush=True)
         fn()
+        time.sleep(0.25)
+        wait_idle()
+        time.sleep(0.45)
+        print(f"couchbox-pad-demo: {name}", flush=True)
         time.sleep(1.6)
 
     step("right", lambda: tap(fd, BTN_DPAD_RIGHT))

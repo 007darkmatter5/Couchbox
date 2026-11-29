@@ -192,7 +192,7 @@
     {
         try
         {
-            var batch = await Host.DrainActionsAsync();
+            var batch = await Host.DrainActionsAsync().ConfigureAwait(false);
             if (batch is null)
             {
                 return;
@@ -200,18 +200,25 @@
 
             while (true)
             {
-                foreach (var action in batch)
+                if (batch.Count > 0)
                 {
-                    Console.WriteLine($"couchbox-launcher: pad {action}");
-                    var key = LauncherInput.KeyFor(action);
-                    if (key is not null)
+                    var pending = batch;
+                    await InvokeAsync(async () =>
                     {
-                        await OnKey(key);
-                    }
+                        foreach (var action in pending)
+                        {
+                            Console.WriteLine($"couchbox-launcher: pad {action}");
+                            var key = LauncherInput.KeyFor(action);
+                            if (key is not null)
+                            {
+                                await OnKey(key);
+                            }
+                        }
+                    });
                 }
 
-                await Task.Delay(80);
-                batch = await Host.DrainActionsAsync();
+                await Task.Delay(40).ConfigureAwait(false);
+                batch = await Host.DrainActionsAsync().ConfigureAwait(false);
                 if (batch is null)
                 {
                     return;

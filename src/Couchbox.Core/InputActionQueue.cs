@@ -16,6 +16,17 @@ public sealed class InputActionQueue
         }
     }
 
+    public int Pending
+    {
+        get
+        {
+            lock (_items)
+            {
+                return _items.Count;
+            }
+        }
+    }
+
     public IReadOnlyList<string> Drain()
     {
         lock (_items)
