@@ -1,0 +1,9 @@
+@inject IThemeCatalog Themes
+
+<style>
+    @((MarkupString)Themes.Active.ToRootCss())
+</style>
+<MudThemeProvider Theme="@Themes.Active.ToMudTheme()" IsDarkMode="true" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<LauncherShell />

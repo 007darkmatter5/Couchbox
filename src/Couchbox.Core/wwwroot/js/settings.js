@@ -162,6 +162,49 @@ function couchboxReduceUpdate(view, body, now) {
     }
   });
 
+  const launcherStatus = document.getElementById("launcher-status");
+  const launcherBlazor = document.getElementById("launcher-blazor");
+  const launcherClassic = document.getElementById("launcher-classic");
+
+  async function chooseLauncher(mode) {
+    const response = await fetch("/api/settings/launcher", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ launcher: mode }),
+    });
+    const body = await response.json();
+    if (launcherStatus) {
+      launcherStatus.textContent = body.launcher === "classic"
+        ? "Classic tiles will open after you go home."
+        : "The new launcher will open after you go home.";
+    }
+    if (body.launcher === "blazor") location.assign("/");
+  }
+
+  if (launcherBlazor) {
+    launcherBlazor.addEventListener("click", () => {
+      chooseLauncher("blazor").catch((error) => {
+        if (launcherStatus) launcherStatus.textContent = "The choice was not saved. " + error;
+      });
+    });
+  }
+  if (launcherClassic) {
+    launcherClassic.addEventListener("click", () => {
+      chooseLauncher("classic").catch((error) => {
+        if (launcherStatus) launcherStatus.textContent = "The choice was not saved. " + error;
+      });
+    });
+    fetch("/api/settings/launcher")
+      .then((response) => response.json())
+      .then((body) => {
+        if (!launcherStatus || !body.launcher) return;
+        launcherStatus.textContent = body.launcher === "classic"
+          ? "Classic tiles open on this box. The new launcher is one choice away."
+          : "The new launcher opens on this box. Classic tiles are one choice away.";
+      })
+      .catch(() => {});
+  }
+
   refreshVersion().catch(() => {
     versionEl.textContent = "unknown";
   });

@@ -1,6 +1,10 @@
 using System.Diagnostics;
-using System.Reflection;
 using Couchbox.Core;
+using Couchbox.Launcher.Components;
+using Couchbox.Launcher.Hosting;
+using Couchbox.Launcher.Settings;
+using Couchbox.Launcher.Themes;
+using MudBlazor.Services;
 
 var options = new WebApplicationOptions
 {
@@ -18,6 +22,12 @@ if (!Directory.Exists(options.WebRootPath))
 var builder = WebApplication.CreateBuilder(options);
 builder.Services.AddSingleton<ForegroundApps>();
 builder.Services.AddSingleton<PlexInstaller>();
+builder.Services.AddSingleton<LauncherChoice>();
+builder.Services.AddSingleton<IThemeCatalog, ThemeCatalog>();
+builder.Services.AddSingleton<ILauncherHost, CoreLauncherHost>();
+builder.Services.AddMudServices();
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
 var app = builder.Build();
 
 app.Use(async (context, next) =>
@@ -25,12 +35,27 @@ app.Use(async (context, next) =>
     context.Response.Headers.CacheControl = "no-cache";
     await next();
 });
+var launcherChoice = app.Services.GetRequiredService<LauncherChoice>();
+app.Use(async (context, next) =>
+{
+    if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) && context.Request.Path == "/")
+    {
+        var target = launcherChoice.Read() == LauncherChoice.Classic
+            ? "/classic/index.html"
+            : "/launcher";
+        context.Response.Redirect(target);
+        return;
+    }
+
+    await next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles();
+app.UseAntiforgery();
 
-var version = ImageVersion();
+var version = ImageInfo.Version();
 
-app.MapGet("/api/health", () => Results.Json(new { status = "ok", version = ImageVersion() }));
+app.MapGet("/api/health", () => Results.Json(new { status = "ok", version = ImageInfo.Version() }));
 app.MapPost("/api/home", async (ForegroundApps apps) => Results.Json(await apps.HomeAsync()));
 app.MapPost("/api/apps/plex", async (ForegroundApps apps) => Results.Json(await apps.LaunchPlexAsync()));
 app.MapPost("/api/apps/plex/web", async (ForegroundApps apps) => Results.Json(await apps.LaunchWebAsync()));
@@ -45,21 +70,17 @@ app.MapGet("/api/diagnostics", async (HttpRequest request) =>
     // The boot service already writes this file. Re-running the collector through
     // sudo blocks the page: on a box with no DNS, sudo's name lookup never
     // finishes, so the UI stays on "Collecting" even though the file is there.
-    const string latest = "/var/lib/couchbox/diagnostics/latest.txt";
-    if (request.Query.ContainsKey("refresh") || !File.Exists(latest))
-    {
-        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(40));
-        await ProcessText.RunAsync("/usr/lib/couchbox/couchbox-diag", [], cancel.Token);
-    }
-
-    if (!File.Exists(latest))
-    {
-        return Results.Text("The hardware report has not been written yet.", "text/plain");
-    }
-
-    return Results.Text(await File.ReadAllTextAsync(latest), "text/plain");
+    var refresh = request.Query.ContainsKey("refresh");
+    return Results.Text(await DiagnosticsReport.ReadAsync(refresh), "text/plain");
 });
-app.MapGet("/api/system", () => Results.Json(new { version = ImageVersion() }));
+app.MapGet("/api/settings/launcher", (LauncherChoice choice) =>
+    Results.Json(new { launcher = choice.Read() }));
+app.MapPost("/api/settings/launcher", (LauncherChoice choice, LauncherRequest body) =>
+{
+    choice.Write(body.Launcher);
+    return Results.Json(new { launcher = choice.Read() });
+});
+app.MapGet("/api/system", () => Results.Json(new { version = ImageInfo.Version() }));
 app.MapGet("/api/system/update/check", async () =>
 {
     var (code, stdout, stderr) = await ProcessText.RunSplitAsync("/usr/lib/couchbox/couchbox-update", ["check"]);
@@ -68,7 +89,7 @@ app.MapGet("/api/system/update/check", async () =>
         var detail = string.IsNullOrWhiteSpace(stderr) ? "The update check failed." : stderr.Trim();
         return Results.Json(new
         {
-            current = ImageVersion(),
+            current = ImageInfo.Version(),
             available = (string?)null,
             url = (string?)null,
             message = detail,
@@ -118,33 +139,11 @@ app.MapPost("/api/boot/good", async () =>
 Console.WriteLine($"couchbox-core: version {version}");
 Console.WriteLine("couchbox-core: listening http://127.0.0.1:8080");
 Console.Out.Flush();
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
 app.Run();
 
-static string ImageVersion()
-{
-    const string path = "/etc/os-release";
-    if (File.Exists(path))
-    {
-        foreach (var line in File.ReadAllLines(path))
-        {
-            const string key = "IMAGE_VERSION=";
-            if (!line.StartsWith(key, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var value = line[key.Length..].Trim().Trim('"');
-            if (value.Length > 0)
-            {
-                return value;
-            }
-        }
-    }
-
-    return Assembly.GetExecutingAssembly()
-        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? "0.2.3";
-}
+internal sealed record LauncherRequest(string? Launcher);
 
 internal static class UpdateStatus
 {

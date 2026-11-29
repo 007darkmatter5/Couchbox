@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\Couchbox.Launcher\Couchbox.Launcher.csproj" />
+  </ItemGroup>
   <PropertyGroup>
     <RootNamespace>Couchbox.Core</RootNamespace>
     <AssemblyName>couchbox-core</AssemblyName>
+    <!-- Razor files live in Couchbox.Launcher. The host still has to ship blazor.web.js. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

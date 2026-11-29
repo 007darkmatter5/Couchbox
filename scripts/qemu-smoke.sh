@@ -86,19 +86,19 @@ while [[ $SECONDS -lt $deadline ]]; do
     tail -n 80 "$LOG" >&2 || true
     exit 1
   fi
-  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening\|Now listening on: http://127.0.0.1:8080' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG" && grep -q 'couchbox-status: ok' "$LOG"; then
+  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening\|Now listening on: http://127.0.0.1:8080' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG" && grep -q 'couchbox-status: ok' "$LOG" && grep -q 'couchbox-launcher: blazor home focus=plex' "$LOG"; then
     ready=1
     break
   fi
   sleep 2
 done
 if [[ $ready -ne 1 ]]; then
-  echo "Timed out waiting for the launcher and DNS. Serial log:" >&2
+  echo "Timed out waiting for the Blazor launcher and DNS. Serial log:" >&2
   tail -n 80 "$LOG" >&2 || true
   exit 1
 fi
-echo "Service is up; waiting for Chromium to draw"
-sleep 25
+echo "Blazor launcher is up; waiting for Chromium to draw the focused tile"
+sleep 8
 MON_PORT=$mon_port python3 - <<'PY'
 import os, socket, time
 s = socket.create_connection(("127.0.0.1", int(os.environ["MON_PORT"])), timeout=10)
@@ -144,6 +144,15 @@ expected = width * height * 3
 if len(rgb) < expected:
     raise SystemExit(f"ppm is short: {len(rgb)} < {expected}")
 rgb = rgb[:expected]
+gold = 0
+for i in range(0, len(rgb), 3):
+    red, green, blue = rgb[i], rgb[i + 1], rgb[i + 2]
+    # TV theme focus gold, #f0b429, plus the home button painted from it.
+    if red >= 210 and 140 <= green <= 220 and blue <= 90:
+        gold += 1
+if gold < 400:
+    raise SystemExit(f"focused tile was not on screen ({gold} gold pixels)")
+print(f"focus pixels {gold}")
 def chunk(tag, payload):
     return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
 raw = b"".join(b"\x00" + rgb[y * width * 3:(y + 1) * width * 3] for y in range(height))

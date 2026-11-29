@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Couchbox.Core/Couchbox.Core.csproj" />
+  <Project Path="Couchbox.Launcher/Couchbox.Launcher.csproj" />
   <Project Path="Couchbox.Input.Host/Couchbox.Input.Host.csproj" />
   <Project Path="Couchbox.Input/Couchbox.Input.csproj" />
   <Project Path="Couchbox.Tests/Couchbox.Tests.csproj" />

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Couchbox</title>
+    <base href="/" />
+    <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
+    <link rel="stylesheet" href="_content/Couchbox.Launcher/couchbox-launcher.css" />
+    <HeadOutlet />
+</head>
+<body>
+    <Routes />
+    <div id="blazor-error-ui">The launcher needs to reload.</div>
+    <script src="_framework/blazor.web.js"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="/js/input.js"></script>
+    <script>
+        document.documentElement.classList.add("cursor-hidden");
+        var hide;
+        document.addEventListener("mousemove", function () {
+            document.documentElement.classList.remove("cursor-hidden");
+            clearTimeout(hide);
+            hide = setTimeout(function () {
+                document.documentElement.classList.add("cursor-hidden");
+            }, 3000);
+        });
+        window.couchboxScroll = function (el) {
+            if (el) el.scrollTop = el.scrollHeight;
+        };
+    </script>
+</body>
+</html>

@@ -21,16 +21,20 @@ The whole image is built reproducibly from one script and can be reflashed from 
 
 ## Status
 
-**M2 test image (updates).** `./build.sh` builds a generic x86-64 Debian 13 disk
+**M3a test image (Blazor launcher).** `./build.sh` builds a generic x86-64 Debian 13 disk
 with two read-only system slots and a data partition that survives updates.
-It boots to a cage + Chromium launcher. Settings → System can check GitHub
-Releases and install an update; a bad update rolls back on its own. Games is
-still a placeholder. Plex HTPC is downloaded on the machine, not shipped in
-the image. An M1 disk needs one reflash before it can take these updates.
+It boots to a cage + Chromium window. A new image opens the Blazor launcher
+(Plex, Games, Status, Settings). Settings can switch back to the classic tiles.
+That choice is stored on the data partition, so an update or a rollback leaves it.
+Settings → System can check GitHub Releases and install an update; a bad update
+rolls back on its own. Games is still a placeholder. Plex HTPC is downloaded on
+the machine, not shipped in the image. An M1 disk needs one reflash before it
+can take these updates.
 
 - [docs/design.md](docs/design.md)
 - [docs/m1-testing.md](docs/m1-testing.md) — flash the USB drive; the IT15 is the first test machine
 - [docs/m2-testing.md](docs/m2-testing.md) — reflash once, then update from Settings
+- [docs/m3a-testing.md](docs/m3a-testing.md) — the Blazor shell, and how to switch back to classic tiles
 
 ```bash
 ./build.sh
@@ -38,7 +42,7 @@ the image. An M1 disk needs one reflash before it can take these updates.
 ./build.sh --ssh-keys-url https://github.com/YOUR_NAME.keys
 ```
 
-The image is written to `out/couchbox-0.2.3.img`. GitHub Actions uploads the
+The image is written to `out/couchbox-0.3.0.img`. GitHub Actions uploads the
 compressed image, the per-slot update files, and a QEMU screenshot. A tag
 workflow can publish a later release. It does not replace `v0.1.0-m1-test`.
 

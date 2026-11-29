@@ -1,0 +1,32 @@
+using Couchbox.Launcher.Settings;
+
+namespace Couchbox.Launcher.Hosting;
+
+public interface ILauncherHost
+{
+    Task<string> VersionAsync();
+
+    Task<string> LauncherModeAsync();
+
+    Task SetLauncherModeAsync(string mode);
+
+    Task<string> OpenPlexAsync();
+
+    Task<string> OpenPlexWebAsync();
+
+    Task InstallPlexAsync();
+
+    Task<(string State, string Message)> PlexInstallStatusAsync();
+
+    Task<string> DiagnosticsAsync(bool refresh);
+
+    Task<UpdateBody?> UpdateStatusAsync();
+
+    Task<(string? Available, string Message)> CheckUpdateAsync();
+
+    Task StartUpdateAsync();
+
+    Task RebootAsync();
+
+    Task HomeAsync();
+}

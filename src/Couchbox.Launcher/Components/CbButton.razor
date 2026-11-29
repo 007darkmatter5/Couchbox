@@ -1,0 +1,53 @@
+<button @ref="_el"
+        type="button"
+        class="@Css"
+        style="@Style"
+        data-id="@Id"
+        autofocus="@Focused"
+        @onclick="OnClick">
+    @ChildContent
+</button>
+
+@code {
+    private ElementReference _el;
+
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = "";
+
+    [Parameter]
+    public bool Focused { get; set; }
+
+    [Parameter]
+    public string Css { get; set; } = "";
+
+    [Parameter]
+    public string Style { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<string> Clicked { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!Focused)
+        {
+            return;
+        }
+
+        try
+        {
+            await _el.FocusAsync();
+        }
+        catch (InvalidOperationException)
+        {
+            // Static render has no browser yet. The focused class still paints the ring.
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    private Task OnClick() => Clicked.InvokeAsync(Id);
+}

@@ -1,0 +1,9 @@
+<Router AppAssembly="@typeof(Routes).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" />
+        <FocusOnNavigate RouteData="routeData" Selector=".is-focused" />
+    </Found>
+    <NotFound>
+        <p class="cb-copy">That page is not on this box.</p>
+    </NotFound>
+</Router>

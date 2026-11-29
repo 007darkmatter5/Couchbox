@@ -1,0 +1,461 @@
+@implements IDisposable
+@inject ILauncherHost Host
+@inject IThemeCatalog Themes
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+
+<div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" @onkeydown="OnKey" @onkeydown:preventDefault="true">
+    <header class="cb-top">
+        <div>
+            <div class="cb-brand">@_title</div>
+            <div class="cb-hint">@_hint</div>
+        </div>
+    </header>
+
+    @if (_nav.Screen == LauncherScreen.Home)
+    {
+        <main class="cb-tiles">
+            @foreach (var tile in _nav.Targets)
+            {
+                <CbButton Id="@tile.Id" Focused="@IsFocused(tile.Id)" Css="@TileCss(tile.Id)" Style="@TileStyle(tile.Id)" Clicked="ActivateAsync">
+                    <span class="cb-mark" aria-hidden="true">@Mark(tile.Id)</span>
+                    <span class="cb-label">@tile.Label</span>
+                    <span class="cb-sub">@Sub(tile.Id)</span>
+                </CbButton>
+            }
+        </main>
+    }
+    else
+    {
+        <main class="cb-panel">
+            <div class="cb-brand">@_title</div>
+            @if (_nav.Screen == LauncherScreen.Plex)
+            {
+                <p class="cb-copy">@_plexMessage</p>
+            }
+            else if (_nav.Screen == LauncherScreen.Games)
+            {
+                <p class="cb-copy">Games is a placeholder in this test image.</p>
+                <p class="cb-copy">A later milestone adds the ROM library, box art, and RetroArch. Nothing here plays a game yet.</p>
+            }
+            else if (_nav.Screen == LauncherScreen.Status)
+            {
+                <p class="cb-copy">Hardware readiness. Save the report and send that file back.</p>
+                <pre class="cb-report">@_status</pre>
+            }
+            else
+            {
+                <p class="cb-copy">This box is running <strong>@_version</strong>. Theme: @Themes.Active.DisplayName.</p>
+                <p class="cb-copy">@_update.Message</p>
+                <p class="cb-hint">@UpdatedLine()</p>
+                @if (!string.IsNullOrEmpty(_update.Log))
+                {
+                    <pre class="cb-log" @ref="_log">@_update.Log</pre>
+                }
+                <p class="cb-copy">The new launcher is the one this image opens. Classic tiles stay one choice away. The choice is kept with the rest of the settings, including across an update and a rollback.</p>
+                <p class="cb-hint">This launcher is @(_mode == LauncherChoice.Classic ? "not the one that opens" : "the one that opens").</p>
+            }
+            <div class="cb-actions">
+                @foreach (var target in _nav.Targets)
+                {
+                    <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                        @target.Label
+                    </CbButton>
+                }
+            </div>
+        </main>
+    }
+
+    <footer class="cb-footer">Couchbox @_version</footer>
+</div>
+
+@code {
+    private readonly LauncherNavigation _nav = new();
+    private string _version = "…";
+    private string _mode = LauncherChoice.Blazor;
+    private string _plexMessage = "Checking whether Plex HTPC is installed.";
+    private string _status = "Collecting the hardware report.";
+    private UpdateView _update = UpdateView.Idle("Check when you want to look for a newer release. Nothing installs overnight.");
+    private ElementReference _log;
+    private CancellationTokenSource _work = new();
+    private static int _announced;
+
+    private string _title => _nav.Screen switch
+    {
+        LauncherScreen.Plex => "Plex",
+        LauncherScreen.Games => "Games",
+        LauncherScreen.Status => "Status",
+        LauncherScreen.Settings => "Settings",
+        _ => "Couchbox",
+    };
+
+    private string _hint => _nav.Screen == LauncherScreen.Home
+        ? "Arrows move · Enter opens · Esc goes back · Home returns here"
+        : "Esc goes back · Home returns to the tiles";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _version = await Host.VersionAsync();
+            _mode = await Host.LauncherModeAsync();
+        }
+        catch (Exception)
+        {
+            _version = "unknown";
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Interlocked.Exchange(ref _announced, 1) == 0 && _nav.Screen == LauncherScreen.Home)
+        {
+            Console.WriteLine($"couchbox-launcher: blazor home focus={_nav.FocusId}");
+            Console.Out.Flush();
+        }
+
+        if (_nav.Screen == LauncherScreen.Settings && !string.IsNullOrEmpty(_update.Log))
+        {
+            try
+            {
+                await Js.InvokeVoidAsync("couchboxScroll", _log);
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (JSException)
+            {
+            }
+        }
+    }
+
+    private bool IsFocused(string id) => _nav.FocusId == id;
+
+    private string TileCss(string id) => "cb-tile" + (IsFocused(id) ? " is-focused" : "");
+
+    private string TileStyle(string id) => "box-shadow: inset 0 8px 0 " + Themes.Active.AccentFor(id);
+
+    private string ChoiceCss(string id)
+    {
+        var focused = IsFocused(id) ? " is-focused" : "";
+        var ready = id == "settings-reboot" && _update.ShowReboot ? " reboot-ready" : "";
+        return $"cb-choice{focused}{ready}";
+    }
+
+    private static string Mark(string id) => id switch
+    {
+        "plex" => "▶",
+        "games" => "▣",
+        "status" => "◉",
+        _ => "⚙",
+    };
+
+    private static string Sub(string id) => id switch
+    {
+        "plex" => "Watch",
+        "games" => "Placeholder",
+        "status" => "Diagnostics",
+        _ => "System",
+    };
+
+    private string UpdatedLine()
+    {
+        if (_update.LastUpdated == default)
+        {
+            return "";
+        }
+
+        var stamp = _update.LastUpdated.ToLocalTime().ToString("HH:mm:ss");
+        return string.IsNullOrEmpty(_update.Warning)
+            ? "Last updated " + stamp + "."
+            : "Last updated " + stamp + ". " + _update.Warning;
+    }
+
+    private async Task OnKey(KeyboardEventArgs args)
+    {
+        var command = KeyMap.From(args.Key, args.Code);
+        if (command is null)
+        {
+            return;
+        }
+
+        var before = _nav.Screen;
+        var action = _nav.Apply(command.Value);
+        if (_nav.Screen != before)
+        {
+            await LoadScreenAsync();
+        }
+
+        if (action is not null)
+        {
+            await RunActionAsync(action);
+        }
+    }
+
+    private async Task ActivateAsync(string id)
+    {
+        if (_nav.Screen == LauncherScreen.Home)
+        {
+            _nav.FocusIdAt(id);
+            _nav.Apply(NavCommand.Select);
+            await LoadScreenAsync();
+            return;
+        }
+
+        _nav.FocusIdAt(id);
+        if (id == "back")
+        {
+            _nav.Apply(NavCommand.Back);
+            return;
+        }
+
+        await RunActionAsync(id);
+    }
+
+    private async Task LoadScreenAsync()
+    {
+        RestartWork();
+        var cancel = _work.Token;
+        try
+        {
+            switch (_nav.Screen)
+            {
+                case LauncherScreen.Plex:
+                    _plexMessage = "Checking Plex.";
+                    _nav.SetTargets(LauncherNavigation.PlaceholderTargets(LauncherScreen.Plex), "plex-install");
+                    _plexMessage = await Host.OpenPlexAsync();
+                    break;
+                case LauncherScreen.Status:
+                    _status = "Collecting the hardware report.";
+                    _nav.SetTargets(LauncherNavigation.PlaceholderTargets(LauncherScreen.Status), "status-refresh");
+                    _status = await Host.DiagnosticsAsync(false);
+                    break;
+                case LauncherScreen.Games:
+                    _nav.SetTargets(LauncherNavigation.PlaceholderTargets(LauncherScreen.Games), "back");
+                    break;
+                case LauncherScreen.Settings:
+                    await LoadSettingsAsync();
+                    break;
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+        }
+        catch (Exception)
+        {
+            if (_nav.Screen == LauncherScreen.Status)
+            {
+                _status = "The hardware report did not load.";
+            }
+            else if (_nav.Screen == LauncherScreen.Plex)
+            {
+                _plexMessage = "Plex did not open. You can try Plex Web.";
+            }
+        }
+    }
+
+    private async Task LoadSettingsAsync()
+    {
+        _version = await Host.VersionAsync();
+        _mode = await Host.LauncherModeAsync();
+        var body = await Host.UpdateStatusAsync();
+        _update = UpdateScreen.Reduce(_update, body, DateTimeOffset.Now);
+        var prefer = _update.FocusReboot ? "settings-reboot" : "settings-check";
+        _nav.SetTargets(SettingsTargets(), prefer);
+    }
+
+    private IReadOnlyList<FocusTarget> SettingsTargets()
+    {
+        var list = new List<FocusTarget>();
+        var row = 0;
+        if (_update.ShowCheck)
+        {
+            list.Add(new FocusTarget("settings-check", "Check for updates", row++, 0));
+        }
+
+        if (_update.ShowApply)
+        {
+            list.Add(new FocusTarget("settings-apply", _update.ApplyLabel, row++, 0));
+        }
+
+        if (_update.ShowReboot)
+        {
+            list.Add(new FocusTarget("settings-reboot", "Reboot", row++, 0));
+        }
+
+        list.Add(new FocusTarget("launcher-blazor", "New launcher", row++, 0));
+        list.Add(new FocusTarget("launcher-classic", "Classic tiles", row++, 0));
+        list.Add(new FocusTarget("back", "Back", row, 0));
+        return list;
+    }
+
+    private async Task RunActionAsync(string action)
+    {
+        switch (action)
+        {
+            case "home":
+                await Host.HomeAsync();
+                break;
+            case "plex-install":
+                await InstallPlexAsync();
+                break;
+            case "plex-web":
+                _plexMessage = "Opening Plex Web.";
+                _plexMessage = await Host.OpenPlexWebAsync();
+                break;
+            case "status-refresh":
+                _status = "Collecting a new hardware report.";
+                _status = await Host.DiagnosticsAsync(true);
+                break;
+            case "settings-check":
+                await CheckAsync();
+                break;
+            case "settings-apply":
+                await ApplyAsync();
+                break;
+            case "settings-reboot":
+                _update = _update with { Message = "Rebooting." };
+                await Host.RebootAsync();
+                break;
+            case "launcher-blazor":
+                await Host.SetLauncherModeAsync(LauncherChoice.Blazor);
+                _mode = LauncherChoice.Blazor;
+                _update = _update with { Message = "This launcher stays on after a reboot." };
+                break;
+            case "launcher-classic":
+                await Host.SetLauncherModeAsync(LauncherChoice.Classic);
+                Navigation.NavigateTo("/classic/index.html", forceLoad: true);
+                break;
+        }
+    }
+
+    private async Task InstallPlexAsync()
+    {
+        _plexMessage = "Downloading Plex HTPC. This can take a few minutes.";
+        await Host.InstallPlexAsync();
+        var cancel = _work.Token;
+        for (var i = 0; i < 450 && !cancel.IsCancellationRequested; i++)
+        {
+            var (state, message) = await Host.PlexInstallStatusAsync();
+            if (state == "running")
+            {
+                _plexMessage = string.IsNullOrWhiteSpace(message) ? _plexMessage : message;
+                StateHasChanged();
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), cancel);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
+            if (state == "done")
+            {
+                _plexMessage = "Plex HTPC is installed. Opening it.";
+                _plexMessage = await Host.OpenPlexAsync();
+                return;
+            }
+
+            _plexMessage = string.IsNullOrWhiteSpace(message)
+                ? "The download did not finish. You can open Plex Web instead."
+                : message;
+            return;
+        }
+    }
+
+    private async Task CheckAsync()
+    {
+        _update = _update with { Message = "Checking for a newer release." };
+        var (available, message) = await Host.CheckUpdateAsync();
+        if (!string.IsNullOrEmpty(available))
+        {
+            _update = _update with
+            {
+                ShowApply = true,
+                ApplyLabel = "Update now to " + available,
+                Message = string.IsNullOrEmpty(message) ? "Version " + available + " is available." : message,
+                LastUpdated = DateTimeOffset.Now,
+            };
+        }
+        else
+        {
+            _update = _update with
+            {
+                ShowApply = false,
+                Message = string.IsNullOrEmpty(message) ? "This is the newest one this box can see." : message,
+                LastUpdated = DateTimeOffset.Now,
+            };
+        }
+
+        _nav.SetTargets(SettingsTargets(), "settings-check");
+    }
+
+    private async Task ApplyAsync()
+    {
+        _update = UpdateScreen.Reduce(
+            _update,
+            new UpdateBody("running", _update.Target, "Installing the update. This can take several minutes.", _update.Log),
+            DateTimeOffset.Now);
+        _nav.SetTargets(SettingsTargets(), null);
+        try
+        {
+            await Host.StartUpdateAsync();
+        }
+        catch (Exception)
+        {
+            _update = _update with { Message = "The updater did not start.", ShowApply = true };
+            _nav.SetTargets(SettingsTargets(), "settings-apply");
+            return;
+        }
+
+        var cancel = _work.Token;
+        var polls = 0;
+        while (!cancel.IsCancellationRequested && !_update.StopPolling && polls < 600)
+        {
+            polls++;
+            try
+            {
+                var body = await Host.UpdateStatusAsync();
+                _update = UpdateScreen.Reduce(_update, body, DateTimeOffset.Now);
+                if (body is not null && body.State == "idle" && polls > 5 && _update.State != "done")
+                {
+                    _update = _update with { Message = "The updater did not start.", ShowApply = true, StopPolling = true };
+                }
+            }
+            catch (Exception)
+            {
+                _update = UpdateScreen.Reduce(_update, null, DateTimeOffset.Now);
+            }
+
+            var prefer = _update.FocusReboot ? "settings-reboot" : null;
+            _nav.SetTargets(SettingsTargets(), prefer);
+            StateHasChanged();
+            if (_update.StopPolling)
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), cancel);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private void RestartWork()
+    {
+        _work.Cancel();
+        _work.Dispose();
+        _work = new CancellationTokenSource();
+    }
+
+    public void Dispose() => _work.Cancel();
+}

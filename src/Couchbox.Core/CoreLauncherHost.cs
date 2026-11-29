@@ -1,0 +1,136 @@
+using System.Text.Json;
+using Couchbox.Launcher.Hosting;
+using Couchbox.Launcher.Settings;
+
+namespace Couchbox.Core;
+
+public sealed class CoreLauncherHost : ILauncherHost
+{
+    private readonly ForegroundApps _apps;
+    private readonly PlexInstaller _installer;
+    private readonly LauncherChoice _choice;
+
+    public CoreLauncherHost(ForegroundApps apps, PlexInstaller installer, LauncherChoice choice)
+    {
+        _apps = apps;
+        _installer = installer;
+        _choice = choice;
+    }
+
+    public Task<string> VersionAsync() => Task.FromResult(ImageInfo.Version());
+
+    public Task<string> LauncherModeAsync() => Task.FromResult(_choice.Read());
+
+    public Task SetLauncherModeAsync(string mode)
+    {
+        _choice.Write(mode);
+        return Task.CompletedTask;
+    }
+
+    public async Task<string> OpenPlexAsync()
+    {
+        var body = await _apps.LaunchPlexAsync();
+        return Text(body, "message", "Checking Plex.");
+    }
+
+    public async Task<string> OpenPlexWebAsync()
+    {
+        var body = await _apps.LaunchWebAsync();
+        return Text(body, "message", "Opening Plex Web.");
+    }
+
+    public Task InstallPlexAsync()
+    {
+        _installer.Start();
+        return Task.CompletedTask;
+    }
+
+    public Task<(string State, string Message)> PlexInstallStatusAsync()
+    {
+        var body = _installer.Snapshot();
+        return Task.FromResult((Text(body, "state", "idle"), Text(body, "tail", "")));
+    }
+
+    public Task<string> DiagnosticsAsync(bool refresh) => DiagnosticsReport.ReadAsync(refresh);
+
+    public Task<UpdateBody?> UpdateStatusAsync()
+    {
+        var body = UpdateStatus.Read();
+        return Task.FromResult<UpdateBody?>(new UpdateBody(
+            Text(body, "state", "idle"),
+            Text(body, "target", ""),
+            Text(body, "message", ""),
+            Text(body, "log", "")));
+    }
+
+    public async Task<(string? Available, string Message)> CheckUpdateAsync()
+    {
+        var (code, stdout, stderr) = await ProcessText.RunSplitAsync("/usr/lib/couchbox/couchbox-update", ["check"]);
+        if (code != 0 || string.IsNullOrWhiteSpace(stdout))
+        {
+            var detail = string.IsNullOrWhiteSpace(stderr) ? "The update check failed." : stderr.Trim();
+            return (null, detail);
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(stdout);
+            string? available = null;
+            if (doc.RootElement.TryGetProperty("available", out var offered) && offered.ValueKind == JsonValueKind.String)
+            {
+                available = offered.GetString();
+            }
+
+            var message = "";
+            if (doc.RootElement.TryGetProperty("message", out var text) && text.ValueKind == JsonValueKind.String)
+            {
+                message = text.GetString() ?? "";
+            }
+
+            return (available, message);
+        }
+        catch (JsonException)
+        {
+            return (null, "The update check failed.");
+        }
+    }
+
+    public Task StartUpdateAsync()
+    {
+        _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "sudo",
+            ArgumentList = { "-n", "/usr/lib/couchbox/couchbox-update", "apply" },
+            UseShellExecute = false,
+        });
+        return Task.CompletedTask;
+    }
+
+    public Task RebootAsync()
+    {
+        _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "sudo",
+            ArgumentList = { "-n", "/usr/lib/couchbox/couchbox-update", "reboot" },
+            UseShellExecute = false,
+        });
+        return Task.CompletedTask;
+    }
+
+    public async Task HomeAsync()
+    {
+        await _apps.HomeAsync();
+    }
+
+    private static string Text(object body, string name, string fallback)
+    {
+        var json = JsonSerializer.Serialize(body);
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
+        {
+            return fallback;
+        }
+
+        return value.GetString() ?? fallback;
+    }
+}
