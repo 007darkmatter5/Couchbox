@@ -213,6 +213,7 @@ public sealed class EvdevNavSource : IInputSource
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
+                    Console.WriteLine($"couchbox-input: cannot open {node.EventPath} ({node.Name}): {ex.Message}");
                     opened.Remove(node.EventPath);
                     continue;
                 }
@@ -222,6 +223,8 @@ public sealed class EvdevNavSource : IInputSource
                     _streams.Add(stream);
                     _devices.Add(new InputDeviceInfo(node.EventPath, node.Name, Id, true));
                 }
+
+                Console.WriteLine($"couchbox-input: {Id} reading {node.EventPath} ({node.Name})");
 
                 var task = Task.Run(() => ReadDevice(stream, node, cancellationToken), cancellationToken);
                 _tasks.Add(task);

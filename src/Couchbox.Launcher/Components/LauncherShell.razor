@@ -289,8 +289,10 @@
             return;
         }
 
+        Console.WriteLine($"couchbox-launcher: saw {command.Value} {(fromHost ? "host" : "page")}");
         if (!_keys.Accept(command.Value.ToString(), fromHost, Environment.TickCount64))
         {
+            Console.WriteLine($"couchbox-launcher: dropped {command.Value} echo");
             return;
         }
 

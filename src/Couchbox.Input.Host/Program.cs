@@ -80,6 +80,7 @@ internal sealed class InputWorker : BackgroundService
         // the second copy when the page saw the same press.
         if (info.SourceId is "gamepad" or "keyboard-mouse")
         {
+            Console.WriteLine($"couchbox-input: {info.SourceId} {action} from {info.DeviceName}");
             _ = PostActionAsync(action);
         }
 

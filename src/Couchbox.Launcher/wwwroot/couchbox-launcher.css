@@ -182,9 +182,14 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .cb-cats, .cb-options {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-height: 0;
   min-width: 0;
+}
+
+.cb-settings .cb-choice {
+  min-height: 44px;
+  padding: 4px 18px;
 }
 
 .cb-status-line {
