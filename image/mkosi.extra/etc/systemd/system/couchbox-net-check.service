@@ -1,0 +1,14 @@
+[Unit]
+Description=Check that DNS resolution works
+After=systemd-resolved.service network-online.target couchbox-persist.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/couchbox-net-check
+RemainAfterExit=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

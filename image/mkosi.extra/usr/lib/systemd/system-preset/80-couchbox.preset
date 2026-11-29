@@ -4,6 +4,7 @@ enable couchbox-kiosk.service
 enable couchbox-diag-boot.service
 enable couchbox-grow-root.service
 enable couchbox-persist.service
+enable couchbox-net-check.service
 enable var-lib-dpkg.mount
 enable var-lib-apt.mount
 enable couchbox-e2e-update.service

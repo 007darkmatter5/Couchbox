@@ -8,6 +8,8 @@ install -d -m 0750 -o admin -g admin /var/home/admin
 install -d -m 0700 -o admin -g admin /var/home/admin/.ssh
 install -d -m 0750 -o couch -g couch /var/lib/couchbox
 install -d -m 0700 root root /var/lib/couchbox/ssh
+install -d -m 1777 /var/tmp
+install -d -m 0755 /var/log /var/cache
 src=/usr/lib/couchbox/admin.authorized_keys
 dst=/var/home/admin/.ssh/authorized_keys
 if [[ -s $src && ! -s $dst ]]; then

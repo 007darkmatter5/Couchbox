@@ -5,8 +5,9 @@
 #
 #   sudo ./scripts/update-e2e.sh
 #
-# The guest reaches the update files on the host through QEMU user-net
-# (10.0.2.2). Nothing is published to GitHub.
+# The guest reaches the update files on the host through QEMU user-net.
+# The URL is a hostname, updates.couchbox.test, so the test fails if DNS is dead.
+# Nothing is published to GitHub.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -18,11 +19,13 @@ fi
 # shellcheck disable=SC1091
 source "$ROOT/image/pins.env"
 base_version=$COUCHBOX_VERSION
-next_version=0.2.1
-if [[ $base_version == "$next_version" ]]; then
-  echo "pins.env version must not already be ${next_version}" >&2
-  exit 1
-fi
+next_version=$(python3 - "$base_version" <<'PY'
+import sys
+parts = sys.argv[1].split(".")
+parts[-1] = str(int(parts[-1]) + 1)
+print(".".join(parts))
+PY
+)
 
 restore_tree() {
   if [[ -f $ROOT/image/mkosi.repart/10-root-a.conf ]]; then
@@ -55,6 +58,7 @@ sock.close()
 PY
 )
 server_pid=""
+dns_pid=""
 qemu_pid=""
 mnt=""
 cleanup_runtime() {
@@ -66,6 +70,10 @@ cleanup_runtime() {
     kill "$server_pid" 2>/dev/null || true
     wait "$server_pid" 2>/dev/null || true
   fi
+  if [[ -n $dns_pid ]]; then
+    kill "$dns_pid" 2>/dev/null || true
+    wait "$dns_pid" 2>/dev/null || true
+  fi
   if [[ -n $mnt && -d $mnt ]]; then
     umount "$mnt" 2>/dev/null || true
     rmdir "$mnt" 2>/dev/null || true
@@ -74,17 +82,41 @@ cleanup_runtime() {
 }
 trap cleanup_runtime EXIT
 
-echo "==> Serving ${next_dir} on port ${port}"
+dns_port=$(python3 - <<'PY'
+import socket
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.bind(("0.0.0.0", 0))
+print(sock.getsockname()[1])
+sock.close()
+PY
+)
+echo "==> Serving ${next_dir} on port ${port}; DNS for updates.couchbox.test on ${dns_port}"
 python3 -m http.server --bind 0.0.0.0 "$port" --directory "$next_dir" >/tmp/couchbox-update-http.log 2>&1 &
 server_pid=$!
+python3 "$ROOT/scripts/e2e-dns.py" "$dns_port" >/tmp/couchbox-update-dns.log 2>&1 &
+dns_pid=$!
 
 offset=$(python3 "$ROOT/scripts/gpt_parts.py" "$base_img" --name var --field start)
 mnt=$(mktemp -d)
 mount -o loop,offset="$offset" "$base_img" "$mnt"
 mkdir -p "$mnt/lib/couchbox"
-printf 'http://10.0.2.2:%s\n' "$port" >"$mnt/lib/couchbox/update-base-url"
+printf 'http://updates.couchbox.test:%s\n' "$port" >"$mnt/lib/couchbox/update-base-url"
 : >"$mnt/lib/couchbox/e2e-apply-update"
 : >"$mnt/lib/couchbox/e2e-reboot-loop"
+sync
+umount "$mnt"
+rmdir "$mnt"
+mnt=""
+
+root_off=$(python3 "$ROOT/scripts/gpt_parts.py" "$base_img" --name "couchbox_${base_version}" --field start)
+mnt=$(mktemp -d)
+mount -o loop,offset="$root_off" "$base_img" "$mnt"
+mkdir -p "$mnt/etc/systemd/resolved.conf.d"
+cat >"$mnt/etc/systemd/resolved.conf.d/e2e.conf" <<EOF
+[Resolve]
+DNS=10.0.2.2:${dns_port}
+Domains=~couchbox.test
+EOF
 sync
 umount "$mnt"
 rmdir "$mnt"
@@ -140,8 +172,9 @@ while time.time() < deadline:
     first = text.find(old_line)
     upgraded = text.find(new_line, first + 1) if first >= 0 else -1
     rolled = text.find(old_line, upgraded + 1) if upgraded >= 0 else -1
-    if first >= 0 and upgraded >= 0 and rolled >= 0:
-        print(f"update e2e: booted {old}, installed {new}, rolled back to {old}")
+    named = "couchbox-net-check: ok" in text[:upgraded] if upgraded >= 0 else False
+    if first >= 0 and upgraded >= 0 and rolled >= 0 and named:
+        print(f"update e2e: booted {old}, resolved a name, installed {new}, rolled back to {old}")
         sys.exit(0)
     time.sleep(5)
 sys.exit("timed out waiting for update and rollback\n" + text[-4000:])

@@ -1,0 +1,28 @@
+#!/bin/bash
+# Fail the boot log loudly if systemd-resolved did not come up. QEMU's user-mode
+# network provides DNS; the smoke test and the update test both wait for the
+# ok line on the serial console.
+set -u
+deadline=$((SECONDS + 30))
+while [[ $SECONDS -lt $deadline ]]; do
+  if systemctl is-active --quiet systemd-resolved; then
+    break
+  fi
+  sleep 1
+done
+if ! systemctl is-active --quiet systemd-resolved; then
+  echo "couchbox-net-check: resolved=inactive"
+  systemctl status systemd-resolved --no-pager || true
+  exit 1
+fi
+
+deadline=$((SECONDS + 45))
+while [[ $SECONDS -lt $deadline ]]; do
+  if getent hosts api.github.com | grep -q '[0-9]'; then
+    echo "couchbox-net-check: ok api.github.com"
+    exit 0
+  fi
+  sleep 2
+done
+echo "couchbox-net-check: dns-failed"
+exit 1

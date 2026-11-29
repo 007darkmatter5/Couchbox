@@ -150,7 +150,9 @@ public class RepoHygieneTests
         Assert.Contains("Update now", settings);
         Assert.Contains("current-version", settings);
         var rootSlot = File.ReadAllText(Path.Combine(root, "image/mkosi.repart/10-root-a.conf"));
-        Assert.Contains("Label=couchbox_0.2.0", rootSlot);
+        Assert.Contains("Label=couchbox_0.2.1", rootSlot);
+        Assert.Contains("RequiresMountsFor=/var/tmp", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/systemd-resolved.service.d/after-var.conf")));
+        Assert.Contains("<span class=\"sub\">System</span>", page);
         Assert.Contains("ReadOnly=yes", rootSlot);
         var emptySlot = File.ReadAllText(Path.Combine(root, "image/mkosi.repart/20-root-b.conf"));
         Assert.Contains("Label=_empty", emptySlot);

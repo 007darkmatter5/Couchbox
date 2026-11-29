@@ -81,14 +81,19 @@ while [[ $SECONDS -lt $deadline ]]; do
     cat /tmp/couchbox-qemu.stdout >&2 || true
     exit 1
   fi
-  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening' "$LOG"; then
+  if [[ -f $LOG ]] && grep -q 'couchbox-net-check: dns-failed\|couchbox-net-check: resolved=inactive' "$LOG"; then
+    echo "DNS check failed. Serial log:" >&2
+    tail -n 80 "$LOG" >&2 || true
+    exit 1
+  fi
+  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG"; then
     ready=1
     break
   fi
   sleep 2
 done
 if [[ $ready -ne 1 ]]; then
-  echo "Timed out waiting for the launcher service. Serial log:" >&2
+  echo "Timed out waiting for the launcher and DNS. Serial log:" >&2
   tail -n 80 "$LOG" >&2 || true
   exit 1
 fi

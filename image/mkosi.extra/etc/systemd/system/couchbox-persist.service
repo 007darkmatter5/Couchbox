@@ -3,7 +3,7 @@ Description=Create persistent Couchbox directories on the data partition
 DefaultDependencies=no
 After=local-fs.target
 RequiresMountsFor=/var
-Before=ssh-keygen.service couchbox-core.service systemd-tmpfiles-setup.service
+Before=ssh-keygen.service couchbox-core.service systemd-tmpfiles-setup.service systemd-resolved.service systemd-timesyncd.service
 
 [Service]
 Type=oneshot
