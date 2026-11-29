@@ -86,7 +86,7 @@ while [[ $SECONDS -lt $deadline ]]; do
     tail -n 80 "$LOG" >&2 || true
     exit 1
   fi
-  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG" && grep -q 'couchbox-status: ok' "$LOG"; then
+  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening\|Now listening on: http://127.0.0.1:8080' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG" && grep -q 'couchbox-status: ok' "$LOG"; then
     ready=1
     break
   fi

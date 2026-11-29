@@ -117,6 +117,7 @@ app.MapPost("/api/boot/good", async () =>
 
 Console.WriteLine($"couchbox-core: version {version}");
 Console.WriteLine("couchbox-core: listening http://127.0.0.1:8080");
+Console.Out.Flush();
 app.Run();
 
 static string ImageVersion()
