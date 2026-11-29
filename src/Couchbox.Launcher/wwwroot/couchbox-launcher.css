@@ -169,8 +169,14 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   flex: 0 0 auto;
   flex-direction: column;
   align-items: flex-start;
-  padding: 10px 16px 4px;
+  padding: 4px 16px 0;
   margin: 0;
+  gap: 10px;
+}
+
+.cb-panel .cb-choice {
+  min-height: 48px;
+  padding: 6px 22px;
 }
 
 .cb-shell pre.cb-report,
