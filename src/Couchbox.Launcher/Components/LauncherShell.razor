@@ -37,7 +37,7 @@
                 </div>
                 <p class="cb-copy">@(_update.Stage.Length == 0 ? "Downloading" : _update.Stage)</p>
             }
-            @if (_nav.Targets.Count > 0)
+            @if (_update.State != "running")
             {
                 <div class="cb-actions">
                     @foreach (var target in _nav.Targets)
@@ -343,7 +343,7 @@
             return false;
         }
 
-        return command is NavCommand.Back or NavCommand.Home or NavCommand.Select;
+        return true;
     }
 
     private async Task ActivateAsync(string id)
@@ -733,6 +733,11 @@
 
     private void ShowUpdateActions()
     {
+        if (_update.State == "running")
+        {
+            return;
+        }
+
         if (_update.State == "done")
         {
             _nav.SetTargets([new FocusTarget("settings-reboot", "Restart now", 0, 0)], "settings-reboot");
@@ -747,10 +752,7 @@
                 new FocusTarget("update-back", "Back", 1, 0),
             ],
             "settings-apply");
-            return;
         }
-
-        _nav.SetTargets([], null);
     }
 
     private string UpdateTitle()
