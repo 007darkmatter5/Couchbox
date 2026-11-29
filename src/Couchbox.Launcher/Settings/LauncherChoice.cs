@@ -41,6 +41,48 @@ public sealed class LauncherChoice
         }
     }
 
+    /// <summary>
+    /// One-time move from the classic tiles to the new launcher. A later
+    /// choice of classic is left alone. A missing file is already the new launcher.
+    /// </summary>
+    public void MigrateClassicOnce()
+    {
+        var stamp = StampPath();
+        try
+        {
+            if (File.Exists(stamp))
+            {
+                return;
+            }
+
+            if (Read() == Classic)
+            {
+                Write(Blazor);
+            }
+
+            var directory = Path.GetDirectoryName(stamp);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            File.WriteAllText(stamp, "new-launcher\n");
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private string StampPath()
+    {
+        var directory = Path.GetDirectoryName(_path);
+        var name = Path.GetFileName(_path) + "-migrated";
+        return string.IsNullOrEmpty(directory) ? name : Path.Combine(directory, name);
+    }
+
     public void Write(string? mode)
     {
         var value = mode == Classic ? Classic : Blazor;

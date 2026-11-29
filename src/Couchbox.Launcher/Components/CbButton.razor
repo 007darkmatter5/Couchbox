@@ -10,6 +10,10 @@
 
 @code {
     private ElementReference _el;
+    private bool _seen;
+    private bool _wasFocused;
+    private string _wasCss = "";
+    private string _wasStyle = "";
 
     [Parameter, EditorRequired]
     public string Id { get; set; } = "";
@@ -28,6 +32,16 @@
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    protected override bool ShouldRender()
+    {
+        var changed = !_seen || Focused != _wasFocused || Css != _wasCss || Style != _wasStyle;
+        _seen = true;
+        _wasFocused = Focused;
+        _wasCss = Css ?? "";
+        _wasStyle = Style ?? "";
+        return changed;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

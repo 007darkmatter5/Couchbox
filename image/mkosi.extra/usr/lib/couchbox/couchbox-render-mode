@@ -1,0 +1,15 @@
+#!/bin/bash
+# lite when the box has no real GPU. virtio, qxl, and bochs stay on the CPU.
+set -u
+mode=lite
+shopt -s nullglob
+for card in /sys/class/drm/card*; do
+  [[ -e $card/device/driver ]] || continue
+  driver=$(basename "$(readlink -f "$card/device/driver")")
+  case "$driver" in
+    i915|xe|amdgpu|radeon|nvidia|nouveau) mode=full ;;
+  esac
+done
+install -d -m 0755 /run/couchbox
+printf '%s\n' "$mode" > /run/couchbox/render-mode
+echo "couchbox-render: ${mode}"

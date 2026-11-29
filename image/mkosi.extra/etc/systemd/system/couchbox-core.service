@@ -13,6 +13,7 @@ StateDirectory=couchbox
 WorkingDirectory=/var/lib/couchbox
 Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/couchbox/dotnet
 Environment=HOME=/var/home/couch
+ExecStartPre=/usr/lib/couchbox/couchbox-render-mode
 ExecStart=/usr/lib/couchbox/couchbox-core
 Restart=on-failure
 RestartSec=2

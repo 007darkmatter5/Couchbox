@@ -1,0 +1,16 @@
+@inject IThemeCatalog Themes
+
+<style>
+    @((MarkupString)Themes.Active.ToRootCss())
+</style>
+
+@code {
+    private string _painted = "";
+
+    [Parameter]
+    public string ThemeId { get; set; } = "";
+
+    protected override bool ShouldRender() => ThemeId != _painted;
+
+    protected override void OnAfterRender(bool firstRender) => _painted = ThemeId;
+}

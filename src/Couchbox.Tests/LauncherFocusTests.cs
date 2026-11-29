@@ -216,6 +216,12 @@ public class LauncherChoiceTests
         Assert.Equal(LauncherChoice.Classic, choice.Read());
         choice.Write("nope");
         Assert.Equal(LauncherChoice.Blazor, choice.Read());
+        choice.Write("classic");
+        choice.MigrateClassicOnce();
+        Assert.Equal(LauncherChoice.Blazor, choice.Read());
+        choice.Write("classic");
+        choice.MigrateClassicOnce();
+        Assert.Equal(LauncherChoice.Classic, choice.Read());
         File.Delete(path);
     }
 }

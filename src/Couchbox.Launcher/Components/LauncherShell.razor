@@ -3,9 +3,7 @@
 @inject IThemeCatalog Themes
 @inject NavigationManager Navigation
 
-<style>
-    @((MarkupString)Themes.Active.ToRootCss())
-</style>
+<ThemeCss ThemeId="@Themes.Active.Id" />
 <div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" data-depth="@_nav.Depth" data-theme="@Themes.Active.Id" @onkeydown="OnKey" @onkeydown:preventDefault="true">
     @if (!_showUpdate)
     {
@@ -77,24 +75,37 @@
                     }
                 </div>
                 <div class="cb-options">
+                    <p class="cb-status-line">@SettingsHint()</p>
                     @if (SettingsCategory() == "system")
                     {
+                        <p class="cb-group-label">Updates</p>
                         <p class="cb-status-line">Version @_version</p>
-                        <p class="cb-status-line">@SettingsHint()</p>
                         @if (!string.IsNullOrWhiteSpace(_update.Message) && _update.State != "running")
                         {
                             <p class="cb-status-line">@_update.Message</p>
                         }
+                        @foreach (var target in _nav.Targets.Where(item => item.Column == 1 && !item.Id.StartsWith("tz-")))
+                        {
+                            <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                                @OptionLabel(target.Id, target.Label)
+                            </CbButton>
+                        }
+                        <p class="cb-group-label">Time zone</p>
+                        @foreach (var target in _nav.Targets.Where(item => item.Id.StartsWith("tz-")))
+                        {
+                            <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                                @OptionLabel(target.Id, target.Label)
+                            </CbButton>
+                        }
                     }
                     else
                     {
-                        <p class="cb-status-line">@SettingsHint()</p>
-                    }
-                    @foreach (var target in _nav.Targets.Where(item => item.Column == 1))
-                    {
-                        <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
-                            @target.Label
-                        </CbButton>
+                        @foreach (var target in _nav.Targets.Where(item => item.Column == 1))
+                        {
+                            <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                                @OptionLabel(target.Id, target.Label)
+                            </CbButton>
+                        }
                     }
                 </div>
             </main>
@@ -210,8 +221,8 @@
     {
         var focused = IsFocused(id) ? " is-focused" : "";
         var ready = id == "settings-reboot" && _update.ShowReboot ? " reboot-ready" : "";
-        var check = IsChecked(id) ? " is-checked" : "";
-        return $"cb-choice{focused}{ready}{check}";
+        var selected = IsSelectedCategory(id) ? " is-selected" : "";
+        return $"cb-choice{focused}{ready}{selected}";
     }
 
     private static string Mark(string id) => id switch
@@ -782,11 +793,16 @@
         return "system";
     }
 
+    private bool IsSelectedCategory(string id) => id == "cat-" + SettingsCategory();
+
+    private string OptionLabel(string id, string label) =>
+        IsChecked(id) ? "● " + label + " · Current" : label;
+
     private string SettingsHint() => SettingsCategory() switch
     {
-        "launcher" => "Which home screen opens. Kept across an update.",
+        "launcher" => "Kept across an update.",
         "look" => "Kept across a reboot and an update.",
-        _ => "Times use " + (string.IsNullOrEmpty(_zone) ? "the system zone" : _zone) + ".",
+        _ => "",
     };
 
     private bool IsChecked(string id)

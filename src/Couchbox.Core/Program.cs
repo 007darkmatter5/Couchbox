@@ -38,6 +38,7 @@ app.Use(async (context, next) =>
     await next();
 });
 var launcherChoice = app.Services.GetRequiredService<LauncherChoice>();
+launcherChoice.MigrateClassicOnce();
 app.Use(async (context, next) =>
 {
     if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) && context.Request.Path == "/")

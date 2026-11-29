@@ -28,14 +28,18 @@ for _ in $(seq 1 80); do
   sleep 0.5
 done
 
-use_gpu=0
-for card in /sys/class/drm/card[0-9]*; do
-  [[ -e $card/device/driver ]] || continue
-  driver=$(basename "$(readlink -f "$card/device/driver")")
-  case "$driver" in
-    i915|xe|amdgpu|radeon|nouveau) use_gpu=1 ;;
-  esac
-done
+if [[ -f /var/lib/couchbox/fb-mode && -e /sys/class/graphics/fb0/mode ]]; then
+  fb=$(tr -d '[:space:]' < /var/lib/couchbox/fb-mode)
+  echo "$fb" > /sys/class/graphics/fb0/mode || true
+  echo "couchbox-session: fb mode ${fb}" >&2
+fi
+
+/usr/lib/couchbox/couchbox-render-mode || true
+render=lite
+if [[ -f /run/couchbox/render-mode ]]; then
+  render=$(tr -d '[:space:]' < /run/couchbox/render-mode)
+fi
+echo "couchbox-session: render ${render}" >&2
 
 common=(
   --ozone-platform=wayland
@@ -45,19 +49,21 @@ common=(
   --no-default-browser-check
   --disable-translate
   --disable-infobars
-  --disable-features=Translate,DisableLoadExtensionCommandLineSwitch
+  --disable-smooth-scrolling
+  --disable-features=Translate,DisableLoadExtensionCommandLineSwitch,SmoothScrolling
   --disable-session-crashed-bubble
   --check-for-update-interval=31536000
   --autoplay-policy=no-user-gesture-required
   --password-store=basic
   --disable-dev-shm-usage
+  --force-device-scale-factor=1
   --user-data-dir=/var/lib/couchbox/chromium
   --load-extension=/usr/lib/couchbox/home-button
   --disable-extensions-except=/usr/lib/couchbox/home-button
   http://127.0.0.1:8080/
 )
-if [[ $use_gpu -eq 0 ]]; then
-  common=(--disable-gpu "${common[@]}")
+if [[ $render != full ]]; then
+  common=(--disable-gpu --disable-gpu-compositing "${common[@]}")
 fi
 
 sandbox=()

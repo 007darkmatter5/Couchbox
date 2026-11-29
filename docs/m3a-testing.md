@@ -1,8 +1,10 @@
 # Testing the M3a shell
 
 M3a is the first slice of the launcher in `docs/design.md` §7.1. The disk layout
-is still the M2 layout: two system slots and a data partition. Version 0.3.5
-opens the Blazor launcher instead of the static tile page.
+is still the M2 layout: two system slots and a data partition. Version 0.3.6
+opens the new launcher. A box that was still on the classic tiles is moved
+to the new launcher once, on the first boot of this release. Classic tiles
+stay available under Settings, Launcher.
 
 ## What you should see
 
@@ -26,10 +28,17 @@ install finishes, says "Installed X. Reboot to start it."
 
 ## Switching back to the classic tiles
 
-Settings has two launcher choices: New launcher and Classic tiles. The choice
-is stored on the data partition, so an update or a rollback does not clear it.
-A box with no choice stored opens the new launcher. Classic tiles remain one
-choice away.
+Settings, Launcher has two choices: New launcher and Classic tiles. A box with
+no choice stored opens the new launcher. The first boot of 0.3.6 also moves a
+saved classic choice over to the new launcher. Choosing classic after that
+stays until someone changes it again.
+
+## A box with no GPU
+
+When the kernel has no i915, xe, or amdgpu (or the other desktop GPU drivers),
+the session starts Chromium without the GPU and the launcher uses solid fills.
+Virtio and QEMU's VGA are in that set. The mode is written to
+`/run/couchbox/render-mode`.
 
 ## The look
 
