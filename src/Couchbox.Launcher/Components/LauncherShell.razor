@@ -7,12 +7,15 @@
     @((MarkupString)Themes.Active.ToRootCss())
 </style>
 <div class="cb-shell" tabindex="0" data-screen="@_nav.Screen" data-focus="@_nav.FocusId" data-depth="@_nav.Depth" data-theme="@Themes.Active.Id" @onkeydown="OnKey" @onkeydown:preventDefault="true">
+    @if (!_showUpdate)
+    {
     <header class="cb-top" @key="@($"head-{_nav.Screen}")">
         <div>
             <div class="cb-brand">@_title</div>
             <div class="cb-hint">@_hint</div>
         </div>
     </header>
+    }
 
     @if (_showUpdate)
     {
@@ -125,7 +128,10 @@
         }
     }
 
-    <footer class="cb-footer">Couchbox @_version</footer>
+    @if (!_showUpdate)
+    {
+        <footer class="cb-footer">Couchbox @_version</footer>
+    }
     @if (_nav.Screen != LauncherScreen.Home && !_showUpdate)
     {
         <button type="button" class="home-button" @onclick="GoHomeAsync">Home</button>
