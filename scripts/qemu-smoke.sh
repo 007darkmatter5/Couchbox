@@ -81,12 +81,12 @@ while [[ $SECONDS -lt $deadline ]]; do
     cat /tmp/couchbox-qemu.stdout >&2 || true
     exit 1
   fi
-  if [[ -f $LOG ]] && grep -q 'couchbox-net-check: dns-failed\|couchbox-net-check: resolved=inactive' "$LOG"; then
-    echo "DNS check failed. Serial log:" >&2
+  if [[ -f $LOG ]] && grep -q 'couchbox-net-check: dns-failed\|couchbox-net-check: resolved=inactive\|couchbox-status: failed' "$LOG"; then
+    echo "Boot check failed. Serial log:" >&2
     tail -n 80 "$LOG" >&2 || true
     exit 1
   fi
-  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG"; then
+  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG" && grep -q 'couchbox-status: ok' "$LOG"; then
     ready=1
     break
   fi

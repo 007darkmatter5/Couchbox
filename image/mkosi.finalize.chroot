@@ -54,7 +54,8 @@ chmod 755 /usr/lib/couchbox/couchbox-session \
   /usr/lib/couchbox/couchbox-grow-root \
   /usr/lib/couchbox/couchbox-update \
   /usr/lib/couchbox/couchbox-persist \
-  /usr/lib/couchbox/couchbox-net-check
+  /usr/lib/couchbox/couchbox-net-check \
+  /usr/lib/couchbox/couchbox-status-check
 ln -sfn /usr/lib/couchbox/couchbox-diag /usr/local/bin/couchbox-diag
 ln -sfn /usr/lib/couchbox/couchbox-xone-setup /usr/local/bin/couchbox-xone-setup
 ln -sfn /dev/null /etc/systemd/system/getty@tty1.service

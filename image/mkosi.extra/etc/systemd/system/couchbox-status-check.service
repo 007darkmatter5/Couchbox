@@ -1,0 +1,14 @@
+[Unit]
+Description=Check that the Status page can read the hardware report
+After=couchbox-diag-boot.service couchbox-core.service
+Requires=couchbox-diag-boot.service couchbox-core.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/couchbox-status-check
+RemainAfterExit=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

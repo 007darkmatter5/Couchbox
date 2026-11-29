@@ -173,7 +173,8 @@ while time.time() < deadline:
     upgraded = text.find(new_line, first + 1) if first >= 0 else -1
     rolled = text.find(old_line, upgraded + 1) if upgraded >= 0 else -1
     named = "couchbox-net-check: ok" in text[:upgraded] if upgraded >= 0 else False
-    if first >= 0 and upgraded >= 0 and rolled >= 0 and named:
+    status = "couchbox-status: ok" in text[:upgraded] if upgraded >= 0 else False
+    if first >= 0 and upgraded >= 0 and rolled >= 0 and named and status:
         print(f"update e2e: booted {old}, resolved a name, installed {new}, rolled back to {old}")
         sys.exit(0)
     time.sleep(5)

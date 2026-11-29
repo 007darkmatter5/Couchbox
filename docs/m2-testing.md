@@ -28,17 +28,17 @@ too.
 
 ## One reflash
 
-1. Download the M2 image (`couchbox-0.2.1.img.zst`) and `SHA256SUMS` from the
+1. Download the M2 image (`couchbox-0.2.2.img.zst`) and `SHA256SUMS` from the
    build artifacts, or from a release once one is published. Do not reuse the
    `v0.1.0-m1-test` files.
-2. Decompress: `zstd -d couchbox-0.2.1.img.zst`
+2. Decompress: `zstd -d couchbox-0.2.2.img.zst`
 3. Check `SHA256SUMS` (the line for the `.img.zst`, and the `.img` line after
    you decompress).
 4. Write the image the same way as M1: `dd`, Etcher, or Rufus in DD mode.
    On Unraid, replace the VM's virtual disk with one at least 32 GiB and
    write the image to it, or attach the image as the boot disk. Firmware: UEFI,
    Secure Boot off.
-5. Boot. You should see the tiles. The footer says `Launcher 0.2.1`.
+5. Boot. You should see the tiles. The footer says `Launcher 0.2.2`.
    Settings is labeled System, not Placeholder. Check for updates needs DNS;
    the box should resolve names after boot (the image waits to start
    systemd-resolved until the data partition is mounted).
@@ -107,10 +107,11 @@ so there are two Home buttons that do the same thing:
 ## What CI checks, and what you check
 
 GitHub Actions boots the image under QEMU and saves a screenshot. A second job
-builds 0.2.1 and an unhealthy 0.2.2, boots 0.2.1, updates, and confirms the
-version comes back to 0.2.1 after the bad boot fails its health check.
+builds this version and the next patch with a failing health check, boots
+the first, updates, and confirms the version comes back after the bad boot
+fails its health check. The Status API must return the hardware report.
 
 That does not replace a boot on the Unraid VM or the IT15. After the reflash,
-the useful report is: the tiles show 0.2.1, Settings can see a newer release
+the useful report is: the tiles show 0.2.2, Settings can see a newer release
 when one exists, Plex Web still opens, and the Home button is visible over
 Plex Web from the iPad.

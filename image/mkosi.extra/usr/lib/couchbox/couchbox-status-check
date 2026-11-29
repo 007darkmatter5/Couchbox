@@ -1,0 +1,12 @@
+#!/bin/bash
+# The Status page reads /api/diagnostics. This fails the boot log if that
+# response is not the hardware report.
+set -u
+body=$(curl -sf --max-time 20 http://127.0.0.1:8080/api/diagnostics || true)
+if echo "$body" | grep -q 'Video path:' && echo "$body" | grep -q 'DNS:'; then
+  echo "couchbox-status: ok"
+  exit 0
+fi
+echo "couchbox-status: failed"
+printf '%s\n' "$body" | head -n 30
+exit 1

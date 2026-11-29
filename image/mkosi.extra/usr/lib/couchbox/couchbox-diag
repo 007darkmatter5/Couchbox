@@ -51,9 +51,9 @@ run() {
     pci=$(lspci -nn -k | awk '/VGA|3D|Display/{print; getline; print; getline; print}' || true)
   fi
 
-  vainfo_out=$(timeout 15 vainfo --display drm --device /dev/dri/renderD128 2>&1 || true)
+  vainfo_out=$(timeout --kill-after=5 15 vainfo --display drm --device /dev/dri/renderD128 2>&1 || true)
   if [[ -z $vainfo_out ]]; then
-    vainfo_out=$(timeout 15 vainfo 2>&1 || true)
+    vainfo_out=$(timeout --kill-after=5 15 vainfo 2>&1 || true)
   fi
   has_profile=0
   has_enc=0
@@ -120,6 +120,12 @@ run() {
   else
     reach="ping to 1.1.1.1 failed"
   fi
+  dns_lookup=$(timeout --kill-after=2 8 getent hosts github.com 2>&1 | head -n 2 || true)
+  if [[ -n ${dns_lookup//[[:space:]]/} ]] && echo "$dns_lookup" | grep -q '[0-9]'; then
+    dns="github.com resolves (${dns_lookup})"
+  else
+    dns="github.com did not resolve"
+  fi
 
   kernel=$(uname -r)
   mesa=$(dpkg-query -W -f '${Version}' mesa-libgallium 2>/dev/null || echo "not installed")
@@ -149,6 +155,7 @@ run() {
   echo "HDMI audio: ${audio}"
   echo "Controllers: ${controller_summary}"
   echo "Network: ${route}; ${reach}"
+  echo "DNS: ${dns}"
   echo "Kernel: ${kernel}"
   echo "Mesa: ${mesa}"
   echo "CEC adapter: ${cec}"
@@ -194,6 +201,10 @@ run() {
   run ip -br addr
   run ip route
   echo
+  echo "DNS"
+  echo "$dns_lookup"
+  timeout --kill-after=2 8 resolvectl status 2>&1 | head -n 40 || true
+  echo
   echo "Bluetooth"
   if [[ -d /sys/class/bluetooth ]]; then
     ls /sys/class/bluetooth || true
@@ -222,8 +233,13 @@ run() {
   fi
 } >"$body"
 
+mkdir -p "$out_dir"
+chmod 755 "$out_dir" 2>/dev/null || true
 cp "$body" "$dest"
 cp "$body" "$latest"
+if id couch >/dev/null 2>&1; then
+  chown couch:couch "$dest" "$latest" "$out_dir" 2>/dev/null || true
+fi
 chmod 644 "$dest" "$latest" 2>/dev/null || true
 
 esp_note="ESP copy: not written"

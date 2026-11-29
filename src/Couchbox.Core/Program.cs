@@ -40,15 +40,24 @@ app.MapPost("/api/apps/plex/install", (PlexInstaller installer) =>
     return Results.Json(installer.Snapshot());
 });
 app.MapGet("/api/apps/plex/install", (PlexInstaller installer) => Results.Json(installer.Snapshot()));
-app.MapGet("/api/diagnostics", async () =>
+app.MapGet("/api/diagnostics", async (HttpRequest request) =>
 {
-    var (code, text) = await ProcessText.RunAsync("sudo", ["-n", "/usr/lib/couchbox/couchbox-diag"]);
-    if (code != 0)
+    // The boot service already writes this file. Re-running the collector through
+    // sudo blocks the page: on a box with no DNS, sudo's name lookup never
+    // finishes, so the UI stays on "Collecting" even though the file is there.
+    const string latest = "/var/lib/couchbox/diagnostics/latest.txt";
+    if (request.Query.ContainsKey("refresh") || !File.Exists(latest))
     {
-        (_, text) = await ProcessText.RunAsync("/usr/lib/couchbox/couchbox-diag", []);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        await ProcessText.RunAsync("/usr/lib/couchbox/couchbox-diag", [], cancel.Token);
     }
 
-    return Results.Text(text, "text/plain");
+    if (!File.Exists(latest))
+    {
+        return Results.Text("The hardware report has not been written yet.", "text/plain");
+    }
+
+    return Results.Text(await File.ReadAllTextAsync(latest), "text/plain");
 });
 app.MapGet("/api/system", () => Results.Json(new { version = ImageVersion() }));
 app.MapGet("/api/system/update/check", async () =>
@@ -133,7 +142,7 @@ static string ImageVersion()
 
     return Assembly.GetExecutingAssembly()
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? "0.2.1";
+        ?? "0.2.2";
 }
 
 internal static class UpdateStatus
@@ -183,14 +192,26 @@ internal static class UpdateStatus
 
 internal static class ProcessText
 {
-    public static async Task<(int Code, string Text)> RunAsync(string file, IReadOnlyList<string> args)
+    public static Task<(int Code, string Text)> RunAsync(string file, IReadOnlyList<string> args) =>
+        RunAsync(file, args, CancellationToken.None);
+
+    public static async Task<(int Code, string Text)> RunAsync(
+        string file,
+        IReadOnlyList<string> args,
+        CancellationToken cancel)
     {
-        var (code, stdout, stderr) = await RunSplitAsync(file, args);
+        var (code, stdout, stderr) = await RunSplitAsync(file, args, cancel);
         var text = string.IsNullOrWhiteSpace(stderr) ? stdout : stdout + stderr;
         return (code, text);
     }
 
-    public static async Task<(int Code, string Stdout, string Stderr)> RunSplitAsync(string file, IReadOnlyList<string> args)
+    public static Task<(int Code, string Stdout, string Stderr)> RunSplitAsync(string file, IReadOnlyList<string> args) =>
+        RunSplitAsync(file, args, CancellationToken.None);
+
+    public static async Task<(int Code, string Stdout, string Stderr)> RunSplitAsync(
+        string file,
+        IReadOnlyList<string> args,
+        CancellationToken cancel)
     {
         var psi = new ProcessStartInfo(file)
         {
@@ -210,9 +231,26 @@ internal static class ProcessText
                 return (1, "", $"{file} did not start");
             }
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancel);
+            var stderrTask = process.StandardError.ReadToEndAsync(cancel);
+            try
+            {
+                await process.WaitForExitAsync(cancel);
+            }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception)
+                {
+                    // The process already exited.
+                }
+
+                return (124, "", "timed out");
+            }
+
             return (process.ExitCode, await stdoutTask, await stderrTask);
         }
         catch (Exception ex)

@@ -259,14 +259,18 @@ build_image() {
   fi
   final=$ROOT/out/couchbox-${COUCHBOX_VERSION}.img
   mv -f "$img" "$final"
+  # Give the filesystem its per-version UUID before hashing or compressing.
+  # Doing that afterwards makes SHA256SUMS describe a different image than the .zst.
+  rm -f "${final}.zst" "${final}.zst.sha256"
+  log "Packing per-slot update artifacts"
+  COUCHBOX_FAIL_HEALTH=${COUCHBOX_FAIL_HEALTH:-0} python3 "$ROOT/scripts/package-slots.py" "$final" "$COUCHBOX_VERSION"
   sha256sum "$final" >"${final}.sha256"
   if [[ $compress -eq 1 ]]; then
     log "Compressing"
     zstd -T0 -10 -f "$final" -o "${final}.zst"
     sha256sum "${final}.zst" >"${final}.zst.sha256"
+    printf '%s  %s\n' "$(awk '{print $1}' "${final}.zst.sha256")" "$(basename "${final}.zst")" >>"$ROOT/out/SHA256SUMS"
   fi
-  log "Packing per-slot update artifacts"
-  COUCHBOX_FAIL_HEALTH=${COUCHBOX_FAIL_HEALTH:-0} python3 "$ROOT/scripts/package-slots.py" "$final" "$COUCHBOX_VERSION"
   end=$(date +%s)
   elapsed=$((end - start))
   cat >"$ROOT/out/couchbox-${COUCHBOX_VERSION}.build-info" <<EOF
