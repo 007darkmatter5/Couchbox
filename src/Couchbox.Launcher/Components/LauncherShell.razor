@@ -188,7 +188,7 @@
         {
             _version = await Host.VersionAsync();
             _mode = await Host.LauncherModeAsync();
-            _zone = await Host.TimeZoneAsync();
+            _zone = TimeZones.CurrentId(await Host.TimeZoneAsync());
             Themes.Select(await Host.ThemeAsync());
         }
         catch (Exception)
@@ -428,7 +428,7 @@
                     {
                         _version = version;
                         _mode = mode;
-                        _zone = zone;
+                        _zone = TimeZones.CurrentId(zone);
                         _update = UpdateScreen.Reduce(_update, status, DateTimeOffset.Now);
                         if (_update.State is "running" or "done" or "error")
                         {
@@ -823,7 +823,7 @@
         }
 
         var zone = TimeZones.Find(id.StartsWith("tz-", StringComparison.Ordinal) ? id["tz-".Length..] : "");
-        return zone is not null && (_zone == zone.Value.Iana || _zone == zone.Value.Key);
+        return zone is not null && TimeZones.IsCurrent(_zone, zone.Value);
     }
 
     private IReadOnlyList<FocusTarget> SettingsTargets(string category)

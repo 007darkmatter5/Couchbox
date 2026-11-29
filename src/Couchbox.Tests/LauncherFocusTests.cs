@@ -178,12 +178,17 @@ public class BoxClockTests
         File.WriteAllText(path, "Not/AZone\n");
         Assert.Equal(TimeZoneInfo.Utc.Id, BoxClock.Resolve(path, TimeZoneInfo.Utc).Id);
         File.Delete(path);
+        Assert.Equal("UTC", TimeZones.CurrentId("", TimeZoneInfo.Utc));
+        Assert.Equal("UTC", TimeZones.CurrentId("Etc/UTC", TimeZoneInfo.Utc));
+        Assert.Equal("America/Chicago", TimeZones.CurrentId("America/Chicago", TimeZoneInfo.Utc));
+        Assert.True(TimeZones.IsCurrent("America/Chicago", TimeZones.Find("central")!.Value, TimeZoneInfo.Utc));
 
         var css = File.ReadAllText(Path.Combine(FindRepo(), "src/Couchbox.Launcher/wwwroot/couchbox-launcher.css"));
         Assert.Contains(".cb-panel", css);
         Assert.Contains("overflow: hidden;", css);
         Assert.DoesNotContain("overflow: auto;\n}", css);
         Assert.Contains("padding: 18px 16px;", css);
+        Assert.Contains("border-left-color: var(--cb-focus);", css);
     }
 
     private static string FindRepo()
@@ -366,6 +371,25 @@ public class LauncherShellTests : BunitContext
         Assert.Equal("0", cut.Find(".cb-shell").GetAttribute("data-depth"));
         Assert.Equal(tile, cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
         Assert.Empty(cut.FindAll(".home-button"));
+    }
+
+    [Fact]
+    public async Task The_current_time_zone_is_labeled_and_the_category_is_not_a_second_ring()
+    {
+        _host.Zone = "America/Chicago";
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        Assert.Contains("● Central · Current", cut.Markup);
+        Assert.DoesNotContain("● UTC", cut.Markup);
+        Assert.Contains("Time zone", cut.Markup);
+        await Press(cut, "ArrowRight");
+        Assert.Equal("settings-check", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
+        var category = cut.Find("[data-id=cat-system]").GetAttribute("class") ?? "";
+        Assert.Contains("is-selected", category);
+        Assert.DoesNotContain("is-focused", category);
     }
 
     [Fact]

@@ -48,18 +48,23 @@ public sealed class CoreLauncherHost : ILauncherHost
     {
         try
         {
-            return Task.FromResult(File.Exists(BoxClock.SettingPath)
-                ? File.ReadAllText(BoxClock.SettingPath).Trim()
-                : "");
+            if (File.Exists(BoxClock.SettingPath))
+            {
+                var id = File.ReadAllText(BoxClock.SettingPath).Trim();
+                if (id.Length > 0)
+                {
+                    return Task.FromResult(id);
+                }
+            }
         }
         catch (IOException)
         {
-            return Task.FromResult("");
         }
         catch (UnauthorizedAccessException)
         {
-            return Task.FromResult("");
         }
+
+        return Task.FromResult(BoxClock.Resolve().Id);
     }
 
     public Task SetTimeZoneAsync(string iana)

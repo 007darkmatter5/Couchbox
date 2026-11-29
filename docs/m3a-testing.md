@@ -10,11 +10,18 @@ stay available under Settings, Launcher.
 
 The screen is one row of tiles: Plex, Games, Status, Settings. Plex starts
 focused, with a gold ring. Arrows move that ring. Enter opens the tile. Esc or
-Backspace from Plex, Games, Status, or the Settings menu returns to the tiles
-and leaves the focus on the tile that was opened. Settings → System is one
-level further: Esc returns to Settings, and Esc again returns to the tiles.
+Backspace from Plex, Games, Status, or Settings returns to the tiles and
+leaves the focus on the tile that was opened. Settings is one screen: System,
+Launcher, and Look are the left column, and the choices for that category are
+on the right. The focused control has the ring. The open category, when it is
+not the focused control, is a solid fill with a bar on its left edge.
 F12, or a keyboard that sends the Home page key, returns to the tiles from
 any of those pages. The Home button is on the inner pages, not on the tile row.
+
+System shows Version and Check for updates as one group, then a Time zone
+group. The zone in use has a mark and the word Current. Until a zone is
+saved, that is the image clock. This image is UTC. The content sits under
+the header, with space at the screen edges so a focus ring is not clipped.
 
 An Xbox-style pad does the same through the input host. The D-pad and the
 left stick move (the stick ignores a small deadzone, and a held direction

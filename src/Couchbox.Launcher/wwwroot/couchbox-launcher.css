@@ -162,6 +162,7 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
 .cb-choice.is-selected:not(.is-focused) {
   background: var(--cb-surface);
   border-color: var(--cb-line);
+  border-left-color: var(--cb-focus);
   outline: none;
 }
 
