@@ -1,13 +1,14 @@
 #!/bin/bash
 # Best effort. A failure here must not stop the boot.
+# The OS slots are fixed size. Only the data partition (mounted at /var) grows.
 set -u
-root_src=$(findmnt -n -o SOURCE / || true)
-if [[ -z ${root_src} || ! -b ${root_src} ]]; then
-  echo "couchbox-grow-root: no block device for /"
+src=$(findmnt -n -o SOURCE /var || true)
+if [[ -z ${src} || ! -b ${src} ]]; then
+  echo "couchbox-grow-root: no block device for /var"
   exit 0
 fi
-part=$(basename "$root_src")
-pk=$(lsblk -no PKNAME "$root_src" 2>/dev/null || true)
+part=$(basename "$src")
+pk=$(lsblk -no PKNAME "$src" 2>/dev/null || true)
 num=$(cat "/sys/class/block/${part}/partition" 2>/dev/null || true)
 if [[ -z ${pk} || -z ${num} ]]; then
   echo "couchbox-grow-root: could not find the parent disk"
@@ -17,6 +18,6 @@ if command -v growpart >/dev/null 2>&1; then
   growpart "/dev/${pk}" "$num" || true
 fi
 if command -v resize2fs >/dev/null 2>&1; then
-  resize2fs "$root_src" || true
+  resize2fs "$src" || true
 fi
 exit 0

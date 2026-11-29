@@ -14,7 +14,6 @@
   ],
   "DeveloperToolsAvailability": 2,
   "DownloadRestrictions": 3,
-  "ExtensionInstallBlocklist": ["*"],
   "IncognitoModeAvailability": 1,
   "HomepageLocation": "http://127.0.0.1:8080/",
   "RestoreOnStartup": 4,

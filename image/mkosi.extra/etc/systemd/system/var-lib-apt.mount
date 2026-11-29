@@ -1,0 +1,16 @@
+[Unit]
+Description=Apt lists from the running OS slot
+DefaultDependencies=no
+After=var.mount
+RequiresMountsFor=/var
+Before=local-fs.target
+ConditionPathExists=/usr/lib/couchbox/slot-var/apt
+
+[Mount]
+What=/usr/lib/couchbox/slot-var/apt
+Where=/var/lib/apt
+Type=none
+Options=bind,ro
+
+[Install]
+WantedBy=local-fs.target

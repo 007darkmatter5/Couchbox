@@ -1,0 +1,15 @@
+#!/bin/bash
+# / is read-only. Homes, the admin key, and SSH host-key directory live on /var,
+# which is a separate partition and starts empty. The public key baked into the
+# OS image is copied across once; later updates do not touch /var.
+set -euo pipefail
+install -d -m 0750 -o couch -g couch /var/home/couch
+install -d -m 0750 -o admin -g admin /var/home/admin
+install -d -m 0700 -o admin -g admin /var/home/admin/.ssh
+install -d -m 0750 -o couch -g couch /var/lib/couchbox
+install -d -m 0700 root root /var/lib/couchbox/ssh
+src=/usr/lib/couchbox/admin.authorized_keys
+dst=/var/home/admin/.ssh/authorized_keys
+if [[ -s $src && ! -s $dst ]]; then
+  install -m 0600 -o admin -g admin "$src" "$dst"
+fi

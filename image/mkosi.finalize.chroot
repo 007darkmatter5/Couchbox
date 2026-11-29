@@ -15,21 +15,44 @@ passwd -l root || true
 passwd -l couch || true
 passwd -l admin || true
 
-install -d -m 0700 -o admin -g admin /home/admin/.ssh
 if [[ -s /usr/lib/couchbox/admin.authorized_keys ]]; then
-  install -m 0600 -o admin -g admin /usr/lib/couchbox/admin.authorized_keys /home/admin/.ssh/authorized_keys
+  chown root:root /usr/lib/couchbox/admin.authorized_keys
+  chmod 600 /usr/lib/couchbox/admin.authorized_keys
 fi
-rm -f /usr/lib/couchbox/admin.authorized_keys
+# Homes live on the data partition. / is read-only and is replaced by updates.
+if [[ ! -L /home ]]; then
+  rm -rf /home
+  ln -s var/home /home
+fi
+if [[ ! -f /etc/fstab ]] || ! grep -q 'PARTLABEL=var' /etc/fstab; then
+  printf '%s\n' 'PARTLABEL=var /var ext4 defaults,nofail 0 2' >>/etc/fstab
+fi
+# The data partition is mounted on /var, which would hide the package database
+# of whichever OS slot is running. Keep a copy on the slot and bind-mount it
+# back so an update does not leave apt looking at the previous slot's database.
+rm -rf /usr/lib/couchbox/slot-var
+mkdir -p /usr/lib/couchbox/slot-var
+cp -a /var/lib/dpkg /usr/lib/couchbox/slot-var/dpkg
+if [[ -d /var/lib/apt ]]; then
+  cp -a /var/lib/apt /usr/lib/couchbox/slot-var/apt
+fi
+rm -rf /var/cache/apt/archives/*.deb /var/cache/apt/archives/partial || true
 
 chmod 440 /etc/sudoers.d/couchbox
 chmod 755 /usr/lib/couchbox/couchbox-session \
   /usr/lib/couchbox/couchbox-diag \
   /usr/lib/couchbox/couchbox-plex-install \
   /usr/lib/couchbox/couchbox-xone-setup \
-  /usr/lib/couchbox/couchbox-grow-root
+  /usr/lib/couchbox/couchbox-grow-root \
+  /usr/lib/couchbox/couchbox-update \
+  /usr/lib/couchbox/couchbox-persist
 ln -sfn /usr/lib/couchbox/couchbox-diag /usr/local/bin/couchbox-diag
 ln -sfn /usr/lib/couchbox/couchbox-xone-setup /usr/local/bin/couchbox-xone-setup
 ln -sfn /dev/null /etc/systemd/system/getty@tty1.service
+# Boot counting must stay in the boot loader's hands until couchbox-core
+# blesses a healthy launcher. The stock service blesses any boot that reaches
+# the default target, which would pin a bad update that still gets to the tiles.
+ln -sfn /dev/null /etc/systemd/system/systemd-bless-boot.service
 
 visudo -cf /etc/sudoers.d/couchbox
 

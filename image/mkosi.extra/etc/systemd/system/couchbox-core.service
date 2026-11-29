@@ -1,6 +1,7 @@
 [Unit]
 Description=Couchbox launcher service
-After=systemd-sysusers.service systemd-tmpfiles-setup.service
+After=systemd-sysusers.service systemd-tmpfiles-setup.service local-fs.target couchbox-persist.service
+RequiresMountsFor=/var
 Wants=systemd-tmpfiles-setup.service
 
 [Service]
@@ -11,7 +12,7 @@ SupplementaryGroups=video render input audio
 StateDirectory=couchbox
 WorkingDirectory=/var/lib/couchbox
 Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/couchbox/dotnet
-Environment=HOME=/home/couch
+Environment=HOME=/var/home/couch
 ExecStart=/usr/lib/couchbox/couchbox-core
 Restart=on-failure
 RestartSec=2

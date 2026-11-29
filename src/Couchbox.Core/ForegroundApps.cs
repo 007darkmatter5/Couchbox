@@ -83,9 +83,11 @@ public sealed class ForegroundApps
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-translate",
-            "--disable-features=Translate",
+            "--disable-features=Translate,DisableLoadExtensionCommandLineSwitch",
             "--user-data-dir=/var/lib/couchbox/chromium-plex",
             "--disable-dev-shm-usage",
+            "--load-extension=/usr/lib/couchbox/home-button",
+            "--disable-extensions-except=/usr/lib/couchbox/home-button",
             url,
         };
         if (File.Exists("/run/couchbox/chromium-no-sandbox"))

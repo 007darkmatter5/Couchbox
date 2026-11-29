@@ -1,0 +1,8 @@
+Unpacked Chromium extension. The "key" in manifest.json is a public key.
+It pins the extension id to cdlfigadpmpeflpkjclknmapajjdkfja so policy can
+allow this one extension and keep every other extension blocked.
+
+Cage 0.2 cannot draw a second window on top of Plex Web, so the Home button
+for those pages is injected by this extension. The launcher draws its own
+button and this script skips 127.0.0.1. Plex HTPC is a separate program and
+does not load the extension; Back+Start or F12 still goes Home there.

@@ -1,11 +1,16 @@
 #!/bin/bash
-# Build the Couchbox M1 disk image. Run from anywhere; the script finds the repo.
+# Build the Couchbox disk image. Run from anywhere; the script finds the repo.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$ROOT"
 # shellcheck disable=SC1091
 source "$ROOT/image/pins.env"
+PINNED_VERSION=$COUCHBOX_VERSION
+# The update test builds a second version without editing pins.env.
+if [[ -n ${COUCHBOX_VERSION_OVERRIDE:-} ]]; then
+  COUCHBOX_VERSION=$COUCHBOX_VERSION_OVERRIDE
+fi
 
 usage() {
   cat <<EOF
@@ -64,7 +69,7 @@ ensure_host_deps() {
   for pkg in debian-archive-keyring apt-utils dpkg-dev systemd-boot systemd-boot-efi \
     ca-certificates curl gnupg zstd xz-utils unzip cpio dosfstools e2fsprogs mtools \
     squashfs-tools bubblewrap git python3 python3-venv python3-pip python3-pefile \
-    qemu-system-x86 ovmf; do
+    systemd-ukify qemu-system-x86 ovmf; do
     if ! dpkg -s "$pkg" >/dev/null 2>&1; then
       missing+=("$pkg")
     fi
@@ -123,7 +128,7 @@ verify_pins() {
   local mkosi=$ROOT/image/mkosi.conf
   grep -q "Snapshot=${COUCHBOX_DEBIAN_SNAPSHOT}" "$mkosi"
   grep -q "SourceDateEpoch=${COUCHBOX_SOURCE_DATE_EPOCH}" "$mkosi"
-  [[ $(tr -d '[:space:]' <"$ROOT/VERSION") == "$COUCHBOX_VERSION" ]]
+  [[ $(tr -d '[:space:]' <"$ROOT/VERSION") == "$PINNED_VERSION" ]]
   grep -q "$COUCHBOX_XONE_COMMIT" "$ROOT/image/mkosi.extra/usr/lib/couchbox/couchbox-xone-setup"
 }
 
@@ -189,13 +194,31 @@ EOF
     fi
     chmod 600 "$extra/usr/lib/couchbox/admin.authorized_keys"
   fi
+  if [[ ${COUCHBOX_FAIL_HEALTH:-0} == 1 ]]; then
+    : >"$extra/usr/lib/couchbox/fail-health"
+  else
+    rm -f "$extra/usr/lib/couchbox/fail-health"
+  fi
+  install -d -m 0755 "$ROOT/image/mkosi.conf.d"
+  cat >"$ROOT/image/mkosi.conf.d/50-version.conf" <<EOF
+[Output]
+ImageVersion=${COUCHBOX_VERSION}
+
+[Content]
+UnifiedKernelImageFormat=couchbox_${COUCHBOX_VERSION}
+KernelCommandLine=root=PARTLABEL=couchbox_${COUCHBOX_VERSION}
+KernelCommandLine=ro
+EOF
+  sed -i -E "s/^Label=.*/Label=couchbox_${COUCHBOX_VERSION}/" "$ROOT/image/mkosi.repart/10-root-a.conf"
 }
 
 publish_dotnet() {
   local stage=$ROOT/.cache/publish
   rm -rf "$stage"
-  dotnet publish "$ROOT/src/Couchbox.Core/Couchbox.Core.csproj" -c Release -o "$stage/core" --nologo
-  dotnet publish "$ROOT/src/Couchbox.Input.Host/Couchbox.Input.Host.csproj" -c Release -o "$stage/input" --nologo
+  dotnet publish "$ROOT/src/Couchbox.Core/Couchbox.Core.csproj" -c Release -o "$stage/core" --nologo \
+    -p:Version="$COUCHBOX_VERSION" -p:InformationalVersion="$COUCHBOX_VERSION"
+  dotnet publish "$ROOT/src/Couchbox.Input.Host/Couchbox.Input.Host.csproj" -c Release -o "$stage/input" --nologo \
+    -p:Version="$COUCHBOX_VERSION" -p:InformationalVersion="$COUCHBOX_VERSION"
   local dest=$ROOT/image/mkosi.extra/usr/lib/couchbox
   install -m 0755 "$stage/core/couchbox-core" "$dest/couchbox-core"
   install -m 0644 "$stage/core/appsettings.json" "$dest/appsettings.json"
@@ -242,6 +265,8 @@ build_image() {
     zstd -T0 -10 -f "$final" -o "${final}.zst"
     sha256sum "${final}.zst" >"${final}.zst.sha256"
   fi
+  log "Packing per-slot update artifacts"
+  COUCHBOX_FAIL_HEALTH=${COUCHBOX_FAIL_HEALTH:-0} python3 "$ROOT/scripts/package-slots.py" "$final" "$COUCHBOX_VERSION"
   end=$(date +%s)
   elapsed=$((end - start))
   cat >"$ROOT/out/couchbox-${COUCHBOX_VERSION}.build-info" <<EOF

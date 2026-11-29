@@ -45,13 +45,15 @@ common=(
   --no-default-browser-check
   --disable-translate
   --disable-infobars
-  --disable-features=Translate
+  --disable-features=Translate,DisableLoadExtensionCommandLineSwitch
   --disable-session-crashed-bubble
   --check-for-update-interval=31536000
   --autoplay-policy=no-user-gesture-required
   --password-store=basic
   --disable-dev-shm-usage
   --user-data-dir=/var/lib/couchbox/chromium
+  --load-extension=/usr/lib/couchbox/home-button
+  --disable-extensions-except=/usr/lib/couchbox/home-button
   http://127.0.0.1:8080/
 )
 if [[ $use_gpu -eq 0 ]]; then
@@ -69,6 +71,18 @@ while true; do
   echo "couchbox-session: chromium pid ${pid}" >&2
   sleep 4
   if kill -0 "$pid" 2>/dev/null; then
+    if [[ ! -f /run/couchbox/blessed ]]; then
+      sleep 4
+      if kill -0 "$pid" 2>/dev/null; then
+        body=$(/usr/bin/curl -sf --max-time 5 -X POST http://127.0.0.1:8080/api/boot/good || true)
+        if [[ $body == *'"blessed":true'* ]]; then
+          : >/run/couchbox/blessed
+          echo "couchbox-session: launcher is up; boot marked good" >&2
+        else
+          echo "couchbox-session: launcher is up; boot was not marked good" >&2
+        fi
+      fi
+    fi
     wait "$pid" || true
     echo "couchbox-session: chromium exited" >&2
   else

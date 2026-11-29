@@ -1,0 +1,158 @@
+#!/bin/bash
+# Privileged update helper. couch may run only: apply, bless, reboot.
+# check does not need root. The URL is never a command argument, so the
+# sudoers rule cannot be pointed at an arbitrary address.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+state=/run/couchbox/update.state
+log=/var/lib/couchbox/update.log
+offer=/run/couchbox/update-offer
+defs=/run/sysupdate.d
+
+write_state() {
+  mkdir -p /run/couchbox /var/lib/couchbox
+  printf 'state=%s\ntarget=%s\nmessage=%s\n' "$1" "${2:-}" "${3:-}" >"$state"
+}
+
+note() {
+  mkdir -p /var/lib/couchbox
+  printf '%s\n' "$*" | tee -a "$log" >/dev/console 2>/dev/null || printf '%s\n' "$*" | tee -a "$log" >&2
+}
+
+read_offer() {
+  offer_version=""
+  offer_url=""
+  if [[ ! -f $offer ]]; then
+    return 1
+  fi
+  # shellcheck disable=SC1090
+  source "$offer"
+  offer_version=${version:-}
+  offer_url=${url:-}
+  [[ -n $offer_version && -n $offer_url ]]
+}
+
+write_definitions() {
+  local url=$1
+  mkdir -p "$defs"
+  rm -f "$defs"/*.transfer
+  cat >"$defs/60-root.transfer" <<EOF
+[Transfer]
+ProtectVersion=%A
+Verify=no
+
+[Source]
+Type=url-file
+Path=${url}
+MatchPattern=couchbox_@v_@u.root.gz
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=couchbox_@v
+MatchPartitionType=root
+PartitionFlags=0
+ReadOnly=1
+PartitionNoAuto=yes
+InstancesMax=2
+EOF
+  cat >"$defs/70-kernel.transfer" <<EOF
+[Transfer]
+ProtectVersion=%A
+Verify=no
+
+[Source]
+Type=url-file
+Path=${url}
+MatchPattern=couchbox_@v.efi
+
+[Target]
+Type=regular-file
+Path=/EFI/Linux
+PathRelativeTo=boot
+MatchPattern=couchbox_@v+@l-@d.efi
+MatchPattern=couchbox_@v+@l.efi
+MatchPattern=couchbox_@v.efi
+Mode=0644
+TriesLeft=2
+TriesDone=0
+InstancesMax=2
+EOF
+}
+
+do_check() {
+  python3 "$here/update_check.py"
+}
+
+do_apply() {
+  mkdir -p /var/lib/couchbox /var/tmp
+  exec 9>/var/lib/couchbox/update.lock
+  if ! flock -n 9; then
+    write_state running "" "An update is already running."
+    exit 0
+  fi
+  : >"$log"
+  if ! read_offer; then
+    note "couchbox-update: checking for a release"
+    do_check >/dev/null
+    read_offer || {
+      write_state error "" "No newer version is available."
+      exit 1
+    }
+  fi
+  case "$offer_url" in
+    */) ;;
+    *) offer_url="${offer_url}/" ;;
+  esac
+  write_state running "$offer_version" "Installing ${offer_version}. This can take several minutes."
+  note "couchbox-update: installing ${offer_version} from ${offer_url}"
+  if ! curl -fsSL --retry 15 --retry-delay 2 -o /var/tmp/couchbox-SHA256SUMS "${offer_url}SHA256SUMS"; then
+    note "couchbox-update: could not download SHA256SUMS"
+    write_state error "$offer_version" "Could not download the release checksums."
+    exit 1
+  fi
+  write_definitions "$offer_url"
+  local bin=/usr/lib/systemd/systemd-sysupdate
+  if [[ ! -x $bin ]]; then
+    write_state error "$offer_version" "systemd-sysupdate is not installed."
+    exit 1
+  fi
+  # Verify=no skips the missing SHA256SUMS.gpg signature. The payload hashes
+  # in SHA256SUMS are still checked. Signing the manifest is M8.
+  if ! TMPDIR=/var/tmp "$bin" --verify=no --definitions="$defs" update "$offer_version" >>"$log" 2>&1; then
+    note "couchbox-update: install failed"
+    write_state error "$offer_version" "The update did not install. Details are in Settings."
+    exit 1
+  fi
+  sync
+  note "couchbox-update: installed ${offer_version}"
+  write_state done "$offer_version" "Installed ${offer_version}. Reboot to start it. If it does not come up healthy, the previous version boots on its own."
+}
+
+do_bless() {
+  if [[ -e /usr/lib/couchbox/fail-health ]]; then
+    echo "couchbox-update: health check failed; not blessing this boot" >&2
+    exit 1
+  fi
+  if [[ -x /usr/lib/systemd/systemd-bless-boot ]]; then
+    /usr/lib/systemd/systemd-bless-boot good || true
+  fi
+  echo "couchbox-update: boot marked good"
+}
+
+do_reboot() {
+  sync
+  systemctl --no-block reboot
+}
+
+case "${1:-}" in
+  check) do_check ;;
+  apply) do_apply ;;
+  bless) do_bless ;;
+  reboot) do_reboot ;;
+  *)
+    echo "Usage: couchbox-update check|apply|bless|reboot" >&2
+    exit 2
+    ;;
+esac

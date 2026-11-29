@@ -146,6 +146,25 @@ public class RepoHygieneTests
         Assert.Contains("Games", page);
         Assert.Contains("Status", page);
         Assert.Contains("Settings", page);
+        var settings = File.ReadAllText(Path.Combine(root, "src/Couchbox.Core/wwwroot/settings.html"));
+        Assert.Contains("Update now", settings);
+        Assert.Contains("current-version", settings);
+        var rootSlot = File.ReadAllText(Path.Combine(root, "image/mkosi.repart/10-root-a.conf"));
+        Assert.Contains("Label=couchbox_0.2.0", rootSlot);
+        Assert.Contains("ReadOnly=yes", rootSlot);
+        var emptySlot = File.ReadAllText(Path.Combine(root, "image/mkosi.repart/20-root-b.conf"));
+        Assert.Contains("Label=_empty", emptySlot);
+        var data = File.ReadAllText(Path.Combine(root, "image/mkosi.repart/30-var.conf"));
+        Assert.Contains("Label=var", data);
+        var transfer = File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/sysupdate.d/60-root.transfer"));
+        Assert.Contains("Verify=no", transfer);
+        Assert.Contains("007darkmatter5/Couchbox", transfer);
+        var manifest = File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/home-button/manifest.json"));
+        Assert.Contains("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA", manifest);
+        var policy = File.ReadAllText(Path.Combine(root, "image/mkosi.extra/etc/chromium/policies/managed/couchbox.json"));
+        Assert.DoesNotContain("ExtensionInstallBlocklist", policy);
+        var note = File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/home-button/README"));
+        Assert.Contains("cdlfigadpmpeflpkjclknmapajjdkfja", note);
     }
 
     [Fact]

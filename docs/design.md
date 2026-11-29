@@ -590,13 +590,20 @@ Each share gets a **purpose** (Movies / TV / Music / Games(ROMs) / Other), a mou
 - Mark's setup (example profile): a **read-only UNAS-Pro user** over SMB, shares Movies, TV Shows, Music, ROMs.
 - The same mount paths are used by PMS, so Plex libraries and ROM folders resolve identically.
 
-### 12.3 Disk layout (single NVMe)
+### 12.3 Disk layout (single disk)
 
-| Partition | Contents |
-|---|---|
-| ESP | UKI(s) / bootloader |
-| `usr-A`, `usr-B` (+ verity) | read-only OS image (A/B for updates, §14) |
-| `var` (rest of disk) | `/var/lib/couchbox` (settings, SQLite, art cache, saves, BIOS), PMS metadata, logs |
+M2 builds this layout with systemd-repart. The A/B OS slots are discoverable **root** partitions, not usr-only partitions: the image is a normal Debian tree, and the kernel mounts the active slot read-only with `root=PARTLABEL=couchbox_<version>`. dm-verity is not on these slots yet (§14).
+
+| Partition | GPT type | Label | Size in the image | Mount |
+|---|---|---|---|---|
+| ESP | esp | esp | 1 GiB | firmware boot files, UKI |
+| OS slot A | root (x86-64) | `couchbox_<version>` of the slot that is installed, read-only | 6 GiB | `/` read-only |
+| OS slot B | root (x86-64) | `_empty` until an update writes it | 6 GiB | not mounted |
+| data | var | `var` | 4 GiB, then grown to fill the rest of the disk | `/var` |
+
+`/home` is a symlink to `/var/home`. Settings, the admin SSH key, SSH host keys, and the Chromium profile live on the data partition and survive an update. The OS slots do not.
+
+A disk flashed from the M1 image has one root partition and no empty slot. systemd-sysupdate cannot update it. That machine needs one reflash onto this layout. After that, updates stay on the disk.
 
 ## 13. Security and remote access
 
@@ -613,8 +620,7 @@ Each share gets a **purpose** (Movies / TV / Music / Games(ROMs) / Other), a mou
   - **Tailscale** is optional; Settings shows a QR/login URL to join a tailnet. When enabled, the firewall allows SSH on the
     `tailscale0` interface and (if chosen) the LAN.
   - `PasswordAuthentication no`, root login off, `admin` user separate from `couch`, rate-limited.
-- Read-only `/usr` (dm-verity with A/B); signed release images with published SHA256SUMS; Secure Boot with own keys is a
-  stretch goal.
+- The OS slots are mounted read-only. Update payloads are checked against the `SHA256SUMS` file shipped in the GitHub release. The signature on that file (`SHA256SUMS.gpg`) is **not** checked yet (`Verify=no`); signing it, and dm-verity on the slots, is M8. Until then, someone who can replace both the payload and the checksum can substitute an update. Secure Boot with our own keys stays a stretch goal. The update helper does not take a URL as an argument. It uses the release the check step selected, or a base URL in `/var/lib/couchbox/update-base-url` for the QEMU test.
 - Firewall (nftables): LAN allows PMS 32400 and mDNS; SSH only if enabled; nothing else inbound.
 - Couchbox never writes to the user's servers or NAS, except opt-in features they explicitly enable (read-write share for
   save backup; failover-mode data copy to the *standby*, not the primary).
@@ -629,20 +635,15 @@ Each share gets a **purpose** (Movies / TV / Music / Games(ROMs) / Other), a mou
   its software. **Public release images therefore must not bundle them**: the installer/first-boot step downloads them
   from Plex's own servers (pinned versions + checksums). Same for `xone` firmware. *(Mark's private builds can pre-bundle;
   see §19 follow-ups.)*
-- **CI**: GitHub Actions on push/PR: lint + unit tests (C#), build image, boot in QEMU and screenshot the launcher.
-  Tagged releases upload image + SHA256SUMS + signature to GitHub Releases.
+- **CI**: GitHub Actions on push/PR: unit tests, build the image, boot it in QEMU and screenshot the launcher, and (separate job) build version N and N+1, update, and roll back. A tag workflow publishes the compressed image, the per-slot OS image, the UKI, and SHA256SUMS. It refuses the already-published `v0.1.0-m1-test` tag. The manifest signature is not published yet.
 - **Flash**: **USB installer**: boots, shows "Install Couchbox? This erases the internal drive" (A to confirm), writes
   the image, keeps or wipes the data partition.
-- **Updates (decision 10): automatic A/B, overnight, when idle, with automatic rollback.**
-  - `systemd-sysupdate` downloads the next `usr` image (verified), writes the inactive slot, flips on the next boot.
-  - **Window**: *default* 03:00–05:00 local, only if nothing is playing and no game is running (checked via couchbox-core);
-    otherwise tries next night. User can change window or switch to "ask me" / "manual" in Settings.
-  - **Rollback**: boot counting (`systemd-boot` bless): if the launcher doesn't report healthy within 2 boots, boot the
-    previous slot automatically.
-  - **Coordination with Plex HA**: in failover mode, the standby never updates in the same window as the active; the update
-    job checks peer health first.
-  - PMS, Plex HTPC and RetroArch cores update only with Couchbox releases (pinned) so a vendor update can't break the box overnight.
-  - The first update milestone (M8) still ships a manual USB reflash path.
+- **Updates, as of M2: manual A/B, with automatic rollback.** Overnight install is still M8.
+  - Settings → System shows the running version, checks GitHub Releases (pre-releases included, because test builds are pre-releases), and **Update now** runs `systemd-sysupdate` through `couchbox-update`. The helper is the only thing `couch` may run for this, and only `apply`, `bless`, and `reboot`.
+  - sysupdate downloads `couchbox_<version>_<uuid>.root.gz` into the inactive slot and `couchbox_<version>.efi` onto the ESP with **2 boot tries**. The payload is gzip, not zstd: systemd 257's importer decompresses xz, gzip, and bzip2 only. The release workflow publishes those files next to the full `.img.zst`. Each version's ext4 UUID is derived from the version so the two slots can both be mounted.
+  - **Rollback**: after the launcher has been on screen, couchbox-core marks the boot good (`systemd-bless-boot`). The stock `systemd-bless-boot.service` is masked, because it would mark every boot that reaches multi-user good, including one whose launcher health check failed. If the launcher never blesses the boot, systemd-boot spends the two tries and boots the previous slot.
+  - **Not in this milestone**: the 03:00–05:00 idle window, "ask me" scheduling, signing `SHA256SUMS`, dm-verity, the USB installer, and "don't update the standby while the active box is updating." Those stay in M8.
+  - PMS, Plex HTPC and RetroArch cores still update only with Couchbox releases (pinned) so a vendor update can't break the box overnight.
 
 ## 15. Repo layout (planned)
 
@@ -680,13 +681,13 @@ couchbox/
 |---|---|---|
 | **M0** | Design + repo | v0.2 reviewed; decisions recorded. |
 | **M1** | Hardware spike (generic x86-64 image on a USB SSD; internal disk untouched; IT15 is the first reference box) | `vainfo` works; `cage` + Chromium kiosk shows a test page; the diagnostics report names the video path (Quick Sync, AMD VA-API, or software); Plex HTPC plays 4K HEVC with HW decode and passthrough audio; Bluetooth/wired Xbox pad and keyboard/mouse work; (optional) Xbox adapter + `xone` tried; `i915` vs `xe`, HTPC Snap vs Flatpak decided. |
-| **M2** | Image skeleton | `./build.sh` makes a bootable image; Plymouth → cage → "Hello Couchbox"; CI boots it in QEMU. |
+| **M2** | Image skeleton + updates | A/B slots plus a data partition; manual Update now; boot counting with rollback; on-screen Home; CI boots QEMU and runs an update/rollback test. The M3 launcher comes after this. |
 | **M3** | Launcher + input layer | Blazor TV UI, tiles, spatial navigation with the **pluggable input host** (gamepad + keyboard/mouse sources), PIN-locked Settings (network, controllers/pairing, share manager), global Home, first-run wizard, profile data model in place. |
 | **M4** | Plex | Plex tile (HTPC/Web fallback); health checks; Status tile; optional alert providers (HA webhook, ntfy, email); backup PMS installed, claimed, Plex Pass detection. |
 | **M5** | Plex HA baseline | Per-user watch sync (single / Home / separate accounts); tile-level failover; tested by stopping only the backup. |
 | **M6** | Failover mode (Option A) spike, then build | Throwaway-account spike validates VIP, address refresh timing, relay, swap behaviour, DB copy/restore; then implementation: identity clone tooling, copy job, journal + sync-back, fencing, role swap. **Never touches the real primary's identity or data until the spike passes and a snapshot of it is taken.** |
 | **M7** | Games | First-run folder pick, scan, art, grid, tiered cores, BIOS manager + notices, resume/start-fresh, exit hotkey, parental filter. |
-| **M8** | Install + updates + remote | USB installer; A/B overnight updates with rollback; signed releases; SSH keys-only + Tailscale. |
+| **M8** | Install + scheduled updates + remote | USB installer; overnight idle window; signed `SHA256SUMS` and dm-verity (the manual A/B path and rollback shipped in M2); SSH keys-only + Tailscale. |
 | **M9** | Remote input plugins | HDMI-CEC (Pulse-Eight), Flirc IR learning, Bluetooth/RF remote pairing; TV on/off and input switch via CEC. |
 | **M10** | Profiles | Kid/adult profiles, per-profile PIN/filters, Plex user linkage. |
 | **M11** | Family beta | Two weeks of daily use; papercuts; v1.0 tag. |

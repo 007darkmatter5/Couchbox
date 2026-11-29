@@ -1,0 +1,13 @@
+[Unit]
+Description=Test hook: reboot a boot that failed its health check
+ConditionPathExists=/usr/lib/couchbox/fail-health
+ConditionPathExists=/var/lib/couchbox/e2e-reboot-loop
+After=couchbox-core.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sleep 20
+ExecStart=/usr/bin/systemctl --no-block reboot
+
+[Install]
+WantedBy=multi-user.target

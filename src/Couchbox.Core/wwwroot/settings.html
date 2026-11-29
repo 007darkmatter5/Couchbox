@@ -9,16 +9,23 @@
 <body>
   <header>
     <div class="brand">Settings</div>
-    <div class="hint">B or Esc goes back · Home or F12 returns to the tiles</div>
+    <div class="hint">B or Esc goes back · the Home button returns to the tiles</div>
   </header>
   <main class="panel">
-    <p>Settings is a placeholder in this test image.</p>
-    <p>A later milestone adds the parental PIN, network, controllers, shares, and Plex setup. Nothing here changes the system yet.</p>
+    <h1>System</h1>
+    <p>This box is running <strong id="current-version">…</strong>.</p>
+    <p id="update-status">Check when you want to look for a newer release. Nothing installs overnight.</p>
+    <pre id="update-log" class="update-log" hidden></pre>
     <div class="actions">
+      <button type="button" class="choice" id="check-update">Check for updates</button>
+      <button type="button" class="choice" id="apply-update" hidden>Update now</button>
+      <button type="button" class="choice" id="reboot" hidden>Reboot</button>
       <a class="back" href="/">Back</a>
     </div>
+    <p>Parental PIN, network, controllers, and shares are still to come. An update replaces the read-only system and leaves settings on the data partition.</p>
   </main>
   <script src="/js/input.js"></script>
   <script src="/js/subpage.js"></script>
+  <script src="/js/settings.js"></script>
 </body>
 </html>

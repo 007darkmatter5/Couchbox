@@ -1,5 +1,5 @@
 #!/bin/bash
-# Boot the M1 image in QEMU and save a screenshot once the launcher service is up.
+# Boot the image in QEMU and save a screenshot once the launcher service is up.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC1091
@@ -67,13 +67,13 @@ qemu-system-x86_64 \
   -netdev user,id=n0 \
   -device virtio-net-pci,netdev=n0 \
   -monitor telnet:127.0.0.1:${mon_port},server,nowait \
-  -name couchbox-m1 \
+  -name couchbox \
   >/tmp/couchbox-qemu.stdout 2>&1 &
 qemu_pid=$!
 trap 'kill $qemu_pid 2>/dev/null || true; rm -f "$vars"' EXIT
 
 echo "QEMU pid ${qemu_pid}; waiting for couchbox-core"
-deadline=$((SECONDS + 240))
+deadline=$((SECONDS + 360))
 ready=0
 while [[ $SECONDS -lt $deadline ]]; do
   if ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -106,13 +106,45 @@ if [[ ! -s /tmp/couchbox-screen.ppm ]]; then
   exit 1
 fi
 cp /tmp/couchbox-screen.ppm "$SHOT"
-if command -v convert >/dev/null 2>&1; then
-  convert "$SHOT" "${SHOT%.ppm}.png"
-elif python3 -c 'import PIL' >/dev/null 2>&1; then
-  python3 - <<PY
-from PIL import Image
-Image.open("$SHOT").save("${SHOT%.ppm}.png")
+python3 - "$SHOT" "${SHOT%.ppm}.png" <<'PY'
+import struct, sys, zlib
+src, dest = sys.argv[1], sys.argv[2]
+data = open(src, "rb").read()
+if not data.startswith(b"P6"):
+    raise SystemExit("screendump was not a P6 ppm")
+header, _, rgb = data.partition(b"\n")
+tokens = []
+rest = data[len(header) + 1:]
+while len(tokens) < 3:
+    line, sep, rest = rest.partition(b"\n")
+    if line.startswith(b"#"):
+        continue
+    tokens.extend(line.split())
+width, height, _maxv = (int(token) for token in tokens[:3])
+# partition() left the pixel bytes in rest only when the last header line
+# was consumed. Re-read with a small parser instead.
+def pixels(blob):
+    pos = 0
+    values = []
+    while len(values) < 3:
+        nl = blob.find(b"\n", pos)
+        line = blob[pos:nl]
+        pos = nl + 1
+        if line.startswith(b"#") or line == b"P6":
+            continue
+        values.extend(line.split())
+    return blob[pos:], int(values[0]), int(values[1])
+rgb, width, height = pixels(data)
+expected = width * height * 3
+if len(rgb) < expected:
+    raise SystemExit(f"ppm is short: {len(rgb)} < {expected}")
+rgb = rgb[:expected]
+def chunk(tag, payload):
+    return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+raw = b"".join(b"\x00" + rgb[y * width * 3:(y + 1) * width * 3] for y in range(height))
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
+open(dest, "wb").write(png)
+print(f"png {width}x{height} {dest}")
 PY
-fi
 echo "Screenshot: $SHOT"
 echo "Serial: $LOG"

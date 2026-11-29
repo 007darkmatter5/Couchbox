@@ -1,0 +1,12 @@
+These transfer definitions are what systemd-sysupdate reads if you run it by
+hand. The Settings "Update now" button does not use them as-is. It writes a
+copy under /run/sysupdate.d whose Path= is the one release the check step
+picked (including pre-releases). /releases/latest skips pre-releases.
+
+Verify=no means the SHA256SUMS.gpg signature is not checked. systemd-sysupdate
+still refuses a payload whose SHA256 does not match SHA256SUMS. Publishing
+that signature, and dm-verity for the slots, is left for a later milestone.
+
+The OS slots are the design's A/B pair. They are GPT root partitions labeled
+couchbox_<version>, plus one partition labeled _empty for the next write.
+The data partition (label var, mounted at /var) is not updated.

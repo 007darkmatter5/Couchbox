@@ -1,0 +1,15 @@
+[Unit]
+Description=Test hook: install one update and reboot
+ConditionPathExists=/var/lib/couchbox/e2e-apply-update
+After=network-online.target couchbox-core.service couchbox-persist.service
+RequiresMountsFor=/var
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/rm -f /var/lib/couchbox/e2e-apply-update
+ExecStart=/usr/lib/couchbox/couchbox-update apply
+ExecStart=/usr/bin/systemctl --no-block reboot
+
+[Install]
+WantedBy=multi-user.target

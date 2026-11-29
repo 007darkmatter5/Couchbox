@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Couchbox Home",
+  "version": "0.2.0",
+  "description": "Puts a Home button on pages the launcher cannot draw over.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxgSBeGwFCiq5JQJ/N/O9LP69g5hWZ5rwPL4ca/0rnURT8l2hOEWcM60bMvPbAwDQMm1EydjLP9vKcyN/mUb0n3Wqvw8sRm0+s/IR8u8MrgNvbOf2g6x72KwPxRITsSP4DGhLmCcHiETSRYawo4Y0/pMgcnvT5pGc14a94qxpG8AH6KtIcJ6pifUACbHh9Q627tqzy4tcO5k8kKr2IPjNyCv54qMVin+SyMKjSzpWvwA9DuTBmLretREcDFyTn9VOMbb4H+BxNCuHoUgixpsWEq8/iOPgsYHS9Ysu445oTilQ9LJS88qHhK1CROFOzH9BWi2OHTi6jEj1qfKKmusnOQIDAQAB",
+  "permissions": [],
+  "host_permissions": ["http://127.0.0.1:8080/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

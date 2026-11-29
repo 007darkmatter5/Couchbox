@@ -1,0 +1,17 @@
+#couchbox-home {
+  position: fixed;
+  right: 28px;
+  bottom: 28px;
+  z-index: 2147483647;
+  min-width: 160px;
+  min-height: 96px;
+  padding: 18px 28px;
+  border-radius: 999px;
+  border: 3px solid #f0b429;
+  background: #f0b429;
+  color: #1a1406;
+  font: 700 28px/1 "Liberation Sans", "DejaVu Sans", sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  touch-action: manipulation;
+}

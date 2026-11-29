@@ -3,6 +3,11 @@ enable couchbox-input.service
 enable couchbox-kiosk.service
 enable couchbox-diag-boot.service
 enable couchbox-grow-root.service
+enable couchbox-persist.service
+enable var-lib-dpkg.mount
+enable var-lib-apt.mount
+enable couchbox-e2e-update.service
+enable couchbox-e2e-reboot.service
 enable ssh-keygen.service
 enable ssh.service
 enable systemd-networkd.service
@@ -11,5 +16,6 @@ enable systemd-timesyncd.service
 enable bluetooth.service
 enable avahi-daemon.service
 enable iwd.service
+disable systemd-bless-boot.service
 disable apt-daily.timer
 disable apt-daily-upgrade.timer

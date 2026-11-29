@@ -1,6 +1,7 @@
 [Unit]
-Description=Grow the Couchbox root filesystem to fill the disk
+Description=Grow the data partition to fill the disk
 After=local-fs.target
+RequiresMountsFor=/var
 ConditionPathExists=/usr/lib/couchbox/couchbox-grow-root
 
 [Service]

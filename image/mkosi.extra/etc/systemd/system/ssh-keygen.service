@@ -1,11 +1,13 @@
 [Unit]
-Description=Generate SSH host keys on first boot
+Description=Generate SSH host keys on the data partition
+After=local-fs.target couchbox-persist.service
+RequiresMountsFor=/var
 Before=ssh.service
-ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+ConditionPathExists=!/var/lib/couchbox/ssh/ssh_host_ed25519_key
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/ssh-keygen -A
+ExecStart=/bin/sh -c 'mkdir -p /var/lib/couchbox/ssh && /usr/bin/ssh-keygen -q -N "" -t ed25519 -f /var/lib/couchbox/ssh/ssh_host_ed25519_key'
 
 [Install]
 WantedBy=multi-user.target

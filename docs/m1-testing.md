@@ -8,6 +8,11 @@ you would boot on another mini PC.
 It runs from a USB drive and does not install itself onto the internal disk.
 Use the one-time boot menu so the firmware keeps its usual boot order.
 
+The M2 image uses a different disk layout (two system slots and a data partition).
+A machine or VM that was flashed with this M1 image cannot take an in-place update.
+It needs one reflash onto the M2 image. After that, updates are in Settings.
+See [m2-testing.md](m2-testing.md).
+
 What you should see: a dark splash, then four tiles (Plex, Games, Status,
 Settings). Games and Settings are placeholders. Status is the hardware report.
 The report says which video path the box picked: **Quick Sync** on Intel,

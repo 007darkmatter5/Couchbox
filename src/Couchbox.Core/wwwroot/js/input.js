@@ -21,7 +21,7 @@
   function focusables() {
     const dialog = document.querySelector(".dialog:not([hidden])");
     const root = dialog || document;
-    return [...root.querySelectorAll("button, a")].filter((el) => !el.disabled && el.offsetParent !== null);
+    return [...root.querySelectorAll("button, a")].filter((el) => !el.disabled && el.offsetParent !== null && !el.classList.contains("home-button"));
   }
 
   function move(direction) {
@@ -157,4 +157,21 @@
       if (first) first.focus();
     },
   };
+
+  function installHomeButton() {
+    if (!document.body || document.querySelector(".home-button")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "home-button";
+    button.textContent = "Home";
+    button.addEventListener("click", () => {
+      fetch("/api/home", { method: "POST" }).finally(() => {
+        if (location.pathname !== "/") location.assign("/");
+      });
+    });
+    document.body.appendChild(button);
+  }
+
+  if (document.body) installHomeButton();
+  else document.addEventListener("DOMContentLoaded", installHomeButton);
 })();

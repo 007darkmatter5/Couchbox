@@ -1,0 +1,67 @@
+name: Release
+
+# Publishes a future tag. It refuses the already-published M1 test tag so a
+# re-push of that tag cannot replace the image Mark is testing.
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref_name != 'v0.1.0-m1-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse the published M1 test tag
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == "v0.1.0-m1-test" ]]; then
+            echo "v0.1.0-m1-test is already published and must not be replaced."
+            exit 1
+          fi
+      - name: Build the disk image and update artifacts
+        run: sudo ./build.sh --skip-tests
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          if [[ "${GITHUB_REF_NAME}" != "v${version}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match VERSION v${version}."
+            exit 1
+          fi
+          notes=$(cat <<EOF
+Couchbox ${version}.
+
+The compressed disk image is the thing you flash. The \`couchbox_${version}_*.root.zst\` file and \`couchbox_${version}.efi\` are the A/B update payloads. \`SHA256SUMS\` covers the files in this release. Signature checking of that manifest is not in this build yet.
+
+A machine still on the M1 single-partition image cannot take this update. Flash this image once. After that, Settings → System → Update now is enough.
+
+See docs/m2-testing.md.
+EOF
+)
+          shopt -s nullglob
+          assets=(
+            "out/couchbox-${version}.img.zst"
+            out/SHA256SUMS
+            "out/couchbox-${version}.update/"*
+          )
+          # The update directory has its own SHA256SUMS. Uploading both would
+          # collide on the asset name, so publish the top-level one only.
+          filtered=()
+          for asset in "${assets[@]}"; do
+            if [[ $(basename "$asset") == "SHA256SUMS" && $asset == *.update/* ]]; then
+              continue
+            fi
+            filtered+=("$asset")
+          done
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "Couchbox ${version}" \
+            --notes "$notes" \
+            --verify-tag \
+            "${filtered[@]}"
