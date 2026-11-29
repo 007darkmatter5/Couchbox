@@ -113,6 +113,17 @@ html.cursor-hidden, html.cursor-hidden * { cursor: none !important; }
   box-shadow: inset 0 16px 0 var(--cb-accent, var(--cb-focus));
 }
 
+.cb-shell[data-theme="lcars"] .cb-tile.is-focused,
+.cb-shell[data-theme="lcars"] .cb-choice.is-focused {
+  outline: 4px solid #ffcc99;
+  outline-offset: 3px;
+}
+
+.cb-shell[data-theme="lcars"] .cb-choice.is-focused {
+  background: #ff9900;
+  color: #000000;
+}
+
 .cb-shell[data-theme="lcars"] .cb-choice,
 .cb-shell[data-theme="lcars"] .home-button {
   border-radius: 999px;
