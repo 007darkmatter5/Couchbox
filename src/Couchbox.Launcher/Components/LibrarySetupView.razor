@@ -9,7 +9,8 @@
     <p class="cb-copy">@_setup.Line</p>
     @if (_setup.KeyboardOpen)
     {
-        <p class="cb-copy">@(_setup.Step == "account" ? "Password stays on this box." : _setup.PathText)</p>
+        <p class="cb-copy">@_setup.EntryLabel</p>
+        <p class="cb-copy">@(_setup.EntryValue.Length == 0 ? "…" : _setup.EntryValue)</p>
         <div class="cb-keys">
             @foreach (var key in _setup.Targets())
             {

@@ -53,5 +53,8 @@ public class UpdateProgressTests
         Assert.False(gate.Accept("Right", fromHost: true, nowMs: 40));
         Assert.True(gate.Accept("Right", fromHost: false, nowMs: 200));
         Assert.True(gate.Accept("Left", fromHost: true, nowMs: 210));
+        Assert.True(gate.Accept("Down", fromHost: false, nowMs: 1000));
+        Assert.False(gate.Accept("Down", fromHost: true, nowMs: 2000));
+        Assert.True(gate.Accept("Down", fromHost: false, nowMs: 3600));
     }
 }

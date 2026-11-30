@@ -28,6 +28,62 @@ public class LibrarySetupTests
     }
 
     [Fact]
+    public void A_password_with_symbols_is_what_connect_sends()
+    {
+        var setup = new LibrarySetup();
+        setup.ShowAccount();
+        Assert.Equal("username", setup.FocusId);
+        setup.Apply(NavCommand.Select);
+        Assert.True(setup.KeyboardOpen);
+        Assert.Equal("Username", setup.EntryLabel);
+        Press(setup, "key:m");
+        Press(setup, "key:shift");
+        Press(setup, "key:a");
+        Press(setup, "key:done");
+        Assert.Equal("password", setup.FocusId);
+        Assert.False(setup.KeyboardOpen);
+        setup.Type("p");
+        setup.Type("@");
+        setup.Type("!");
+        setup.Type(" ");
+        setup.Type("$");
+        Assert.Equal("Password", setup.EntryLabel);
+        Assert.Equal("•••••", setup.EntryValue);
+        setup.FinishField();
+        Assert.True(setup.CanConnect);
+        setup.Apply(NavCommand.Select);
+        var sent = Assert.IsType<SubmitAccount>(setup.TakeAction());
+        Assert.False(sent.Guest);
+        Assert.Equal("mA", sent.User);
+        Assert.Equal("p@! $", sent.Password);
+    }
+
+    [Fact]
+    public void Connect_without_a_username_stays_on_the_account_screen()
+    {
+        var setup = new LibrarySetup();
+        setup.ShowAccount();
+        setup.Focus("connect");
+        setup.Apply(NavCommand.Select);
+        Assert.Null(setup.TakeAction());
+        Assert.Equal("That share didn't open. Check the name and password.", setup.Error);
+    }
+
+    [Fact]
+    public void A_domain_login_is_split_and_the_password_is_kept_verbatim()
+    {
+        var text = ShareMount.CredentialText(false, @"HOUSE\mark", "p@ss! $word");
+        Assert.Equal("username=mark\npassword=p@ss! $word\ndomain=HOUSE\n", text);
+        Assert.Equal("username = mark\npassword = p@ss! $word\ndomain = HOUSE\n", ShareDiscovery.AuthFile(@"HOUSE\mark", "p@ss! $word"));
+        Assert.Equal(("mark", "unas.local"), ShareMount.SplitLogin("mark@unas.local"));
+        var root = Path.Combine(Path.GetTempPath(), "couchbox-mount-" + Guid.NewGuid().ToString("N"));
+        ShareMount.Write(root, Path.Combine(root, "games.cred"), "//unas/ROMs", false, @"HOUSE\mark", "p@ss! $word");
+        var unit = File.ReadAllText(Path.Combine(root, "games.mount"));
+        Assert.DoesNotContain("p@ss", unit);
+        Assert.Contains("domain=HOUSE", File.ReadAllText(Path.Combine(root, "games.cred")));
+    }
+
+    [Fact]
     public void A_typed_path_asks_for_an_account()
     {
         var setup = new LibrarySetup();
@@ -127,5 +183,11 @@ public class LibrarySetupTests
         Assert.Equal(["ROMs"], listed.Names);
         var folders = ShareDiscovery.ParseFolders("  snes                                D        0  Mon Nov 30\n  readme.txt                          N       12  Mon Nov 30\n");
         Assert.Equal(["snes"], folders);
+    }
+
+    private static void Press(LibrarySetup setup, string id)
+    {
+        setup.Focus(id);
+        setup.Apply(NavCommand.Select);
     }
 }

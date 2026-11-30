@@ -22,10 +22,7 @@ public static class ShareMount
             Directory.CreateDirectory(credDir);
         }
 
-        var cred = guest
-            ? "username=guest\npassword=\n"
-            : "username=" + (username ?? "") + "\npassword=" + (password ?? "") + "\n";
-        WriteCredentials(credentialsPath, cred);
+        WriteCredentials(credentialsPath, CredentialText(guest, username, password));
 
         var options = guest
             ? "guest,vers=3.0,soft,retrans=1,noserverino,ro,file_mode=0444,dir_mode=0555,_netdev,x-systemd.mount-timeout=10s,x-systemd.idle-timeout=120"
@@ -37,6 +34,46 @@ public static class ShareMount
     }
 
     public static bool IsUnc(string unc) => TrySplit(unc, out _, out _);
+
+    /// <summary>
+    /// mount.cifs credentials. A name like WORKGROUP\user or user@workgroup
+    /// is stored as username plus domain. The password is one line, unchanged.
+    /// </summary>
+    public static string CredentialText(bool guest, string? username, string? password)
+    {
+        if (guest)
+        {
+            return "username=guest\npassword=\n";
+        }
+
+        var (name, domain) = SplitLogin(username ?? "");
+        var text = "username=" + OneLine(name) + "\npassword=" + OneLine(password ?? "") + "\n";
+        if (!string.IsNullOrEmpty(domain))
+        {
+            text += "domain=" + OneLine(domain) + "\n";
+        }
+
+        return text;
+    }
+
+    public static (string Name, string? Domain) SplitLogin(string username)
+    {
+        var slash = username.IndexOf('\\');
+        if (slash > 0 && slash < username.Length - 1)
+        {
+            return (username[(slash + 1)..], username[..slash]);
+        }
+
+        var at = username.LastIndexOf('@');
+        if (at > 0 && at < username.Length - 1)
+        {
+            return (username[..at], username[(at + 1)..]);
+        }
+
+        return (username, null);
+    }
+
+    private static string OneLine(string value) => value.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
 
     /// <summary>
     /// The helper locks the credential file to root. A later change cannot

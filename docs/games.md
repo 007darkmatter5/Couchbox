@@ -83,7 +83,7 @@ flowchart LR
 
 The first time Games opens and no Games share is saved, the screen is **Where are your games?**
 
-- **SMB** is the primary choice: server, share, username, password, typed with the on-screen keyboard. *Default:* SMB 3.x, read-only.
+- **SMB** is the primary choice: server, share, username, password. The pad uses the on-screen keyboard, which has letters, digits, and the symbols a password needs (`@ ! $`, space, and a shift key). A keyboard or VNC types straight into the focused field. The password is shown as dots. A name like `WORKGROUP\user` is saved as the user plus the domain. *Default:* SMB 3.x, read-only.
 - NFS and a USB drive are the other two choices, the same types the share manager already has. They are there so the image is not tied to one house. Mark's library is the SMB share named `ROMs`.
 - A failed connect stays on that screen: "That share didn't open. Check the name and password."
 - The mount is a generated systemd `.mount` plus `.automount` under `/var/lib/couchbox/mounts/`, `Where=/srv/shares/games`, `_netdev`, `x-systemd.automount`, `x-systemd.mount-timeout=10s`. The helper installs those files in `/run` as `srv-shares-games.mount` and `srv-shares-games.automount`, because systemd refuses a unit whose name does not match `Where=`. The root filesystem is read-only, so the unit is not written under `/etc`. A sleeping NAS must not stall boot or the UI.

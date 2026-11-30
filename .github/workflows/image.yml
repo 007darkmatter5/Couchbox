@@ -40,6 +40,8 @@ jobs:
         run: sudo ./build.sh --skip-tests
       - name: Boot the image in QEMU
         run: sudo ./scripts/qemu-smoke.sh
+      - name: Mount a password-protected share in QEMU
+        run: sudo ./scripts/qemu-share-auth.sh
       - name: Upload the compressed image and update artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -62,6 +64,8 @@ jobs:
             out/launcher.ppm
             out/launcher.png
             out/qemu-serial.log
+            out/qemu-share-auth.log
+            out/share-auth.ppm
           if-no-files-found: warn
           retention-days: 14
 

@@ -293,7 +293,7 @@ public static class ShareDiscovery
             else
             {
                 auth = Path.Combine(Path.GetTempPath(), "couchbox-auth-" + Guid.NewGuid().ToString("N"));
-                File.WriteAllText(auth, "username = " + (user ?? "") + "\npassword = " + (password ?? "") + "\n");
+                File.WriteAllText(auth, AuthFile(user, password));
                 if (OperatingSystem.IsLinux())
                 {
                     try
@@ -412,6 +412,20 @@ public static class ShareDiscovery
             return "";
         }
     }
+
+    public static string AuthFile(string? user, string? password)
+    {
+        var (name, domain) = ShareMount.SplitLogin(user ?? "");
+        var text = "username = " + OneLine(name) + "\npassword = " + OneLine(password ?? "") + "\n";
+        if (!string.IsNullOrEmpty(domain))
+        {
+            text += "domain = " + OneLine(domain) + "\n";
+        }
+
+        return text;
+    }
+
+    private static string OneLine(string value) => value.Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
 
     private static bool Denied(string text) =>
         text.Contains("NT_STATUS_ACCESS_DENIED", StringComparison.Ordinal)

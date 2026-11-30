@@ -364,6 +364,31 @@
 
     private async Task OnKey(KeyboardEventArgs args, bool fromHost)
     {
+        if (!fromHost && _nav.Screen == LauncherScreen.Games && _setup is not null)
+        {
+            var typed = KeyMap.From(args.Key, args.Code);
+            if (typed is null && _setup.Type(args.Key))
+            {
+                // Space is also Select on the keyboard map. Record it so the host copy is dropped.
+                if (args.Key == " ")
+                {
+                    _keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64);
+                }
+
+                StateHasChanged();
+                return;
+            }
+
+            // A keyboard Enter finishes the field. The pad's Enter still presses the highlighted key.
+            if (typed == NavCommand.Select && _setup.KeyboardOpen)
+            {
+                _keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64);
+                _setup.FinishField();
+                StateHasChanged();
+                return;
+            }
+        }
+
         var command = KeyMap.From(args.Key, args.Code);
         if (command is null)
         {
@@ -620,11 +645,13 @@
             var error = await Host.SaveLibraryAsync(choice.Unc, choice.User, choice.Password, choice.Guest);
             if (error.Length == 0)
             {
+                Console.WriteLine("couchbox-launcher: share login ok");
                 _setup = null;
                 await ReloadGamesAsync();
             }
             else
             {
+                Console.WriteLine("couchbox-launcher: share login failed");
                 _setup?.ShowError(error);
                 _setup?.BackToServers();
             }
@@ -662,6 +689,7 @@
         }
 
         _setup.ShowServers(servers);
+        Console.WriteLine("couchbox-launcher: setup servers " + servers.Count);
         StateHasChanged();
     }
 
@@ -696,6 +724,7 @@
 
             if (listing.NeedsCredentials)
             {
+                Console.WriteLine("couchbox-launcher: share needs an account");
                 _setup.ShowAccount();
             }
             else if (listing.Error.Length > 0)
@@ -738,11 +767,14 @@
 
             if (listing.NeedsCredentials || listing.Error.Length > 0)
             {
+                Console.WriteLine("couchbox-launcher: share login failed");
                 _setup.ShowError(listing.Error.Length == 0 ? "That share didn't open. Check the name and password." : listing.Error);
+                _setup.ClearPassword();
                 _setup.ShowAccount();
             }
             else
             {
+                Console.WriteLine("couchbox-launcher: share login ok");
                 _setup.ShowShares(listing.Names);
             }
 

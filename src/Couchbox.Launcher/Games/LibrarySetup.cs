@@ -22,6 +22,7 @@ public sealed class LibrarySetup
     private bool _guest = true;
     private bool _typed;
     private bool _keyboard;
+    private bool _shift;
     private int _keyIndex;
     private string _focus = "refresh";
     private string _field = "path";
@@ -37,6 +38,24 @@ public sealed class LibrarySetup
     public bool KeyboardOpen => _keyboard;
 
     public string FocusId => _keyboard ? Keys()[Math.Clamp(_keyIndex, 0, Keys().Count - 1)].Id : _focus;
+
+    /// <summary>Username is enough to try. An empty password is still sent.</summary>
+    public bool CanConnect => _user.Length > 0;
+
+    public string EntryLabel => _field switch
+    {
+        "user" => "Username",
+        "password" => "Password",
+        _ => "Path",
+    };
+
+    /// <summary>What the open field shows. A password is dots, never the characters.</summary>
+    public string EntryValue => _field switch
+    {
+        "user" => _user,
+        "password" => new string('•', _password.Length),
+        _ => _path,
+    };
 
     public string? Error { get; private set; }
 
@@ -73,12 +92,15 @@ public sealed class LibrarySetup
         Error = null;
     }
 
+    public void ClearPassword() => _password = "";
+
     public void ShowAccount()
     {
         _step = "account";
         _line = "Guest, or a username and password. The password stays on this box.";
         _keyboard = false;
-        _focus = "guest";
+        _shift = false;
+        _focus = _user.Length == 0 ? "username" : "password";
     }
 
     public void ShowShares(IReadOnlyList<string> shares)
@@ -165,7 +187,8 @@ public sealed class LibrarySetup
             [
                 new("guest", "Guest", 0, 0),
                 new("username", _user.Length == 0 ? "Username" : _user, 1, 0),
-                new("connect", "Connect", 2, 0),
+                new("password", _password.Length == 0 ? "Password" : new string('•', Math.Min(_password.Length, 16)), 2, 0),
+                new("connect", "Connect", 3, 0),
             ];
         }
 
@@ -278,23 +301,19 @@ public sealed class LibrarySetup
 
         if (_focus == "username")
         {
-            _field = "user";
-            _keyboard = true;
-            _keyIndex = 0;
+            OpenField("user");
+            return;
+        }
+
+        if (_focus == "password")
+        {
+            OpenField("password");
             return;
         }
 
         if (_focus == "connect")
         {
-            if (_user.Length == 0)
-            {
-                Error = "That share didn't open. Check the name and password.";
-                return;
-            }
-
-            _field = "password";
-            _keyboard = true;
-            _keyIndex = 0;
+            SubmitLogin();
             return;
         }
 
@@ -419,50 +438,64 @@ public sealed class LibrarySetup
         var id = keys[Math.Clamp(_keyIndex, 0, keys.Count - 1)].Id["key:".Length..];
         if (id == "done")
         {
-            _keyboard = false;
-            if (_field == "path")
-            {
-                _step = "account";
-                _line = "Guest, or a username and password. The password stays on this box.";
-                _focus = "guest";
-            }
-            else if (_field == "user")
-            {
-                _focus = "connect";
-            }
-            else if (_typed)
-            {
-                _guest = false;
-                _choice = new LibraryChoice(_path, _user, _password, false);
-                _password = "";
-            }
-            else
-            {
-                _guest = false;
-                _action = new SubmitAccount(false, _user, _password);
-                _password = "";
-            }
+            FinishField();
+            return;
+        }
 
+        if (id == "shift")
+        {
+            _shift = !_shift;
             return;
         }
 
         if (id == "delete")
         {
-            var value = Current();
-            if (value.Length > 0)
-            {
-                SetCurrent(value[..^1]);
-            }
-
+            DeleteOne();
             return;
         }
 
-        if (id == "space" || Current().Length >= 64)
+        Append(id == "space" ? " " : Shifted(id));
+    }
+
+    /// <summary>
+    /// A keyboard or VNC key while a field is being edited. Arrows stay on the pad path.
+    /// </summary>
+    public bool Type(string? key)
+    {
+        if (string.IsNullOrEmpty(key) || !EnsureEditing())
         {
+            return false;
+        }
+
+        if (key == " ")
+        {
+            Append(" ");
+            return true;
+        }
+
+        if (key.Length != 1 || char.IsControl(key[0]))
+        {
+            return false;
+        }
+
+        Append(key);
+        return true;
+    }
+
+    /// <summary>Leave the on-screen keyboard. Connect is what sends the password.</summary>
+    public void FinishField()
+    {
+        _keyboard = false;
+        _shift = false;
+        if (_field == "path")
+        {
+            _step = "account";
+            _line = "Guest, or a username and password. The password stays on this box.";
+            _focus = "username";
             return;
         }
 
-        SetCurrent(Current() + id);
+        _focus = _field == "user" ? "password" : "connect";
     }
 
     private string Current() => _field switch
@@ -488,6 +521,85 @@ public sealed class LibrarySetup
         }
     }
 
+    private void OpenField(string field)
+    {
+        _field = field;
+        _keyboard = true;
+        _shift = false;
+        _keyIndex = 0;
+    }
+
+    private bool EnsureEditing()
+    {
+        if (_keyboard)
+        {
+            return true;
+        }
+
+        if (_focus == "username")
+        {
+            OpenField("user");
+            return true;
+        }
+
+        if (_focus == "password")
+        {
+            OpenField("password");
+            return true;
+        }
+
+        if (_focus == "type-path")
+        {
+            _typed = true;
+            OpenField("path");
+            return true;
+        }
+
+        return false;
+    }
+
+    private void SubmitLogin()
+    {
+        if (_user.Length == 0)
+        {
+            Error = "That share didn't open. Check the name and password.";
+            return;
+        }
+
+        Error = null;
+        _guest = false;
+        if (_typed && _server is null)
+        {
+            _choice = new LibraryChoice(_path, _user, _password, false);
+            return;
+        }
+
+        _action = new SubmitAccount(false, _user, _password);
+    }
+
+    private void DeleteOne()
+    {
+        var value = Current();
+        if (value.Length > 0)
+        {
+            SetCurrent(value[..^1]);
+        }
+    }
+
+    private void Append(string text)
+    {
+        if (text.Length == 0 || Current().Length >= 64)
+        {
+            return;
+        }
+
+        var room = 64 - Current().Length;
+        SetCurrent(Current() + (text.Length > room ? text[..room] : text));
+    }
+
+    private string Shifted(string id) =>
+        _shift && id.Length == 1 && char.IsLetter(id[0]) ? id.ToUpperInvariant() : id;
+
     private List<FocusTarget> Keys()
     {
         var list = new List<FocusTarget>();
@@ -505,11 +617,27 @@ public sealed class LibrarySetup
             for (var c = 0; c < letters.Length; c++)
             {
                 var letter = letters[c].ToString();
-                list.Add(new FocusTarget("key:" + letter, letter, row + r, c));
+                var label = _shift ? letter.ToUpperInvariant() : letter;
+                list.Add(new FocusTarget("key:" + letter, label, row + r, c));
             }
         }
 
         row += KeyRows.Length;
+        if (_field is "user" or "password")
+        {
+            var extra = new[] { "space", "@", "!", "$", "\\", ".", "-", "_", "+" };
+            for (var i = 0; i < extra.Length; i++)
+            {
+                list.Add(new FocusTarget("key:" + extra[i], extra[i], row, i));
+            }
+
+            row++;
+            list.Add(new FocusTarget("key:shift", _shift ? "abc" : "ABC", row, 0));
+            list.Add(new FocusTarget("key:delete", "delete", row, 1));
+            list.Add(new FocusTarget("key:done", "done", row, 2));
+            return list;
+        }
+
         list.Add(new FocusTarget("key:delete", "delete", row, 0));
         list.Add(new FocusTarget("key:done", "done", row, 1));
         return list;
