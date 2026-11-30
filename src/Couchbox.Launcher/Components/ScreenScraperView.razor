@@ -1,0 +1,36 @@
+@using Couchbox.Launcher.Games
+
+<main class="cb-settings" data-settings="screenscraper">
+    <p class="cb-brand">ScreenScraper</p>
+    <p class="cb-copy">Optional. Art comes from libretro-thumbnails.</p>
+    @if (_pad.KeyboardOpen)
+    {
+        <p class="cb-copy">@_pad.Prompt</p>
+        <div class="cb-keys">
+            @foreach (var key in _pad.Targets())
+            {
+                <CbButton Id="@key.Id" Focused="@(_pad.FocusId == key.Id)" Css="@Choice(key.Id, true)" Text="@key.Label" Clicked="Clicked" />
+            }
+        </div>
+    }
+    else
+    {
+        @foreach (var target in _pad.Targets())
+        {
+            <CbButton Id="@target.Id" Focused="@(_pad.FocusId == target.Id)" Css="@Choice(target.Id, false)" Text="@target.Label" Clicked="Clicked" />
+        }
+    }
+</main>
+
+@code {
+    [Parameter, EditorRequired]
+    public ScreenScraperPad Pad { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<string> Clicked { get; set; }
+
+    private ScreenScraperPad _pad => Pad;
+
+    private string Choice(string id, bool key) =>
+        "cb-choice" + (key ? " cb-key" : "") + (_pad.FocusId == id ? " is-focused" : "");
+}

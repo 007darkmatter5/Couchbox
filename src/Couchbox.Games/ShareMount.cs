@@ -46,8 +46,12 @@ public static class ShareMount
             "[Automount]\nWhere=" + MountPoint + "\nTimeoutIdleSec=120\n\n[Install]\nWantedBy=multi-user.target\n");
     }
 
-    public static bool IsUnc(string unc)
+    public static bool IsUnc(string unc) => TrySplit(unc, out _, out _);
+
+    public static bool TrySplit(string unc, out string share, out string relative)
     {
+        share = "";
+        relative = "";
         if (string.IsNullOrWhiteSpace(unc) || unc.Contains("..", StringComparison.Ordinal))
         {
             return false;
@@ -60,6 +64,18 @@ public static class ShareMount
         }
 
         var parts = text.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length == 2 && parts[0].Length > 0 && parts[1].Length > 0;
+        if (parts.Length < 2 || parts.Any(part => part is "." or ".." || part.Contains(' ')))
+        {
+            return false;
+        }
+
+        if (!parts.All(part => part.Length <= 80 && part.All(ch => char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_')))
+        {
+            return false;
+        }
+
+        share = "//" + parts[0] + "/" + parts[1];
+        relative = string.Join('/', parts.Skip(2));
+        return true;
     }
 }

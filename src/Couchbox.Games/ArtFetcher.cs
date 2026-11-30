@@ -36,16 +36,19 @@ public sealed class ArtFetcher
     public static string ArtPath(string artDirectory, string gameId) =>
         Path.Combine(artDirectory, SafeId(gameId) + ".png");
 
-    public void Enqueue(string gameId, string repository, string canonicalName, string artDirectory)
+    public void Enqueue(string gameId, string repository, string canonicalName, string artDirectory, ScrapeRequest? scrape = null)
     {
-        if (repository.Length == 0 || canonicalName.Length == 0)
+        var dest = ArtPath(artDirectory, gameId);
+        var miss = dest + ".miss";
+        var tried = scrape is null ? null : dest + "." + TriedMark(scrape.DevId);
+        var haveArt = File.Exists(dest);
+        var settled = haveArt || File.Exists(miss);
+        if (settled && (tried is null || File.Exists(tried)))
         {
             return;
         }
 
-        var dest = ArtPath(artDirectory, gameId);
-        var miss = dest + ".miss";
-        if (File.Exists(dest) || File.Exists(miss))
+        if (repository.Length == 0 && canonicalName.Length == 0 && scrape is null)
         {
             return;
         }
@@ -58,21 +61,65 @@ public sealed class ArtFetcher
             }
         }
 
-        _ = FetchAsync(gameId, repository, canonicalName, dest, miss);
+        _ = FetchAsync(gameId, repository, canonicalName, dest, miss, scrape, tried);
     }
 
-    private async Task FetchAsync(string gameId, string repository, string canonicalName, string dest, string miss)
+    private static string TriedMark(string devId)
+    {
+        var hash = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(devId));
+        return Convert.ToHexString(hash)[..8].ToLowerInvariant() + ".ss";
+    }
+
+    private async Task FetchAsync(string gameId, string repository, string canonicalName, string dest, string miss, ScrapeRequest? scrape, string? tried)
     {
         await _slots.WaitAsync();
         try
         {
-            if (File.Exists(dest))
+            var haveArt = File.Exists(dest);
+            byte[]? bytes = null;
+            if (!haveArt && repository.Length > 0 && canonicalName.Length > 0)
+            {
+                bytes = await TryDownload(BoxUrl(repository, canonicalName))
+                    ?? await TryDownload(SnapUrl(repository, canonicalName));
+            }
+
+            if (scrape is not null)
+            {
+                var url = ScreenScraper.InfoUrl(scrape);
+                if (url is not null)
+                {
+                    var body = await TryText(url);
+                    var parsed = body is null ? null : ScreenScraper.Parse(body);
+                    if (parsed is not null)
+                    {
+                        scrape.OnText?.Invoke(parsed);
+                        if (!haveArt && bytes is null)
+                        {
+                            if (parsed.BoxUrl is not null)
+                            {
+                                bytes = await TryDownload(parsed.BoxUrl);
+                            }
+
+                            bytes ??= parsed.SnapUrl is null ? null : await TryDownload(parsed.SnapUrl);
+                        }
+                    }
+                }
+
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                    File.WriteAllText(tried!, "");
+                }
+                catch (IOException)
+                {
+                }
+            }
+
+            if (haveArt)
             {
                 return;
             }
 
-            var box = await TryDownload(BoxUrl(repository, canonicalName));
-            var bytes = box ?? await TryDownload(SnapUrl(repository, canonicalName));
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
             if (bytes is null)
             {
@@ -103,6 +150,17 @@ public sealed class ArtFetcher
                 _queued.Remove(gameId);
             }
         }
+    }
+
+    private async Task<string?> TryText(string url)
+    {
+        using var response = await _http.GetAsync(url);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        return await response.Content.ReadAsStringAsync();
     }
 
     private async Task<byte[]?> TryDownload(string url)

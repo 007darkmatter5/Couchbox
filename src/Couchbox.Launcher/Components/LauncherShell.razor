@@ -61,10 +61,32 @@
             }
         </main>
     }
-    else
-    {
-        @if (_nav.Screen == LauncherScreen.Settings)
+        else
         {
+            @if (_nav.Screen == LauncherScreen.Settings && _ssPad is not null)
+            {
+                <ScreenScraperView Pad="_ssPad" Clicked="ActivateAsync" />
+            }
+            else if (_nav.Screen == LauncherScreen.Settings && !_settingsUnlocked && !_showUpdate)
+            {
+                <main class="cb-settings" data-settings="pin" @key="@("body-pin")">
+                    <p class="cb-brand">@_pinTitle</p>
+                    <p class="cb-copy">This PIN locks Settings. It is not a Plex PIN.</p>
+                    <p class="cb-copy">@_pinDots</p>
+                    @if (_pinMessage.Length > 0)
+                    {
+                        <p class="cb-copy">@_pinMessage</p>
+                    }
+                    <div class="cb-keys">
+                        @foreach (var target in _nav.Targets)
+                        {
+                            <CbButton @key="@target.Id" Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@("cb-choice cb-key" + (IsFocused(target.Id) ? " is-focused" : ""))" Text="@target.Label" Clicked="ActivateAsync" />
+                        }
+                    </div>
+                </main>
+            }
+            else if (_nav.Screen == LauncherScreen.Settings)
+            {
             <main class="cb-settings" @key="@($"body-{_nav.Screen}")">
                 <div class="cb-cats">
                     @foreach (var target in _nav.Targets.Where(item => item.Column == 0))
@@ -94,24 +116,14 @@
                     }
                     else if (SettingsCategory() == "games")
                     {
-                        @if (!_gamesUnlocked)
+                        <p class="cb-group-label">Library folder</p>
+                        <p class="cb-copy">@(_libraryPath.Length == 0 ? "Not set" : _libraryPath)</p>
+                        <p class="cb-copy">@(_credentialsSaved ? "Credentials saved" : (_libraryGuest ? "Guest" : "Not set"))</p>
+                        <p class="cb-group-label">ScreenScraper</p>
+                        <p class="cb-copy">@(_scraperSaved ? "Saved" : "Optional. Art comes from libretro-thumbnails.")</p>
+                        @if (_pinMessage.Length > 0)
                         {
-                            <p class="cb-group-label">@_pinTitle</p>
-                            <p class="cb-copy">@_pinDots</p>
-                            @if (_pinMessage.Length > 0)
-                            {
-                                <p class="cb-copy">@_pinMessage</p>
-                            }
-                        }
-                        else
-                        {
-                            <p class="cb-group-label">Library folder</p>
-                            <p class="cb-copy">@(_libraryPath.Length == 0 ? "Not set" : _libraryPath)</p>
-                            <p class="cb-copy">@(_credentialsSaved ? "Credentials saved" : (_libraryGuest ? "Guest" : "Not set"))</p>
-                            @if (_pinMessage.Length > 0)
-                            {
-                                <p class="cb-copy">@_pinMessage</p>
-                            }
+                            <p class="cb-copy">@_pinMessage</p>
                         }
                         @foreach (var target in _nav.Targets.Where(item => item.Column == 1))
                         {
@@ -174,7 +186,10 @@
     private readonly LauncherNavigation _nav = new();
     private readonly GamesBrowser _browser = new();
     private LibrarySetup? _setup;
-    private bool _gamesUnlocked;
+    private int _discoverEpoch;
+    private ScreenScraperPad? _ssPad;
+    private bool _settingsUnlocked;
+    private bool _scraperSaved;
     private string _pinDigits = "";
     private string _pinMessage = "";
     private bool _pinIsNew;
@@ -357,6 +372,12 @@
         }
 
         var before = _nav.Screen;
+        if (before == LauncherScreen.Settings && _ssPad is not null && command.Value != NavCommand.Home)
+        {
+            await DriveScraperAsync(command.Value, null);
+            return;
+        }
+
         if (before == LauncherScreen.Games && command.Value != NavCommand.Home)
         {
             await OnGamesAsync(command.Value);
@@ -367,7 +388,8 @@
         {
             _browser.CloseTransient();
             _setup = null;
-            _gamesUnlocked = false;
+            _ssPad = null;
+            _settingsUnlocked = false;
         }
 
         var action = _nav.Apply(command.Value);
@@ -376,18 +398,12 @@
             _showUpdate = false;
         }
 
-        if (_nav.Screen == LauncherScreen.Settings && before == LauncherScreen.Settings)
+        if (_nav.Screen == LauncherScreen.Settings && before == LauncherScreen.Settings && _settingsUnlocked && _ssPad is null)
         {
             var category = SettingsCategory();
             if (category == "games" && _shownSettings != "games")
             {
                 await PrepareGamesAsync();
-            }
-
-            if (category != "games")
-            {
-                _gamesUnlocked = false;
-                _pinDigits = "";
             }
 
             _shownSettings = category;
@@ -396,6 +412,8 @@
         else if (_nav.Screen != LauncherScreen.Settings)
         {
             _shownSettings = "";
+            _settingsUnlocked = false;
+            _ssPad = null;
         }
 
         if (_nav.Screen == LauncherScreen.Games && before != LauncherScreen.Games)
@@ -475,6 +493,19 @@
 
     private async Task ActivateAsync(string id)
     {
+        if (_nav.Screen == LauncherScreen.Settings && _ssPad is not null)
+        {
+            await DriveScraperAsync(NavCommand.Select, id);
+            return;
+        }
+
+        if (_nav.Screen == LauncherScreen.Settings && !_settingsUnlocked && id.StartsWith("pin-", StringComparison.Ordinal))
+        {
+            await PressPinAsync(id["pin-".Length..]);
+            StateHasChanged();
+            return;
+        }
+
         if (_nav.Screen == LauncherScreen.Games && _setup is not null)
         {
             await DriveSetupAsync(NavCommand.Select, id);
@@ -531,7 +562,8 @@
         var before = _nav.Screen;
         _browser.CloseTransient();
         _setup = null;
-        _gamesUnlocked = false;
+        _ssPad = null;
+        _settingsUnlocked = false;
         _nav.Apply(NavCommand.Home);
         if (_nav.Screen != before)
         {
@@ -567,9 +599,12 @@
             _setup.Apply(command);
         }
 
+        await FollowSetupAsync();
         var choice = _setup?.TakeChoice();
         if (choice is not null)
         {
+            _setup?.ShowBusy("Opening the share...");
+            StateHasChanged();
             var error = await Host.SaveLibraryAsync(choice.Unc, choice.User, choice.Password, choice.Guest);
             if (error.Length == 0)
             {
@@ -579,6 +614,7 @@
             else
             {
                 _setup?.ShowError(error);
+                _setup?.BackToServers();
             }
         }
 
@@ -589,13 +625,158 @@
         }
     }
 
+    private async Task StartDiscoveryAsync()
+    {
+        if (_setup is null)
+        {
+            return;
+        }
+
+        var epoch = ++_discoverEpoch;
+        _setup.ShowBusy("Searching...");
+        StateHasChanged();
+        IReadOnlyList<DiscoveredServer> servers = [];
+        try
+        {
+            servers = await Host.DiscoverServersAsync();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+        }
+
+        if (epoch != _discoverEpoch || _setup is null || _nav.Screen != LauncherScreen.Games)
+        {
+            return;
+        }
+
+        _setup.ShowServers(servers);
+        StateHasChanged();
+    }
+
+    private async Task FollowSetupAsync()
+    {
+        if (_setup is null)
+        {
+            return;
+        }
+
+        var action = _setup.TakeAction();
+        if (action is null)
+        {
+            return;
+        }
+
+        if (action is RefreshServers)
+        {
+            await StartDiscoveryAsync();
+            return;
+        }
+
+        if (action is OpenServer open)
+        {
+            _setup.ShowBusy("Looking for shares...");
+            StateHasChanged();
+            var listing = await Host.ListSharesAsync(open.Server, null, null, true);
+            if (_setup is null)
+            {
+                return;
+            }
+
+            if (listing.NeedsCredentials)
+            {
+                _setup.ShowAccount();
+            }
+            else if (listing.Error.Length > 0)
+            {
+                _setup.ShowError(listing.Error);
+                _setup.BackToServers();
+            }
+            else
+            {
+                _setup.RememberGuest();
+                _setup.ShowShares(listing.Names);
+            }
+
+            return;
+        }
+
+        if (action is SubmitAccount account)
+        {
+            _setup.ShowBusy("Looking for shares...");
+            StateHasChanged();
+            if (account.Guest)
+            {
+                _setup.RememberGuest();
+            }
+            else
+            {
+                _setup.RememberLogin(account.User ?? "", account.Password ?? "");
+            }
+
+            if (_setup?.ChosenServer is not DiscoveredServer server)
+            {
+                return;
+            }
+
+            var listing = await Host.ListSharesAsync(server, account.User, account.Password, account.Guest);
+            if (_setup is null)
+            {
+                return;
+            }
+
+            if (listing.NeedsCredentials || listing.Error.Length > 0)
+            {
+                _setup.ShowError(listing.Error.Length == 0 ? "That share didn't open. Check the name and password." : listing.Error);
+                _setup.ShowAccount();
+            }
+            else
+            {
+                _setup.ShowShares(listing.Names);
+            }
+
+            return;
+        }
+
+        if (action is OpenShare share && _setup.ChosenServer is DiscoveredServer shareServer)
+        {
+            _setup.ShowBusy("Looking inside the share...");
+            StateHasChanged();
+            var folders = await Host.ListFoldersAsync(shareServer, share.Name, "", _setup.UsingGuest ? null : _setup.ChosenUser, _setup.UsingGuest ? null : _setup.ChosenPassword, _setup.UsingGuest);
+            if (_setup is null)
+            {
+                return;
+            }
+
+            if (folders.Error.Length > 0)
+            {
+                _setup.ShowError(folders.Error);
+            }
+
+            _setup.ShowFolders(folders.Names);
+            return;
+        }
+
+        if (action is OpenFolder folder && _setup.ChosenServer is DiscoveredServer folderServer)
+        {
+            _setup.ShowBusy("Looking inside the share...");
+            StateHasChanged();
+            var folders = await Host.ListFoldersAsync(folderServer, _setup.ChosenShare, folder.Relative, _setup.UsingGuest ? null : _setup.ChosenUser, _setup.UsingGuest ? null : _setup.ChosenPassword, _setup.UsingGuest);
+            if (_setup is null)
+            {
+                return;
+            }
+
+            _setup.ShowFolders(folders.Names);
+        }
+    }
+
     private async Task ReloadGamesAsync()
     {
         var page = await Host.GamesAsync();
-        if (page.NeedsSetup)
+        if (page.NeedsSetup && _setup is null)
         {
-            _setup ??= new LibrarySetup();
-            _setup.Load(await Host.SharesAsync());
+            _setup = new LibrarySetup();
+            _ = StartDiscoveryAsync();
         }
 
         _browser.SetShelf(page.ShelfLine);
@@ -676,6 +857,11 @@
                         _mode = mode;
                         _zone = TimeZones.CurrentId(zone);
                         _update = UpdateScreen.Reduce(_update, status, DateTimeOffset.Now);
+                        _settingsUnlocked = false;
+                        _pinDigits = "";
+                        _pinMessage = "";
+                        _ssPad = null;
+                        _pinIsNew = !await Host.HasPinAsync();
                         if (_update.State is "running" or "done" or "error")
                         {
                             _showUpdate = true;
@@ -683,7 +869,7 @@
                         }
                         else
                         {
-                            _nav.SetTargets(SettingsTargets(SettingsCategory()), _nav.FocusId);
+                            _nav.SetTargets(PinTargets(), "pin-0");
                         }
                     }
 
@@ -768,26 +954,78 @@
             return;
         }
 
-        _gamesUnlocked = true;
+        _settingsUnlocked = true;
         _pinIsNew = false;
         _pinMessage = "";
-        var info = await Host.LibraryAsync();
-        _libraryPath = info.Path;
-        _credentialsSaved = info.CredentialsSaved;
-        _libraryGuest = info.Guest;
-        _nav.SetTargets(SettingsTargets("games"), "games-change");
+        _shownSettings = "system";
+        _nav.SetTargets(SettingsTargets("system"), "cat-system");
     }
 
     private async Task PrepareGamesAsync()
     {
-        _gamesUnlocked = false;
-        _pinDigits = "";
-        _pinMessage = "";
-        _pinIsNew = !await Host.HasPinAsync();
         var info = await Host.LibraryAsync();
         _libraryPath = info.Path;
         _credentialsSaved = info.CredentialsSaved;
         _libraryGuest = info.Guest;
+        _scraperSaved = await Host.ScreenScraperSavedAsync();
+    }
+
+    private static List<FocusTarget> PinTargets()
+    {
+        var list = new List<FocusTarget>();
+        for (var digit = 0; digit < 10; digit++)
+        {
+            list.Add(new FocusTarget("pin-" + digit, digit.ToString(), digit, 0));
+        }
+
+        return list;
+    }
+
+    private async Task DriveScraperAsync(NavCommand command, string? click)
+    {
+        if (_ssPad is null)
+        {
+            return;
+        }
+
+        if (click is not null)
+        {
+            _ssPad.Focus(click);
+        }
+
+        if (command == NavCommand.Back)
+        {
+            if (!_ssPad.HandleBack())
+            {
+                _ssPad = null;
+                _nav.SetTargets(SettingsTargets("games"), "games-scraper");
+            }
+        }
+        else
+        {
+            _ssPad.Apply(command);
+        }
+
+        var entry = _ssPad?.TakeResult();
+        if (entry is not null)
+        {
+            var error = await Host.SaveScreenScraperAsync(entry.DevId, entry.DevPassword, entry.User, entry.UserPassword, entry.Clear);
+            if (error.Length == 0)
+            {
+                _ssPad = null;
+                _scraperSaved = await Host.ScreenScraperSavedAsync();
+                _pinMessage = "";
+                _nav.SetTargets(SettingsTargets("games"), "games-scraper");
+            }
+            else
+            {
+                _pinMessage = error;
+                _ssPad = null;
+                _nav.SetTargets(SettingsTargets("games"), "games-scraper");
+            }
+        }
+
+        StateHasChanged();
     }
 
     private async Task RunActionAsync(string action)
@@ -836,11 +1074,15 @@
                 break;
             case "games-change":
                 _setup = new LibrarySetup();
-                _setup.Load(await Host.SharesAsync());
                 _nav.ShowGames();
+                _ = StartDiscoveryAsync();
                 break;
             case "games-rescan":
                 _pinMessage = await Host.RescanAsync();
+                break;
+            case "games-scraper":
+                _pinMessage = "";
+                _ssPad = new ScreenScraperPad();
                 break;
             default:
                 if (action.StartsWith("pin-", StringComparison.Ordinal))
@@ -1098,7 +1340,7 @@
             return "look";
         }
 
-        if (id is "cat-games" || id.StartsWith("games-", StringComparison.Ordinal) || id.StartsWith("pin-", StringComparison.Ordinal))
+        if (id is "cat-games" || id.StartsWith("games-", StringComparison.Ordinal) || id.StartsWith("ss-", StringComparison.Ordinal))
         {
             return "games";
         }
@@ -1151,19 +1393,9 @@
         };
         if (category == "games")
         {
-            if (!_gamesUnlocked)
-            {
-                for (var digit = 0; digit < 10; digit++)
-                {
-                    list.Add(new FocusTarget("pin-" + digit, digit.ToString(), digit, 1));
-                }
-            }
-            else
-            {
-                list.Add(new FocusTarget("games-change", "Change", 0, 1));
-                list.Add(new FocusTarget("games-rescan", "Rescan now", 1, 1));
-            }
-
+            list.Add(new FocusTarget("games-change", "Change", 0, 1));
+            list.Add(new FocusTarget("games-rescan", "Rescan now", 1, 1));
+            list.Add(new FocusTarget("games-scraper", _scraperSaved ? "Change credentials" : "Enter credentials", 2, 1));
             return list;
         }
         var row = 0;

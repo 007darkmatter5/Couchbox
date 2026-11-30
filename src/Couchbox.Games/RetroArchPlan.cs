@@ -52,6 +52,8 @@ public static class RetroArchPlan
 
     public static bool IsHeavy(string systemId) => Heavy.Contains(systemId);
 
+    public static IReadOnlyCollection<string> CoreLibraries => CoreFile.Values;
+
     public static string? CoreLibrary(string coreName) =>
         coreName.Length == 0 ? null : CoreFile.TryGetValue(coreName, out var file) ? file : null;
 

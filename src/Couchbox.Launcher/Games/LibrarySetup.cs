@@ -2,33 +2,132 @@ using Couchbox.Launcher.Focus;
 
 namespace Couchbox.Launcher.Games;
 
-/// <summary>Where are your games? A share from the list, or a path typed with the pad.</summary>
+/// <summary>Where are your games? A server found on the network, or a path typed with the pad.</summary>
 public sealed class LibrarySetup
 {
     private static readonly string[] KeyRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
     private static readonly string DigitRow = "1234567890";
 
+    private readonly List<DiscoveredServer> _servers = [];
     private readonly List<string> _shares = [];
-    private string _step = "pick";
+    private readonly List<string> _folders = [];
+    private string _step = "searching";
+    private string _line = "Searching...";
+    private DiscoveredServer? _server;
+    private string _share = "";
+    private string _folder = "";
     private string _path = "";
     private string _user = "";
     private string _password = "";
+    private bool _guest = true;
+    private bool _typed;
     private bool _keyboard;
     private int _keyIndex;
-    private string _focus = "type-path";
+    private string _focus = "refresh";
     private string _field = "path";
+    private SetupAction? _action;
+    private LibraryChoice? _choice;
 
     public string Step => _step;
 
-    public string PathText => _path;
+    public string Line => _line;
 
-    public string Username => _user;
+    public string PathText => _typed ? _path : Unc();
 
     public bool KeyboardOpen => _keyboard;
 
     public string FocusId => _keyboard ? Keys()[Math.Clamp(_keyIndex, 0, Keys().Count - 1)].Id : _focus;
 
     public string? Error { get; private set; }
+
+    public DiscoveredServer? ChosenServer => _server;
+
+    public string ChosenShare => _share;
+
+    public bool UsingGuest => _guest;
+
+    public string ChosenUser => _user;
+
+    public string ChosenPassword => _password;
+
+    public void ShowBusy(string line)
+    {
+        _step = "searching";
+        _line = line;
+        _keyboard = false;
+        _action = null;
+        Error = null;
+    }
+
+    public void ShowServers(IReadOnlyList<DiscoveredServer> servers)
+    {
+        _servers.Clear();
+        _servers.AddRange(servers);
+        _step = "servers";
+        _line = _servers.Count == 0
+            ? "No servers answered. Refresh, or type a path."
+            : "Pick a server, or type a path such as //unas/ROMs.";
+        _typed = false;
+        _keyboard = false;
+        _focus = _servers.Count > 0 ? "server:0" : "refresh";
+        Error = null;
+    }
+
+    public void ShowAccount()
+    {
+        _step = "account";
+        _line = "Guest, or a username and password. The password stays on this box.";
+        _keyboard = false;
+        _focus = "guest";
+    }
+
+    public void ShowShares(IReadOnlyList<string> shares)
+    {
+        _shares.Clear();
+        _shares.AddRange(shares);
+        _step = "shares";
+        _line = _server is null ? "Pick a share." : "Pick a share on " + _server.Name + ".";
+        _keyboard = false;
+        _focus = _shares.Count > 0 ? "share:0" : "refresh";
+        Error = null;
+    }
+
+    public void ShowFolders(IReadOnlyList<string> folders)
+    {
+        _folders.Clear();
+        _folders.AddRange(folders);
+        _step = "folders";
+        _line = _folder.Length == 0 ? "Use this folder, or open one inside it." : _folder;
+        _keyboard = false;
+        _focus = "use-folder";
+        Error = null;
+    }
+
+    public void RememberGuest()
+    {
+        _guest = true;
+        _user = "";
+        _password = "";
+    }
+
+    public void RememberLogin(string user, string password)
+    {
+        _guest = false;
+        _user = user;
+        _password = password;
+    }
+
+    public void ShowError(string text) => Error = text;
+
+    public void BackToServers()
+    {
+        _step = "servers";
+        _keyboard = false;
+        _line = _servers.Count == 0
+            ? "No servers answered. Refresh, or type a path."
+            : "Pick a server, or type a path such as //unas/ROMs.";
+        _focus = _servers.Count > 0 ? "server:0" : "refresh";
+    }
 
     public void Focus(string id)
     {
@@ -48,21 +147,16 @@ public sealed class LibrarySetup
         _focus = id;
     }
 
-    public void Load(IReadOnlyList<string> shares)
-    {
-        _shares.Clear();
-        _shares.AddRange(shares);
-        if (_step == "pick")
-        {
-            _focus = _shares.Count > 0 ? "share:0" : "type-path";
-        }
-    }
-
     public IReadOnlyList<FocusTarget> Targets()
     {
         if (_keyboard)
         {
             return Keys();
+        }
+
+        if (_step == "searching")
+        {
+            return [];
         }
 
         if (_step == "account")
@@ -75,13 +169,36 @@ public sealed class LibrarySetup
             ];
         }
 
-        var list = new List<FocusTarget>();
-        for (var i = 0; i < _shares.Count; i++)
+        if (_step == "shares")
         {
-            list.Add(new FocusTarget("share:" + i, _shares[i], i, 0));
+            var shares = new List<FocusTarget>();
+            for (var i = 0; i < _shares.Count; i++)
+            {
+                shares.Add(new FocusTarget("share:" + i, _shares[i], i, 0));
+            }
+
+            return shares;
         }
 
-        list.Add(new FocusTarget("type-path", _path.Length == 0 ? "Type a path" : _path, _shares.Count, 0));
+        if (_step == "folders")
+        {
+            var folders = new List<FocusTarget> { new("use-folder", "Use this folder", 0, 0) };
+            for (var i = 0; i < _folders.Count; i++)
+            {
+                folders.Add(new FocusTarget("folder:" + i, _folders[i], i + 1, 0));
+            }
+
+            return folders;
+        }
+
+        var list = new List<FocusTarget>();
+        for (var i = 0; i < _servers.Count; i++)
+        {
+            list.Add(new FocusTarget("server:" + i, _servers[i].Name, i, 0));
+        }
+
+        list.Add(new FocusTarget("refresh", "Refresh", _servers.Count, 0));
+        list.Add(new FocusTarget("type-path", _path.Length == 0 ? "Type a path" : _path, _servers.Count + 1, 0));
         return list;
     }
 
@@ -114,36 +231,48 @@ public sealed class LibrarySetup
             return;
         }
 
-        if (command != NavCommand.Select)
+        if (command != NavCommand.Select || targets.Count == 0)
         {
             return;
         }
 
-        if (_focus.StartsWith("share:", StringComparison.Ordinal) && int.TryParse(_focus["share:".Length..], out var at) && at < _shares.Count)
+        if (_focus == "refresh")
         {
-            _path = _shares[at];
-            _step = "account";
-            _focus = "guest";
-            Error = null;
+            _action = new RefreshServers();
+            return;
+        }
+
+        if (_focus.StartsWith("server:", StringComparison.Ordinal) && int.TryParse(_focus["server:".Length..], out var serverAt) && serverAt < _servers.Count)
+        {
+            _server = _servers[serverAt];
+            _share = "";
+            _folder = "";
+            _typed = false;
+            _action = new OpenServer(_server);
             return;
         }
 
         if (_focus == "type-path")
         {
+            _typed = true;
             _field = "path";
             _keyboard = true;
-            _keyIndex = DigitRow.IndexOf('/');
-            if (_keyIndex < 0)
-            {
-                _keyIndex = 0;
-            }
-
+            _keyIndex = 0;
             return;
         }
 
         if (_focus == "guest")
         {
-            _choice = new LibraryChoice(_path, null, null, true);
+            RememberGuest();
+            if (_typed)
+            {
+                _choice = new LibraryChoice(_path, null, null, true);
+            }
+            else
+            {
+                _action = new SubmitAccount(true, null, null);
+            }
+
             return;
         }
 
@@ -166,6 +295,27 @@ public sealed class LibrarySetup
             _field = "password";
             _keyboard = true;
             _keyIndex = 0;
+            return;
+        }
+
+        if (_focus.StartsWith("share:", StringComparison.Ordinal) && int.TryParse(_focus["share:".Length..], out var shareAt) && shareAt < _shares.Count)
+        {
+            _share = _shares[shareAt];
+            _folder = "";
+            _action = new OpenShare(_share);
+            return;
+        }
+
+        if (_focus == "use-folder")
+        {
+            _choice = new LibraryChoice(Unc(), _guest ? null : _user, _guest ? null : _password, _guest);
+            return;
+        }
+
+        if (_focus.StartsWith("folder:", StringComparison.Ordinal) && int.TryParse(_focus["folder:".Length..], out var folderAt) && folderAt < _folders.Count)
+        {
+            _folder = _folder.Length == 0 ? _folders[folderAt] : _folder + "/" + _folders[folderAt];
+            _action = new OpenFolder(_folder);
         }
     }
 
@@ -186,14 +336,47 @@ public sealed class LibrarySetup
             return true;
         }
 
-        if (_step == "account")
+        if (_step == "folders")
         {
-            _step = "pick";
-            _focus = "type-path";
+            if (_folder.Contains('/'))
+            {
+                _folder = _folder[.._folder.LastIndexOf('/')];
+                _action = new OpenFolder(_folder);
+            }
+            else if (_folder.Length > 0)
+            {
+                _folder = "";
+                _action = new OpenFolder("");
+            }
+            else
+            {
+                _step = "shares";
+                _line = _server is null ? "Pick a share." : "Pick a share on " + _server.Name + ".";
+                _focus = _shares.Count > 0 ? "share:0" : "refresh";
+            }
+
+            return true;
+        }
+
+        if (_step is "shares" or "account")
+        {
+            _step = "servers";
+            _line = _servers.Count == 0
+                ? "No servers answered. Refresh, or type a path."
+                : "Pick a server, or type a path such as //unas/ROMs.";
+            _focus = _servers.Count > 0 ? "server:0" : "refresh";
+            _typed = false;
             return true;
         }
 
         return false;
+    }
+
+    public SetupAction? TakeAction()
+    {
+        var action = _action;
+        _action = null;
+        return action;
     }
 
     public LibraryChoice? TakeChoice()
@@ -203,9 +386,21 @@ public sealed class LibrarySetup
         return choice;
     }
 
-    public void ShowError(string text) => Error = text;
+    private string Unc()
+    {
+        if (_typed)
+        {
+            return _path;
+        }
 
-    private LibraryChoice? _choice;
+        if (_server is null || _share.Length == 0)
+        {
+            return "";
+        }
+
+        var unc = "//" + _server.Host + "/" + _share;
+        return _folder.Length == 0 ? unc : unc + "/" + _folder;
+    }
 
     private void ApplyKey(NavCommand command)
     {
@@ -228,15 +423,23 @@ public sealed class LibrarySetup
             if (_field == "path")
             {
                 _step = "account";
+                _line = "Guest, or a username and password. The password stays on this box.";
                 _focus = "guest";
             }
             else if (_field == "user")
             {
                 _focus = "connect";
             }
+            else if (_typed)
+            {
+                _guest = false;
+                _choice = new LibraryChoice(_path, _user, _password, false);
+                _password = "";
+            }
             else
             {
-                _choice = new LibraryChoice(_path, _user, _password, false);
+                _guest = false;
+                _action = new SubmitAccount(false, _user, _password);
                 _password = "";
             }
 
@@ -307,11 +510,28 @@ public sealed class LibrarySetup
         }
 
         row += KeyRows.Length;
-
         list.Add(new FocusTarget("key:delete", "delete", row, 0));
         list.Add(new FocusTarget("key:done", "done", row, 1));
         return list;
     }
 }
 
+public sealed record DiscoveredServer(string Name, string Host);
+
+public abstract record SetupAction;
+
+public sealed record RefreshServers : SetupAction;
+
+public sealed record OpenServer(DiscoveredServer Server) : SetupAction;
+
+public sealed record SubmitAccount(bool Guest, string? User, string? Password) : SetupAction;
+
+public sealed record OpenShare(string Name) : SetupAction;
+
+public sealed record OpenFolder(string Relative) : SetupAction;
+
 public sealed record LibraryChoice(string Unc, string? User, string? Password, bool Guest);
+
+public sealed record ShareListing(bool NeedsCredentials, IReadOnlyList<string> Names, string Error);
+
+public sealed record FolderListing(IReadOnlyList<string> Names, string Error);

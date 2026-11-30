@@ -30,7 +30,8 @@ public sealed record LibraryGame(
     string? LastPlayed = null,
     string SystemName = "",
     string Tier = "1",
-    bool OnBox = false);
+    bool OnBox = false,
+    string? Rating = null);
 
 /// <summary>SQLite library on the data partition. WAL, so a scan does not block a reader for long.</summary>
 public sealed class LibraryDatabase : IDisposable
@@ -179,6 +180,24 @@ public sealed class LibraryDatabase : IDisposable
         }
     }
 
+    public void FillBlanks(string id, int? year, int? players, string? genre, string? rating)
+    {
+        Exec(
+            """
+            UPDATE games SET
+              year = COALESCE(year, $year),
+              players = COALESCE(players, $players),
+              genre = COALESCE(genre, $genre),
+              rating = COALESCE(rating, $rating)
+            WHERE id = $id
+            """,
+            ("$year", (object?)year ?? DBNull.Value),
+            ("$players", (object?)players ?? DBNull.Value),
+            ("$genre", (object?)genre ?? DBNull.Value),
+            ("$rating", (object?)rating ?? DBNull.Value),
+            ("$id", id));
+    }
+
     public void SetFavorite(string id, bool favorite)
     {
         Exec("UPDATE games SET favorite = $favorite WHERE id = $id", ("$favorite", favorite ? 1 : 0), ("$id", id));
@@ -240,7 +259,8 @@ public sealed class LibraryDatabase : IDisposable
                        (SELECT MAX(started_at) FROM play_history p WHERE p.game_id = g.id),
                        COALESCE(s.name, g.system_id),
                        COALESCE(s.tier, '1'),
-                       EXISTS(SELECT 1 FROM roms r WHERE r.game_id = g.id AND r.cache_complete != 0)
+                       EXISTS(SELECT 1 FROM roms r WHERE r.game_id = g.id AND r.cache_complete != 0),
+                       g.rating
                 FROM games g
                 LEFT JOIN systems s ON s.id = g.system_id
                 ORDER BY g.system_id, g.sort_title
@@ -265,7 +285,8 @@ public sealed class LibraryDatabase : IDisposable
                     reader.IsDBNull(11) ? null : reader.GetString(11),
                     reader.GetString(12),
                     reader.GetString(13),
-                    reader.GetInt32(14) != 0));
+                    reader.GetInt32(14) != 0,
+                    reader.IsDBNull(15) ? null : reader.GetString(15)));
             }
         }
 

@@ -14,7 +14,9 @@ public sealed record GameTile(
     string? LastPlayed,
     string? Block = null,
     bool CanResume = false,
-    string? ArtUrl = null)
+    string? ArtUrl = null,
+    string? Genre = null,
+    string? Rating = null)
 {
     public bool Playable => Block is null;
 }

@@ -194,6 +194,16 @@
             parts.Add(players == 1 ? "1 player" : players + " players");
         }
 
+        if (!string.IsNullOrEmpty(game.Genre))
+        {
+            parts.Add(game.Genre);
+        }
+
+        if (!string.IsNullOrEmpty(game.Rating))
+        {
+            parts.Add(game.Rating);
+        }
+
         return string.Join(" · ", parts);
     }
 

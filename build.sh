@@ -164,6 +164,8 @@ stage_payload() {
   rm -rf "$extra/usr/share/couchbox/autoconfig"
   mkdir -p "$extra/usr/share/couchbox/autoconfig"
   cp -a "$ROOT/config/games/autoconfig/." "$extra/usr/share/couchbox/autoconfig/"
+  install -m 0644 "$ROOT/config/cores.lock" "$extra/usr/share/couchbox/cores.lock"
+  bash "$ROOT/scripts/fetch-cores.sh" "$extra/usr/lib/libretro"
   local commit=unknown
   if command -v git >/dev/null 2>&1; then
     commit=$(git -c safe.directory="$ROOT" -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)

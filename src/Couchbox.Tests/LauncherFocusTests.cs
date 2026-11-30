@@ -435,6 +435,7 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
+        await UnlockSettings(cut);
         await Press(cut, "ArrowDown");
         Assert.Contains("New launcher", cut.Markup);
         Assert.Contains("Classic tiles", cut.Markup);
@@ -454,6 +455,7 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
+        await UnlockSettings(cut);
         Assert.Contains("● Central · Current", cut.Markup);
         Assert.DoesNotContain("● UTC", cut.Markup);
         Assert.Contains("Time zone", cut.Markup);
@@ -472,6 +474,7 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
+        await UnlockSettings(cut);
         Assert.Equal("Settings", cut.Find(".cb-shell").GetAttribute("data-screen"));
         Assert.Equal("cat-system", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
         await Press(cut, "Escape");
@@ -541,6 +544,7 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
+        await UnlockSettings(cut);
         await Press(cut, "ArrowDown");
         await Press(cut, "ArrowDown");
         cut.WaitForAssertion(() => Assert.NotNull(cut.Find("[data-id=theme-navy]")));
@@ -548,6 +552,35 @@ public class LauncherShellTests : BunitContext
         Assert.Equal("lcars", cut.Find(".cb-shell").GetAttribute("data-theme"));
         Assert.Contains("theme:lcars", _host.Actions);
         Assert.Contains("#ff9900", cut.Markup);
+    }
+
+    [Fact]
+    public async Task One_settings_pin_opens_games_and_screenscraper_stays_behind_it()
+    {
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        Assert.Equal("pin", cut.Find(".cb-settings").GetAttribute("data-settings"));
+        Assert.Contains("This PIN locks Settings. It is not a Plex PIN.", cut.Markup);
+        Assert.DoesNotContain("Library folder", cut.Markup);
+        await UnlockSettings(cut);
+        await Press(cut, "ArrowDown");
+        await Press(cut, "ArrowDown");
+        await Press(cut, "ArrowDown");
+        Assert.Contains("Optional. Art comes from libretro-thumbnails.", cut.Markup);
+        Assert.Contains("Enter credentials", cut.Markup);
+        Assert.DoesNotContain("Choose a PIN", cut.Markup);
+    }
+
+    private static async Task UnlockSettings(IRenderedComponent<LauncherShell> cut)
+    {
+        await Press(cut, "ArrowDown");
+        await Press(cut, "Enter");
+        await Press(cut, "Enter");
+        await Press(cut, "Enter");
+        await Press(cut, "Enter");
     }
 
     private static async Task Press(IRenderedComponent<LauncherShell> cut, string key)
@@ -633,8 +666,14 @@ public class LauncherShellTests : BunitContext
         public Task<GamesPage> GamesAsync() =>
             Task.FromResult(new GamesPage(Games, Games.Count == 0 ? "No games yet" : "shelf online"));
 
-        public Task<IReadOnlyList<string>> SharesAsync() =>
-            Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<IReadOnlyList<DiscoveredServer>> DiscoverServersAsync() =>
+            Task.FromResult<IReadOnlyList<DiscoveredServer>>([]);
+
+        public Task<ShareListing> ListSharesAsync(DiscoveredServer server, string? user, string? password, bool guest) =>
+            Task.FromResult(new ShareListing(false, [], ""));
+
+        public Task<FolderListing> ListFoldersAsync(DiscoveredServer server, string share, string? relative, string? user, string? password, bool guest) =>
+            Task.FromResult(new FolderListing([], ""));
 
         public Task<LibraryInfo> LibraryAsync() =>
             Task.FromResult(new LibraryInfo("", false));
@@ -643,6 +682,17 @@ public class LauncherShellTests : BunitContext
             Task.FromResult("");
 
         public Task<string> RescanAsync() => Task.FromResult("Reading the shelf.");
+
+        public bool ScraperSaved { get; set; }
+
+        public Task<bool> ScreenScraperSavedAsync() => Task.FromResult(ScraperSaved);
+
+        public Task<string> SaveScreenScraperAsync(string devId, string devPassword, string user, string userPassword, bool clear)
+        {
+            ScraperSaved = !clear && devId.Length > 0;
+            Actions.Add(clear ? "scraper:clear" : "scraper:save");
+            return Task.FromResult(clear || devId.Length > 0 ? "" : "Enter the developer id.");
+        }
 
         public Task<bool> HasPinAsync() => Task.FromResult(true);
 

@@ -8,28 +8,31 @@ namespace Couchbox.Tests;
 public class LibrarySetupTests
 {
     [Fact]
-    public void A_share_and_guest_become_a_choice()
+    public void A_server_share_and_guest_become_a_choice()
     {
         var setup = new LibrarySetup();
-        setup.Load(["//unas/ROMs", "//nas/games"]);
-        Assert.Equal("share:0", setup.FocusId);
+        setup.ShowServers([new DiscoveredServer("UNAS", "unas.local")]);
+        Assert.Equal("server:0", setup.FocusId);
         setup.Apply(NavCommand.Select);
-        Assert.Equal("account", setup.Step);
-        Assert.Equal("//unas/ROMs", setup.PathText);
+        Assert.IsType<OpenServer>(setup.TakeAction());
+        setup.RememberGuest();
+        setup.ShowShares(["ROMs"]);
+        setup.Apply(NavCommand.Select);
+        Assert.IsType<OpenShare>(setup.TakeAction());
+        setup.ShowFolders([]);
         setup.Apply(NavCommand.Select);
         var choice = setup.TakeChoice();
         Assert.NotNull(choice);
-        Assert.Equal("//unas/ROMs", choice.Unc);
+        Assert.Equal("//unas.local/ROMs", choice.Unc);
         Assert.True(choice.Guest);
-        Assert.Null(setup.TakeChoice());
     }
 
     [Fact]
     public void A_typed_path_asks_for_an_account()
     {
         var setup = new LibrarySetup();
-        setup.Load([]);
-        Assert.Equal("type-path", setup.FocusId);
+        setup.ShowServers([]);
+        setup.Focus("type-path");
         setup.Apply(NavCommand.Select);
         Assert.True(setup.KeyboardOpen);
         setup.Apply(NavCommand.Select);
@@ -70,7 +73,7 @@ public class LibrarySetupTests
     [Theory]
     [InlineData("//unas/ROMs", true)]
     [InlineData(@"\\unas\ROMs", true)]
-    [InlineData("//unas/ROMs/extra", false)]
+    [InlineData("//unas/ROMs/extra", true)]
     [InlineData("//unas", false)]
     [InlineData("/srv/roms", false)]
     [InlineData("//unas/../etc", false)]
@@ -92,12 +95,24 @@ public class LibrarySetupTests
     }
 
     [Fact]
-    public void Share_list_keeps_real_paths_only()
+    public void Avahi_and_netbios_lines_become_servers()
     {
-        var path = Path.Combine(Path.GetTempPath(), "couchbox-shares-" + Guid.NewGuid().ToString("N"));
-        File.WriteAllLines(path, ["//unas/ROMs", "not a share", "//unas/ROMs", "//nas/games"]);
-        var found = ShareFinder.Read(path);
-        Assert.Equal(["//unas/ROMs", "//nas/games"], found);
-        Assert.Empty(ShareFinder.Read(null));
+        var avahi = ShareDiscovery.ParseAvahi("=;eth0;IPv4;UNAS\\032Pro;_smb._tcp;local;unas.local;192.168.1.20;445;\n");
+        Assert.Equal("UNAS Pro", avahi[0].Name);
+        Assert.Equal("192.168.1.20", avahi[0].Host);
+        var bios = ShareDiscovery.ParseNetBios("192.168.1.21 COUCHBOX<20>\n192.168.1.21 COUCHBOX<00>\n");
+        Assert.Equal("COUCHBOX", bios[0].Name);
+        Assert.Equal("192.168.1.21", bios[0].Host);
+    }
+
+    [Fact]
+    public void A_refused_listing_asks_for_credentials_and_a_disk_is_kept()
+    {
+        var refused = ShareDiscovery.ParseListing("session setup failed: NT_STATUS_ACCESS_DENIED", 1);
+        Assert.True(refused.NeedsCredentials);
+        var listed = ShareDiscovery.ParseListing("Disk|ROMs|Games\nIPC|IPC$|IPC\n", 0);
+        Assert.Equal(["ROMs"], listed.Names);
+        var folders = ShareDiscovery.ParseFolders("  snes                                D        0  Mon Nov 30\n  readme.txt                          N       12  Mon Nov 30\n");
+        Assert.Equal(["snes"], folders);
     }
 }

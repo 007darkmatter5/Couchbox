@@ -46,13 +46,22 @@ public interface ILauncherHost
 
     Task<GamesPage> GamesAsync();
 
-    Task<IReadOnlyList<string>> SharesAsync();
+    Task<IReadOnlyList<DiscoveredServer>> DiscoverServersAsync();
+
+    Task<ShareListing> ListSharesAsync(DiscoveredServer server, string? user, string? password, bool guest);
+
+    Task<FolderListing> ListFoldersAsync(DiscoveredServer server, string share, string? relative, string? user, string? password, bool guest);
 
     Task<LibraryInfo> LibraryAsync();
 
     Task<string> SaveLibraryAsync(string unc, string? username, string? password, bool guest);
 
     Task<string> RescanAsync();
+
+    Task<bool> ScreenScraperSavedAsync();
+
+    /// <summary>Empty when the credentials were saved or cleared. Otherwise the sentence to show.</summary>
+    Task<string> SaveScreenScraperAsync(string devId, string devPassword, string user, string userPassword, bool clear);
 
     Task<bool> HasPinAsync();
 
