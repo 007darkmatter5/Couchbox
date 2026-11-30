@@ -1,0 +1,252 @@
+# Systems the scanner recognizes. The folder name is matched against the
+# section id and the aliases. The TV never shows the core name.
+# bios is a comma-separated list. Prefix "optional" when the game can start
+# without those files. An unknown folder is Unsorted; it is not an error.
+
+[nes]
+name = "NES"
+core = "Mesen"
+tier = "1"
+extensions = "nes, unf, unif"
+aliases = "famicom, Nintendo Entertainment System"
+
+[snes]
+name = "Super Nintendo"
+core = "Snes9x"
+tier = "1"
+extensions = "sfc, smc, fig"
+aliases = "Super Nintendo, Super Famicom, SNES - Super Nintendo Entertainment System"
+
+[gb]
+name = "Game Boy"
+core = "Gambatte"
+tier = "1"
+extensions = "gb"
+aliases = "Game Boy"
+
+[gbc]
+name = "Game Boy Color"
+core = "Gambatte"
+tier = "1"
+extensions = "gbc"
+aliases = "Game Boy Color"
+
+[gba]
+name = "Game Boy Advance"
+core = "mGBA"
+tier = "1"
+extensions = "gba"
+aliases = "Game Boy Advance"
+bios = "optional gba_bios.bin"
+
+[n64]
+name = "Nintendo 64"
+core = "Mupen64Plus-Next"
+tier = "1"
+extensions = "n64, z64, v64"
+aliases = "Nintendo 64"
+
+[nds]
+name = "Nintendo DS"
+core = "melonDS"
+tier = "1"
+extensions = "nds"
+aliases = "Nintendo DS"
+bios = "optional bios7.bin, bios9.bin, firmware.bin"
+
+[gc]
+name = "GameCube"
+core = "Dolphin"
+tier = "1"
+extensions = "iso, gcm, rvz"
+aliases = "gamecube, Nintendo GameCube"
+
+[wii]
+name = "Wii"
+core = "Dolphin"
+tier = "2"
+extensions = "iso, wbfs, rvz"
+aliases = "Nintendo Wii"
+
+[mastersystem]
+name = "Master System"
+core = "Genesis Plus GX"
+tier = "1"
+extensions = "sms, sg"
+aliases = "sms, Master System, sg-1000"
+
+[gamegear]
+name = "Game Gear"
+core = "Genesis Plus GX"
+tier = "1"
+extensions = "gg"
+aliases = "Game Gear"
+
+[genesis]
+name = "Genesis"
+core = "Genesis Plus GX"
+tier = "1"
+extensions = "md, gen, smd"
+aliases = "megadrive, Sega Genesis, Mega Drive"
+
+[segacd]
+name = "Sega CD"
+core = "Genesis Plus GX"
+tier = "1"
+extensions = "chd, cue, iso"
+aliases = "Mega-CD, Mega CD"
+bios = "bios_CD_U.bin, bios_CD_E.bin, bios_CD_J.bin"
+
+[sega32x]
+name = "32X"
+core = "PicoDrive"
+tier = "1"
+extensions = "32x"
+aliases = "Sega 32X"
+
+[saturn]
+name = "Saturn"
+core = "Beetle Saturn"
+tier = "1"
+extensions = "chd, cue, iso"
+aliases = "Sega Saturn"
+bios = "saturn_bios.bin"
+
+[dreamcast]
+name = "Dreamcast"
+core = "Flycast"
+tier = "1"
+extensions = "chd, gdi, cdi"
+aliases = "dc, Sega Dreamcast"
+bios = "optional dc_boot.bin"
+
+[psx]
+name = "PlayStation"
+core = "SwanStation"
+tier = "1"
+extensions = "chd, cue, pbp, m3u, bin, iso"
+aliases = "ps1, playstation, PlayStation"
+bios = "scph5500.bin, scph5501.bin, scph5502.bin"
+
+[ps2]
+name = "PlayStation 2"
+core = "PCSX2"
+tier = "3"
+extensions = "iso, chd"
+aliases = "playstation 2"
+
+[psp]
+name = "PSP"
+core = "PPSSPP"
+tier = "1"
+extensions = "iso, cso, pbp"
+aliases = "PlayStation Portable"
+
+[pce]
+name = "PC Engine"
+core = "Beetle PCE Fast"
+tier = "1"
+extensions = "pce"
+aliases = "tg16, TurboGrafx-16, TurboGrafx 16"
+
+[pcecd]
+name = "PC Engine CD"
+core = "Beetle PCE"
+tier = "1"
+extensions = "chd, cue"
+aliases = "tgcd"
+bios = "syscard3.pce"
+
+[neogeo]
+name = "Neo Geo"
+core = "FinalBurn Neo"
+tier = "1"
+extensions = "zip"
+aliases = "Neo Geo"
+bios = "neogeo.zip"
+
+[arcade]
+name = "Arcade"
+core = "FinalBurn Neo"
+tier = "1"
+extensions = "zip"
+aliases = "fbneo, cps1, cps2, cps3"
+
+[mame]
+name = "MAME"
+core = "MAME"
+tier = "2"
+extensions = "zip"
+
+[atari2600]
+name = "Atari 2600"
+core = "Stella"
+tier = "1"
+extensions = "a26"
+aliases = "a2600"
+
+[dos]
+name = "DOS"
+core = "DOSBox-Pure"
+tier = "1"
+extensions = "zip, conf"
+aliases = "pc"
+
+[fds]
+name = "Famicom Disk System"
+core = "Mesen"
+tier = "1"
+extensions = "fds"
+aliases = "Famicom Disk System"
+bios = "disksys.rom"
+
+[virtualboy]
+name = "Virtual Boy"
+core = "Beetle VB"
+tier = "1"
+extensions = "vb, vboy"
+aliases = "Virtual Boy"
+
+[wonderswan]
+name = "WonderSwan"
+core = "Beetle Cygne"
+tier = "1"
+extensions = "ws, wsc"
+aliases = "WonderSwan"
+
+[ngp]
+name = "Neo Geo Pocket"
+core = "Beetle NeoPop"
+tier = "1"
+extensions = "ngp, ngc"
+aliases = "Neo Geo Pocket"
+
+[atari7800]
+name = "Atari 7800"
+core = "ProSystem"
+tier = "1"
+extensions = "a78"
+aliases = "Atari 7800"
+
+[lynx]
+name = "Atari Lynx"
+core = "Handy"
+tier = "1"
+extensions = "lnx"
+aliases = "Atari Lynx"
+bios = "lynxboot.img"
+
+[coleco]
+name = "ColecoVision"
+core = "Gearcoleco"
+tier = "1"
+extensions = "col"
+aliases = "ColecoVision"
+bios = "coleco.rom"
+
+[n3ds]
+name = "Nintendo 3DS"
+core = ""
+tier = "3"
+extensions = "3ds, cia"
+aliases = "3ds, n3ds"

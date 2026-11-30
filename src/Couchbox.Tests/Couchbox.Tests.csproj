@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Couchbox.Input\Couchbox.Input.csproj" />
+    <ProjectReference Include="..\Couchbox.Games\Couchbox.Games.csproj" />
     <ProjectReference Include="..\Couchbox.Launcher\Couchbox.Launcher.csproj" />
   </ItemGroup>
 </Project>
