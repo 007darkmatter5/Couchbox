@@ -232,6 +232,7 @@ html.cb-lite .cb-shell,
 html.cb-lite .cb-top,
 html.cb-lite .cb-tiles,
 html.cb-lite .cb-panel,
+html.cb-lite .cb-games,
 html.cb-lite .cb-footer,
 html.cb-lite .cb-brand,
 html.cb-lite .cb-hint,
@@ -248,7 +249,8 @@ html.cb-lite * {
 }
 
 html.cb-lite .cb-tile.is-focused,
-html.cb-lite .cb-choice.is-focused {
+html.cb-lite .cb-choice.is-focused,
+html.cb-lite .cb-game.is-focused {
   transform: none;
 }
 
@@ -350,4 +352,148 @@ html.cb-lite .cb-choice.is-focused {
 
 @media (prefers-reduced-motion: reduce) {
   .cb-tile.is-focused, .cb-choice.is-focused { transform: none; }
+}
+
+.cb-top { align-items: flex-end; }
+
+.cb-shelf {
+  color: var(--cb-muted);
+  font-size: clamp(22px, 1.6vw, 28px);
+  margin-left: auto;
+}
+
+.cb-games {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.cb-games-bar, .cb-chips, .cb-game-row, .cb-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.cb-search { min-width: 280px; }
+
+.cb-chip { min-width: 0; min-height: 56px; padding: 8px 22px; }
+
+.cb-game-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cb-game,
+button.cb-game {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 168px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 6px;
+  text-align: left;
+  color: var(--cb-text);
+  background: var(--cb-tile);
+  border: 6px solid var(--cb-line);
+  border-radius: var(--cb-radius);
+  box-shadow: inset 0 10px 0 var(--cb-accent, var(--cb-line));
+}
+
+.cb-game-row button.cb-game {
+  width: 210px;
+  flex: 0 0 210px;
+}
+
+.cb-game.is-focused {
+  border-color: var(--cb-focus);
+  transform: scale(var(--cb-scale));
+  background: var(--cb-tile-focus);
+}
+
+.cb-card-system {
+  color: var(--cb-muted);
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.cb-card-title {
+  font-size: clamp(22px, 1.5vw, 28px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.cb-card-mark { color: var(--cb-focus); font-size: 18px; font-weight: 700; }
+
+.cb-card-large {
+  width: min(360px, 34vw);
+  min-height: 460px;
+}
+
+.cb-detail {
+  display: flex;
+  gap: 36px;
+  align-items: center;
+  min-height: 0;
+}
+
+.cb-detail-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.cb-badge {
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 3px solid var(--cb-line);
+  color: var(--cb-text);
+  font-size: 22px;
+}
+
+.cb-play {
+  min-width: min(640px, 70vw);
+  min-height: 96px;
+  font-size: 36px;
+  background: var(--cb-focus);
+  color: var(--cb-focus-text);
+  border-color: var(--cb-focus);
+}
+
+.cb-key { min-width: 64px; min-height: 64px; padding: 8px 12px; }
+
+.cb-shell[data-theme="lcars"] .cb-game {
+  border-radius: 0 46px 0 10px;
+  border-width: 0 0 12px 16px;
+  border-color: var(--cb-accent, var(--cb-focus));
+}
+
+.cb-shell[data-theme="lcars"] .cb-game.is-focused {
+  outline: 4px solid #ffcc99;
+}
+
+.cb-shell[data-theme="lcars"] .cb-play {
+  border-radius: 999px;
+  background: #ff9900;
+  color: #000000;
+}
+
+.cb-shell[data-theme="lcars"] .cb-search,
+.cb-shell[data-theme="lcars"] .cb-chip,
+.cb-shell[data-theme="lcars"] .cb-key,
+.cb-shell[data-theme="lcars"] .cb-card-title,
+.cb-shell[data-theme="lcars"] .cb-card-system {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }

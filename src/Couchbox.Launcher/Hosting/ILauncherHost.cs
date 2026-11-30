@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Games;
 using Couchbox.Launcher.Settings;
 
 namespace Couchbox.Launcher.Hosting;
@@ -42,4 +43,8 @@ public interface ILauncherHost
     /// Actions from the input host. Null means this host does not supply them.
     /// </summary>
     Task<IReadOnlyList<string>?> DrainActionsAsync();
+
+    Task<IReadOnlyList<GameTile>> GamesAsync();
+
+    Task SetFavoriteAsync(string id, bool favorite);
 }

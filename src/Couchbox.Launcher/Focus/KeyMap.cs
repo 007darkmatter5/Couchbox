@@ -30,6 +30,7 @@ public static class KeyMap
             "ArrowDown" => NavCommand.Down,
             "Enter" or "NumpadEnter" => NavCommand.Select,
             "Escape" or "Backspace" => NavCommand.Back,
+            "Favorite" => NavCommand.Favorite,
             _ => null,
         };
     }

@@ -34,6 +34,7 @@ public class InputTests
         Assert.Equal(NavAction.Select, pad[KeyCodes.Require("BTN_SOUTH")]);
         Assert.Equal(NavAction.Back, pad[KeyCodes.Require("BTN_EAST")]);
         Assert.Equal(NavAction.Home, pad[KeyCodes.Require("BTN_MODE")]);
+        Assert.Equal(NavAction.Favorite, pad[KeyCodes.Require("BTN_NORTH")]);
     }
 
     [Fact]

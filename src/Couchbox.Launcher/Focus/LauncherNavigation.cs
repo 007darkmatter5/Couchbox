@@ -172,7 +172,7 @@ public sealed class LauncherNavigation
             new("plex-web", "Open Plex Web", 1, 0),
             new("back", "Back", 2, 0),
         ],
-        LauncherScreen.Games => [new("back", "Back", 0, 0)],
+        LauncherScreen.Games => [new("search", "Search", 0, 0)],
         LauncherScreen.Status =>
         [
             new("status-refresh", "Save report", 0, 0),

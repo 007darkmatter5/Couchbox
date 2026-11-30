@@ -16,6 +16,7 @@ public static class LauncherInput
         "Select" => new() { Key = "Enter" },
         "Back" => new() { Key = "Escape" },
         "Home" => new() { Key = "F12" },
+        "Favorite" => new() { Key = "Favorite" },
         _ => null,
     };
 }

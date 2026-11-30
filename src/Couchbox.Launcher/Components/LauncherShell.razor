@@ -12,6 +12,10 @@
             <div class="cb-brand">@_title</div>
             <div class="cb-hint">@_hint</div>
         </div>
+        @if (_nav.Screen == LauncherScreen.Games)
+        {
+            <div class="cb-shelf">@_browser.ShelfLine</div>
+        }
     </header>
     }
 
@@ -98,17 +102,16 @@
                 </div>
             </main>
         }
+        else if (_nav.Screen == LauncherScreen.Games)
+        {
+            <GamesBoard Browser="_browser" Clicked="ActivateAsync" />
+        }
         else
         {
         <main class="cb-panel" @key="@($"body-{_nav.Screen}")">
             @if (_nav.Screen == LauncherScreen.Plex)
             {
                 <p class="cb-copy">@_plexMessage</p>
-            }
-            else if (_nav.Screen == LauncherScreen.Games)
-            {
-                <p class="cb-copy">Games is a placeholder in this test image.</p>
-                <p class="cb-copy">A later milestone adds the ROM library, box art, and RetroArch. Nothing here plays a game yet.</p>
             }
             else if (_nav.Screen == LauncherScreen.Status)
             {
@@ -139,6 +142,7 @@
 
 @code {
     private readonly LauncherNavigation _nav = new();
+    private readonly GamesBrowser _browser = new();
     private readonly NavDeduper _keys = new();
     private string _version = "…";
     private string _mode = LauncherChoice.Blazor;
@@ -166,9 +170,13 @@
         _ => "Couchbox",
     };
 
-    private string _hint => _nav.Screen == LauncherScreen.Home
-        ? "Arrows move · Enter opens · Esc goes back · Home returns here"
-        : "Esc goes back · Home returns to the tiles";
+    private string _hint => _nav.Screen switch
+    {
+        LauncherScreen.Home => "Arrows move · Enter opens · Esc goes back · Home returns here",
+        LauncherScreen.Games when _browser.KeyboardOpen => "A types · B deletes · Done closes",
+        LauncherScreen.Games => "A plays · B back · Y favorite · Guide home",
+        _ => "Esc goes back · Home returns to the tiles",
+    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -224,7 +232,7 @@
     private static string Sub(string id) => id switch
     {
         "plex" => "Watch",
-        "games" => "Placeholder",
+        "games" => "Play",
         "status" => "Diagnostics",
         _ => "System",
     };
@@ -308,6 +316,17 @@
         }
 
         var before = _nav.Screen;
+        if (before == LauncherScreen.Games && command.Value != NavCommand.Home)
+        {
+            await OnGamesAsync(command.Value);
+            return;
+        }
+
+        if (command.Value == NavCommand.Home)
+        {
+            _browser.CloseTransient();
+        }
+
         var action = _nav.Apply(command.Value);
         if (_nav.Screen != LauncherScreen.Settings && _update.State != "running")
         {
@@ -317,6 +336,11 @@
         if (_nav.Screen == LauncherScreen.Settings && before == LauncherScreen.Settings)
         {
             _nav.SetTargets(SettingsTargets(SettingsCategory()), _nav.FocusId);
+        }
+
+        if (_nav.Screen == LauncherScreen.Games && before != LauncherScreen.Games)
+        {
+            _browser.CloseTransient();
         }
 
         if (_nav.Screen != before)
@@ -345,8 +369,49 @@
         return true;
     }
 
+    private async Task OnGamesAsync(NavCommand command)
+    {
+        if (command == NavCommand.Back)
+        {
+            if (!_browser.HandleBack())
+            {
+                _browser.CloseTransient();
+                _nav.Apply(NavCommand.Back);
+            }
+        }
+        else
+        {
+            _browser.Apply(command);
+            var change = _browser.TakeFavoriteChange();
+            if (change is not null)
+            {
+                await Host.SetFavoriteAsync(change.Value.Id, change.Value.Favorite);
+            }
+        }
+
+        StateHasChanged();
+        if (_nav.Screen != LauncherScreen.Games)
+        {
+            await LoadScreenAsync();
+        }
+    }
+
     private async Task ActivateAsync(string id)
     {
+        if (_nav.Screen == LauncherScreen.Games)
+        {
+            _browser.Focus(id);
+            _browser.Apply(NavCommand.Select);
+            var change = _browser.TakeFavoriteChange();
+            if (change is not null)
+            {
+                await Host.SetFavoriteAsync(change.Value.Id, change.Value.Favorite);
+            }
+
+            StateHasChanged();
+            return;
+        }
+
         _nav.FocusIdAt(id);
         var before = _nav.Screen;
         var action = _nav.Apply(NavCommand.Select);
@@ -370,6 +435,7 @@
         }
 
         var before = _nav.Screen;
+        _browser.CloseTransient();
         _nav.Apply(NavCommand.Home);
         if (_nav.Screen != before)
         {
@@ -395,6 +461,14 @@
                     if (Current(epoch, LauncherScreen.Plex))
                     {
                         _plexMessage = plex;
+                    }
+
+                    break;
+                case LauncherScreen.Games:
+                    var tiles = await Host.GamesAsync();
+                    if (Current(epoch, LauncherScreen.Games))
+                    {
+                        _browser.Load(tiles);
                     }
 
                     break;

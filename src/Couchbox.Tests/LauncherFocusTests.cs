@@ -1,5 +1,6 @@
 using Bunit;
 using Couchbox.Launcher.Components;
+using Couchbox.Launcher.Games;
 using Couchbox.Launcher.Focus;
 using Couchbox.Launcher.Hosting;
 using Couchbox.Launcher.Settings;
@@ -37,9 +38,9 @@ public class LauncherNavigationTests
         nav.Apply(NavCommand.Right);
         Assert.Null(nav.Apply(NavCommand.Select));
         Assert.Equal(LauncherScreen.Games, nav.Screen);
-        Assert.Equal("back", nav.FocusId);
+        Assert.Equal("search", nav.FocusId);
         nav.Apply(NavCommand.Down);
-        Assert.Equal("back", nav.FocusId);
+        Assert.Equal("search", nav.FocusId);
         Assert.Null(nav.Apply(NavCommand.Back));
         Assert.Equal(LauncherScreen.Home, nav.Screen);
         Assert.Equal("games", nav.FocusId);
@@ -317,6 +318,42 @@ public class LauncherShellTests : BunitContext
         Assert.Equal("Escape", LauncherInput.KeyFor("Back")!.Key);
         Assert.Equal("F12", LauncherInput.KeyFor("Home")!.Key);
         Assert.Null(LauncherInput.KeyFor("Menu"));
+        Assert.Equal("Favorite", LauncherInput.KeyFor("Favorite")!.Key);
+    }
+
+    [Fact]
+    public async Task The_games_grid_opens_a_detail_page_and_play_stays_put()
+    {
+        _host.Games =
+        [
+            new GameTile("quest", "snes", "Super Nintendo", "Quest", 1995, 1, false, false, false, true, "2026-11-02"),
+            new GameTile("saga", "psx", "PlayStation", "Saga", 1997, 1, false, true, true, false, null),
+        ];
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        Assert.Contains("Quest", cut.Markup);
+        Assert.Contains("Recently played", cut.Markup);
+        Assert.Contains("shelf online", cut.Markup);
+        Assert.DoesNotContain("Favorites", cut.Markup);
+        await Press(cut, "ArrowDown");
+        await Press(cut, "Enter");
+        Assert.Equal("detail", cut.Find(".cb-games").GetAttribute("data-games"));
+        Assert.Contains("Play", cut.Markup);
+        Assert.Contains("On this box", cut.Markup);
+        await Press(cut, "Enter");
+        Assert.Equal("detail", cut.Find(".cb-games").GetAttribute("data-games"));
+        Assert.DoesNotContain(_host.Actions, action => action.Contains("play", StringComparison.OrdinalIgnoreCase));
+        await Press(cut, "Favorite");
+        Assert.Contains("favorite:quest:True", _host.Actions);
+        await Press(cut, "Escape");
+        Assert.Equal("grid", cut.Find(".cb-games").GetAttribute("data-games"));
+        Assert.Contains("Favorites", cut.Markup);
+        await Press(cut, "Escape");
+        Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.Equal("games", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
+        await Press(cut, "Enter");
+        Assert.Equal("grid", cut.Find(".cb-games").GetAttribute("data-games"));
     }
 
     [Fact]
@@ -326,7 +363,8 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "ArrowRight");
         await Press(cut, "Enter");
         Assert.Equal("Games", cut.Find(".cb-shell").GetAttribute("data-screen"));
-        Assert.Contains("placeholder", cut.Find(".cb-panel").TextContent, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Search", cut.Markup);
+        Assert.Contains("The shelf is empty.", cut.Markup);
         await Press(cut, "Escape");
         Assert.Equal("Home", cut.Find(".cb-shell").GetAttribute("data-screen"));
         Assert.Equal("games", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
@@ -573,6 +611,17 @@ public class LauncherShellTests : BunitContext
         }
 
         public Queue<string>? Pad { get; set; }
+
+        public List<GameTile> Games { get; set; } = [];
+
+        public Task<IReadOnlyList<GameTile>> GamesAsync() => Task.FromResult<IReadOnlyList<GameTile>>(Games);
+
+        public Task SetFavoriteAsync(string id, bool favorite)
+        {
+            Games = Games.Select(game => game.Id == id ? game with { Favorite = favorite } : game).ToList();
+            Actions.Add("favorite:" + id + ":" + favorite);
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlyList<string>?> DrainActionsAsync()
         {

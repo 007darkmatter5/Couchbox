@@ -13,6 +13,7 @@ public enum NavAction
     Select,
     Back,
     Home,
+    Favorite,
     Menu,
     PlayPause,
     Stop,

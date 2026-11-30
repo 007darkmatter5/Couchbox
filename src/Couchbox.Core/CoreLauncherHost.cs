@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Couchbox.Games;
+using Couchbox.Launcher.Games;
 using Couchbox.Launcher.Hosting;
 using Couchbox.Launcher.Settings;
 
@@ -181,6 +183,53 @@ public sealed class CoreLauncherHost : ILauncherHost
 
     public Task<IReadOnlyList<string>?> DrainActionsAsync() =>
         Task.FromResult<IReadOnlyList<string>?>(_actions.Drain());
+
+    public Task<IReadOnlyList<GameTile>> GamesAsync()
+    {
+        var path = Environment.GetEnvironmentVariable("COUCHBOX_GAMES_DB");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            path = "/var/lib/couchbox/games/library.db";
+        }
+
+        if (!File.Exists(path))
+        {
+            return Task.FromResult<IReadOnlyList<GameTile>>([]);
+        }
+
+        using var db = new LibraryDatabase(path);
+        var tiles = db.ReadGames().Select(game => new GameTile(
+            game.Id,
+            game.SystemId,
+            game.SystemName.Length == 0 ? game.SystemId : game.SystemName,
+            game.Title,
+            game.Year,
+            game.Players,
+            game.Favorite,
+            game.BiosNeeded,
+            game.Tier is "2" or "3",
+            game.OnBox,
+            game.LastPlayed)).ToList();
+        return Task.FromResult<IReadOnlyList<GameTile>>(tiles);
+    }
+
+    public Task SetFavoriteAsync(string id, bool favorite)
+    {
+        var path = Environment.GetEnvironmentVariable("COUCHBOX_GAMES_DB");
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            path = "/var/lib/couchbox/games/library.db";
+        }
+
+        if (!File.Exists(path))
+        {
+            return Task.CompletedTask;
+        }
+
+        using var db = new LibraryDatabase(path);
+        db.SetFavorite(id, favorite);
+        return Task.CompletedTask;
+    }
 
     private static long Long(object body, string name)
     {

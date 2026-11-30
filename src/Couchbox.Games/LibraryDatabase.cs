@@ -23,7 +23,12 @@ public sealed record LibraryGame(
     string? Genre,
     string IdentifiedBy,
     bool BiosNeeded,
-    IReadOnlyList<LibraryRom> Roms);
+    IReadOnlyList<LibraryRom> Roms,
+    bool Favorite = false,
+    string? LastPlayed = null,
+    string SystemName = "",
+    string Tier = "1",
+    bool OnBox = false);
 
 /// <summary>SQLite library on the data partition. WAL, so a scan does not block a reader for long.</summary>
 public sealed class LibraryDatabase : IDisposable
@@ -149,7 +154,7 @@ public sealed class LibraryDatabase : IDisposable
                     Exec(
                         """
                     INSERT INTO roms(id, game_id, role, relative_path, size, stamp, crc32, sha1, serial, cache_path, cache_bytes, cache_complete, last_played_at)
-                    VALUES ($id, $game, $role, $path, $size, $stamp, $crc, $sha, $serial, NULL, NULL, 0, NULL)
+                    VALUES ($id, $game, $role, $path, $size, $stamp, $crc, $sha, $serial, NULL, NULL, $cached, NULL)
                     """,
                         ("$id", IdOf(rom.RelativePath)),
                         ("$game", game.Id),
@@ -159,7 +164,8 @@ public sealed class LibraryDatabase : IDisposable
                         ("$stamp", rom.Stamp),
                         ("$crc", (object?)rom.Crc32 ?? DBNull.Value),
                         ("$sha", (object?)rom.Sha1 ?? DBNull.Value),
-                        ("$serial", (object?)rom.Serial ?? DBNull.Value));
+                        ("$serial", (object?)rom.Serial ?? DBNull.Value),
+                        ("$cached", game.OnBox ? 1 : 0));
                 }
             }
 
@@ -169,6 +175,19 @@ public sealed class LibraryDatabase : IDisposable
         {
             _tx = null;
         }
+    }
+
+    public void SetFavorite(string id, bool favorite)
+    {
+        Exec("UPDATE games SET favorite = $favorite WHERE id = $id", ("$favorite", favorite ? 1 : 0), ("$id", id));
+    }
+
+    public void NotePlay(string id, string startedAt)
+    {
+        Exec(
+            "INSERT INTO play_history(profile_id, game_id, started_at) VALUES ('default', $id, $at)",
+            ("$id", id),
+            ("$at", startedAt));
     }
 
     public IReadOnlyList<LibraryGame> ReadGames()
@@ -202,8 +221,15 @@ public sealed class LibraryDatabase : IDisposable
         using (var cmd = _db.CreateCommand())
         {
             cmd.CommandText = """
-                SELECT id, system_id, title, sort_title, region, year, players, genre, identified_by, bios_needed
-                FROM games ORDER BY system_id, sort_title
+                SELECT g.id, g.system_id, g.title, g.sort_title, g.region, g.year, g.players, g.genre,
+                       g.identified_by, g.bios_needed, g.favorite,
+                       (SELECT MAX(started_at) FROM play_history p WHERE p.game_id = g.id),
+                       COALESCE(s.name, g.system_id),
+                       COALESCE(s.tier, '1'),
+                       EXISTS(SELECT 1 FROM roms r WHERE r.game_id = g.id AND r.cache_complete != 0)
+                FROM games g
+                LEFT JOIN systems s ON s.id = g.system_id
+                ORDER BY g.system_id, g.sort_title
                 """;
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
@@ -220,7 +246,12 @@ public sealed class LibraryDatabase : IDisposable
                     reader.IsDBNull(7) ? null : reader.GetString(7),
                     reader.GetString(8),
                     reader.GetInt32(9) != 0,
-                    roms.TryGetValue(id, out var list) ? list : []));
+                    roms.TryGetValue(id, out var list) ? list : [],
+                    reader.GetInt32(10) != 0,
+                    reader.IsDBNull(11) ? null : reader.GetString(11),
+                    reader.GetString(12),
+                    reader.GetString(13),
+                    reader.GetInt32(14) != 0));
             }
         }
 

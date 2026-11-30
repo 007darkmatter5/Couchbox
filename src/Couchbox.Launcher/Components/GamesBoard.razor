@@ -1,0 +1,174 @@
+@using Couchbox.Launcher.Games
+
+<main class="cb-games" data-games="@(_browser.ShowingDetail ? "detail" : "grid")">
+    @if (_browser.ShowingDetail && _browser.Detail is GameTile game)
+    {
+        <div class="cb-detail">
+            <div class="cb-game cb-card-large" style="@CardStyle(game)">
+                <span class="cb-card-system">@game.SystemName</span>
+                <span class="cb-card-title">@game.Title</span>
+                @if (game.Favorite)
+                {
+                    <span class="cb-card-mark">Favorite</span>
+                }
+            </div>
+            <div class="cb-detail-copy">
+                <h2 class="cb-brand">@game.Title</h2>
+                <p class="cb-copy">@Meta(game)</p>
+                @foreach (var badge in Badges(game))
+                {
+                    <p class="cb-badge">@badge</p>
+                }
+                <CbButton Id="play" Focused="@(_browser.FocusId == "play")" Css="cb-choice cb-play" Text="Play" Clicked="Clicked" />
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="cb-games-bar">
+            <CbButton Id="search" Focused="@(_browser.FocusId == "search")" Css="cb-choice cb-search" Text="@(_browser.Query.Length == 0 ? "Search" : _browser.Query)" Clicked="Clicked" />
+            <div class="cb-chips">
+                <CbButton Id="sys:all" Focused="@(_browser.FocusId == "sys:all")" Css="@Chip("all")" Text="All" Clicked="Clicked" />
+                @foreach (var system in _browser.Systems())
+                {
+                    <CbButton Id="@("sys:" + system.Id)" Focused="@(_browser.FocusId == "sys:" + system.Id)" Css="@Chip(system.Id)" Text="@system.Name" Clicked="Clicked" />
+                }
+            </div>
+        </div>
+        @if (_browser.KeyboardOpen)
+        {
+            <div class="cb-keys">
+                @foreach (var key in _browser.Targets())
+                {
+                    <CbButton Id="@key.Id" Focused="@(_browser.FocusId == key.Id)" Css="cb-choice cb-key" Text="@key.Label" Clicked="Clicked" />
+                }
+            </div>
+        }
+        else
+        {
+            @if (_browser.Recent().Count > 0)
+            {
+                <section class="cb-row">
+                    <p class="cb-group-label">Recently played</p>
+                    <div class="cb-game-row">
+                        @foreach (var tile in _browser.Recent())
+                        {
+                            <CbButton Id="@("recent:" + tile.Id)" Focused="@(_browser.FocusId == "recent:" + tile.Id)" Css="@GameCss("recent:" + tile.Id, tile)" Style="@CardStyle(tile)" Clicked="Clicked">
+                                <span class="cb-card-system">@tile.SystemName</span>
+                                <span class="cb-card-title">@tile.Title</span>
+                                @if (tile.Favorite)
+                                {
+                                    <span class="cb-card-mark">Favorite</span>
+                                }
+                            </CbButton>
+                        }
+                    </div>
+                </section>
+            }
+            @if (_browser.Favorites().Count > 0)
+            {
+                <section class="cb-row">
+                    <p class="cb-group-label">Favorites</p>
+                    <div class="cb-game-row">
+                        @foreach (var tile in _browser.Favorites())
+                        {
+                            <CbButton Id="@("fav:" + tile.Id)" Focused="@(_browser.FocusId == "fav:" + tile.Id)" Css="@GameCss("fav:" + tile.Id, tile)" Style="@CardStyle(tile)" Clicked="Clicked">
+                                <span class="cb-card-system">@tile.SystemName</span>
+                                <span class="cb-card-title">@tile.Title</span>
+                                <span class="cb-card-mark">Favorite</span>
+                            </CbButton>
+                        }
+                    </div>
+                </section>
+            }
+            @if (_browser.Grid().Count == 0)
+            {
+                <p class="cb-copy">@(_browser.Query.Length == 0 && _browser.SystemId == "all" ? "The shelf is empty." : "Nothing matches.")</p>
+            }
+            else
+            {
+                <div class="cb-game-grid">
+                    @foreach (var tile in _browser.Grid())
+                    {
+                        <CbButton Id="@("game:" + tile.Id)" Focused="@(_browser.FocusId == "game:" + tile.Id)" Css="@GameCss("game:" + tile.Id, tile)" Style="@CardStyle(tile)" Clicked="Clicked">
+                            <span class="cb-card-system">@tile.SystemName</span>
+                            <span class="cb-card-title">@tile.Title</span>
+                            @if (tile.Favorite)
+                            {
+                                <span class="cb-card-mark">Favorite</span>
+                            }
+                        </CbButton>
+                    }
+                </div>
+            }
+        }
+    }
+</main>
+
+@code {
+    [Parameter, EditorRequired]
+    public GamesBrowser Browser { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<string> Clicked { get; set; }
+
+    private GamesBrowser _browser => Browser;
+
+    private string GameCss(string id, GameTile tile) =>
+        "cb-game" + (tile.Favorite ? " is-favorite" : "") + (_browser.FocusId == id ? " is-focused" : "");
+
+    private string Chip(string id)
+    {
+        var focused = _browser.FocusId == "sys:" + id ? " is-focused" : "";
+        var selected = _browser.SystemId == id ? " is-selected" : "";
+        return "cb-choice cb-chip" + focused + selected;
+    }
+
+    private static string CardStyle(GameTile tile) => "--cb-accent:" + Accent(tile.SystemId);
+
+    private static string Accent(string system) => system switch
+    {
+        "snes" => "#3dbe8c",
+        "nes" => "#e25b45",
+        "genesis" => "#3d7ec9",
+        "psx" => "#c4b15a",
+        "dreamcast" => "#7d6bdc",
+        "n64" => "#2f9e8f",
+        "unsorted" => "#8b93a7",
+        _ => "#f0b429",
+    };
+
+    private static string Meta(GameTile game)
+    {
+        var parts = new List<string> { game.SystemName };
+        if (game.Year is int year)
+        {
+            parts.Add(year.ToString());
+        }
+
+        if (game.Players is int players)
+        {
+            parts.Add(players == 1 ? "1 player" : players + " players");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private static IEnumerable<string> Badges(GameTile game)
+    {
+        if (game.BiosNeeded)
+        {
+            yield return "Needs a BIOS";
+        }
+
+        if (game.Slow)
+        {
+            yield return "May run slowly";
+        }
+
+        if (game.OnBox)
+        {
+            yield return "On this box";
+        }
+    }
+}

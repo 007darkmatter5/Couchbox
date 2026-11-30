@@ -9,4 +9,5 @@ public enum NavCommand
     Select,
     Back,
     Home,
+    Favorite,
 }
