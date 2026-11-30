@@ -23,17 +23,13 @@
             {
                 <p class="cb-copy">@UpdateProgress.FriendlyError(_update.Message)</p>
             }
-            else if (_update.State == "done")
-            {
-                <p class="cb-copy">Ready to restart.</p>
-            }
             else
             {
                 <div class="cb-percent">@_update.Percent%</div>
                 <div class="cb-bar" role="progressbar" aria-valuenow="@_update.Percent" aria-valuemin="0" aria-valuemax="100">
                     <div style="width: @(_update.Percent + "%")"></div>
                 </div>
-                <p class="cb-copy">@(_update.Stage.Length == 0 ? "Downloading" : _update.Stage)</p>
+                <p class="cb-copy">@(_update.State == "done" ? "Ready to restart." : (_update.Stage.Length == 0 ? "Downloading" : _update.Stage))</p>
             }
             @if (_update.State != "running")
             {
