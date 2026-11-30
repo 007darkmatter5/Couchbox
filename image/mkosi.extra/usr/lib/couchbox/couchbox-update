@@ -79,6 +79,10 @@ report_progress() {
     else
       phase=download
     fi
+    if [[ $phase != "${last_phase:-}" ]]; then
+      note "couchbox-update: phase ${phase} written ${written}"
+      last_phase=$phase
+    fi
     write_progress "$phase" "$written" "$total"
     sleep 0.5
   done
