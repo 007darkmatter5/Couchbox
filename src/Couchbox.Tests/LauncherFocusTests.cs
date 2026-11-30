@@ -343,7 +343,7 @@ public class LauncherShellTests : BunitContext
         Assert.Contains("On this box", cut.Markup);
         await Press(cut, "Enter");
         Assert.Equal("detail", cut.Find(".cb-games").GetAttribute("data-games"));
-        Assert.DoesNotContain(_host.Actions, action => action.Contains("play", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("play:quest:False", _host.Actions);
         await Press(cut, "Favorite");
         Assert.Contains("favorite:quest:True", _host.Actions);
         await Press(cut, "Escape");
@@ -621,6 +621,12 @@ public class LauncherShellTests : BunitContext
             Games = Games.Select(game => game.Id == id ? game with { Favorite = favorite } : game).ToList();
             Actions.Add("favorite:" + id + ":" + favorite);
             return Task.CompletedTask;
+        }
+
+        public Task<string> PlayAsync(string id, bool resume)
+        {
+            Actions.Add("play:" + id + ":" + resume);
+            return Task.FromResult("");
         }
 
         public Task<IReadOnlyList<string>?> DrainActionsAsync()

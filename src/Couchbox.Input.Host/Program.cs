@@ -78,7 +78,8 @@ internal sealed class InputWorker : BackgroundService
         // A VNC or USB keyboard is often seen here and not by the page, so
         // both the keyboard and the pad are delivered. The launcher drops
         // the second copy when the page saw the same press.
-        if (info.SourceId is "gamepad" or "keyboard-mouse")
+        var playing = ForegroundIsRetroArch();
+        if (!playing && info.SourceId is "gamepad" or "keyboard-mouse")
         {
             Console.WriteLine($"couchbox-input: {info.SourceId} {action} from {info.DeviceName}");
             _ = PostActionAsync(action);
@@ -108,6 +109,19 @@ internal sealed class InputWorker : BackgroundService
                 Console.WriteLine($"couchbox-input: home request failed: {ex.Message}");
             }
         });
+    }
+
+    private static bool ForegroundIsRetroArch()
+    {
+        try
+        {
+            return File.Exists("/run/couchbox/foreground")
+                && File.ReadAllText("/run/couchbox/foreground").Trim().Equals("retroarch", StringComparison.Ordinal);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     private async Task PostActionAsync(NavAction action)

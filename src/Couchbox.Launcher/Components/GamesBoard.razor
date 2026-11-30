@@ -19,7 +19,26 @@
                 {
                     <p class="cb-badge">@badge</p>
                 }
-                <CbButton Id="play" Focused="@(_browser.FocusId == "play")" Css="cb-choice cb-play" Text="Play" Clicked="Clicked" />
+                @if (!game.Playable)
+                {
+                    <p class="cb-copy">@game.Block</p>
+                }
+                else
+                {
+                    @if (game.CanResume)
+                    {
+                        <p class="cb-copy">Picks up where you left off.</p>
+                    }
+                    <CbButton Id="play" Focused="@(_browser.FocusId == "play")" Css="cb-choice cb-play" Text="Play" Clicked="Clicked" />
+                    @if (game.CanResume)
+                    {
+                        <CbButton Id="fresh" Focused="@(_browser.FocusId == "fresh")" Css="cb-choice" Text="Start from the beginning" Clicked="Clicked" />
+                    }
+                    @if (!string.IsNullOrEmpty(_browser.Notice))
+                    {
+                        <p class="cb-copy">@_browser.Notice</p>
+                    }
+                }
             </div>
         </div>
     }

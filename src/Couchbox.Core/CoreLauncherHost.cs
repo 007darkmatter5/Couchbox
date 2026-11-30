@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Couchbox.Games;
 using Couchbox.Launcher.Games;
-using Couchbox.Launcher.Hosting;
 using Couchbox.Launcher.Settings;
+using Couchbox.Launcher.Hosting;
 
 namespace Couchbox.Core;
 
@@ -198,18 +198,7 @@ public sealed class CoreLauncherHost : ILauncherHost
         }
 
         using var db = new LibraryDatabase(path);
-        var tiles = db.ReadGames().Select(game => new GameTile(
-            game.Id,
-            game.SystemId,
-            game.SystemName.Length == 0 ? game.SystemId : game.SystemName,
-            game.Title,
-            game.Year,
-            game.Players,
-            game.Favorite,
-            game.BiosNeeded,
-            game.Tier is "2" or "3",
-            game.OnBox,
-            game.LastPlayed)).ToList();
+        var tiles = db.ReadGames().Select(game => ToTile(game, RenderPace.Lite(), GamesDataRoot(path))).ToList();
         return Task.FromResult<IReadOnlyList<GameTile>>(tiles);
     }
 
@@ -230,6 +219,104 @@ public sealed class CoreLauncherHost : ILauncherHost
         db.SetFavorite(id, favorite);
         return Task.CompletedTask;
     }
+
+    public async Task<string> PlayAsync(string id, bool resume)
+    {
+        var dbPath = GamesDbPath();
+        if (!File.Exists(dbPath))
+        {
+            return "The shelf is empty.";
+        }
+
+        using var db = new LibraryDatabase(dbPath);
+        var game = db.ReadGames().FirstOrDefault(item => item.Id == id);
+        if (game is null)
+        {
+            return "That game isn't in the library.";
+        }
+
+        var dataRoot = GamesDataRoot(dbPath);
+        var rootFile = Path.Combine(dataRoot, "library-root");
+        var libraryRoot = File.Exists(rootFile) ? File.ReadAllText(rootFile).Trim() : "";
+        var plan = RetroArchPlan.Create(
+            game,
+            BundledSystems().ById(game.SystemId),
+            libraryRoot,
+            dataRoot,
+            RenderPace.Lite(),
+            "/usr/bin/retroarch",
+            CoreDirectories(),
+            "/usr/share/couchbox/autoconfig");
+        if (!plan.CanPlay)
+        {
+            return plan.Reason ?? RetroArchPlan.NotReadySentence;
+        }
+
+        var started = await _apps.LaunchRetroArchAsync(plan.RetroArch, plan.Arguments, resume ? plan.LoadCommands : "");
+        if (!started)
+        {
+            return RetroArchPlan.MissingRetroArch;
+        }
+
+        db.NotePlay(id, DateTimeOffset.UtcNow.ToString("o"));
+        return "";
+    }
+
+    private static GameTile ToTile(LibraryGame game, bool lite, string dataRoot)
+    {
+        var system = BundledSystems().ById(game.SystemId);
+        var blocked = game.SystemId.Equals("unsorted", StringComparison.OrdinalIgnoreCase) || system is null || system.Core.Length == 0
+            ? game.SystemId.Equals("unsorted", StringComparison.OrdinalIgnoreCase) ? RetroArchPlan.UnsortedSentence : RetroArchPlan.NotReadySentence
+            : game.BiosNeeded
+                ? RetroArchPlan.BiosSentence
+                : lite && RetroArchPlan.IsHeavy(game.SystemId)
+                    ? RetroArchPlan.LiteSentence
+                    : null;
+        var versionDir = Path.Combine(dataRoot, "states", "default", game.Id);
+        var resume = blocked is null && Directory.Exists(versionDir)
+            && Directory.EnumerateDirectories(versionDir).Any(dir => Directory.EnumerateFiles(dir, "*.state*").Any());
+        return new GameTile(
+            game.Id,
+            game.SystemId,
+            game.SystemName.Length == 0 ? game.SystemId : game.SystemName,
+            game.Title,
+            game.Year,
+            game.Players,
+            game.Favorite,
+            game.BiosNeeded,
+            game.Tier is "2" or "3",
+            game.OnBox,
+            game.LastPlayed,
+            blocked,
+            resume);
+    }
+
+    private static SystemCatalog BundledSystems()
+    {
+        using var stream = typeof(SystemCatalog).Assembly.GetManifestResourceStream("Couchbox.Games.systems.toml");
+        if (stream is null)
+        {
+            return SystemCatalog.Parse("");
+        }
+
+        using var reader = new StreamReader(stream);
+        return SystemCatalog.Parse(reader.ReadToEnd());
+    }
+
+    private static string GamesDbPath()
+    {
+        var path = Environment.GetEnvironmentVariable("COUCHBOX_GAMES_DB");
+        return string.IsNullOrWhiteSpace(path) ? "/var/lib/couchbox/games/library.db" : path;
+    }
+
+    private static string GamesDataRoot(string dbPath) =>
+        Path.GetDirectoryName(dbPath) ?? "/var/lib/couchbox/games";
+
+    private static IEnumerable<string> CoreDirectories() =>
+    [
+        "/usr/lib/x86_64-linux-gnu/libretro",
+        "/usr/lib/libretro",
+    ];
 
     private static long Long(object body, string name)
     {

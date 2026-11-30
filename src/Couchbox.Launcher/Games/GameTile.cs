@@ -11,4 +11,9 @@ public sealed record GameTile(
     bool BiosNeeded,
     bool Slow,
     bool OnBox,
-    string? LastPlayed);
+    string? LastPlayed,
+    string? Block = null,
+    bool CanResume = false)
+{
+    public bool Playable => Block is null;
+}

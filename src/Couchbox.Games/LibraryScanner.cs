@@ -61,6 +61,8 @@ public sealed class LibraryScanner
         var bios = BiosState(root);
         using var db = new LibraryDatabase(databasePath);
         db.Replace(_systems.Systems, bios, games);
+        var rootFile = Path.Combine(Path.GetDirectoryName(databasePath) ?? ".", "library-root");
+        File.WriteAllText(rootFile, root + "\n");
         return db.ReadGames();
     }
 

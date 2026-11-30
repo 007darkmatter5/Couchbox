@@ -387,6 +387,12 @@
             {
                 await Host.SetFavoriteAsync(change.Value.Id, change.Value.Favorite);
             }
+
+            var play = _browser.TakePlay();
+            if (play is not null)
+            {
+                _browser.ShowNotice(await Host.PlayAsync(play.Value.Id, play.Value.Resume));
+            }
         }
 
         StateHasChanged();
@@ -406,6 +412,12 @@
             if (change is not null)
             {
                 await Host.SetFavoriteAsync(change.Value.Id, change.Value.Favorite);
+            }
+
+            var play = _browser.TakePlay();
+            if (play is not null)
+            {
+                _browser.ShowNotice(await Host.PlayAsync(play.Value.Id, play.Value.Resume));
             }
 
             StateHasChanged();

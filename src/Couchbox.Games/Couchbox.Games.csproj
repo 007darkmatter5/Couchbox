@@ -10,5 +10,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Couchbox.Tests" />
+    <EmbeddedResource Include="../../config/games/systems.toml" LogicalName="Couchbox.Games.systems.toml" />
   </ItemGroup>
 </Project>

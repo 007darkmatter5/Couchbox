@@ -4,7 +4,7 @@ namespace Couchbox.Launcher.Games;
 
 /// <summary>
 /// The Games grid: search, system chips, recent, favorites, and one detail page.
-/// Play does not launch anything. Y marks a favorite.
+/// Y marks a favorite. Play asks the host to start RetroArch.
 /// </summary>
 public sealed class GamesBrowser
 {
@@ -29,7 +29,13 @@ public sealed class GamesBrowser
 
     public bool ShowingDetail => _detailId is not null;
 
-    public string FocusId => _keyboard ? KeyTargets()[Math.Clamp(_keyIndex, 0, KeyTargets().Count - 1)].Id : ShowingDetail ? "play" : _focus;
+    public string FocusId => _keyboard
+        ? KeyTargets()[Math.Clamp(_keyIndex, 0, KeyTargets().Count - 1)].Id
+        : ShowingDetail ? _detailFocus : _focus;
+
+    public string? Notice { get; private set; }
+
+    private string _detailFocus = "play";
 
     public string ShelfLine => _games.Count == 0 ? "No games yet" : "shelf online";
 
@@ -104,7 +110,18 @@ public sealed class GamesBrowser
 
         if (ShowingDetail)
         {
-            return [new FocusTarget("play", "Play", 0, 0)];
+            if (Detail is not { Playable: true })
+            {
+                return [];
+            }
+
+            var detail = new List<FocusTarget> { new("play", "Play", 0, 0) };
+            if (Detail.CanResume)
+            {
+                detail.Add(new FocusTarget("fresh", "Start from the beginning", 1, 0));
+            }
+
+            return detail;
         }
 
         var list = new List<FocusTarget> { new("search", "Search", 0, 0) };
@@ -153,8 +170,22 @@ public sealed class GamesBrowser
         if (command is NavCommand.Left or NavCommand.Right or NavCommand.Up or NavCommand.Down)
         {
             var targets = Targets();
+            if (targets.Count == 0)
+            {
+                return;
+            }
+
             var index = IndexOf(targets, FocusId);
-            _focus = targets[LauncherNavigation.Move(targets, index, command)].Id;
+            var next = targets[LauncherNavigation.Move(targets, index, command)].Id;
+            if (ShowingDetail)
+            {
+                _detailFocus = next;
+            }
+            else
+            {
+                _focus = next;
+            }
+
             return;
         }
 
@@ -191,6 +222,22 @@ public sealed class GamesBrowser
 
         if (id == "play")
         {
+            var playing = Detail;
+            if (playing is { Playable: true })
+            {
+                _play = (playing.Id, playing.CanResume);
+            }
+
+            return;
+        }
+
+        if (id == "fresh")
+        {
+            if (Detail is { Playable: true } playing)
+            {
+                _play = (playing.Id, false);
+            }
+
             return;
         }
 
@@ -199,8 +246,21 @@ public sealed class GamesBrowser
         {
             _returnFocus = id;
             _detailId = selected.Id;
+            _detailFocus = selected.Playable ? "play" : "blocked";
+            Notice = null;
         }
     }
+
+    public void ShowNotice(string? text) => Notice = text;
+
+    public (string Id, bool Resume)? TakePlay()
+    {
+        var play = _play;
+        _play = null;
+        return play;
+    }
+
+    private (string Id, bool Resume)? _play;
 
     /// <summary>True when Back stayed inside Games (keyboard or detail).</summary>
     public bool HandleBack()

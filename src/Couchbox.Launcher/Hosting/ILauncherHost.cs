@@ -47,4 +47,7 @@ public interface ILauncherHost
     Task<IReadOnlyList<GameTile>> GamesAsync();
 
     Task SetFavoriteAsync(string id, bool favorite);
+
+    /// <summary>Empty when RetroArch started. Otherwise the sentence to show.</summary>
+    Task<string> PlayAsync(string id, bool resume);
 }

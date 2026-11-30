@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Couchbox.Games;
 
 namespace Couchbox.Core;
 
@@ -25,6 +26,13 @@ public sealed class ForegroundApps
         {
             ProcessTextQuiet("flatpak", "kill", "tv.plex.PlexHTPC");
         }
+
+        if (mode == "retroarch" && process is not null && !process.HasExited)
+        {
+            await AskRetroArchToSaveAndQuit(process);
+        }
+
+        WriteForeground("none");
 
         if (process is null || process.HasExited)
         {
@@ -108,12 +116,75 @@ public sealed class ForegroundApps
         };
     }
 
-    private async Task<bool> StartTrackedAsync(string mode, string file, IReadOnlyList<string> args)
+    public async Task<bool> LaunchRetroArchAsync(string file, IReadOnlyList<string> args, string stdinPrelude)
+    {
+        var started = await StartTrackedAsync("retroarch", file, args, redirectInput: true);
+        if (!started)
+        {
+            return false;
+        }
+
+        Process? process;
+        lock (_gate)
+        {
+            process = _process;
+        }
+
+        if (process is not null && stdinPrelude.Length > 0)
+        {
+            try
+            {
+                await process.StandardInput.WriteAsync(stdinPrelude);
+                await process.StandardInput.FlushAsync();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"couchbox-core: retroarch stdin failed: {ex.Message}");
+            }
+        }
+
+        WriteForeground("retroarch");
+        return true;
+    }
+
+    private static async Task AskRetroArchToSaveAndQuit(Process process)
+    {
+        try
+        {
+            await process.StandardInput.WriteAsync(RetroArchPlan.QuitCommands);
+            await process.StandardInput.FlushAsync();
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await process.WaitForExitAsync(cancel.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"couchbox-core: retroarch quit failed: {ex.Message}");
+        }
+    }
+
+    private static void WriteForeground(string mode)
+    {
+        try
+        {
+            Directory.CreateDirectory("/run/couchbox");
+            File.WriteAllText("/run/couchbox/foreground", mode + "\n");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"couchbox-core: could not record foreground: {ex.Message}");
+        }
+    }
+
+    private async Task<bool> StartTrackedAsync(string mode, string file, IReadOnlyList<string> args, bool redirectInput = false)
     {
         await HomeAsync();
         var psi = new ProcessStartInfo(file)
         {
             WorkingDirectory = "/home/couch",
+            RedirectStandardInput = redirectInput,
         };
         foreach (var arg in args)
         {
