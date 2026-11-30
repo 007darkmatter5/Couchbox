@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.1. Design only. No code in this change. |
+| **Status** | Draft v0.2. Design only. No code in this change. |
 | **Date** | Nov 30, 2026 |
 | **Owner** | Mark R. Lalich ([@007darkmatter5](https://github.com/007darkmatter5)) |
 | **Related** | [design.md](design.md) §3 (configuration), §5–§7 (cage, launcher), §6 (input), §10 (PIN), §11 (games), §12 (shares and disk), §13 (secrets) |
-| **Decisions already made** | Nov 29, 2026. Play from the household ROMs share over SMB, and keep an LRU copy on `/var` of each game that has been played. Art is libretro-thumbnails, with an optional ScreenScraper login. The system comes from the folder name (broad aliases), then the extension and the header or hash. An unknown folder is **Unsorted**, never an error. |
+| **Decisions already made** | Nov 29, 2026. Play from the household ROMs share over SMB, and keep an LRU copy on `/var` of each game that has been played. Art is libretro-thumbnails. ScreenScraper is optional and uses credentials the household types in (no baked-in app id). The system comes from the folder name (broad aliases), then the extension and the header or hash. An unknown folder is **Unsorted**, never an error. The same day: unrated games stay visible under Hide mature games, and saves on `/var` are the source of truth (§18). |
 
 This document specializes [design.md](design.md) §11. It does not replace that doc, and it does not edit it: `design.md` is shared with in-flight branches. It was checked against the launcher on `cursor/m3a-launcher-shell-790e` (read-only). That branch is a Debian 13 `mkosi` image with two read-only A/B root slots and a `/var` data partition, a `cage` session that runs Chromium in kiosk mode, a Blazor launcher served by `couchbox-core`, and `couchbox-input` for the keyboard and the pad. The TV and LCARS themes are both registered. Lite render mode is the `html.cb-lite` class, turned on when `/run/couchbox/render-mode` says `lite`.
 
@@ -33,7 +33,7 @@ Daily play uses an Xbox pad, and a CEC remote when the adapter is present. Searc
 1. **Dead simple.** One library location, a grid, a filter, a search box, and **Play**. No emulator menu and no wall of options.
 2. **Play from the share, then from the box.** The first session streams from SMB. A finished copy on `/var` is what plays after that, including when the NAS is offline.
 3. **Identify whatever the share contains.** Folder aliases, extension, header, and a No-Intro / Redump hash. Unknown folders land in Unsorted.
-4. **Art without an account.** libretro-thumbnails by canonical name. A generated title card when nothing comes back. ScreenScraper only if a login is saved.
+4. **Art without an account.** libretro-thumbnails by canonical name. A generated title card when nothing comes back. ScreenScraper only after the household types its own developer credentials into Settings.
 5. **One good core per system**, with BIOS called out in plain language when a game cannot start without it.
 6. **The same launcher.** TV and LCARS, lite mode, the existing focus model, the existing Home path, the Settings PIN from [design.md](design.md) §10.
 
@@ -71,7 +71,7 @@ flowchart LR
 - **Disk.** Two read-only root slots (6 GiB, `ReadOnly=yes` in the repart files) and a `var` partition that grows to fill the disk. The database, art, cache, BIOS, saves, states, and generated RetroArch configs live under `/var/lib/couchbox/games/`. An OS update or a rollback leaves them in place. A factory reset that wipes `/var` clears them.
 - **Lite mode.** `/usr/lib/couchbox/couchbox-render-mode` writes `full` when the DRM driver is `i915`, `xe`, `amdgpu`, `radeon`, `nvidia`, or `nouveau`, and `lite` otherwise (QEMU's virtio, qxl, bochs). The IT15 is `full`. Lite keeps the same screens and drops shadow, blur, and focus scaling, which the launcher CSS already does for `html.cb-lite`. Heavy systems stay off in lite mode (§10).
 - **PIN.** The Settings PIN is the one in [design.md](design.md) §10 (4 digits, salted hash, lockout). The M3a shell does not draw that pad yet. Games does not invent a second PIN. The grid itself is not locked.
-- **Settings page.** Behind that PIN, the whole Games page is: the library share, Rescan, the BIOS list, the parental filter, the ScreenScraper login, the cache size, and resume (always continue / ask / always start fresh). Cores, video, and shaders are not on it.
+- **Settings page.** Behind that PIN, the whole Games page is: the library share, Rescan, the BIOS list, the parental filter, ScreenScraper (developer credentials and an optional user login), the cache size, resume (always continue / ask / always start fresh), and the save backup. Cores, video, and shaders are not on it.
 - **Classic page.** `wwwroot/classic/games.html` stays the placeholder. Games ships in the Blazor launcher only.
 - **Input today.** `couchbox-input` posts pad and keyboard actions to `http://127.0.0.1:8080/api/input/action`, and posts Guide to `/api/home`. The pad map is A = select, B = back, Guide = home, and B held with Start for 2 seconds = home when the pad has no Guide button. Games uses those actions. Y becomes Favorite (§11). The keyboard source stays for the rest of the launcher and for VNC. Games screens do not mention it.
 
@@ -97,6 +97,7 @@ The password is written by a small root helper, the same shape as `couchbox-upda
 - File: `/var/lib/couchbox/secrets/shares/<id>.cred`, mode `0600`, owner root. The mount unit points at it with `Credentials=`. The password is not in the unit, not in SQLite, and not in the repo.
 - The Settings page shows "Saved" and **Change**. It does not echo the password back.
 - Changing it, or turning on the save backup in §10, requires the PIN. The backup is the only reason this share is ever read-write, and only after the confirmation [design.md](design.md) §12.2 already requires. The scanner never writes to the share.
+- ScreenScraper credentials live in `/var/lib/couchbox/secrets/screenscraper`, mode `0600`, owner root: the household's developer id and password, plus an optional user login. The image and the repo contain no ScreenScraper application id. When nothing is saved, the fields say "Optional. Art comes from libretro-thumbnails." Once something is saved, the page shows "Saved" and **Change**, and does not echo the values back.
 
 ### Cache
 
@@ -166,7 +167,7 @@ Lookup key is the canonical `.rdb` name. The thumbnail repository name for each 
 1. A file already under `/var/lib/couchbox/games/art/`.
 2. libretro-thumbnails `Named_Boxarts` for that name. No account.
 3. `Named_Snaps` if there is no box, shown in the same frame.
-4. ScreenScraper, only when a login is saved (§17, M4f): box art, one snap, and the text fields (year, players, genre, rating). No manuals and no videos.
+4. ScreenScraper, only when this household has saved its own developer credentials (§18): box art, one snap, and the text fields (year, players, genre, rating). The optional user login is sent when one was entered. No manuals and no videos. With no developer credentials, this step is skipped.
 5. A generated title card.
 
 Fetching is a background queue, two downloads at a time. Play does not wait on it. A miss is not an error on screen.
@@ -249,11 +250,11 @@ The root is read-only, so both configs are generated onto `/var` at launch. `cou
 
 **Leaving a game.** Guide, the on-screen Home control, or holding B and Start for 2 seconds is the same Home the launcher already uses. `couchbox-input` posts `/api/home`. For a RetroArch foreground process, `couchbox-core` first writes `SAVE_STATE` and `QUIT` to RetroArch's stdin command pipe (localhost only, not exposed on the LAN), waits up to 2 seconds, then uses the existing kill (SIGTERM, then SIGKILL after 3 seconds). While RetroArch is in front, the daemon forwards only Home. Every other pad button belongs to the game, which reads the same evdev device. RetroArch must not grab it exclusively, or the daemon would miss Guide.
 
-**Saves.** SRAM (`.srm`) and states live at `/var/lib/couchbox/games/saves/<profile>/<game>/` and `.../states/<profile>/<game>/<core_version>/`. They survive OS updates. A state written by a different core version is kept on disk and not offered.
+**Saves.** SRAM (`.srm`) and states live at `/var/lib/couchbox/games/saves/<profile>/<game>/` and `.../states/<profile>/<game>/<core_version>/`. They survive OS updates. `/var` is the source of truth. A state written by a different core version is kept on disk and not offered.
 
 **Resume.** The detail page has one big **Play** button. When a state exists for this core version, the line under the button is "Picks up where you left off." A quieter **Start from the beginning** appears only in that case. Systems that cannot save state omit both the line and the quieter control, and Play starts the game. *Default:* ask by using that pair of controls. The PIN page can switch the household to "always continue" or "always start fresh," which is the choice already in [design.md](design.md) §11.7.
 
-**Save backup.** *Default:* off, and the share stays read-only. Local files are authoritative. If it is turned on (PIN, plus the read-write confirmation), the sync job pushes saves and states to a `saves/` folder at the root of the share after a session. It does not merge and it does not delete local files. Pulling saves that a PC wrote is open question 3.
+**Save backup.** *Default:* off, and the share stays read-only. When it is turned on (PIN, plus the read-write confirmation), the sync job copies saves and states one way, after a session, to a `saves/` folder at the root of the ROMs share. That folder is a backup. The box copy wins. The box does not read saves a PC wrote on the share, and it does not merge. Decided Nov 29, 2026 (§18).
 
 **Lite mode.** Cartridge systems still launch, with GL. N64, disc systems, arcade, and DOS show "This box has no graphics chip for that system." The IT15 does not take this path.
 
@@ -375,10 +376,10 @@ Back from the detail page returns to the same tile on the grid. Home, including 
 
 Behind the PIN, two controls:
 
-- **Hide mature games.** Hides a game whose known rating is M or AO. Ratings come from the `.rdb` when it has one, and from ScreenScraper when a login is saved. With neither, this switch has nothing to hide, and the page says so.
+- **Hide mature games.** Hides a game whose known rating is M or AO. A game with no rating stays visible. Ratings come from the `.rdb` when it has one, and from ScreenScraper when developer credentials are saved. With neither, this switch has nothing to hide, and the page says so.
 - **Hide these systems.** A list of the systems that are actually in the library.
 
-Hidden games leave the grid, search, Recently played, and Favorites. **Show hidden games** asks for the same PIN and reveals them until Games is left or the box sits idle for 15 minutes. Unrated games are open question 1. The proposed behavior is that they stay visible.
+Hidden games leave the grid, search, Recently played, and Favorites. **Show hidden games** asks for the same PIN and reveals them until Games is left or the box sits idle for 15 minutes. Decided Nov 29, 2026 (§18).
 
 ---
 
@@ -423,7 +424,7 @@ Couchbox ships no ROMs and no BIOS files. The image does not contain Mark's libr
 
 Identification data is libretro's compiled `.rdb` files from a pinned libretro-database commit, which is the form [design.md](design.md) §11.2 already calls for. We do not redistribute No-Intro's or Redump's own DAT packs. If a pinned commit's license excludes a file, that file is left out and those games fall back to the filename. Tests use tiny synthetic headers, never a commercial ROM.
 
-Box art is downloaded at runtime from libretro-thumbnails, or from ScreenScraper with the household's own login, and cached on `/var`. It is not baked into the root slots. Generated title cards are drawn by the launcher.
+Box art is downloaded at runtime from libretro-thumbnails, or from ScreenScraper with developer credentials the household typed in, and cached on `/var`. No ScreenScraper application id is baked into the root slots. Generated title cards are drawn by the launcher.
 
 ---
 
@@ -438,19 +439,19 @@ Games can start once the Blazor shell is the launcher. It does not wait on the P
 | **M4c Launch and cores** | Play starts RetroArch under cage from the share. The generated config, the hidden menu, Guide / hold-B+Start with a save state, BIOS badges, and the Xbox autoconfig all work. Resume uses the one Play button in §10. |
 | **M4d Art** | libretro-thumbnails fill the grid in the background. A miss is the generated title card, in both themes. |
 | **M4e Cache and offline** | The LRU copy lands on `/var`. Pulling the network makes the banner and the cached grid in §15 appear, and a cached game still plays. |
-| **M4f ScreenScraper** | A PIN-gated login adds richer art and the text fields. With no login, the box looks exactly like M4d. |
+| **M4f ScreenScraper** | Behind the PIN, the household can enter its own developer credentials and an optional user login. Empty fields say this is optional and that art comes from libretro-thumbnails. Nothing is baked into the image. With credentials saved, richer art and the text fields fill in. With none, the grid looks exactly like M4d. |
 
 No slice in this document is a release.
 
 ---
 
-## 18. Open questions
+## 18. Questions resolved Nov 29, 2026
 
-Three. Everything else in this doc is the decision to build.
+Mark answered all three. None are still open.
 
-1. **Unrated games when "Hide mature games" is on.** Proposed: they stay visible. Only a known M or AO rating is hidden. Hiding unrated games would hide most of the shelf until a ScreenScraper login exists.
-2. **ScreenScraper application id.** The API needs a developer id as well as the household login. Proposed: the developer id is a build secret, injected into private images, and it is not committed. Public images that were built without it hide the ScreenScraper fields. The household login, when it exists, lives in `/var/lib/couchbox/secrets/` behind the PIN.
-3. **Saves written by a PC on the same share.** Proposed: the optional backup is one-way, box to `saves/`, off by default, and `/var` wins. This question is only whether the box should also pick up a save that a PC wrote there.
+1. **Unrated games when "Hide mature games" is on.** Resolved Nov 29, 2026. Unrated games stay visible. Only a game with a known M or AO rating is hidden (§13).
+2. **ScreenScraper application id.** Resolved Nov 29, 2026. The image has no baked-in ScreenScraper app id. Each household enters its own developer credentials, and an optional user login, in Settings behind the PIN. Both are stored in `/var/lib/couchbox/secrets/`. When none is entered, the ScreenScraper fields say it is optional and that libretro-thumbnails is used (§7, M4f).
+3. **Saves on the share.** Resolved Nov 29, 2026. Saves live on the box (`/var`) and that copy is the source of truth. An optional setting, off by default, syncs them one way to a `saves/` folder on the ROMs share as a backup. The box copy wins. The box does not pull saves a PC wrote on the share (§10).
 
 ---
 
