@@ -226,6 +226,9 @@ publish_dotnet() {
     -p:Version="$COUCHBOX_VERSION" -p:InformationalVersion="$COUCHBOX_VERSION"
   local dest=$ROOT/image/mkosi.extra/usr/lib/couchbox
   install -m 0755 "$stage/core/couchbox-core" "$dest/couchbox-core"
+  if [[ -f $stage/core/libe_sqlite3.so ]]; then
+    install -m 0755 "$stage/core/libe_sqlite3.so" "$dest/libe_sqlite3.so"
+  fi
   install -m 0644 "$stage/core/appsettings.json" "$dest/appsettings.json"
   rm -rf "$dest/wwwroot"
   cp -a "$stage/core/wwwroot" "$dest/wwwroot"

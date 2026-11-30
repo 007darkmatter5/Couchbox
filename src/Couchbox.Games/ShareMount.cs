@@ -25,21 +25,11 @@ public static class ShareMount
         var cred = guest
             ? "username=guest\npassword=\n"
             : "username=" + (username ?? "") + "\npassword=" + (password ?? "") + "\n";
-        File.WriteAllText(credentialsPath, cred);
-        if (OperatingSystem.IsLinux())
-        {
-            try
-            {
-                File.SetUnixFileMode(credentialsPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
-        }
+        WriteCredentials(credentialsPath, cred);
 
         var options = guest
-            ? "guest,vers=3.0,soft,timeo=5,retrans=1,noserverino,ro,file_mode=0444,dir_mode=0555,_netdev,x-systemd.mount-timeout=10s,x-systemd.idle-timeout=120"
-            : "credentials=" + credentialsPath + ",vers=3.0,soft,timeo=5,retrans=1,noserverino,ro,file_mode=0444,dir_mode=0555,_netdev,x-systemd.mount-timeout=10s,x-systemd.idle-timeout=120";
+            ? "guest,vers=3.0,soft,retrans=1,noserverino,ro,file_mode=0444,dir_mode=0555,_netdev,x-systemd.mount-timeout=10s,x-systemd.idle-timeout=120"
+            : "credentials=" + credentialsPath + ",vers=3.0,soft,retrans=1,noserverino,ro,file_mode=0444,dir_mode=0555,_netdev,x-systemd.mount-timeout=10s,x-systemd.idle-timeout=120";
         File.WriteAllText(Path.Combine(mountsDirectory, "games.mount"),
             "[Mount]\nWhat=" + unc + "\nWhere=" + MountPoint + "\nType=cifs\nOptions=" + options + "\n");
         File.WriteAllText(Path.Combine(mountsDirectory, "games.automount"),
@@ -47,6 +37,65 @@ public static class ShareMount
     }
 
     public static bool IsUnc(string unc) => TrySplit(unc, out _, out _);
+
+    /// <summary>
+    /// The helper locks the credential file to root. A later change cannot
+    /// replace that file, so the new text lands in a sibling the helper installs.
+    /// </summary>
+    public static void WriteCredentials(string credentialsPath, string cred)
+    {
+        if (TryWrite(credentialsPath, cred))
+        {
+            return;
+        }
+
+        if (!TryWrite(credentialsPath + ".next", cred))
+        {
+            throw new IOException("Share credentials");
+        }
+    }
+
+    private static bool TryWrite(string path, string cred)
+    {
+        try
+        {
+            File.WriteAllText(path, cred);
+            if (OperatingSystem.IsLinux())
+            {
+                try
+                {
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="mountPoint"/> is a mount in a /proc/self/mountinfo dump.
+    /// An empty directory at that path is not a mounted share.
+    /// </summary>
+    public static bool IsMounted(string mountPoint, string mountInfo)
+    {
+        foreach (var raw in mountInfo.Split('\n'))
+        {
+            var parts = raw.Split(' ');
+            if (parts.Length > 4 && parts[4] == mountPoint)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     public static bool TrySplit(string unc, out string share, out string relative)
     {

@@ -6,7 +6,7 @@ namespace Couchbox.Launcher.Focus;
 /// </summary>
 public sealed class NavDeduper
 {
-    public const int EchoWindowMs = 150;
+    public const int EchoWindowMs = 400;
     private string? _action;
     private bool _fromHost;
     private long _at;

@@ -220,23 +220,27 @@ public sealed class CoreLauncherHost : ILauncherHost
         return Task.FromResult(new GamesPage(tiles, line));
     }
 
-    public Task<IReadOnlyList<DiscoveredServer>> DiscoverServersAsync()
-    {
-        var found = ShareDiscovery.Find();
-        return Task.FromResult<IReadOnlyList<DiscoveredServer>>(found.Select(server => new DiscoveredServer(server.Name, server.Host)).ToList());
-    }
+    public Task<IReadOnlyList<DiscoveredServer>> DiscoverServersAsync() =>
+        Task.Run(() =>
+        {
+            var found = ShareDiscovery.Find();
+            IReadOnlyList<DiscoveredServer> servers = found.Select(server => new DiscoveredServer(server.Name, server.Host)).ToList();
+            return servers;
+        });
 
-    public Task<ShareListing> ListSharesAsync(DiscoveredServer server, string? user, string? password, bool guest)
-    {
-        var found = ShareDiscovery.ListShares(server.Host, guest, user, password);
-        return Task.FromResult(new ShareListing(found.NeedsCredentials, found.Names, found.Error));
-    }
+    public Task<ShareListing> ListSharesAsync(DiscoveredServer server, string? user, string? password, bool guest) =>
+        Task.Run(() =>
+        {
+            var found = ShareDiscovery.ListShares(server.Host, guest, user, password);
+            return new ShareListing(found.NeedsCredentials, found.Names, found.Error);
+        });
 
-    public Task<FolderListing> ListFoldersAsync(DiscoveredServer server, string share, string? relative, string? user, string? password, bool guest)
-    {
-        var found = ShareDiscovery.ListFolders(server.Host, share, relative, guest, user, password);
-        return Task.FromResult(new FolderListing(found.Names, found.Error));
-    }
+    public Task<FolderListing> ListFoldersAsync(DiscoveredServer server, string share, string? relative, string? user, string? password, bool guest) =>
+        Task.Run(() =>
+        {
+            var found = ShareDiscovery.ListFolders(server.Host, share, relative, guest, user, password);
+            return new FolderListing(found.Names, found.Error);
+        });
 
     public Task<LibraryInfo> LibraryAsync()
     {
@@ -250,19 +254,22 @@ public sealed class CoreLauncherHost : ILauncherHost
         return Task.FromResult(new LibraryInfo(share.Length > 0 ? share : root, saved, guest));
     }
 
-    public Task<string> SaveLibraryAsync(string unc, string? username, string? password, bool guest)
+    public Task<string> SaveLibraryAsync(string unc, string? username, string? password, bool guest) =>
+        Task.Run(() => SaveLibrary(unc, username, password, guest));
+
+    private string SaveLibrary(string unc, string? username, string? password, bool guest)
     {
         var path = unc.Trim().Replace('\\', '/');
         if (!ShareMount.TrySplit(path, out var share, out var relative))
         {
-            return Task.FromResult("That share didn't open. Check the name and password.");
+            return "That share didn't open. Check the name and password.";
         }
 
         var host = share.TrimStart('/').Split('/')[0];
         var shareName = share.Split('/')[^1];
         if (!ShareDiscovery.CanOpen(host, shareName, relative, guest, username, password))
         {
-            return Task.FromResult("That share didn't open. Check the name and password.");
+            return "That share didn't open. Check the name and password.";
         }
 
         try
@@ -271,21 +278,21 @@ public sealed class CoreLauncherHost : ILauncherHost
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            return Task.FromResult("That share didn't open. Check the name and password.");
+            return "That share didn't open. Check the name and password.";
         }
 
         TryInstallShare();
-        var libraryRoot = string.IsNullOrEmpty(relative)
-            ? ShareMount.MountPoint
-            : Path.Combine(ShareMount.MountPoint, relative.Replace('/', Path.DirectorySeparatorChar));
-        if (!Directory.Exists(libraryRoot))
+        if (!ShareIsMounted())
         {
             TryMount(share, guest);
         }
 
-        if (!Directory.Exists(libraryRoot))
+        var libraryRoot = string.IsNullOrEmpty(relative)
+            ? ShareMount.MountPoint
+            : Path.Combine(ShareMount.MountPoint, relative.Replace('/', Path.DirectorySeparatorChar));
+        if (!ShareIsMounted() || !Directory.Exists(libraryRoot))
         {
-            return Task.FromResult("That share didn't open. Check the name and password.");
+            return "That share didn't open. Check the name and password.";
         }
 
         try
@@ -300,10 +307,10 @@ public sealed class CoreLauncherHost : ILauncherHost
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return Task.FromResult("That share didn't open. Check the name and password.");
+            return "That share didn't open. Check the name and password.";
         }
 
-        return Task.FromResult("");
+        return "";
     }
 
     public Task<string> RescanAsync()
@@ -604,8 +611,8 @@ public sealed class CoreLauncherHost : ILauncherHost
         }
 
         var options = guest
-            ? "guest,vers=3.0,ro,soft,timeo=5,retrans=1"
-            : "credentials=" + CredentialsPath() + ",vers=3.0,ro,soft,timeo=5,retrans=1";
+            ? "guest,vers=3.0,ro,soft,retrans=1"
+            : "credentials=" + CredentialsPath() + ",vers=3.0,ro,soft,retrans=1";
         try
         {
             using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
@@ -636,10 +643,22 @@ public sealed class CoreLauncherHost : ILauncherHost
                 FileName = "sudo",
                 ArgumentList = { "-n", helper, "install" },
                 UseShellExecute = false,
-            })?.WaitForExit(10_000);
+            })?.WaitForExit(20_000);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+        }
+    }
+
+    private static bool ShareIsMounted()
+    {
+        try
+        {
+            return ShareMount.IsMounted(ShareMount.MountPoint, File.ReadAllText("/proc/self/mountinfo"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

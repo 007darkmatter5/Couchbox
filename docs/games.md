@@ -86,8 +86,8 @@ The first time Games opens and no Games share is saved, the screen is **Where ar
 - **SMB** is the primary choice: server, share, username, password, typed with the on-screen keyboard. *Default:* SMB 3.x, read-only.
 - NFS and a USB drive are the other two choices, the same types the share manager already has. They are there so the image is not tied to one house. Mark's library is the SMB share named `ROMs`.
 - A failed connect stays on that screen: "That share didn't open. Check the name and password."
-- The mount is a generated systemd `.mount` plus `.automount` under `/var/lib/couchbox/mounts/`, `Where=/srv/shares/games`, `_netdev`, `x-systemd.automount`, `x-systemd.mount-timeout=10s`. A sleeping NAS must not stall boot or the UI.
-- Mount options for SMB: `vers=3.0`, `soft`, `timeo=5`, `retrans=1`, `noserverino`, `uid`/`gid` of `couch`, and read-only file modes. `soft` matters: a hung NAS returns an error, and the UI shows §15, instead of freezing the TV.
+- The mount is a generated systemd `.mount` plus `.automount` under `/var/lib/couchbox/mounts/`, `Where=/srv/shares/games`, `_netdev`, `x-systemd.automount`, `x-systemd.mount-timeout=10s`. The helper installs those files in `/run` as `srv-shares-games.mount` and `srv-shares-games.automount`, because systemd refuses a unit whose name does not match `Where=`. The root filesystem is read-only, so the unit is not written under `/etc`. A sleeping NAS must not stall boot or the UI.
+- Mount options for SMB: `vers=3.0`, `soft`, `retrans=1`, `noserverino`, and read-only file modes. The image kernel's CIFS client rejects the old SMB1 `timeo` option, so it is not set. `soft` matters: a hung NAS returns an error, and the UI shows §15, instead of freezing the TV.
 - `x-systemd.idle-timeout=120s` lets the mount drop after play. An open ROM or an in-progress copy keeps it up. Boot does not wait on the automount.
 
 ### Credentials

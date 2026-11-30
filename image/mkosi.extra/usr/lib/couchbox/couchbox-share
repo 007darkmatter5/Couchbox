@@ -2,6 +2,9 @@
 # Installs the Games share the launcher already wrote under /var.
 # The only verb is install. Paths are fixed, so this cannot be aimed at another file.
 # The password stays in the credentials file. It is never a command argument.
+# Units go in /run because the root filesystem is read-only.
+# systemd names a mount unit after its Where= path, so /srv/shares/games is
+# srv-shares-games.mount. A file named games.mount is refused.
 set -euo pipefail
 
 if [[ ${1:-} != install ]]; then
@@ -11,12 +14,29 @@ fi
 
 src=/var/lib/couchbox/mounts
 cred=/var/lib/couchbox/secrets/shares/games.cred
-install -d -m 0755 /etc/systemd/system /var/lib/couchbox/secrets/shares
-install -m 0644 "$src/games.mount" /etc/systemd/system/games.mount
-install -m 0644 "$src/games.automount" /etc/systemd/system/games.automount
-if [[ -f $cred ]]; then
+unit=srv-shares-games
+install -d -m 0755 /run/systemd/system
+if [[ ! -d /srv/shares/games ]]; then
+  echo "couchbox-share: /srv/shares/games is missing" >/dev/kmsg || true
+  exit 1
+fi
+# Drop the old SMB1 timeo option. This kernel's cifs client rejects it and
+# then refuses the whole mount. The launcher no longer writes it; this also
+# cleans a unit written by an earlier build.
+sed -e 's/,timeo=[0-9]*//' -e 's/timeo=[0-9]*,//' "$src/games.mount" >"/run/systemd/system/${unit}.mount"
+chmod 0644 "/run/systemd/system/${unit}.mount"
+install -m 0644 "$src/games.automount" "/run/systemd/system/${unit}.automount"
+if [[ -f ${cred}.next ]]; then
+  install -m 0600 -o root -g root "${cred}.next" "$cred"
+  rm -f "${cred}.next"
+elif [[ -f $cred ]]; then
   chown root:root "$cred"
   chmod 0600 "$cred"
 fi
 systemctl daemon-reload
-systemctl enable --now games.automount
+if ! systemctl start "${unit}.mount"; then
+  systemctl status "${unit}.mount" --no-pager >&2 || true
+  echo "couchbox-share: mount failed" >/dev/kmsg || true
+  exit 1
+fi
+echo "couchbox-share: mounted" >/dev/kmsg || true

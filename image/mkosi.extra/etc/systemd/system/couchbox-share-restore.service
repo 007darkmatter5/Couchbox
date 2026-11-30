@@ -1,0 +1,13 @@
+[Unit]
+Description=Restore the Games share mount
+After=var.mount network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/couchbox/mounts/games.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/couchbox-share install
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

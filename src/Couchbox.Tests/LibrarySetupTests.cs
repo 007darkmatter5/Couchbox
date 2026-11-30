@@ -54,9 +54,18 @@ public class LibrarySetupTests
         Assert.Contains("Where=/srv/shares/games", unit);
         Assert.Contains("credentials=" + cred, unit);
         Assert.DoesNotContain("secret-word", unit);
-        Assert.Contains("username=mark", File.ReadAllText(cred));
-        Assert.Contains("password=secret-word", File.ReadAllText(cred));
+        var saved = File.ReadAllText(cred);
+        Assert.Contains("username=mark", saved);
+        Assert.Contains("password=secret-word", saved);
+        if (OperatingSystem.IsLinux())
+        {
+            File.SetUnixFileMode(cred, UnixFileMode.None);
+            ShareMount.Write(root, cred, "//unas/ROMs", true, null, null);
+            Assert.Equal("username=guest\npassword=\n", File.ReadAllText(cred + ".next"));
+        }
         Assert.True(File.Exists(Path.Combine(root, "games.automount")));
+        Assert.True(ShareMount.IsMounted("/srv/shares/games", "36 35 98:0 / /srv/shares/games rw - cifs //unas/ROMs ro\n"));
+        Assert.False(ShareMount.IsMounted("/srv/shares/games", "36 35 98:0 / /var rw - ext4 /dev/vda4 rw\n"));
     }
 
     [Fact]

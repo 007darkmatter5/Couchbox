@@ -348,8 +348,10 @@ public static class ShareDiscovery
                 return (1, "");
             }
 
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
+            // Read on the thread pool. Waiting on the UI context deadlocks once the
+            // process closes the pipes and the read tries to resume there.
+            var stdout = Task.Run(process.StandardOutput.ReadToEnd);
+            var stderr = Task.Run(process.StandardError.ReadToEnd);
             if (!process.WaitForExit(timeoutMs))
             {
                 try
@@ -363,7 +365,12 @@ public static class ShareDiscovery
                 return (1, "");
             }
 
-            return (process.ExitCode, stdout.GetAwaiter().GetResult() + "\n" + stderr.GetAwaiter().GetResult());
+            if (!stdout.Wait(2000) || !stderr.Wait(2000))
+            {
+                return (process.ExitCode, "");
+            }
+
+            return (process.ExitCode, stdout.Result + "\n" + stderr.Result);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
