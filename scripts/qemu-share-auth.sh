@@ -112,10 +112,11 @@ print(free(5920, 20) - 5900, free(4490, 20))
 PY
 )
 
+echo "QEMU accel=${accel}"
 qemu-system-x86_64 \
   -machine q35,accel=${accel} \
   -cpu max \
-  -m 4096 -smp 2 \
+  -m 2048 -smp 1 \
   -serial file:"$LOG" \
   -display vnc=127.0.0.1:${vnc_display} \
   -vga none \
@@ -133,7 +134,8 @@ qemu_pid=$!
 trap 'kill $qemu_pid 2>/dev/null || true; rm -f "$vars"' EXIT
 
 echo "QEMU pid ${qemu_pid}; waiting for the launcher"
-deadline=$((SECONDS + 360))
+deadline=$((SECONDS + 720))
+next_note=30
 ready=0
 while [[ $SECONDS -lt $deadline ]]; do
   if ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -145,11 +147,18 @@ while [[ $SECONDS -lt $deadline ]]; do
     ready=1
     break
   fi
+  if [[ $SECONDS -ge $next_note ]]; then
+    echo "still waiting for the launcher (${SECONDS}s)"
+    next_note=$((SECONDS + 30))
+  fi
   sleep 2
 done
 if [[ $ready -ne 1 ]]; then
   echo "Timed out waiting for the launcher." >&2
-  tail -n 80 "$LOG" >&2 || true
+  echo "QEMU stdout:" >&2
+  cat /tmp/couchbox-auth-qemu.stdout >&2 || true
+  echo "Serial tail:" >&2
+  tail -n 40 "$LOG" >&2 || true
   exit 1
 fi
 sleep 6
