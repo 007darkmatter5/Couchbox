@@ -1,0 +1,22 @@
+#!/bin/bash
+# Installs the Games share the launcher already wrote under /var.
+# The only verb is install. Paths are fixed, so this cannot be aimed at another file.
+# The password stays in the credentials file. It is never a command argument.
+set -euo pipefail
+
+if [[ ${1:-} != install ]]; then
+  echo "usage: couchbox-share install" >&2
+  exit 2
+fi
+
+src=/var/lib/couchbox/mounts
+cred=/var/lib/couchbox/secrets/shares/games.cred
+install -d -m 0755 /etc/systemd/system /var/lib/couchbox/secrets/shares
+install -m 0644 "$src/games.mount" /etc/systemd/system/games.mount
+install -m 0644 "$src/games.automount" /etc/systemd/system/games.automount
+if [[ -f $cred ]]; then
+  chown root:root "$cred"
+  chmod 0600 "$cred"
+fi
+systemctl daemon-reload
+systemctl enable --now games.automount

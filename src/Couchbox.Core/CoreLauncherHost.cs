@@ -14,6 +14,8 @@ public sealed class CoreLauncherHost : ILauncherHost
     private readonly ThemeChoice _theme;
     private readonly InputActionQueue _actions;
     private readonly ArtFetcher _art;
+    private int _pinFails;
+    private DateTimeOffset _pinLocked;
 
     public CoreLauncherHost(
         ForegroundApps apps,
@@ -190,14 +192,19 @@ public sealed class CoreLauncherHost : ILauncherHost
     public Task<GamesPage> GamesAsync()
     {
         var path = GamesDbPath();
+        var dataRoot = GamesDataRoot(path);
+        var rootFile = Path.Combine(dataRoot, "library-root");
+        var libraryRoot = File.Exists(rootFile) ? File.ReadAllText(rootFile).Trim() : "";
+        if (libraryRoot.Length == 0)
+        {
+            return Task.FromResult(new GamesPage([], "Where are your games?", true));
+        }
+
         if (!File.Exists(path))
         {
             return Task.FromResult(new GamesPage([], "No games yet"));
         }
 
-        var dataRoot = GamesDataRoot(path);
-        var rootFile = Path.Combine(dataRoot, "library-root");
-        var libraryRoot = File.Exists(rootFile) ? File.ReadAllText(rootFile).Trim() : "";
         var online = Directory.Exists(libraryRoot);
         using var db = new LibraryDatabase(path);
         var tiles = db.ReadGames().Select(game => ToTile(game, RenderPace.Lite(), dataRoot)).ToList();
@@ -210,6 +217,133 @@ public sealed class CoreLauncherHost : ILauncherHost
             ? tiles.Count == 0 ? "No games yet" : "shelf online"
             : RomCache.OfflineLine;
         return Task.FromResult(new GamesPage(tiles, line));
+    }
+
+    public Task<IReadOnlyList<string>> SharesAsync()
+    {
+        var list = Environment.GetEnvironmentVariable("COUCHBOX_SHARES");
+        if (string.IsNullOrWhiteSpace(list))
+        {
+            list = "/var/lib/couchbox/shares-found";
+        }
+
+        return Task.FromResult(ShareFinder.Read(list));
+    }
+
+    public Task<LibraryInfo> LibraryAsync()
+    {
+        var data = GamesDataRoot(GamesDbPath());
+        var share = ReadTrim(Path.Combine(data, "library-share"));
+        var root = ReadTrim(Path.Combine(data, "library-root"));
+        var cred = ReadTrim(CredentialsPath());
+        var credUser = cred.Split('\n')[0].Trim();
+        var guest = credUser == "username=guest";
+        var saved = cred.Length > 0 && !guest;
+        return Task.FromResult(new LibraryInfo(share.Length > 0 ? share : root, saved, guest));
+    }
+
+    public Task<string> SaveLibraryAsync(string unc, string? username, string? password, bool guest)
+    {
+        var path = unc.Trim().Replace('\\', '/');
+        if (!ShareMount.IsUnc(path))
+        {
+            return Task.FromResult("That share didn't open. Check the name and password.");
+        }
+
+        try
+        {
+            ShareMount.Write(MountsDirectory(), CredentialsPath(), path, guest, username, password);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return Task.FromResult("That share didn't open. Check the name and password.");
+        }
+
+        TryInstallShare();
+        if (!Directory.Exists(ShareMount.MountPoint))
+        {
+            return Task.FromResult("That share didn't open. Check the name and password.");
+        }
+
+        try
+        {
+            var db = GamesDbPath();
+            var data = GamesDataRoot(db);
+            Directory.CreateDirectory(data);
+            File.WriteAllText(Path.Combine(data, "library-share"), path + "\n");
+            File.WriteAllText(Path.Combine(data, "library-root"), ShareMount.MountPoint + "\n");
+            var scanner = new LibraryScanner(BundledSystems(), RdbCatalog.Load("/usr/share/libretro/database"));
+            scanner.Scan(ShareMount.MountPoint, db, Path.Combine(data, "playlists"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Task.FromResult("That share didn't open. Check the name and password.");
+        }
+
+        return Task.FromResult("");
+    }
+
+    public Task<string> RescanAsync()
+    {
+        var db = GamesDbPath();
+        var data = GamesDataRoot(db);
+        var root = ReadTrim(Path.Combine(data, "library-root"));
+        if (root.Length == 0 || !Directory.Exists(root))
+        {
+            return Task.FromResult("The game shelf is offline.");
+        }
+
+        try
+        {
+            var scanner = new LibraryScanner(BundledSystems(), RdbCatalog.Load("/usr/share/libretro/database"));
+            scanner.Scan(root, db, Path.Combine(data, "playlists"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Task.FromResult("The game shelf is offline.");
+        }
+
+        return Task.FromResult("Reading the shelf.");
+    }
+
+    public Task<bool> HasPinAsync() => Task.FromResult(new PinStore(PinPath()).Exists);
+
+    public Task<string> UnlockPinAsync(string pin)
+    {
+        if (DateTimeOffset.UtcNow < _pinLocked)
+        {
+            return Task.FromResult("Wait a minute, then try the PIN again.");
+        }
+
+        var store = new PinStore(PinPath());
+        try
+        {
+            if (!store.Exists)
+            {
+                store.Set(pin);
+                _pinFails = 0;
+                return Task.FromResult("");
+            }
+
+            if (!store.Check(pin))
+            {
+                _pinFails++;
+                if (_pinFails >= 5)
+                {
+                    _pinFails = 0;
+                    _pinLocked = DateTimeOffset.UtcNow.AddMinutes(1);
+                }
+
+                return Task.FromResult("That PIN is not right.");
+            }
+
+            _pinFails = 0;
+            return Task.FromResult("");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return Task.FromResult("That PIN is not right.");
+        }
     }
 
     public Task SetFavoriteAsync(string id, bool favorite)
@@ -383,6 +517,58 @@ public sealed class CoreLauncherHost : ILauncherHost
 
         using var reader = new StreamReader(stream);
         return SystemCatalog.Parse(reader.ReadToEnd());
+    }
+
+    private static void TryInstallShare()
+    {
+        var helper = "/usr/lib/couchbox/couchbox-share";
+        if (!File.Exists(helper))
+        {
+            return;
+        }
+
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "sudo",
+                ArgumentList = { "-n", helper, "install" },
+                UseShellExecute = false,
+            })?.WaitForExit(10_000);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+
+    private static string MountsDirectory()
+    {
+        var path = Environment.GetEnvironmentVariable("COUCHBOX_MOUNTS");
+        return string.IsNullOrWhiteSpace(path) ? "/var/lib/couchbox/mounts" : path;
+    }
+
+    private static string CredentialsPath()
+    {
+        var path = Environment.GetEnvironmentVariable("COUCHBOX_SHARE_CRED");
+        return string.IsNullOrWhiteSpace(path) ? "/var/lib/couchbox/secrets/shares/games.cred" : path;
+    }
+
+    private static string PinPath()
+    {
+        var path = Environment.GetEnvironmentVariable("COUCHBOX_PIN");
+        return string.IsNullOrWhiteSpace(path) ? "/var/lib/couchbox/pin" : path;
+    }
+
+    private static string ReadTrim(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path).Trim() : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "";
+        }
     }
 
     private static string GamesDbPath()

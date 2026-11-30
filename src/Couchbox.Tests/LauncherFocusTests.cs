@@ -633,6 +633,22 @@ public class LauncherShellTests : BunitContext
         public Task<GamesPage> GamesAsync() =>
             Task.FromResult(new GamesPage(Games, Games.Count == 0 ? "No games yet" : "shelf online"));
 
+        public Task<IReadOnlyList<string>> SharesAsync() =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<LibraryInfo> LibraryAsync() =>
+            Task.FromResult(new LibraryInfo("", false));
+
+        public Task<string> SaveLibraryAsync(string unc, string? username, string? password, bool guest) =>
+            Task.FromResult("");
+
+        public Task<string> RescanAsync() => Task.FromResult("Reading the shelf.");
+
+        public Task<bool> HasPinAsync() => Task.FromResult(true);
+
+        public Task<string> UnlockPinAsync(string pin) =>
+            Task.FromResult(pin == "1111" ? "" : "That PIN is not right.");
+
         public Task SetFavoriteAsync(string id, bool favorite)
         {
             Games = Games.Select(game => game.Id == id ? game with { Favorite = favorite } : game).ToList();

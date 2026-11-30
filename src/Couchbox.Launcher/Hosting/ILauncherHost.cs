@@ -46,6 +46,19 @@ public interface ILauncherHost
 
     Task<GamesPage> GamesAsync();
 
+    Task<IReadOnlyList<string>> SharesAsync();
+
+    Task<LibraryInfo> LibraryAsync();
+
+    Task<string> SaveLibraryAsync(string unc, string? username, string? password, bool guest);
+
+    Task<string> RescanAsync();
+
+    Task<bool> HasPinAsync();
+
+    /// <summary>Empty when the PIN is right or was just chosen. Otherwise the sentence to show.</summary>
+    Task<string> UnlockPinAsync(string pin);
+
     Task SetFavoriteAsync(string id, bool favorite);
 
     /// <summary>Empty when RetroArch started. Otherwise the sentence to show.</summary>

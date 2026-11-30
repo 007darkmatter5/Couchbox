@@ -382,6 +382,13 @@ html.cb-lite .cb-game.is-focused {
 
 .cb-chip { min-width: 0; min-height: 56px; padding: 8px 22px; }
 
+.cb-key {
+  min-width: 56px;
+  min-height: 56px;
+  padding: 8px 10px;
+  text-align: center;
+}
+
 .cb-game-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

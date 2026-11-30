@@ -12,7 +12,7 @@
             <div class="cb-brand">@_title</div>
             <div class="cb-hint">@_hint</div>
         </div>
-        @if (_nav.Screen == LauncherScreen.Games)
+        @if (_nav.Screen == LauncherScreen.Games && _setup is null && _browser.ShelfLine.Length > 0)
         {
             <div class="cb-shelf">@_browser.ShelfLine</div>
         }
@@ -92,6 +92,32 @@
                             <CbButton @key="@target.Id" Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Text="@OptionLabel(target.Id, target.Label)" Clicked="ActivateAsync" />
                         }
                     }
+                    else if (SettingsCategory() == "games")
+                    {
+                        @if (!_gamesUnlocked)
+                        {
+                            <p class="cb-group-label">@_pinTitle</p>
+                            <p class="cb-copy">@_pinDots</p>
+                            @if (_pinMessage.Length > 0)
+                            {
+                                <p class="cb-copy">@_pinMessage</p>
+                            }
+                        }
+                        else
+                        {
+                            <p class="cb-group-label">Library folder</p>
+                            <p class="cb-copy">@(_libraryPath.Length == 0 ? "Not set" : _libraryPath)</p>
+                            <p class="cb-copy">@(_credentialsSaved ? "Credentials saved" : (_libraryGuest ? "Guest" : "Not set"))</p>
+                            @if (_pinMessage.Length > 0)
+                            {
+                                <p class="cb-copy">@_pinMessage</p>
+                            }
+                        }
+                        @foreach (var target in _nav.Targets.Where(item => item.Column == 1))
+                        {
+                            <CbButton @key="@target.Id" Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Text="@target.Label" Clicked="ActivateAsync" />
+                        }
+                    }
                     else
                     {
                         @foreach (var target in _nav.Targets.Where(item => item.Column == 1))
@@ -101,6 +127,10 @@
                     }
                 </div>
             </main>
+        }
+        else if (_nav.Screen == LauncherScreen.Games && _setup is not null)
+        {
+            <LibrarySetupView Setup="_setup" Clicked="ActivateAsync" />
         }
         else if (_nav.Screen == LauncherScreen.Games)
         {
@@ -143,6 +173,17 @@
 @code {
     private readonly LauncherNavigation _nav = new();
     private readonly GamesBrowser _browser = new();
+    private LibrarySetup? _setup;
+    private bool _gamesUnlocked;
+    private string _pinDigits = "";
+    private string _pinMessage = "";
+    private bool _pinIsNew;
+    private string _libraryPath = "";
+    private bool _credentialsSaved;
+    private bool _libraryGuest;
+    private string _shownSettings = "";
+    private string _pinTitle => _pinIsNew ? "Choose a PIN" : "Enter the PIN";
+    private string _pinDots => new string('●', _pinDigits.Length) + new string('○', Math.Max(0, 4 - _pinDigits.Length));
     private readonly NavDeduper _keys = new();
     private string _version = "…";
     private string _mode = LauncherChoice.Blazor;
@@ -325,6 +366,8 @@
         if (command.Value == NavCommand.Home)
         {
             _browser.CloseTransient();
+            _setup = null;
+            _gamesUnlocked = false;
         }
 
         var action = _nav.Apply(command.Value);
@@ -335,7 +378,24 @@
 
         if (_nav.Screen == LauncherScreen.Settings && before == LauncherScreen.Settings)
         {
-            _nav.SetTargets(SettingsTargets(SettingsCategory()), _nav.FocusId);
+            var category = SettingsCategory();
+            if (category == "games" && _shownSettings != "games")
+            {
+                await PrepareGamesAsync();
+            }
+
+            if (category != "games")
+            {
+                _gamesUnlocked = false;
+                _pinDigits = "";
+            }
+
+            _shownSettings = category;
+            _nav.SetTargets(SettingsTargets(category), _nav.FocusId);
+        }
+        else if (_nav.Screen != LauncherScreen.Settings)
+        {
+            _shownSettings = "";
         }
 
         if (_nav.Screen == LauncherScreen.Games && before != LauncherScreen.Games)
@@ -371,6 +431,12 @@
 
     private async Task OnGamesAsync(NavCommand command)
     {
+        if (_setup is not null)
+        {
+            await DriveSetupAsync(command, null);
+            return;
+        }
+
         if (command == NavCommand.Back)
         {
             if (!_browser.HandleBack())
@@ -409,6 +475,12 @@
 
     private async Task ActivateAsync(string id)
     {
+        if (_nav.Screen == LauncherScreen.Games && _setup is not null)
+        {
+            await DriveSetupAsync(NavCommand.Select, id);
+            return;
+        }
+
         if (_nav.Screen == LauncherScreen.Games)
         {
             _browser.Focus(id);
@@ -458,6 +530,8 @@
 
         var before = _nav.Screen;
         _browser.CloseTransient();
+        _setup = null;
+        _gamesUnlocked = false;
         _nav.Apply(NavCommand.Home);
         if (_nav.Screen != before)
         {
@@ -468,9 +542,62 @@
         await Host.HomeAsync();
     }
 
+    private async Task DriveSetupAsync(NavCommand command, string? click)
+    {
+        if (_setup is null)
+        {
+            return;
+        }
+
+        if (click is not null)
+        {
+            _setup.Focus(click);
+        }
+
+        if (command == NavCommand.Back)
+        {
+            if (!_setup.HandleBack())
+            {
+                _setup = null;
+                _nav.Apply(NavCommand.Back);
+            }
+        }
+        else
+        {
+            _setup.Apply(command);
+        }
+
+        var choice = _setup?.TakeChoice();
+        if (choice is not null)
+        {
+            var error = await Host.SaveLibraryAsync(choice.Unc, choice.User, choice.Password, choice.Guest);
+            if (error.Length == 0)
+            {
+                _setup = null;
+                await ReloadGamesAsync();
+            }
+            else
+            {
+                _setup?.ShowError(error);
+            }
+        }
+
+        StateHasChanged();
+        if (_nav.Screen != LauncherScreen.Games)
+        {
+            await LoadScreenAsync();
+        }
+    }
+
     private async Task ReloadGamesAsync()
     {
         var page = await Host.GamesAsync();
+        if (page.NeedsSetup)
+        {
+            _setup ??= new LibrarySetup();
+            _setup.Load(await Host.SharesAsync());
+        }
+
         _browser.SetShelf(page.ShelfLine);
         _browser.Load(page.Games);
     }
@@ -620,6 +747,49 @@
         return list;
     }
 
+    private async Task PressPinAsync(string digit)
+    {
+        if (digit.Length != 1 || !char.IsDigit(digit[0]) || _pinDigits.Length >= 4)
+        {
+            return;
+        }
+
+        _pinDigits += digit;
+        if (_pinDigits.Length < 4)
+        {
+            return;
+        }
+
+        var pinMessage = await Host.UnlockPinAsync(_pinDigits);
+        _pinDigits = "";
+        if (pinMessage.Length > 0)
+        {
+            _pinMessage = pinMessage;
+            return;
+        }
+
+        _gamesUnlocked = true;
+        _pinIsNew = false;
+        _pinMessage = "";
+        var info = await Host.LibraryAsync();
+        _libraryPath = info.Path;
+        _credentialsSaved = info.CredentialsSaved;
+        _libraryGuest = info.Guest;
+        _nav.SetTargets(SettingsTargets("games"), "games-change");
+    }
+
+    private async Task PrepareGamesAsync()
+    {
+        _gamesUnlocked = false;
+        _pinDigits = "";
+        _pinMessage = "";
+        _pinIsNew = !await Host.HasPinAsync();
+        var info = await Host.LibraryAsync();
+        _libraryPath = info.Path;
+        _credentialsSaved = info.CredentialsSaved;
+        _libraryGuest = info.Guest;
+    }
+
     private async Task RunActionAsync(string action)
     {
         switch (action)
@@ -664,10 +834,29 @@
                 await Host.SetLauncherModeAsync(LauncherChoice.Classic);
                 Navigation.NavigateTo("/classic/index.html", forceLoad: true);
                 break;
+            case "games-change":
+                _setup = new LibrarySetup();
+                _setup.Load(await Host.SharesAsync());
+                _nav.ShowGames();
+                break;
+            case "games-rescan":
+                _pinMessage = await Host.RescanAsync();
+                break;
             default:
+                if (action.StartsWith("pin-", StringComparison.Ordinal))
+                {
+                    await PressPinAsync(action["pin-".Length..]);
+                    break;
+                }
+
                 if (action.StartsWith("cat-", StringComparison.Ordinal))
                 {
                     var category = action["cat-".Length..];
+                    if (category == "games")
+                    {
+                        await PrepareGamesAsync();
+                    }
+
                     var targets = SettingsTargets(category);
                     var first = targets.FirstOrDefault(item => item.Column == 1);
                     _nav.SetTargets(targets, first?.Id ?? action);
@@ -909,6 +1098,11 @@
             return "look";
         }
 
+        if (id is "cat-games" || id.StartsWith("games-", StringComparison.Ordinal) || id.StartsWith("pin-", StringComparison.Ordinal))
+        {
+            return "games";
+        }
+
         return "system";
     }
 
@@ -921,6 +1115,7 @@
     {
         "launcher" => "Kept across an update.",
         "look" => "Kept across a reboot and an update.",
+        "games" => "The library and its password stay on this box.",
         _ => "",
     };
 
@@ -952,7 +1147,25 @@
             new("cat-system", "System", 0, 0),
             new("cat-launcher", "Launcher", 1, 0),
             new("cat-look", "Look", 2, 0),
+            new("cat-games", "Games", 3, 0),
         };
+        if (category == "games")
+        {
+            if (!_gamesUnlocked)
+            {
+                for (var digit = 0; digit < 10; digit++)
+                {
+                    list.Add(new FocusTarget("pin-" + digit, digit.ToString(), digit, 1));
+                }
+            }
+            else
+            {
+                list.Add(new FocusTarget("games-change", "Change", 0, 1));
+                list.Add(new FocusTarget("games-rescan", "Rescan now", 1, 1));
+            }
+
+            return list;
+        }
         var row = 0;
         if (category == "launcher")
         {

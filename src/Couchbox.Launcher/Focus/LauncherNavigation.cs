@@ -84,6 +84,17 @@ public sealed class LauncherNavigation
         }
     }
 
+    public void ShowGames()
+    {
+        if (Screen == LauncherScreen.Games)
+        {
+            return;
+        }
+
+        Push();
+        Open(LauncherScreen.Games);
+    }
+
     public void SetTargets(IReadOnlyList<FocusTarget> targets, string? preferId = null)
     {
         var id = preferId ?? (Targets.Count == 0 ? "" : FocusId);

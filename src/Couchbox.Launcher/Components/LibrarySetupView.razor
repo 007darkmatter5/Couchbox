@@ -1,0 +1,48 @@
+@using Couchbox.Launcher.Games
+
+<main class="cb-games" data-games="setup">
+    <p class="cb-brand">Where are your games?</p>
+    @if (!string.IsNullOrEmpty(_setup.Error))
+    {
+        <p class="cb-copy">@_setup.Error</p>
+    }
+    @if (_setup.KeyboardOpen)
+    {
+        <p class="cb-copy">@(_setup.Step == "account" ? "Password stays on this box." : _setup.PathText)</p>
+        <div class="cb-keys">
+            @foreach (var key in _setup.Targets())
+            {
+                <CbButton Id="@key.Id" Focused="@(_setup.FocusId == key.Id)" Css="@Choice(key.Id, true)" Text="@key.Label" Clicked="Clicked" />
+            }
+        </div>
+    }
+    else if (_setup.Step == "account")
+    {
+        <p class="cb-copy">@_setup.PathText</p>
+        @foreach (var target in _setup.Targets())
+        {
+            <CbButton Id="@target.Id" Focused="@(_setup.FocusId == target.Id)" Css="@Choice(target.Id, false)" Text="@target.Label" Clicked="Clicked" />
+        }
+    }
+    else
+    {
+        <p class="cb-copy">Pick a share, or type a path such as //unas/ROMs.</p>
+        @foreach (var target in _setup.Targets())
+        {
+            <CbButton Id="@target.Id" Focused="@(_setup.FocusId == target.Id)" Css="@Choice(target.Id, false)" Text="@target.Label" Clicked="Clicked" />
+        }
+    }
+</main>
+
+@code {
+    [Parameter, EditorRequired]
+    public LibrarySetup Setup { get; set; } = new();
+
+    [Parameter]
+    public EventCallback<string> Clicked { get; set; }
+
+    private LibrarySetup _setup => Setup;
+
+    private string Choice(string id, bool key) =>
+        "cb-choice" + (key ? " cb-key" : "") + (_setup.FocusId == id ? " is-focused" : "");
+}
