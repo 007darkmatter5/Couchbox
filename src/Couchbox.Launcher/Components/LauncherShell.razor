@@ -334,6 +334,18 @@
                     });
                 }
 
+                if (await Host.TakePlayReturnAsync().ConfigureAwait(false))
+                {
+                    await InvokeAsync(async () =>
+                    {
+                        if (_nav.Screen == LauncherScreen.Games)
+                        {
+                            await ReloadGamesAsync();
+                            StateHasChanged();
+                        }
+                    });
+                }
+
                 await Task.Delay(40).ConfigureAwait(false);
                 batch = await Host.DrainActionsAsync().ConfigureAwait(false);
                 if (batch is null)

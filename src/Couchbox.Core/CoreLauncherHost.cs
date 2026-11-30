@@ -187,6 +187,8 @@ public sealed class CoreLauncherHost : ILauncherHost
         await _apps.HomeAsync();
     }
 
+    public Task<bool> TakePlayReturnAsync() => Task.FromResult(_apps.TakePlayReturned());
+
     public Task<IReadOnlyList<string>?> DrainActionsAsync() =>
         Task.FromResult<IReadOnlyList<string>?>(_actions.Drain());
 
@@ -247,10 +249,9 @@ public sealed class CoreLauncherHost : ILauncherHost
         var data = GamesDataRoot(GamesDbPath());
         var share = ReadTrim(Path.Combine(data, "library-share"));
         var root = ReadTrim(Path.Combine(data, "library-root"));
-        var cred = ReadTrim(CredentialsPath());
-        var credUser = cred.Split('\n')[0].Trim();
-        var guest = credUser == "username=guest";
-        var saved = cred.Length > 0 && !guest;
+        var kind = ReadTrim(ShareStatus.PathFor(CredentialsPath())).Split('\n')[0].Trim();
+        var guest = kind == ShareStatus.Guest;
+        var saved = kind == ShareStatus.User;
         return Task.FromResult(new LibraryInfo(share.Length > 0 ? share : root, saved, guest));
     }
 
@@ -453,7 +454,7 @@ public sealed class CoreLauncherHost : ILauncherHost
             return plan.Reason ?? RetroArchPlan.NotReadySentence;
         }
 
-        var started = await _apps.LaunchRetroArchAsync(plan.RetroArch, plan.Arguments, resume ? plan.LoadCommands : "");
+        var started = await _apps.LaunchRetroArchAsync(plan.RetroArch, plan.Arguments, plan.StateDirectory, resume ? plan.LoadCommands : "");
         if (!started)
         {
             return RetroArchPlan.MissingRetroArch;

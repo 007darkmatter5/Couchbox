@@ -13,7 +13,7 @@ await host.RunAsync();
 internal sealed class InputWorker : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(20) };
     private readonly object _gate = new();
     private string? _lastAction;
     private DateTimeOffset _lastHome;

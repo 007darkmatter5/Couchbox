@@ -192,6 +192,8 @@ public class RepoHygieneTests
         Assert.Contains("DNS:", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/couchbox-diag")));
         var shareHelper = File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/couchbox-share"));
         Assert.Contains("srv-shares-games.mount", shareHelper);
+        Assert.Contains(".status", shareHelper);
+        Assert.DoesNotContain("password=", shareHelper);
         Assert.Contains(",timeo=", shareHelper);
         Assert.Contains("RequiresMountsFor=/var/tmp", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/systemd-resolved.service.d/after-var.conf")));
         Assert.Contains("<span class=\"sub\">System</span>", page);

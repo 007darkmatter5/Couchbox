@@ -9,6 +9,7 @@ User=couch
 Group=couch
 SupplementaryGroups=input
 Environment=HOME=/home/couch
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/couchbox/dotnet
 ExecStart=/usr/lib/couchbox/couchbox-input
 Restart=on-failure
 RestartSec=2

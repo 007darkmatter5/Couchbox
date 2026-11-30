@@ -199,7 +199,18 @@ public sealed class EvdevNavSource : IInputSource
             }
 
             nextScan = now.AddSeconds(2);
-            foreach (var node in InputNodes.Scan())
+            IReadOnlyList<InputNode> nodes;
+            try
+            {
+                nodes = InputNodes.Scan();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine($"couchbox-input: scan failed: {ex.Message}");
+                nodes = [];
+            }
+
+            foreach (var node in nodes)
             {
                 if (!_match(node) || !opened.Add(node.EventPath))
                 {

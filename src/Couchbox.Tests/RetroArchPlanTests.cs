@@ -42,7 +42,13 @@ public class RetroArchPlanTests
             Assert.Contains("input_menu_toggle_gamepad_combo = \"0\"", cfg);
             Assert.Contains("input_autodetect_enable = \"true\"", cfg);
             Assert.Contains("stdin_cmd_enable = \"true\"", cfg);
+            Assert.Contains("network_cmd_enable = \"true\"", cfg);
+            Assert.Contains("network_cmd_port = \"55355\"", cfg);
+            Assert.Contains("quit_press_twice = \"false\"", cfg);
+            Assert.Contains("core_info_savestate_bypass = \"true\"", cfg);
             var system = File.ReadAllText(Path.Combine(root, "data", "retroarch", "systems", "snes.cfg"));
+            Assert.Contains("savestate_directory = \"" + plan.StateDirectory + "\"", system);
+            Assert.Contains("savestate_auto_load = \"false\"", system);
             Assert.DoesNotContain("ResolutionScale", system);
         }
         finally
@@ -107,10 +113,44 @@ public class RetroArchPlanTests
                 root);
             Assert.True(plan.ResumeAvailable);
             Assert.Equal("LOAD_STATE\n", plan.LoadCommands);
+            system = File.ReadAllText(Path.Combine(root, "data", "retroarch", "systems", "psx.cfg"));
+            Assert.Contains("savestate_auto_load = \"true\"", system);
         }
         finally
         {
             Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public async Task A_state_file_counts_once_its_size_stops_changing()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "couchbox-state-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "spin.state");
+            var wait = RetroArchPlan.WaitForSettledState(dir, RetroArchPlan.StateSnapshot.Missing, TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(300));
+            await Task.Delay(80);
+            await File.WriteAllTextAsync(path, "aa");
+            await Task.Delay(50);
+            await File.WriteAllTextAsync(path, "aaaa");
+            Assert.True(await wait);
+            var written = File.GetLastWriteTimeUtc(path);
+            var snap = new RetroArchPlan.StateSnapshot(path, 4, written);
+            Assert.False(RetroArchPlan.StateSettled(snap, snap, RetroArchPlan.StateSnapshot.Missing, TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(100)));
+            Assert.True(RetroArchPlan.StateSettled(snap, snap, RetroArchPlan.StateSnapshot.Missing, TimeSpan.FromMilliseconds(400), TimeSpan.FromMilliseconds(400)));
+            Assert.False(RetroArchPlan.StateSettled(snap, snap, snap, TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(1)));
+
+            var again = RetroArchPlan.WaitForSettledState(dir, RetroArchPlan.CaptureState(dir), TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(200));
+            await Task.Delay(500);
+            Assert.False(again.IsCompleted);
+            await File.WriteAllTextAsync(path, "rewritten state");
+            Assert.True(await again);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
         }
     }
 

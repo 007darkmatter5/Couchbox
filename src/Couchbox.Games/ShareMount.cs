@@ -128,3 +128,34 @@ public static class ShareMount
         return true;
     }
 }
+
+/// <summary>
+/// What Settings may show about the share login. The password stays in the
+/// credential file. This text is only guest or user.
+/// </summary>
+public static class ShareStatus
+{
+    public const string Guest = "guest";
+
+    public const string User = "user";
+
+    public static string PathFor(string credentialsPath) => credentialsPath + ".status";
+
+    public static string Format(bool guest) => guest ? Guest : User;
+
+    public static (bool Known, bool Guest, bool User) Read(string text)
+    {
+        var line = text.Replace("\r", "").Split('\n')[0].Trim();
+        if (line == Guest)
+        {
+            return (true, true, false);
+        }
+
+        if (line == User)
+        {
+            return (true, false, true);
+        }
+
+        return (false, false, false);
+    }
+}

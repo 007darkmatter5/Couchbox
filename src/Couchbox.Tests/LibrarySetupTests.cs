@@ -66,6 +66,10 @@ public class LibrarySetupTests
         Assert.True(File.Exists(Path.Combine(root, "games.automount")));
         Assert.True(ShareMount.IsMounted("/srv/shares/games", "36 35 98:0 / /srv/shares/games rw - cifs //unas/ROMs ro\n"));
         Assert.False(ShareMount.IsMounted("/srv/shares/games", "36 35 98:0 / /var rw - ext4 /dev/vda4 rw\n"));
+        Assert.Equal((true, true, false), ShareStatus.Read("guest\n"));
+        Assert.Equal((true, false, true), ShareStatus.Read("user\n"));
+        Assert.Equal((false, false, false), ShareStatus.Read("username=guest\npassword=secret\n"));
+        Assert.DoesNotContain("secret", ShareStatus.Format(false));
     }
 
     [Fact]

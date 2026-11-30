@@ -39,6 +39,9 @@ public interface ILauncherHost
 
     Task HomeAsync();
 
+    /// <summary>True once after RetroArch was closed, so the grid can show a new save.</summary>
+    Task<bool> TakePlayReturnAsync();
+
     /// <summary>
     /// Actions from the input host. Null means this host does not supply them.
     /// </summary>

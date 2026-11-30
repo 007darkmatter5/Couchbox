@@ -33,6 +33,16 @@ elif [[ -f $cred ]]; then
   chown root:root "$cred"
   chmod 0600 "$cred"
 fi
+# The launcher cannot read the locked credential file. This line is guest or
+# user, and it never includes the secret.
+if [[ -f $cred ]]; then
+  kind=user
+  if [[ $(head -n 1 "$cred") == 'username=guest' ]]; then
+    kind=guest
+  fi
+  printf '%s\n' "$kind" > "${cred}.status"
+  chmod 0644 "${cred}.status"
+fi
 systemctl daemon-reload
 if ! systemctl start "${unit}.mount"; then
   systemctl status "${unit}.mount" --no-pager >&2 || true

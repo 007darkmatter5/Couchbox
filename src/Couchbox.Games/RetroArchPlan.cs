@@ -113,7 +113,7 @@ public static class RetroArchPlan
         Directory.CreateDirectory(Path.GetDirectoryName(systemConfig)!);
         var scale = game.SystemId is "psx" or "psp" ? 2 : 1;
         File.WriteAllText(baseConfig, BaseConfig(lite, autoconfigDirectory, dataRoot));
-        File.WriteAllText(systemConfig, SystemConfig(scale));
+        File.WriteAllText(systemConfig, SystemConfig(scale, stateDir, saveDir, HasState(stateDir)));
         var resume = HasState(stateDir);
         var args = new List<string>
         {
@@ -126,7 +126,123 @@ public static class RetroArchPlan
         return new LaunchPlan(true, null, retroarchPath, args, stateDir, resume, "SAVE_STATE\nQUIT\n", resume ? "LOAD_STATE\n" : "");
     }
 
-    public static string QuitCommands => "SAVE_STATE\nQUIT\n";
+    public const int CommandPort = 55355;
+
+    public const string SaveCommand = "SAVE_STATE\n";
+
+    public const string QuitCommand = "QUIT\n";
+
+    public static string QuitCommands => SaveCommand + QuitCommand;
+
+    /// <summary>
+    /// A state file RetroArch has already written. A later save has to be newer than this
+    /// before it counts, or an exit would quit while the new file is still being written.
+    /// </summary>
+    public readonly record struct StateSnapshot(string? Path, long Size, DateTime WrittenUtc)
+    {
+        public static StateSnapshot Missing => new(null, 0, DateTime.MinValue);
+    }
+
+    public static StateSnapshot CaptureState(string? directory)
+    {
+        var path = NewestState(directory);
+        if (path is null)
+        {
+            return StateSnapshot.Missing;
+        }
+
+        try
+        {
+            var info = new FileInfo(path);
+            return new StateSnapshot(path, info.Length, info.LastWriteTimeUtc);
+        }
+        catch (IOException)
+        {
+            return StateSnapshot.Missing;
+        }
+    }
+
+    /// <summary>
+    /// True once a non-empty state file is newer than <paramref name="baseline"/> and has kept the same size.
+    /// </summary>
+    public static bool StateSettled(StateSnapshot current, StateSnapshot observed, StateSnapshot baseline, TimeSpan stableFor, TimeSpan elapsed) =>
+        current.Path is not null
+        && current.Size > 0
+        && current.Path == observed.Path
+        && current.Size == observed.Size
+        && current.WrittenUtc == observed.WrittenUtc
+        && NewerThan(current, baseline)
+        && elapsed >= stableFor;
+
+    public static bool NewerThan(StateSnapshot current, StateSnapshot baseline) =>
+        current.Path is not null
+        && (baseline.Path is null
+            || !string.Equals(current.Path, baseline.Path, StringComparison.Ordinal)
+            || current.WrittenUtc > baseline.WrittenUtc
+            || current.Size != baseline.Size);
+
+    public static async Task<bool> WaitForSettledState(string? directory, StateSnapshot baseline, TimeSpan budget, TimeSpan settle)
+    {
+        var deadline = DateTimeOffset.UtcNow + budget;
+        var observed = StateSnapshot.Missing;
+        var changedAt = DateTimeOffset.UtcNow;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var current = CaptureState(directory);
+            var now = DateTimeOffset.UtcNow;
+            if (StateSettled(current, observed, baseline, settle, now - changedAt))
+            {
+                return true;
+            }
+
+            if (current.Path != observed.Path || current.Size != observed.Size || current.WrittenUtc != observed.WrittenUtc)
+            {
+                observed = current;
+                changedAt = now;
+            }
+
+            var left = deadline - now;
+            if (left <= TimeSpan.Zero)
+            {
+                break;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Min(100, left.TotalMilliseconds)));
+        }
+
+        return false;
+    }
+
+    public static string? NewestState(string? directory)
+    {
+        if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
+        {
+            return null;
+        }
+
+        string? best = null;
+        var bestTime = DateTime.MinValue;
+        foreach (var file in Directory.EnumerateFiles(directory, "*.state*", SearchOption.AllDirectories))
+        {
+            DateTime written;
+            try
+            {
+                written = File.GetLastWriteTimeUtc(file);
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+
+            if (best is null || written >= bestTime)
+            {
+                best = file;
+                bestTime = written;
+            }
+        }
+
+        return best;
+    }
 
     private static string? ContentPath(LibraryGame game, string libraryRoot, string dataRoot, out bool damaged)
     {
@@ -191,17 +307,26 @@ public static class RetroArchPlan
         menu_show_start_screen = "false"
         content_show_settings = "0"
         quick_menu_show_resume_content = "false"
+        core_info_savestate_bypass = "true"
+        quit_press_twice = "false"
         stdin_cmd_enable = "true"
+        network_cmd_enable = "true"
+        network_cmd_port = "{CommandPort}"
+        sort_savestates_enable = "false"
+        sort_savestates_by_content_enable = "false"
         system_directory = "{Path.Combine(Directory.GetParent(dataRoot)!.FullName, "bios")}"
         rewind_enable = "false"
         cheats_enable = "false"
         netplay_mitm_server = ""
         """;
 
-    private static string SystemConfig(int scale) =>
+    private static string SystemConfig(int scale, string stateDir, string saveDir, bool resume) =>
         $"""
         aspect_ratio_index = "22"
         video_scale_integer = "false"
+        savestate_directory = "{stateDir}"
+        savefile_directory = "{saveDir}"
+        savestate_auto_load = "{(resume ? "true" : "false")}"
         {(scale == 2 ? "swanstation_GPU_ResolutionScale = \"2\"\nppsspp_internal_resolution = \"2\"" : "")}
         """;
 

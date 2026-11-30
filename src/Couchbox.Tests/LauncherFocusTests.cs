@@ -659,6 +659,8 @@ public class LauncherShellTests : BunitContext
             return Task.CompletedTask;
         }
 
+        public Task<bool> TakePlayReturnAsync() => Task.FromResult(false);
+
         public Queue<string>? Pad { get; set; }
 
         public List<GameTile> Games { get; set; } = [];
