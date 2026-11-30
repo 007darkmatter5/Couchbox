@@ -86,7 +86,13 @@ while [[ $SECONDS -lt $deadline ]]; do
     tail -n 80 "$LOG" >&2 || true
     exit 1
   fi
-  if [[ -f $LOG ]] && grep -q 'couchbox-core: listening\|Now listening on: http://127.0.0.1:8080' "$LOG" && grep -q 'couchbox-net-check: ok' "$LOG" && grep -q 'couchbox-status: ok' "$LOG" && grep -q 'couchbox-launcher: blazor home focus=plex' "$LOG"; then
+  # systemd records a successful oneshot even when its stdout line misses the
+  # serial console. The failure lines above still fail the boot.
+  net_ok=0
+  if [[ -f $LOG ]] && { grep -q 'couchbox-net-check: ok' "$LOG" || grep -q 'Finished .*couchbox-net-check\.service' "$LOG"; }; then
+    net_ok=1
+  fi
+  if [[ $net_ok -eq 1 && -f $LOG ]] && grep -q 'couchbox-core: listening\|Now listening on: http://127.0.0.1:8080' "$LOG" && grep -q 'couchbox-status: ok' "$LOG" && grep -q 'couchbox-launcher: blazor home focus=plex' "$LOG"; then
     ready=1
     break
   fi

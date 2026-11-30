@@ -6,7 +6,14 @@
 # Each lookup is bounded. A single getent that never returns used to hold this
 # oneshot past the smoke test's deadline, so the boot log never showed ok or
 # dns-failed and the image job looked like a DNS timeout.
+# The result also goes to the kernel log. A stdout line can miss the serial
+# console, and the image boot waits on that console.
 set -u
+
+say() {
+  echo "$1"
+  echo "<6>$1" >/dev/kmsg 2>/dev/null || true
+}
 lookup_timeout=${COUCHBOX_NET_CHECK_LOOKUP_TIMEOUT:-5}
 resolve_wait=${COUCHBOX_NET_CHECK_RESOLVE_WAIT:-30}
 dns_wait=${COUCHBOX_NET_CHECK_DNS_WAIT:-60}
@@ -19,7 +26,7 @@ while [[ $SECONDS -lt $deadline ]]; do
   sleep 1
 done
 if ! timeout "$lookup_timeout" systemctl is-active --quiet systemd-resolved; then
-  echo "couchbox-net-check: resolved=inactive"
+  say "couchbox-net-check: resolved=inactive"
   timeout "$lookup_timeout" systemctl status systemd-resolved --no-pager || true
   exit 1
 fi
@@ -27,10 +34,10 @@ fi
 deadline=$((SECONDS + dns_wait))
 while [[ $SECONDS -lt $deadline ]]; do
   if timeout "$lookup_timeout" getent hosts api.github.com | grep -q '[0-9]'; then
-    echo "couchbox-net-check: ok api.github.com"
+    say "couchbox-net-check: ok api.github.com"
     exit 0
   fi
   sleep 2
 done
-echo "couchbox-net-check: dns-failed"
+say "couchbox-net-check: dns-failed"
 exit 1
