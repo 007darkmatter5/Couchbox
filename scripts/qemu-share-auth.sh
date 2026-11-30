@@ -113,11 +113,11 @@ PY
 )
 
 # The smoke boot has to be gone. Two guests on a small runner stall the second one.
-if pgrep -x qemu-system-x86_64 >/dev/null 2>&1; then
+if pgrep -f qemu-system-x86_64 >/dev/null 2>&1; then
   echo "Stopping the previous QEMU before this boot"
-  pkill -x qemu-system-x86_64 || true
+  pkill -f qemu-system-x86_64 || true
   sleep 2
-  pkill -9 -x qemu-system-x86_64 || true
+  pkill -9 -f qemu-system-x86_64 || true
 fi
 
 echo "QEMU accel=${accel}"

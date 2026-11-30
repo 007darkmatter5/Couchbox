@@ -3,6 +3,7 @@ using Couchbox.Core;
 using Couchbox.Games;
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Hosting;
+using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Settings;
 using Couchbox.Launcher.Themes;
 using MudBlazor.Services;
@@ -32,6 +33,17 @@ builder.Services.AddSingleton<ILauncherHost, CoreLauncherHost>();
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+// A half-written key from a power cut must not stop the page from rendering.
+var keyDirectory = DataProtectionKeys.Directory();
+Directory.CreateDirectory(keyDirectory);
+var droppedKeys = DataProtectionKeys.DropBroken(keyDirectory);
+if (droppedKeys > 0)
+{
+    Console.WriteLine("couchbox-core: dropped " + droppedKeys + " broken data-protection key(s)");
+}
+
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
 var app = builder.Build();
 
 app.Use(async (context, next) =>
