@@ -112,11 +112,19 @@ print(free(5920, 20) - 5900, free(4490, 20))
 PY
 )
 
+# The smoke boot has to be gone. Two guests on a small runner stall the second one.
+if pgrep -x qemu-system-x86_64 >/dev/null 2>&1; then
+  echo "Stopping the previous QEMU before this boot"
+  pkill -x qemu-system-x86_64 || true
+  sleep 2
+  pkill -9 -x qemu-system-x86_64 || true
+fi
+
 echo "QEMU accel=${accel}"
 qemu-system-x86_64 \
   -machine q35,accel=${accel} \
   -cpu max \
-  -m 2048 -smp 1 \
+  -m 4096 -smp 2 \
   -serial file:"$LOG" \
   -display vnc=127.0.0.1:${vnc_display} \
   -vga none \
@@ -131,7 +139,7 @@ qemu-system-x86_64 \
   -name couchbox-auth \
   >/tmp/couchbox-auth-qemu.stdout 2>&1 &
 qemu_pid=$!
-trap 'kill $qemu_pid 2>/dev/null || true; rm -f "$vars"' EXIT
+trap 'kill $qemu_pid 2>/dev/null || true; sleep 1; kill -9 $qemu_pid 2>/dev/null || true; rm -f "$vars"' EXIT
 
 echo "QEMU pid ${qemu_pid}; waiting for the launcher"
 deadline=$((SECONDS + 720))

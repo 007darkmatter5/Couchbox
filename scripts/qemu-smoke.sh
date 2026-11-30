@@ -70,7 +70,7 @@ qemu-system-x86_64 \
   -name couchbox \
   >/tmp/couchbox-qemu.stdout 2>&1 &
 qemu_pid=$!
-trap 'kill $qemu_pid 2>/dev/null || true; rm -f "$vars"' EXIT
+trap 'kill $qemu_pid 2>/dev/null || true; sleep 1; kill -9 $qemu_pid 2>/dev/null || true; rm -f "$vars"' EXIT
 
 echo "QEMU pid ${qemu_pid}; waiting for couchbox-core"
 deadline=$((SECONDS + 360))
@@ -113,8 +113,21 @@ sleep 8
 MON_PORT=$mon_port python3 - <<'PY'
 import os, socket, time
 s = socket.create_connection(("127.0.0.1", int(os.environ["MON_PORT"])), timeout=10)
+s.settimeout(8)
+buf = b""
+while b"(qemu)" not in buf:
+    buf += s.recv(4096)
 s.sendall(b"screendump /tmp/couchbox-screen.ppm\n")
-time.sleep(2)
+got = b""
+end = time.time() + 8
+while time.time() < end and b"(qemu)" not in got:
+    try:
+        chunk = s.recv(8192)
+    except socket.timeout:
+        break
+    if not chunk:
+        break
+    got += chunk
 s.close()
 PY
 if [[ ! -s /tmp/couchbox-screen.ppm ]]; then
