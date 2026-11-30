@@ -630,7 +630,8 @@ public class LauncherShellTests : BunitContext
 
         public List<GameTile> Games { get; set; } = [];
 
-        public Task<IReadOnlyList<GameTile>> GamesAsync() => Task.FromResult<IReadOnlyList<GameTile>>(Games);
+        public Task<GamesPage> GamesAsync() =>
+            Task.FromResult(new GamesPage(Games, Games.Count == 0 ? "No games yet" : "shelf online"));
 
         public Task SetFavoriteAsync(string id, bool favorite)
         {

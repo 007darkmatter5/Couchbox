@@ -92,10 +92,12 @@ public static class RetroArchPlan
             return LaunchPlan.Blocked(MissingRetroArch);
         }
 
-        var content = ContentPath(game, libraryRoot, dataRoot);
+        var content = ContentPath(game, libraryRoot, dataRoot, out var damaged);
         if (content is null)
         {
-            return LaunchPlan.Blocked("This one isn't stored on the box, and the shelf isn't answering.");
+            return LaunchPlan.Blocked(damaged
+                ? RomCache.DamagedLine
+                : "This one isn't stored on the box, and the shelf isn't answering.");
         }
 
         var version = CoreVersion(corePath);
@@ -124,26 +126,52 @@ public static class RetroArchPlan
 
     public static string QuitCommands => "SAVE_STATE\nQUIT\n";
 
-    private static string? ContentPath(LibraryGame game, string libraryRoot, string dataRoot)
+    private static string? ContentPath(LibraryGame game, string libraryRoot, string dataRoot, out bool damaged)
     {
-        var cached = game.Roms.FirstOrDefault(rom => !string.IsNullOrEmpty(rom.RelativePath) && rom.Role is "primary" or "disc");
-        var relative = cached?.RelativePath ?? game.Roms.FirstOrDefault()?.RelativePath;
-        if (string.IsNullOrEmpty(relative))
+        damaged = false;
+        var rom = game.Roms.FirstOrDefault(item => item.Role is "primary" or "disc") ?? game.Roms.FirstOrDefault();
+        if (rom is null || string.IsNullOrEmpty(rom.RelativePath))
         {
             return null;
         }
 
+        if (rom.CacheComplete && !string.IsNullOrEmpty(rom.CachePath) && File.Exists(rom.CachePath))
+        {
+            if (RomCache.HashMatchesName(rom.CachePath))
+            {
+                return rom.CachePath;
+            }
+
+            try
+            {
+                File.Delete(rom.CachePath);
+            }
+            catch (IOException)
+            {
+            }
+
+            damaged = true;
+        }
+
+        var relative = rom.RelativePath.Split('#')[0];
         var playlist = Directory.Exists(Path.Combine(dataRoot, "playlists"))
             ? Directory.EnumerateFiles(Path.Combine(dataRoot, "playlists"), "*.m3u")
-                .FirstOrDefault(file => File.ReadAllText(file).Contains(Path.GetFileName(relative.Split('#')[0]), StringComparison.Ordinal))
+                .FirstOrDefault(file => File.ReadAllText(file).Contains(Path.GetFileName(relative), StringComparison.Ordinal))
             : null;
-        if (playlist is not null)
+        if (playlist is not null && File.Exists(playlist))
         {
+            damaged = false;
             return playlist;
         }
 
-        var full = Path.Combine(libraryRoot, relative.Split('#')[0].Replace('/', Path.DirectorySeparatorChar));
-        return File.Exists(full) ? full : null;
+        var full = Path.Combine(libraryRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+        if (File.Exists(full))
+        {
+            damaged = false;
+            return full;
+        }
+
+        return null;
     }
 
     private static string BaseConfig(bool lite, string autoconfigDirectory, string dataRoot) =>

@@ -48,6 +48,11 @@
     }
     else
     {
+        @if (_browser.Offline)
+        {
+            <p class="cb-copy">@_browser.ShelfLine</p>
+            <CbButton Id="shelf-retry" Focused="@(_browser.FocusId == "shelf-retry")" Css="cb-choice" Text="Try again" Clicked="Clicked" />
+        }
         <div class="cb-games-bar">
             <CbButton Id="search" Focused="@(_browser.FocusId == "search")" Css="cb-choice cb-search" Text="@(_browser.Query.Length == 0 ? "Search" : _browser.Query)" Clicked="Clicked" />
             <div class="cb-chips">

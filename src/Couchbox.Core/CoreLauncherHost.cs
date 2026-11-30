@@ -187,22 +187,29 @@ public sealed class CoreLauncherHost : ILauncherHost
     public Task<IReadOnlyList<string>?> DrainActionsAsync() =>
         Task.FromResult<IReadOnlyList<string>?>(_actions.Drain());
 
-    public Task<IReadOnlyList<GameTile>> GamesAsync()
+    public Task<GamesPage> GamesAsync()
     {
-        var path = Environment.GetEnvironmentVariable("COUCHBOX_GAMES_DB");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            path = "/var/lib/couchbox/games/library.db";
-        }
-
+        var path = GamesDbPath();
         if (!File.Exists(path))
         {
-            return Task.FromResult<IReadOnlyList<GameTile>>([]);
+            return Task.FromResult(new GamesPage([], "No games yet"));
         }
 
+        var dataRoot = GamesDataRoot(path);
+        var rootFile = Path.Combine(dataRoot, "library-root");
+        var libraryRoot = File.Exists(rootFile) ? File.ReadAllText(rootFile).Trim() : "";
+        var online = Directory.Exists(libraryRoot);
         using var db = new LibraryDatabase(path);
-        var tiles = db.ReadGames().Select(game => ToTile(game, RenderPace.Lite(), GamesDataRoot(path))).ToList();
-        return Task.FromResult<IReadOnlyList<GameTile>>(tiles);
+        var tiles = db.ReadGames().Select(game => ToTile(game, RenderPace.Lite(), dataRoot)).ToList();
+        if (!online)
+        {
+            tiles = tiles.Where(tile => tile.OnBox).ToList();
+        }
+
+        var line = online
+            ? tiles.Count == 0 ? "No games yet" : "shelf online"
+            : RomCache.OfflineLine;
+        return Task.FromResult(new GamesPage(tiles, line));
     }
 
     public Task SetFavoriteAsync(string id, bool favorite)
@@ -262,7 +269,70 @@ public sealed class CoreLauncherHost : ILauncherHost
         }
 
         db.NotePlay(id, DateTimeOffset.UtcNow.ToString("o"));
+        var content = plan.Arguments.Count == 0 ? "" : plan.Arguments[^1];
+        var rom = game.Roms.FirstOrDefault(item => item.Role is "primary" or "disc") ?? game.Roms.FirstOrDefault();
+        if (rom is not null && content.StartsWith(libraryRoot, StringComparison.Ordinal) && Directory.Exists(libraryRoot))
+        {
+            var relative = rom.RelativePath;
+            var system = game.SystemId;
+            var extension = Path.GetExtension(content);
+            var cacheRoot = Path.Combine(dataRoot, "cache");
+            Directory.CreateDirectory(cacheRoot);
+            var gameId = game.Id;
+            _ = Task.Run(() => KeepAsync(dbPath, cacheRoot, gameId, relative, content, system, extension));
+        }
+
         return "";
+    }
+
+    private static async Task KeepAsync(
+        string dbPath,
+        string cacheRoot,
+        string gameId,
+        string relative,
+        string source,
+        string system,
+        string extension)
+    {
+        try
+        {
+            using var db = new LibraryDatabase(dbPath);
+            var entries = db.ReadGames().SelectMany(game => game.Roms
+                .Where(rom => !string.IsNullOrEmpty(rom.CachePath))
+                .Select(rom => new CacheEntry(
+                    rom.CachePath!,
+                    game.Id,
+                    rom.CacheComplete,
+                    game.LastPlayed,
+                    File.Exists(rom.CachePath) ? new FileInfo(rom.CachePath).Length : 0))).ToList();
+            var free = 0L;
+            try
+            {
+                free = new DriveInfo(cacheRoot).AvailableFreeSpace;
+            }
+            catch (ArgumentException)
+            {
+            }
+
+            var used = entries.Sum(entry => entry.Bytes);
+            foreach (var victim in RomCache.ChooseEvictions(entries, RomCache.Budget(free, used), gameId))
+            {
+                if (File.Exists(victim.Path))
+                {
+                    File.Delete(victim.Path);
+                }
+            }
+
+            var final = await RomCache.CopyAsync(source, cacheRoot, system, extension);
+            if (final is not null)
+            {
+                db.SetCache(relative, final, new FileInfo(final).Length, true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"couchbox-core: cache copy failed: {ex.Message}");
+        }
     }
 
     private GameTile ToTile(LibraryGame game, bool lite, string dataRoot)

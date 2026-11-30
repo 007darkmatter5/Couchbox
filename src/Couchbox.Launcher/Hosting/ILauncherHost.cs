@@ -44,7 +44,7 @@ public interface ILauncherHost
     /// </summary>
     Task<IReadOnlyList<string>?> DrainActionsAsync();
 
-    Task<IReadOnlyList<GameTile>> GamesAsync();
+    Task<GamesPage> GamesAsync();
 
     Task SetFavoriteAsync(string id, bool favorite);
 

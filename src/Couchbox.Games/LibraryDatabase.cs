@@ -10,7 +10,9 @@ public sealed record LibraryRom(
     string Stamp,
     long? Crc32,
     string? Sha1,
-    string? Serial);
+    string? Serial,
+    string? CachePath = null,
+    bool CacheComplete = false);
 
 public sealed record LibraryGame(
     string Id,
@@ -182,6 +184,16 @@ public sealed class LibraryDatabase : IDisposable
         Exec("UPDATE games SET favorite = $favorite WHERE id = $id", ("$favorite", favorite ? 1 : 0), ("$id", id));
     }
 
+    public void SetCache(string relativePath, string? cachePath, long bytes, bool complete)
+    {
+        Exec(
+            "UPDATE roms SET cache_path = $path, cache_bytes = $bytes, cache_complete = $done WHERE relative_path = $rel",
+            ("$path", (object?)cachePath ?? DBNull.Value),
+            ("$bytes", bytes),
+            ("$done", complete ? 1 : 0),
+            ("$rel", relativePath));
+    }
+
     public void NotePlay(string id, string startedAt)
     {
         Exec(
@@ -195,7 +207,7 @@ public sealed class LibraryDatabase : IDisposable
         var roms = new Dictionary<string, List<LibraryRom>>(StringComparer.Ordinal);
         using (var cmd = _db.CreateCommand())
         {
-            cmd.CommandText = "SELECT game_id, role, relative_path, size, stamp, crc32, sha1, serial FROM roms ORDER BY relative_path";
+            cmd.CommandText = "SELECT game_id, role, relative_path, size, stamp, crc32, sha1, serial, cache_path, cache_complete FROM roms ORDER BY relative_path";
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
@@ -213,7 +225,9 @@ public sealed class LibraryDatabase : IDisposable
                     reader.GetString(4),
                     reader.IsDBNull(5) ? null : reader.GetInt64(5),
                     reader.IsDBNull(6) ? null : reader.GetString(6),
-                    reader.IsDBNull(7) ? null : reader.GetString(7)));
+                    reader.IsDBNull(7) ? null : reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    !reader.IsDBNull(9) && reader.GetInt64(9) != 0));
             }
         }
 

@@ -18,3 +18,5 @@ public sealed record GameTile(
 {
     public bool Playable => Block is null;
 }
+
+public sealed record GamesPage(IReadOnlyList<GameTile> Games, string ShelfLine);

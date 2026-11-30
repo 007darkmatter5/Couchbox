@@ -20,6 +20,8 @@ public sealed class GamesBrowser
     private string? _detailId;
     private string _focus = "search";
     private string _returnFocus = "search";
+    private string? _shelf;
+    private bool _offline;
 
     public string Query => _query;
 
@@ -37,7 +39,15 @@ public sealed class GamesBrowser
 
     private string _detailFocus = "play";
 
-    public string ShelfLine => _games.Count == 0 ? "No games yet" : "shelf online";
+    public string ShelfLine => _shelf ?? (_games.Count == 0 ? "No games yet" : "shelf online");
+
+    public bool Offline => _offline;
+
+    public void SetShelf(string line)
+    {
+        _shelf = line;
+        _offline = line.Contains("offline", StringComparison.OrdinalIgnoreCase);
+    }
 
     public GameTile? Detail => _games.FirstOrDefault(game => game.Id == _detailId);
 
@@ -124,8 +134,14 @@ public sealed class GamesBrowser
             return detail;
         }
 
-        var list = new List<FocusTarget> { new("search", "Search", 0, 0) };
-        var column = 1;
+        var list = new List<FocusTarget>();
+        var column = 0;
+        if (_offline)
+        {
+            list.Add(new FocusTarget("shelf-retry", "Try again", 0, column++));
+        }
+
+        list.Add(new FocusTarget("search", "Search", 0, column++));
         list.Add(new FocusTarget("sys:all", "All", 0, column++));
         foreach (var system in Systems())
         {
@@ -206,6 +222,12 @@ public sealed class GamesBrowser
         }
 
         var id = FocusId;
+        if (id == "shelf-retry")
+        {
+            _retry = true;
+            return;
+        }
+
         if (id == "search")
         {
             _keyboard = true;
@@ -252,6 +274,15 @@ public sealed class GamesBrowser
     }
 
     public void ShowNotice(string? text) => Notice = text;
+
+    public bool TakeRetry()
+    {
+        var retry = _retry;
+        _retry = false;
+        return retry;
+    }
+
+    private bool _retry;
 
     public (string Id, bool Resume)? TakePlay()
     {

@@ -393,6 +393,11 @@
             {
                 _browser.ShowNotice(await Host.PlayAsync(play.Value.Id, play.Value.Resume));
             }
+
+            if (_browser.TakeRetry())
+            {
+                await ReloadGamesAsync();
+            }
         }
 
         StateHasChanged();
@@ -418,6 +423,11 @@
             if (play is not null)
             {
                 _browser.ShowNotice(await Host.PlayAsync(play.Value.Id, play.Value.Resume));
+            }
+
+            if (_browser.TakeRetry())
+            {
+                await ReloadGamesAsync();
             }
 
             StateHasChanged();
@@ -458,6 +468,13 @@
         await Host.HomeAsync();
     }
 
+    private async Task ReloadGamesAsync()
+    {
+        var page = await Host.GamesAsync();
+        _browser.SetShelf(page.ShelfLine);
+        _browser.Load(page.Games);
+    }
+
     private async Task WatchArtAsync(int epoch, CancellationToken cancel)
     {
         try
@@ -470,13 +487,14 @@
                     return;
                 }
 
-                var tiles = await Host.GamesAsync();
+                var page = await Host.GamesAsync();
                 if (!Current(epoch, LauncherScreen.Games))
                 {
                     return;
                 }
 
-                _browser.Load(tiles);
+                _browser.SetShelf(page.ShelfLine);
+                _browser.Load(page.Games);
                 await InvokeAsync(StateHasChanged);
             }
         }
@@ -504,10 +522,9 @@
 
                     break;
                 case LauncherScreen.Games:
-                    var tiles = await Host.GamesAsync();
+                    await ReloadGamesAsync();
                     if (Current(epoch, LauncherScreen.Games))
                     {
-                        _browser.Load(tiles);
                         _ = WatchArtAsync(epoch, cancel);
                     }
 
