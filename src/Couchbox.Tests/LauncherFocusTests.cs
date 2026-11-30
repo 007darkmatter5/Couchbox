@@ -322,6 +322,22 @@ public class LauncherShellTests : BunitContext
     }
 
     [Fact]
+    public async Task A_cached_thumbnail_is_the_card_and_a_miss_stays_a_title_card()
+    {
+        _host.Games =
+        [
+            new GameTile("quest", "snes", "Super Nintendo", "Quest", 1995, 1, false, false, false, true, null, null, false, "/api/games/quest/art"),
+            new GameTile("saga", "psx", "PlayStation", "Saga", 1997, 1, false, false, false, false, null),
+        ];
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        Assert.Contains("/api/games/quest/art", cut.Markup);
+        Assert.Contains("cb-art", cut.Markup);
+        Assert.Contains("Saga", cut.Markup);
+    }
+
+    [Fact]
     public async Task The_games_grid_opens_a_detail_page_and_play_stays_put()
     {
         _host.Games =

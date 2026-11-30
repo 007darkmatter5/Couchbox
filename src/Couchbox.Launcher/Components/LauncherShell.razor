@@ -458,6 +458,33 @@
         await Host.HomeAsync();
     }
 
+    private async Task WatchArtAsync(int epoch, CancellationToken cancel)
+    {
+        try
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), cancel);
+                if (!Current(epoch, LauncherScreen.Games))
+                {
+                    return;
+                }
+
+                var tiles = await Host.GamesAsync();
+                if (!Current(epoch, LauncherScreen.Games))
+                {
+                    return;
+                }
+
+                _browser.Load(tiles);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     private async Task LoadScreenAsync()
     {
         RestartWork();
@@ -481,6 +508,7 @@
                     if (Current(epoch, LauncherScreen.Games))
                     {
                         _browser.Load(tiles);
+                        _ = WatchArtAsync(epoch, cancel);
                     }
 
                     break;

@@ -13,19 +13,22 @@ public sealed class CoreLauncherHost : ILauncherHost
     private readonly LauncherChoice _choice;
     private readonly ThemeChoice _theme;
     private readonly InputActionQueue _actions;
+    private readonly ArtFetcher _art;
 
     public CoreLauncherHost(
         ForegroundApps apps,
         PlexInstaller installer,
         LauncherChoice choice,
         ThemeChoice theme,
-        InputActionQueue actions)
+        InputActionQueue actions,
+        ArtFetcher art)
     {
         _apps = apps;
         _installer = installer;
         _choice = choice;
         _theme = theme;
         _actions = actions;
+        _art = art;
     }
 
     public Task<string> VersionAsync() => Task.FromResult(ImageInfo.Version());
@@ -262,7 +265,7 @@ public sealed class CoreLauncherHost : ILauncherHost
         return "";
     }
 
-    private static GameTile ToTile(LibraryGame game, bool lite, string dataRoot)
+    private GameTile ToTile(LibraryGame game, bool lite, string dataRoot)
     {
         var system = BundledSystems().ById(game.SystemId);
         var blocked = game.SystemId.Equals("unsorted", StringComparison.OrdinalIgnoreCase) || system is null || system.Core.Length == 0
@@ -275,6 +278,14 @@ public sealed class CoreLauncherHost : ILauncherHost
         var versionDir = Path.Combine(dataRoot, "states", "default", game.Id);
         var resume = blocked is null && Directory.Exists(versionDir)
             && Directory.EnumerateDirectories(versionDir).Any(dir => Directory.EnumerateFiles(dir, "*.state*").Any());
+        var artDir = Path.Combine(dataRoot, "art");
+        var artFile = ArtFetcher.ArtPath(artDir, game.Id);
+        if (!File.Exists(artFile) && game.IdentifiedBy == "rdb" && system?.Thumbnails.Length > 0)
+        {
+            _art.Enqueue(game.Id, system.Thumbnails, game.Title, artDir);
+        }
+
+        var artUrl = File.Exists(artFile) ? "/api/games/" + Uri.EscapeDataString(game.Id) + "/art" : null;
         return new GameTile(
             game.Id,
             game.SystemId,
@@ -288,7 +299,8 @@ public sealed class CoreLauncherHost : ILauncherHost
             game.OnBox,
             game.LastPlayed,
             blocked,
-            resume);
+            resume,
+            artUrl);
     }
 
     private static SystemCatalog BundledSystems()

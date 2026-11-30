@@ -419,6 +419,34 @@ button.cb-game {
   background: var(--cb-tile-focus);
 }
 
+button.cb-game,
+.cb-card-large {
+  position: relative;
+  overflow: hidden;
+}
+
+.cb-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.cb-game.has-art .cb-card-system,
+.cb-card-large.has-art .cb-card-system { display: none; }
+
+.cb-game.has-art .cb-card-title,
+.cb-card-large.has-art .cb-card-title {
+  position: relative;
+  z-index: 1;
+  margin-top: auto;
+  padding-top: 28px;
+  width: 100%;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+}
+
 .cb-card-system {
   color: var(--cb-muted);
   font-size: 18px;

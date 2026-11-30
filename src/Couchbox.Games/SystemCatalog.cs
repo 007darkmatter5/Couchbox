@@ -9,7 +9,8 @@ public sealed record GameSystem(
     IReadOnlyList<string> Extensions,
     IReadOnlyList<string> Aliases,
     IReadOnlyList<string> BiosFiles,
-    bool BiosOptional)
+    bool BiosOptional,
+    string Thumbnails = "")
 {
     public bool BiosRequired => BiosFiles.Count > 0 && !BiosOptional;
 }
@@ -60,7 +61,8 @@ public sealed class SystemCatalog
                 Split(Value(keys, "extensions")),
                 Split(Value(keys, "aliases")),
                 Split(biosText),
-                optional));
+                optional,
+                Value(keys, "thumbnails")));
         }
 
         return new SystemCatalog(systems);

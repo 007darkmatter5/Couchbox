@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Couchbox.Core;
+using Couchbox.Games;
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Hosting;
 using Couchbox.Launcher.Settings;
@@ -26,6 +27,7 @@ builder.Services.AddSingleton<LauncherChoice>();
 builder.Services.AddSingleton<ThemeChoice>();
 builder.Services.AddSingleton<IThemeCatalog, ThemeCatalog>();
 builder.Services.AddSingleton<InputActionQueue>();
+builder.Services.AddHttpClient<ArtFetcher>();
 builder.Services.AddSingleton<ILauncherHost, CoreLauncherHost>();
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
@@ -59,6 +61,15 @@ app.UseAntiforgery();
 var version = ImageInfo.Version();
 
 app.MapGet("/api/health", () => Results.Json(new { status = "ok", version = ImageInfo.Version() }));
+app.MapGet("/api/games/{id}/art", (string id) =>
+{
+    var db = Environment.GetEnvironmentVariable("COUCHBOX_GAMES_DB");
+    var root = string.IsNullOrWhiteSpace(db)
+        ? "/var/lib/couchbox/games"
+        : Path.GetDirectoryName(db) ?? "/var/lib/couchbox/games";
+    var path = ArtFetcher.ArtPath(Path.Combine(root, "art"), id);
+    return File.Exists(path) ? Results.File(path, "image/png") : Results.NotFound();
+});
 app.MapPost("/api/home", async (ForegroundApps apps) => Results.Json(await apps.HomeAsync()));
 app.MapPost("/api/input/action", (InputActionQueue queue, InputActionBody body) =>
 {

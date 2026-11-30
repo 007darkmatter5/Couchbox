@@ -13,7 +13,8 @@ public sealed record GameTile(
     bool OnBox,
     string? LastPlayed,
     string? Block = null,
-    bool CanResume = false)
+    bool CanResume = false,
+    string? ArtUrl = null)
 {
     public bool Playable => Block is null;
 }

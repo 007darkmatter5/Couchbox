@@ -4,7 +4,11 @@
     @if (_browser.ShowingDetail && _browser.Detail is GameTile game)
     {
         <div class="cb-detail">
-            <div class="cb-game cb-card-large" style="@CardStyle(game)">
+            <div class="cb-game cb-card-large@(game.ArtUrl is null ? "" : " has-art")" style="@CardStyle(game)">
+                @if (game.ArtUrl is not null)
+                {
+                    <img class="cb-art" alt="" src="@game.ArtUrl" />
+                }
                 <span class="cb-card-system">@game.SystemName</span>
                 <span class="cb-card-title">@game.Title</span>
                 @if (game.Favorite)
@@ -73,6 +77,10 @@
                         @foreach (var tile in _browser.Recent())
                         {
                             <CbButton Id="@("recent:" + tile.Id)" Focused="@(_browser.FocusId == "recent:" + tile.Id)" Css="@GameCss("recent:" + tile.Id, tile)" Style="@CardStyle(tile)" Clicked="Clicked">
+                                @if (tile.ArtUrl is not null)
+                                {
+                                    <img class="cb-art" alt="" src="@tile.ArtUrl" />
+                                }
                                 <span class="cb-card-system">@tile.SystemName</span>
                                 <span class="cb-card-title">@tile.Title</span>
                                 @if (tile.Favorite)
@@ -92,6 +100,10 @@
                         @foreach (var tile in _browser.Favorites())
                         {
                             <CbButton Id="@("fav:" + tile.Id)" Focused="@(_browser.FocusId == "fav:" + tile.Id)" Css="@GameCss("fav:" + tile.Id, tile)" Style="@CardStyle(tile)" Clicked="Clicked">
+                                @if (tile.ArtUrl is not null)
+                                {
+                                    <img class="cb-art" alt="" src="@tile.ArtUrl" />
+                                }
                                 <span class="cb-card-system">@tile.SystemName</span>
                                 <span class="cb-card-title">@tile.Title</span>
                                 <span class="cb-card-mark">Favorite</span>
@@ -110,6 +122,10 @@
                     @foreach (var tile in _browser.Grid())
                     {
                         <CbButton Id="@("game:" + tile.Id)" Focused="@(_browser.FocusId == "game:" + tile.Id)" Css="@GameCss("game:" + tile.Id, tile)" Style="@CardStyle(tile)" Clicked="Clicked">
+                            @if (tile.ArtUrl is not null)
+                            {
+                                <img class="cb-art" alt="" src="@tile.ArtUrl" />
+                            }
                             <span class="cb-card-system">@tile.SystemName</span>
                             <span class="cb-card-title">@tile.Title</span>
                             @if (tile.Favorite)
@@ -134,7 +150,10 @@
     private GamesBrowser _browser => Browser;
 
     private string GameCss(string id, GameTile tile) =>
-        "cb-game" + (tile.Favorite ? " is-favorite" : "") + (_browser.FocusId == id ? " is-focused" : "");
+        "cb-game"
+        + (tile.ArtUrl is null ? "" : " has-art")
+        + (tile.Favorite ? " is-favorite" : "")
+        + (_browser.FocusId == id ? " is-focused" : "");
 
     private string Chip(string id)
     {
