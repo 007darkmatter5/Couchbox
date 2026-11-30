@@ -434,6 +434,30 @@ The helper binary lives with the other root helpers next to `couchbox-update`. T
 
 ---
 
+## 16. Wishlist / future
+
+### Web app links
+
+Requested by Mark on Nov 29, 2026.
+
+In the Store, behind the Settings PIN, the owner can add a custom link. The link has a name, a URL (for example `http://host:7878` for Radarr), and an optional icon. If no icon is set, the box fetches the site's favicon and, if that fails, shows a letter tile. Adding the link installs it as a tile and an app, the same way any other Store item is installed.
+
+Selecting the tile opens that URL full screen in the kiosk. The page runs in its own Chromium app window and profile, separate from the launcher, so a login saved there persists on `/var`. Back and Home return to the launcher. A pad or a remote moves through the page, and a text field brings up the on-screen keyboard.
+
+Each link has its own options:
+
+- **Require the PIN to open.** This defaults to on for admin tools such as Radarr, Sonarr, Lidarr, Prowlarr, and SABnzbd.
+- **Pin to the main row.**
+
+These are owner-entered links, not curated catalog entries, so the catalog stays curated by Mark and starts empty.
+
+Open questions:
+
+- Self-signed HTTPS certificates.
+- Local-network-only URLs.
+
+---
+
 ## Appendix. Candidate ideas (not selected; Mark decides)
 
 These 15 titles are ideas only. They are **not** the catalog, and none of them ship. Mark decides what, if anything, is added, one pull request at a time (§12). Every id below was checked on `https://flathub.org/apps/<id>` on **29 Nov 2026** and loaded successfully. Age labels are the ones Flathub showed that day (OARS). Nothing here is copied into `catalog.yaml` unless Mark adds it.
