@@ -25,6 +25,8 @@ jobs:
         run: bash scripts/test-uinput-gamepad.sh
       - name: Update helper checks
         run: bash scripts/test-update-helper.sh
+      - name: DNS boot check bounds a hung lookup
+        run: bash scripts/test-net-check.sh
       - name: Update screen checks
         run: node scripts/test-update-ui.mjs
 

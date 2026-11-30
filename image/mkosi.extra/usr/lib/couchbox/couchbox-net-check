@@ -2,23 +2,31 @@
 # Fail the boot log loudly if systemd-resolved did not come up. QEMU's user-mode
 # network provides DNS; the smoke test and the update test both wait for the
 # ok line on the serial console.
+#
+# Each lookup is bounded. A single getent that never returns used to hold this
+# oneshot past the smoke test's deadline, so the boot log never showed ok or
+# dns-failed and the image job looked like a DNS timeout.
 set -u
-deadline=$((SECONDS + 30))
+lookup_timeout=${COUCHBOX_NET_CHECK_LOOKUP_TIMEOUT:-5}
+resolve_wait=${COUCHBOX_NET_CHECK_RESOLVE_WAIT:-30}
+dns_wait=${COUCHBOX_NET_CHECK_DNS_WAIT:-60}
+
+deadline=$((SECONDS + resolve_wait))
 while [[ $SECONDS -lt $deadline ]]; do
-  if systemctl is-active --quiet systemd-resolved; then
+  if timeout "$lookup_timeout" systemctl is-active --quiet systemd-resolved; then
     break
   fi
   sleep 1
 done
-if ! systemctl is-active --quiet systemd-resolved; then
+if ! timeout "$lookup_timeout" systemctl is-active --quiet systemd-resolved; then
   echo "couchbox-net-check: resolved=inactive"
-  systemctl status systemd-resolved --no-pager || true
+  timeout "$lookup_timeout" systemctl status systemd-resolved --no-pager || true
   exit 1
 fi
 
-deadline=$((SECONDS + 45))
+deadline=$((SECONDS + dns_wait))
 while [[ $SECONDS -lt $deadline ]]; do
-  if getent hosts api.github.com | grep -q '[0-9]'; then
+  if timeout "$lookup_timeout" getent hosts api.github.com | grep -q '[0-9]'; then
     echo "couchbox-net-check: ok api.github.com"
     exit 0
   fi

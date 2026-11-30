@@ -93,8 +93,13 @@ while [[ $SECONDS -lt $deadline ]]; do
   sleep 2
 done
 if [[ $ready -ne 1 ]]; then
-  echo "Timed out waiting for the Blazor launcher and DNS. Serial log:" >&2
-  tail -n 80 "$LOG" >&2 || true
+  echo "Timed out waiting for the Blazor launcher and DNS." >&2
+  if [[ -f $LOG ]]; then
+    echo "net-check lines:" >&2
+    grep 'couchbox-net-check:' "$LOG" >&2 || echo "(none yet)" >&2
+    echo "Serial log:" >&2
+    tail -n 80 "$LOG" >&2 || true
+  fi
   exit 1
 fi
 echo "Blazor launcher is up; waiting for Chromium to draw the focused tile"
