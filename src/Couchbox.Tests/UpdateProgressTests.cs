@@ -58,5 +58,8 @@ public class UpdateProgressTests
         Assert.True(gate.Accept("Down", fromHost: false, nowMs: 1000));
         Assert.False(gate.Accept("Down", fromHost: true, nowMs: 2000));
         Assert.True(gate.Accept("Down", fromHost: false, nowMs: 3600));
+        Assert.True(gate.Accept("Select", fromHost: false, nowMs: 4000));
+        Assert.False(gate.Accept("Select", fromHost: true, nowMs: 6000, "keyboard-mouse"));
+        Assert.True(gate.Accept("Select", fromHost: true, nowMs: 6100, "gamepad"));
     }
 }

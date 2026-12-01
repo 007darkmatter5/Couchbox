@@ -524,6 +524,12 @@ button.cb-game,
   border-color: var(--cb-focus);
 }
 
+/* Focus otherwise paints the dark tile fill over this button and leaves the dark label. */
+.cb-play.is-focused {
+  background: var(--cb-focus);
+  color: var(--cb-focus-text);
+}
+
 .cb-key { min-width: 64px; min-height: 64px; padding: 8px 12px; }
 
 .cb-shell[data-theme="lcars"] .cb-game {

@@ -201,6 +201,9 @@ public class RepoHygieneTests
         var removed = shareHelper.IndexOf("rm -f \"$src\"", StringComparison.Ordinal);
         Assert.True(synced >= 0 && synced < renamed && renamed < syncedDir && syncedDir < removed);
         Assert.Contains("still delivers Start to the game", File.ReadAllText(Path.Combine(root, "docs/games.md")));
+        var css = File.ReadAllText(Path.Combine(root, "src/Couchbox.Launcher/wwwroot/couchbox-launcher.css"));
+        Assert.Contains(".cb-play.is-focused", css);
+        Assert.Contains("color: var(--cb-focus-text)", css);
         Assert.Contains(",timeo=", shareHelper);
         Assert.Contains("RequiresMountsFor=/var/tmp", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/systemd-resolved.service.d/after-var.conf")));
         Assert.Contains("<span class=\"sub\">System</span>", page);

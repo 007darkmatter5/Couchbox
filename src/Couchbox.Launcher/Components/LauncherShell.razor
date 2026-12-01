@@ -425,7 +425,7 @@
             // The first key finishes the field. Any other key is pressed, including by a remote.
             if (typed == NavCommand.Select && _setup.KeyboardOpen)
             {
-                if (!_keys.Accept(NavCommand.Select.ToString(), fromHost, Environment.TickCount64))
+                if (!_keys.Accept(NavCommand.Select.ToString(), fromHost, Environment.TickCount64, source))
                 {
                     return;
                 }
@@ -451,7 +451,7 @@
         }
 
         Console.WriteLine($"couchbox-launcher: saw {command.Value} {(fromHost ? "host" : "page")}");
-        if (!_keys.Accept(command.Value.ToString(), fromHost, Environment.TickCount64))
+        if (!_keys.Accept(command.Value.ToString(), fromHost, Environment.TickCount64, source))
         {
             Console.WriteLine($"couchbox-launcher: dropped {command.Value} echo");
             return;

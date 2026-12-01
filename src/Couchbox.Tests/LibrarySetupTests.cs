@@ -119,8 +119,13 @@ public class LibrarySetupTests
         if (OperatingSystem.IsLinux())
         {
             File.SetUnixFileMode(cred, UnixFileMode.None);
-            ShareMount.Write(root, cred, "//unas/ROMs", true, null, null);
-            Assert.Equal("username=guest\npassword=\n", File.ReadAllText(cred + ".next"));
+            // Root can still open a mode-000 file, so the launcher would replace it
+            // instead of leaving the sibling. That is not the locked-file case.
+            if (!CanReadLockedFile(cred))
+            {
+                ShareMount.Write(root, cred, "//unas/ROMs", true, null, null);
+                Assert.Equal("username=guest\npassword=\n", File.ReadAllText(cred + ".next"));
+            }
         }
         Assert.True(File.Exists(Path.Combine(root, "games.automount")));
         Assert.True(ShareMount.IsMounted("/srv/shares/games", "36 35 98:0 / /srv/shares/games rw - cifs //unas/ROMs ro\n"));
@@ -129,6 +134,19 @@ public class LibrarySetupTests
         Assert.Equal((true, false, true), ShareStatus.Read("user\n"));
         Assert.Equal((false, false, false), ShareStatus.Read("username=guest\npassword=secret\n"));
         Assert.DoesNotContain("secret", ShareStatus.Format(false));
+    }
+
+    private static bool CanReadLockedFile(string path)
+    {
+        try
+        {
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
     }
 
     [Fact]

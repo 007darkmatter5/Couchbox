@@ -151,6 +151,9 @@ public static class RetroArchPlan
 
     public const string ResumeMissed = "Couldn't pick up where you left off, starting from the beginning.";
 
+    /// <summary>On-screen notice. RetroArch shows the words after SHOW_MSG.</summary>
+    public static string ShowResumeMissed => "SHOW_MSG " + ResumeMissed + "\n";
+
     /// <summary>
     /// Watches RetroArch's log for a real load of our state file.
     /// A save also logs "Loading state" while it copies the old file into
@@ -203,8 +206,11 @@ public static class RetroArchPlan
                 var ours = line.Contains("couchbox.state", StringComparison.Ordinal);
                 if (line.Contains("Failed to load state", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (ours)
+                    // The failure often follows "Loading state …, N bytes" and
+                    // does not repeat the file name. That load did not happen.
+                    if (ours || _loaded)
                     {
+                        _loaded = false;
                         _failed = true;
                     }
 
@@ -313,6 +319,67 @@ public static class RetroArchPlan
     /// <summary>The only savestate path Play and resume use.</summary>
     public static string StateFile(string stateDirectory) => Path.Combine(stateDirectory, "couchbox.state");
 
+    /// <summary>Last save that was fsynced. Used when the live file is empty or will not load.</summary>
+    public static string GoodStateFile(string stateDirectory) => Path.Combine(stateDirectory, "couchbox.state.good");
+
+    public static bool UsableState(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists && info.Length > 0;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Fsync the live save and keep a second copy. RetroArch does not fsync,
+    /// so a power cut can leave couchbox.state empty.
+    /// </summary>
+    public static void SealState(string stateDirectory)
+    {
+        var canonical = StateFile(stateDirectory);
+        if (!UsableState(canonical))
+        {
+            return;
+        }
+
+        DurableFile.SyncFile(canonical);
+        DurableFile.Copy(canonical, GoodStateFile(stateDirectory));
+    }
+
+    /// <summary>
+    /// Put the known-good copy in place of a save that did not load.
+    /// Returns false when there is no different copy to try.
+    /// </summary>
+    public static bool ReplaceWithGoodCopy(string stateDirectory)
+    {
+        var canonical = StateFile(stateDirectory);
+        var good = GoodStateFile(stateDirectory);
+        if (!UsableState(good))
+        {
+            return false;
+        }
+
+        if (UsableState(canonical) && SameBytes(canonical, good))
+        {
+            return false;
+        }
+
+        DurableFile.Copy(good, canonical);
+        return true;
+    }
+
+    private static bool SameBytes(string left, string right)
+    {
+        var a = File.ReadAllBytes(left);
+        var b = File.ReadAllBytes(right);
+        return a.AsSpan().SequenceEqual(b);
+    }
+
     /// <summary>
     /// Keep <see cref="StateFile"/> as the newest state in the directory.
     /// A share session writes nestest.state and a later cache session writes
@@ -328,7 +395,8 @@ public static class RetroArchPlan
             return canonical;
         }
 
-        var newer = !File.Exists(canonical);
+        // An empty file can be newer than the last good save. It is not a save.
+        var newer = !UsableState(canonical);
         if (!newer)
         {
             newer = File.GetLastWriteTimeUtc(newest) > File.GetLastWriteTimeUtc(canonical);
@@ -336,7 +404,7 @@ public static class RetroArchPlan
 
         if (newer)
         {
-            File.Copy(newest, canonical, overwrite: true);
+            DurableFile.Copy(newest, canonical);
         }
 
         return canonical;
@@ -393,6 +461,11 @@ public static class RetroArchPlan
                 written = File.GetLastWriteTimeUtc(file);
             }
             catch (IOException)
+            {
+                continue;
+            }
+
+            if (!UsableState(file))
             {
                 continue;
             }

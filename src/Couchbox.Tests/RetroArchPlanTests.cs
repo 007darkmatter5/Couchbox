@@ -177,6 +177,9 @@ public class RetroArchPlanTests
         Assert.False(watch.Loaded);
         watch.Note("[INFO] [State]: Loading state \"couchbox.state\", 12 bytes.");
         Assert.True(watch.Loaded);
+        watch.Note("[ERROR] Failed to load state");
+        Assert.False(watch.Loaded);
+        Assert.True(watch.Failed);
         watch.Reset();
         watch.Note("[INFO] [State]: Failed to load state \"couchbox.state\" (0 bytes).");
         Assert.False(watch.Loaded);
@@ -230,6 +233,33 @@ public class RetroArchPlanTests
             var path = RetroArchPlan.UnifyState(dir);
             Assert.Equal(RetroArchPlan.StateFile(dir), path);
             Assert.Equal("progress", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void An_empty_state_falls_back_to_the_last_fsynced_copy()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "couchbox-seal-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var main = RetroArchPlan.StateFile(dir);
+            File.WriteAllText(main, "progress");
+            RetroArchPlan.SealState(dir);
+            Assert.Equal("progress", File.ReadAllText(RetroArchPlan.GoodStateFile(dir)));
+            File.WriteAllText(main, "");
+            File.SetLastWriteTimeUtc(main, DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal("progress", File.ReadAllText(RetroArchPlan.UnifyState(dir)));
+            File.WriteAllText(main, "corrupt");
+            Assert.True(RetroArchPlan.ReplaceWithGoodCopy(dir));
+            Assert.Equal("progress", File.ReadAllText(main));
+            Assert.False(RetroArchPlan.ReplaceWithGoodCopy(dir));
+            Assert.StartsWith("SHOW_MSG ", RetroArchPlan.ShowResumeMissed);
+            Assert.Contains(RetroArchPlan.ResumeMissed, RetroArchPlan.ShowResumeMissed);
         }
         finally
         {

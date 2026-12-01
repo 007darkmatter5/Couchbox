@@ -40,6 +40,48 @@ public static class DurableFile
         SyncDirectory(directory);
     }
 
+    /// <summary>Flush a file that another program wrote, such as a RetroArch save.</summary>
+    public static void SyncFile(string path)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        var fd = open(path, 0);
+        if (fd < 0)
+        {
+            return;
+        }
+
+        try
+        {
+            fsync(fd);
+        }
+        finally
+        {
+            close(fd);
+        }
+    }
+
+    /// <summary>Copy onto <paramref name="dest"/> without leaving it empty if the power fails mid-copy.</summary>
+    public static void Copy(string source, string dest)
+    {
+        var directory = Path.GetDirectoryName(dest);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        SyncFile(source);
+        // The name must not contain ".state". Resume scans for *.state*.
+        var temp = Path.Combine(string.IsNullOrEmpty(directory) ? "." : directory, ".writing-" + Guid.NewGuid().ToString("N"));
+        File.Copy(source, temp, overwrite: true);
+        SyncFile(temp);
+        File.Move(temp, dest, overwrite: true);
+        SyncDirectory(directory);
+    }
+
     public static void SyncDirectory(string? directory)
     {
         if (string.IsNullOrEmpty(directory) || !OperatingSystem.IsLinux())

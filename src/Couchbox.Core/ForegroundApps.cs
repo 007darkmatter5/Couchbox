@@ -176,6 +176,7 @@ public sealed class ForegroundApps
         if (process is not null)
         {
             RememberState(process);
+            KeepStateDurable(process);
         }
 
         return true;
@@ -213,35 +214,146 @@ public sealed class ForegroundApps
         });
     }
 
-    private async Task LoadWhenCoreIsReady(Process process, string loadCommand)
+    private void KeepStateDurable(Process process)
     {
-        // Never send GET_STATUS. RetroArch 1.20 segfaults on that UDP command.
-        var deadline = DateTimeOffset.UtcNow + RetroArchPlan.ResumeWait;
-        var sentAt = DateTimeOffset.MinValue;
-        while (DateTimeOffset.UtcNow < deadline && !process.HasExited)
+        _ = Task.Run(async () =>
         {
-            if (_loads.Loaded)
+            string? dir;
+            lock (_gate)
             {
-                Console.WriteLine("couchbox-core: retroarch load sent");
+                dir = _stateDir;
+            }
+
+            if (string.IsNullOrEmpty(dir))
+            {
                 return;
             }
 
-            var ready = Volatile.Read(ref _coreReady) == 1;
-            var now = DateTimeOffset.UtcNow;
-            if (ready && now - sentAt >= TimeSpan.FromSeconds(3))
+            long pendingSize = -1;
+            var pendingWrite = DateTime.MinValue;
+            var pendingSince = DateTimeOffset.MinValue;
+            long sealedSize = -1;
+            var sealedWrite = DateTime.MinValue;
+            try
             {
-                SendRetroArch(process, loadCommand, quiet: true);
-                sentAt = now;
+                while (!process.HasExited)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(400));
+                    var path = RetroArchPlan.StateFile(dir);
+                    if (!File.Exists(path))
+                    {
+                        continue;
+                    }
+
+                    var info = new FileInfo(path);
+                    if (info.Length <= 0)
+                    {
+                        pendingSize = -1;
+                        continue;
+                    }
+
+                    if (info.Length != pendingSize || info.LastWriteTimeUtc != pendingWrite)
+                    {
+                        pendingSize = info.Length;
+                        pendingWrite = info.LastWriteTimeUtc;
+                        pendingSince = DateTimeOffset.UtcNow;
+                        continue;
+                    }
+
+                    if (DateTimeOffset.UtcNow - pendingSince < TimeSpan.FromMilliseconds(300))
+                    {
+                        continue;
+                    }
+
+                    if (pendingSize == sealedSize && pendingWrite == sealedWrite)
+                    {
+                        continue;
+                    }
+
+                    RetroArchPlan.SealState(dir);
+                    sealedSize = pendingSize;
+                    sealedWrite = pendingWrite;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+            {
+            }
+        });
+    }
+
+    private async Task LoadWhenCoreIsReady(Process process, string loadCommand)
+    {
+        // Never send GET_STATUS. RetroArch 1.20 segfaults on that UDP command.
+        string? stateDir;
+        lock (_gate)
+        {
+            stateDir = _stateDir;
+        }
+
+        var deadline = DateTimeOffset.UtcNow + RetroArchPlan.ResumeWait;
+        var sentAt = DateTimeOffset.MinValue;
+        DateTimeOffset? loadedAt = null;
+        var triedGood = false;
+        while (DateTimeOffset.UtcNow < deadline && !process.HasExited)
+        {
+            if (_loads.Failed)
+            {
+                if (!triedGood && stateDir is not null && RetroArchPlan.ReplaceWithGoodCopy(stateDir))
+                {
+                    triedGood = true;
+                    _loads.Reset();
+                    loadedAt = null;
+                    SendRetroArch(process, loadCommand, quiet: true);
+                    sentAt = DateTimeOffset.UtcNow;
+                }
+                else
+                {
+                    AnnounceResumeMissed(process);
+                    return;
+                }
+            }
+            else if (_loads.Loaded)
+            {
+                // "Failed to load state" is the next log line after a bad file.
+                loadedAt ??= DateTimeOffset.UtcNow;
+                if (DateTimeOffset.UtcNow - loadedAt >= TimeSpan.FromMilliseconds(800))
+                {
+                    Console.WriteLine("couchbox-core: retroarch load sent");
+                    return;
+                }
+            }
+            else
+            {
+                loadedAt = null;
+                var ready = Volatile.Read(ref _coreReady) == 1;
+                var now = DateTimeOffset.UtcNow;
+                if (ready && now - sentAt >= TimeSpan.FromSeconds(3))
+                {
+                    SendRetroArch(process, loadCommand, quiet: true);
+                    sentAt = now;
+                }
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(250));
         }
 
-        var loaded = _loads.Loaded;
-        Console.WriteLine(loaded
-            ? "couchbox-core: retroarch load sent"
-            : "couchbox-core: retroarch load was not accepted");
-        ResumeMissed = !loaded;
+        if (_loads.Loaded && !_loads.Failed)
+        {
+            Console.WriteLine("couchbox-core: retroarch load sent");
+            return;
+        }
+
+        AnnounceResumeMissed(process);
+    }
+
+    private void AnnounceResumeMissed(Process process)
+    {
+        ResumeMissed = true;
+        Console.WriteLine("couchbox-core: retroarch load was not accepted");
+        if (!process.HasExited)
+        {
+            SendRetroArch(process, RetroArchPlan.ShowResumeMissed, quiet: true);
+        }
     }
 
     public bool ResumeMissed { get; private set; }
@@ -295,6 +407,17 @@ public sealed class ForegroundApps
         Console.WriteLine(saved
             ? "couchbox-core: retroarch state saved"
             : "couchbox-core: retroarch state was not written");
+        if (saved && stateDir is not null)
+        {
+            try
+            {
+                RetroArchPlan.SealState(stateDir);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
         SendRetroArch(process, RetroArchPlan.QuitCommand);
         await Task.Delay(TimeSpan.FromMilliseconds(400));
         if (!process.HasExited)
