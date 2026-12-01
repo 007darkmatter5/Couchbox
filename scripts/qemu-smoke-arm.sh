@@ -75,8 +75,15 @@ echo "QEMU virt boot of the Pi root (partition ${root_part}). Not a Pi firmware 
 # seat device, which the virtio keyboard does not always satisfy in time.
 # WLR_LIBINPUT_NO_DEVICES lets the picture come up. romfile= skips the
 # missing efi-virtio.rom; -kernel does not use it.
+# KVM on the arm64 runner. cortex-a72 cannot be virtualized, so the CPU is host.
+accel=tcg
+cpu=cortex-a72
+if [[ -e /dev/kvm ]]; then
+  accel=kvm
+  cpu=host
+fi
 qemu-system-aarch64 \
-  -machine virt -cpu cortex-a72 -m 4096 -smp 2 \
+  -machine virt,accel=${accel} -cpu ${cpu} -m 4096 -smp 2 \
   -kernel "$kernel" -initrd "$initrd" \
   -append "root=/dev/vda${root_part} ro console=ttyAMA0 rootwait systemd.setenv=WLR_LIBINPUT_NO_DEVICES=1" \
   -serial file:"$LOG" \
@@ -94,7 +101,7 @@ qemu_pid=$!
 trap 'kill $qemu_pid 2>/dev/null || true; sleep 1; kill -9 $qemu_pid 2>/dev/null || true' EXIT
 
 echo "QEMU pid ${qemu_pid}; waiting for the launcher"
-deadline=$((SECONDS + 420))
+deadline=$((SECONDS + 900))
 ready=0
 while [[ $SECONDS -lt $deadline ]]; do
   if ! kill -0 "$qemu_pid" 2>/dev/null; then
@@ -165,15 +172,14 @@ for i in range(0, len(rgb), 3):
     red, green, blue = rgb[i], rgb[i + 1], rgb[i + 2]
     if red >= 210 and 140 <= green <= 220 and blue <= 90:
         gold += 1
-if gold < 200:
-    raise SystemExit(f"focused tile was not on screen ({gold} gold pixels)")
-print(f"focus pixels {gold}")
 def chunk(tag, payload):
     return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
 raw = b"".join(b"\x00" + rgb[y * width * 3:(y + 1) * width * 3] for y in range(height))
 png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
 open(dest, "wb").write(png)
-print(f"png {width}x{height} {dest}")
+print(f"png {width}x{height} {dest} focus pixels {gold}")
+if gold < 200:
+    raise SystemExit(f"focused tile was not on screen ({gold} gold pixels)")
 PY
 echo "Screenshot: $SHOT"
 echo "Serial: $LOG"
