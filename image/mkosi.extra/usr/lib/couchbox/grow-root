@@ -1,0 +1,30 @@
+#!/bin/bash
+# Grow the root partition to the end of the disk, then the filesystem.
+# A no-op when the image already fills the disk (QEMU smoke, or a card
+# that was flashed at full size). Failure must not stop the boot.
+set -u
+src=$(findmnt -n -o SOURCE / || true)
+if [[ -z ${src} || ! -b ${src} ]]; then
+  echo "couchbox-grow-root: no block device for /"
+  exit 0
+fi
+part=$(basename "$src")
+pk=$(lsblk -no PKNAME "$src" 2>/dev/null || true)
+num=$(cat "/sys/class/block/${part}/partition" 2>/dev/null || true)
+if [[ -z ${pk} || -z ${num} ]]; then
+  echo "couchbox-grow-root: could not find the parent disk"
+  exit 0
+fi
+start=$(cat "/sys/class/block/${part}/start")
+psectors=$(cat "/sys/class/block/${part}/size")
+disk=$(cat "/sys/class/block/${pk}/size")
+avail=$((disk - start))
+if (( psectors + 2048 >= avail )); then
+  echo "couchbox-grow-root: already fills the disk"
+  exit 0
+fi
+echo "couchbox-grow-root: growing /dev/${pk} partition ${num}"
+printf '%s\n' "${start},${avail}" | sfdisk --no-reread -N "$num" "/dev/${pk}" || true
+partx -u -n "${num}:${num}" "/dev/${pk}" || true
+resize2fs "$src" || true
+exit 0

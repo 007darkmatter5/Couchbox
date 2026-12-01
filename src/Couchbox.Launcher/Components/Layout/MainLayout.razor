@@ -1,0 +1,116 @@
+@inherits LayoutComponentBase
+@implements IAsyncDisposable
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<MudThemeProvider Theme="_theme" IsDarkMode="true" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<div class="stage">
+    @Body
+</div>
+
+@code {
+    private readonly MudTheme _theme = new()
+    {
+        PaletteDark = new PaletteDark
+        {
+            Primary = "#8eb6ff",
+            Background = "#07080c",
+            Surface = "#171c27",
+            TextPrimary = "#f4f7fb",
+            TextSecondary = "#b7c0d0",
+            AppbarBackground = "#07080c",
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography
+            {
+                FontFamily = ["Liberation Sans", "sans-serif"],
+            },
+        },
+    };
+
+    private DotNetObjectReference<MainLayout>? _self;
+    private IJSObjectReference? _input;
+    private bool _started;
+
+    protected override void OnParametersSet()
+    {
+        Nav.SyncFromPath(Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _started)
+        {
+            return;
+        }
+
+        _started = true;
+        _self = DotNetObjectReference.Create(this);
+        _input = await JS.InvokeAsync<IJSObjectReference>("couchboxInput.start", _self);
+    }
+
+    [JSInvokable]
+    public Task OnKey(string key, bool repeat)
+    {
+        if (repeat && key is "Enter" or "NumpadEnter")
+        {
+            return Task.CompletedTask;
+        }
+
+        var command = KeyMap.FromKey(key);
+        return command is null ? Task.CompletedTask : Apply(command.Value);
+    }
+
+    [JSInvokable]
+    public Task OnPadButton(int index)
+    {
+        var command = GamepadMap.FromButton(index);
+        return command is null ? Task.CompletedTask : Apply(command.Value);
+    }
+
+    [JSInvokable]
+    public Task OnPadStick(double x, double y)
+    {
+        var command = GamepadMap.FromStick(x, y);
+        return command is null ? Task.CompletedTask : Apply(command.Value);
+    }
+
+    private Task Apply(NavCommand command)
+    {
+        return InvokeAsync(() =>
+        {
+            Nav.Apply(command);
+            var path = Nav.Path;
+            var current = Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath;
+            if (!string.Equals(current, path, StringComparison.Ordinal))
+            {
+                Navigation.NavigateTo(path);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_input is not null)
+            {
+                await _input.InvokeVoidAsync("stop");
+                await _input.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+
+        _self?.Dispose();
+    }
+}

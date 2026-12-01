@@ -1,0 +1,53 @@
+#!/bin/bash
+# cage runs this. Wait for the launcher, then keep Chromium on it.
+set -u
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export XDG_SESSION_TYPE=wayland
+mkdir -p /run/couchbox
+umask 022
+
+for _ in $(seq 1 50); do
+  [[ -d $XDG_RUNTIME_DIR ]] && break
+  sleep 0.1
+done
+
+for _ in $(seq 1 120); do
+  if /usr/bin/curl -sf -o /dev/null --max-time 1 http://127.0.0.1:8080/health; then
+    break
+  fi
+  sleep 0.5
+done
+
+args=(
+  --ozone-platform=wayland
+  --kiosk
+  --start-fullscreen
+  --no-first-run
+  --no-default-browser-check
+  --disable-translate
+  --disable-infobars
+  --disable-features=Translate
+  --disable-session-crashed-bubble
+  --check-for-update-interval=31536000
+  --autoplay-policy=no-user-gesture-required
+  --password-store=basic
+  --disable-dev-shm-usage
+  --user-data-dir=/var/lib/couchbox/chromium
+  http://127.0.0.1:8080/
+)
+
+# QEMU has no TV GPU. Software rendering is only for that boot.
+if systemd-detect-virt --quiet; then
+  echo "couchbox-session: software rendering under $(systemd-detect-virt)" >&2
+  export WLR_RENDERER="${WLR_RENDERER:-pixman}"
+  export LIBGL_ALWAYS_SOFTWARE=1
+  args=(--disable-gpu --disable-gpu-compositing --no-sandbox "${args[@]}")
+fi
+
+echo "couchbox-session: starting chromium" >&2
+while true; do
+  /usr/bin/chromium "${args[@]}" || true
+  echo "couchbox-session: chromium exited" >&2
+  sleep 1
+done

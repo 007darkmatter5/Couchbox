@@ -1,0 +1,61 @@
+html,
+body {
+    margin: 0;
+    height: 100%;
+    background: #07080c;
+    color: #f4f7fb;
+    font-family: "Liberation Sans", sans-serif;
+    cursor: none;
+    overflow: hidden;
+}
+
+.stage {
+    min-height: 100vh;
+    box-sizing: border-box;
+    padding: 6vh 8vw;
+    display: flex;
+    flex-direction: column;
+}
+
+.wordmark {
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #9aa6ba;
+    margin-bottom: 6vh;
+}
+
+.tiles {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4vw;
+    align-items: stretch;
+}
+
+.tile {
+    appearance: none;
+    border: 0;
+    border-radius: 36px;
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    cursor: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42vh;
+    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.tile.focused {
+    background: #222a3b;
+    transform: scale(1.04);
+    box-shadow: 0 0 0 8px #8eb6ff;
+}
+
+.page-title {
+    margin: auto;
+    font-size: 8vw;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+}

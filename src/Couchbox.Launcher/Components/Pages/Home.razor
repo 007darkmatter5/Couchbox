@@ -1,0 +1,35 @@
+@page "/"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+
+<PageTitle>Couchbox</PageTitle>
+
+<header class="wordmark">
+    <MudText Typo="Typo.h6">Couchbox</MudText>
+</header>
+
+<div class="tiles" role="list">
+    <button type="button"
+            class="tile @(Nav.FocusId == LauncherNavigation.StatusId ? "focused" : null)"
+            @onclick="OpenStatus">
+        <MudText Typo="Typo.h3">Status</MudText>
+    </button>
+    <button type="button"
+            class="tile @(Nav.FocusId == LauncherNavigation.SettingsId ? "focused" : null)"
+            @onclick="OpenSettings">
+        <MudText Typo="Typo.h3">Settings</MudText>
+    </button>
+</div>
+
+@code {
+    private void Open(int index)
+    {
+        Nav.FocusTile(index);
+        Nav.Apply(NavCommand.Select);
+        Navigation.NavigateTo(Nav.Path);
+    }
+
+    private void OpenStatus() => Open(0);
+
+    private void OpenSettings() => Open(1);
+}

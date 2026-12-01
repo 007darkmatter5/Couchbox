@@ -1,0 +1,109 @@
+name: image
+
+on:
+  push:
+    branches: [restart/minimal]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Launcher tests
+        run: dotnet test tests/Couchbox.Tests/Couchbox.Tests.csproj -c Release
+      - name: Partition table self-test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosfstools e2fsprogs fdisk mtools python3
+          python3 scripts/assemble.py --self-test
+
+  pc:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Host tools
+        run: ./scripts/ci-host-setup.sh
+      - name: Build the PC image
+        run: ./build.sh pc
+      - name: QEMU smoke
+        run: ./scripts/qemu-smoke.sh out/couchbox-pc.img
+      - name: Upload the PC image
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-pc
+          path: |
+            out/couchbox-pc.img.xz
+            out/SHA256SUMS
+      - name: Upload the QEMU screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-smoke
+          if-no-files-found: warn
+          path: |
+            out/qemu-launcher.png
+            out/qemu-serial.log
+
+  pi:
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Host tools
+        run: ./scripts/ci-host-setup.sh
+      - name: Build the Pi images
+        run: ./build.sh pi
+      - name: MBR and boot-file check
+        run: |
+          python3 scripts/check_boot.py out/couchbox-pi4.img --kind pi4
+          python3 scripts/check_boot.py out/couchbox-pi5.img --kind pi5
+      - name: Upload the Pi 4 image
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-pi4
+          path: |
+            out/couchbox-pi4.img.xz
+            out/SHA256SUMS
+      - name: Upload the Pi 5 image
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-pi5
+          path: |
+            out/couchbox-pi5.img.xz
+            out/SHA256SUMS
+
+  checksums:
+    needs: [pc, pi]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: images
+          pattern: couchbox-*
+          merge-multiple: false
+      - name: Combined SHA256SUMS
+        run: |
+          find images -name '*.img.xz' -print
+          sha256sum $(find images -name '*.img.xz' | sort) > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: SHA256SUMS

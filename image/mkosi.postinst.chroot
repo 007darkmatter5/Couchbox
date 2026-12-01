@@ -1,0 +1,42 @@
+#!/bin/bash
+# Runs inside the image after packages are installed.
+set -euo pipefail
+
+# Some mkosi builds ask systemd-firstboot for this path. The login package
+# that normally ships it is not installed.
+if [[ ! -e /usr/sbin/nologin ]]; then
+  mkdir -p /usr/sbin
+  cat >/usr/sbin/nologin <<'EOF'
+#!/bin/sh
+echo "This account is not available." >&2
+exit 1
+EOF
+  chmod 755 /usr/sbin/nologin
+fi
+
+echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
+command -v chromium >/dev/null
+command -v cage >/dev/null
+ls /boot/vmlinuz-* >/dev/null
+# Package setup can configure the kernel before initramfs-tools is available.
+if command -v update-initramfs >/dev/null; then
+  update-initramfs -c -k all || update-initramfs -u -k all
+fi
+ls /boot/initrd.img-* >/dev/null
+# The passwd binary is not installed. Lock the account in the shadow file.
+if [[ -f /etc/shadow ]]; then
+  sed -i 's/^root:[^:]*:/root:!:/' /etc/shadow
+fi
+
+if [[ ${DISTRIBUTION_ARCHITECTURE:-} == arm64 ]]; then
+  test -n "$(find /usr /boot -name start4.elf -print -quit)"
+  test -n "$(find /usr /boot -name fixup4.dat -print -quit)"
+  test -n "$(find /usr /boot -name bcm2711-rpi-4-b.dtb -print -quit)"
+  test -n "$(find /usr /boot -name bcm2712-rpi-5-b.dtb -print -quit)"
+fi
+
+if [[ ${DISTRIBUTION_ARCHITECTURE:-} == amd64 ]]; then
+  test -n "$(find /usr -name systemd-bootx64.efi -print -quit)"
+fi
+
+echo "couchbox: rootfs ok"

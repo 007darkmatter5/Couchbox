@@ -1,0 +1,13 @@
+[Unit]
+Description=Grow the root partition to fill the disk
+After=local-fs.target
+Before=couchbox-launcher.service
+ConditionPathExists=/usr/lib/couchbox/grow-root
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/grow-root
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
