@@ -88,19 +88,22 @@ public class InputTests
     public void A_new_press_is_not_also_counted_as_a_repeat()
     {
         var hold = new DirectionHold();
-        var start = DateTimeOffset.UnixEpoch;
+        var now = DateTimeOffset.UnixEpoch.AddSeconds(5);
+        hold.Set(NavAction.Right, now.AddSeconds(-2));
+        Assert.Equal(NavAction.Right, hold.Poll(now));
         var tooSoon = 0;
-        Parallel.For(0, 2000, i =>
+        Parallel.For(0, 2000, _ =>
         {
-            var now = start.AddMilliseconds(i);
             hold.Set(null, now);
-            hold.Set(NavAction.Right, now);
+            hold.Set(NavAction.Down, now);
             if (hold.Poll(now.AddMilliseconds(4)) is not null)
             {
                 Interlocked.Increment(ref tooSoon);
             }
         });
         Assert.Equal(0, tooSoon);
+        Assert.Equal(NavAction.Down, hold.Held);
+        Assert.Null(hold.Poll(now.AddMilliseconds(4)));
     }
 
     [Fact]
