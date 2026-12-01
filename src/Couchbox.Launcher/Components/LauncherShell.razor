@@ -391,12 +391,23 @@
                 return;
             }
 
-            // The Enter that opened the keyboard arrives again from the page. Drop that echo.
-            // A later Enter, including from a remote that types Enter, presses the highlighted key.
-            if (typed == NavCommand.Select && _setup.KeyboardOpen
-                && !_keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64))
+            // The Enter that opened the keyboard arrives again from the page. Drop that echo
+            // so the field stays open. A new Enter on the first key finishes typing.
+            // A new Enter on any other key presses it, which is how a remote types.
+            if (typed == NavCommand.Select && _setup.KeyboardOpen)
             {
-                return;
+                if (!_keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64))
+                {
+                    return;
+                }
+
+                var keys = _setup.Targets();
+                if (keys.Count == 0 || _setup.FocusId == keys[0].Id)
+                {
+                    _setup.FinishField();
+                    StateHasChanged();
+                    return;
+                }
             }
         }
 
