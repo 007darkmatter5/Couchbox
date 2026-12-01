@@ -92,6 +92,8 @@ public sealed class EvdevNavSource : IInputSource
     private readonly List<Stream> _streams = [];
     private readonly List<Task> _tasks = [];
     private readonly object _gate = new();
+    private readonly object _openedGate = new();
+    private readonly HashSet<string> _opened = new(StringComparer.Ordinal);
     private CancellationTokenSource? _cts;
     private HomeChord? _chord;
     private AxisTracker? _axesTracker;
@@ -168,7 +170,6 @@ public sealed class EvdevNavSource : IInputSource
 
     private async Task RescanLoop(CancellationToken cancellationToken)
     {
-        var opened = new HashSet<string>(StringComparer.Ordinal);
         var nextScan = DateTimeOffset.MinValue;
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -212,7 +213,7 @@ public sealed class EvdevNavSource : IInputSource
 
             foreach (var node in nodes)
             {
-                if (!_match(node) || !opened.Add(node.EventPath))
+                if (!_match(node) || !Claim(node.EventPath))
                 {
                     continue;
                 }
@@ -225,7 +226,7 @@ public sealed class EvdevNavSource : IInputSource
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     Console.WriteLine($"couchbox-input: cannot open {node.EventPath} ({node.Name}): {ex.Message}");
-                    opened.Remove(node.EventPath);
+                    Release(node.EventPath);
                     continue;
                 }
 
@@ -305,16 +306,37 @@ public sealed class EvdevNavSource : IInputSource
         }
         finally
         {
+            // The node can come back on the same event path. Leave it out of the open set.
+            Release(node.EventPath);
             lock (_gate)
             {
-                for (var i = 0; i < _devices.Count; i++)
-                {
-                    if (_devices[i].Path == node.EventPath)
-                    {
-                        _devices[i] = _devices[i] with { Connected = false };
-                    }
-                }
+                _streams.Remove(stream);
+                _devices.RemoveAll(device => device.Path == node.EventPath);
             }
+
+            try
+            {
+                stream.Dispose();
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+            }
+        }
+    }
+
+    private bool Claim(string path)
+    {
+        lock (_openedGate)
+        {
+            return _opened.Add(path);
+        }
+    }
+
+    private void Release(string path)
+    {
+        lock (_openedGate)
+        {
+            _opened.Remove(path);
         }
     }
 

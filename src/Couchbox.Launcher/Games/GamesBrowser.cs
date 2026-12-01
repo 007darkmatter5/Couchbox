@@ -10,13 +10,11 @@ public sealed class GamesBrowser
 {
     public const int Columns = 5;
 
-    private static readonly string[] KeyRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-
     private IReadOnlyList<GameTile> _games = [];
     private string _query = "";
     private string _system = "all";
     private bool _keyboard;
-    private int _keyIndex;
+    private readonly FieldKeyboard _keys = new();
     private string? _detailId;
     private string _focus = "search";
     private string _returnFocus = "search";
@@ -32,7 +30,7 @@ public sealed class GamesBrowser
     public bool ShowingDetail => _detailId is not null;
 
     public string FocusId => _keyboard
-        ? KeyTargets()[Math.Clamp(_keyIndex, 0, KeyTargets().Count - 1)].Id
+        ? _keys.CurrentId
         : ShowingDetail ? _detailFocus : _focus;
 
     public string? Notice { get; private set; }
@@ -55,15 +53,8 @@ public sealed class GamesBrowser
     {
         if (_keyboard)
         {
-            var keys = KeyTargets();
-            for (var i = 0; i < keys.Count; i++)
-            {
-                if (keys[i].Id == id)
-                {
-                    _keyIndex = i;
-                    return;
-                }
-            }
+            _keys.Focus(id);
+            return;
         }
 
         _focus = id;
@@ -115,7 +106,7 @@ public sealed class GamesBrowser
     {
         if (_keyboard)
         {
-            return KeyTargets();
+            return _keys.Keys();
         }
 
         if (ShowingDetail)
@@ -231,7 +222,7 @@ public sealed class GamesBrowser
         if (id == "search")
         {
             _keyboard = true;
-            _keyIndex = 0;
+            _keys.Reset();
             return;
         }
 
@@ -323,6 +314,7 @@ public sealed class GamesBrowser
     public void CloseTransient()
     {
         _keyboard = false;
+        _keys.Reset();
         _detailId = null;
     }
 
@@ -344,10 +336,9 @@ public sealed class GamesBrowser
 
     private void ApplyKey(NavCommand command)
     {
-        var keys = KeyTargets();
         if (command is NavCommand.Left or NavCommand.Right or NavCommand.Up or NavCommand.Down)
         {
-            _keyIndex = LauncherNavigation.Move(keys, Math.Clamp(_keyIndex, 0, keys.Count - 1), command);
+            _keys.Move(command);
             return;
         }
 
@@ -356,15 +347,16 @@ public sealed class GamesBrowser
             return;
         }
 
-        var id = keys[Math.Clamp(_keyIndex, 0, keys.Count - 1)].Id["key:".Length..];
-        if (id == "done")
+        var stroke = _keys.Press();
+        if (stroke.Kind == "done")
         {
             _keyboard = false;
+            _keys.Reset();
             _focus = "search";
             return;
         }
 
-        if (id == "delete")
+        if (stroke.Kind == "delete")
         {
             if (_query.Length > 0)
             {
@@ -374,39 +366,17 @@ public sealed class GamesBrowser
             return;
         }
 
-        if (id == "space")
+        if (!stroke.IsCharacter || _query.Length >= 24)
         {
-            if (_query.Length > 0 && !_query.EndsWith(' ') && _query.Length < 24)
-            {
-                _query += " ";
-            }
-
             return;
         }
 
-        if (_query.Length < 24)
+        if (stroke.Text == " " && (_query.Length == 0 || _query.EndsWith(' ')))
         {
-            _query += id;
-        }
-    }
-
-    private List<FocusTarget> KeyTargets()
-    {
-        var list = new List<FocusTarget>();
-        for (var row = 0; row < KeyRows.Length; row++)
-        {
-            var letters = KeyRows[row];
-            for (var column = 0; column < letters.Length; column++)
-            {
-                var letter = letters[column].ToString();
-                list.Add(new FocusTarget("key:" + letter, letter, row, column));
-            }
+            return;
         }
 
-        list.Add(new FocusTarget("key:space", "space", 3, 0));
-        list.Add(new FocusTarget("key:delete", "delete", 3, 1));
-        list.Add(new FocusTarget("key:done", "done", 3, 2));
-        return list;
+        _query += stroke.Text;
     }
 
     private IEnumerable<GameTile> Visible(IReadOnlyList<GameTile> games)

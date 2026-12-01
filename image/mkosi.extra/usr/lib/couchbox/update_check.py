@@ -138,6 +138,14 @@ def from_github(current: str) -> tuple[str | None, str | None]:
     return best, found[best]
 
 
+CHECK_FAILED = "The update check did not finish. Try again."
+
+
+def report_failure(current: str | None, exc: BaseException) -> None:
+    print(f"couchbox-update: {exc}", file=sys.stderr)
+    emit(current or "", None, None, CHECK_FAILED)
+
+
 def emit(current: str, available: str | None, url: str | None, message: str) -> None:
     if available and url:
         OFFER.parent.mkdir(parents=True, exist_ok=True)
@@ -158,7 +166,7 @@ def main() -> None:
         else:
             available, url = from_github(current)
     except (OSError, urllib.error.URLError, json.JSONDecodeError, RuntimeError, TimeoutError) as exc:
-        emit(current, None, None, f"The check failed. {exc}")
+        report_failure(current, exc)
         return
     if available is None:
         emit(current, None, None, f"Version {current} is the newest one this box can see.")
@@ -170,5 +178,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:  # noqa: BLE001 - the UI must always get JSON
-        print(json.dumps({"current": None, "available": None, "url": None, "message": f"The check failed. {exc}"}))
+        print(f"couchbox-update: {exc}", file=sys.stderr)
+        print(json.dumps({"current": None, "available": None, "url": None, "message": CHECK_FAILED}))
         sys.exit(0)

@@ -77,13 +77,7 @@ public sealed class CoreLauncherHost : ILauncherHost
 
     public Task SetTimeZoneAsync(string iana)
     {
-        var directory = Path.GetDirectoryName(BoxClock.SettingPath);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        File.WriteAllText(BoxClock.SettingPath, iana.Trim() + "\n");
+        DurableFile.Write(BoxClock.SettingPath, iana.Trim() + "\n");
         return Task.CompletedTask;
     }
 
@@ -131,6 +125,11 @@ public sealed class CoreLauncherHost : ILauncherHost
     public async Task<(string? Available, string Message)> CheckUpdateAsync()
     {
         var (code, stdout, stderr) = await ProcessText.RunSplitAsync("/usr/lib/couchbox/couchbox-update", ["check"]);
+        if (!string.IsNullOrWhiteSpace(stderr))
+        {
+            Console.Error.WriteLine(stderr.Trim());
+        }
+
         if (code != 0 || string.IsNullOrWhiteSpace(stdout))
         {
             var detail = string.IsNullOrWhiteSpace(stderr) ? "The update check failed." : stderr.Trim();
@@ -301,8 +300,8 @@ public sealed class CoreLauncherHost : ILauncherHost
             var db = GamesDbPath();
             var data = GamesDataRoot(db);
             Directory.CreateDirectory(data);
-            File.WriteAllText(Path.Combine(data, "library-share"), path + "\n");
-            File.WriteAllText(Path.Combine(data, "library-root"), libraryRoot + "\n");
+            DurableFile.Write(Path.Combine(data, "library-share"), path + "\n");
+            DurableFile.Write(Path.Combine(data, "library-root"), libraryRoot + "\n");
             var scanner = new LibraryScanner(BundledSystems(), RdbCatalog.Load("/usr/share/libretro/database"));
             scanner.Scan(libraryRoot, db, Path.Combine(data, "playlists"));
         }
@@ -462,7 +461,16 @@ public sealed class CoreLauncherHost : ILauncherHost
         }
 
         db.NotePlay(id, DateTimeOffset.UtcNow.ToString("o"));
-        var content = plan.Arguments.Count == 0 ? "" : plan.Arguments[^1];
+        var launched = plan.Arguments.Count == 0 ? "" : plan.Arguments[^1];
+        var content = launched;
+        try
+        {
+            content = File.ResolveLinkTarget(launched, returnFinalTarget: true)?.FullName ?? launched;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
         var rom = game.Roms.FirstOrDefault(item => item.Role is "primary" or "disc") ?? game.Roms.FirstOrDefault();
         if (rom is not null && content.StartsWith(libraryRoot, StringComparison.Ordinal) && Directory.Exists(libraryRoot))
         {
@@ -475,7 +483,7 @@ public sealed class CoreLauncherHost : ILauncherHost
             _ = Task.Run(() => KeepAsync(dbPath, cacheRoot, gameId, relative, content, system, extension));
         }
 
-        return "";
+        return resume && _apps.ResumeMissed ? RetroArchPlan.ResumeMissed : "";
     }
 
     private static async Task KeepAsync(

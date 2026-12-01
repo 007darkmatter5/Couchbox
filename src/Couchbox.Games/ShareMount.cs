@@ -27,9 +27,9 @@ public static class ShareMount
         var options = guest
             ? "guest,vers=3.0,soft,retrans=1,noserverino,ro,file_mode=0444,dir_mode=0555,_netdev,x-systemd.mount-timeout=10s,x-systemd.idle-timeout=120"
             : "credentials=" + credentialsPath + ",vers=3.0,soft,retrans=1,noserverino,ro,file_mode=0444,dir_mode=0555,_netdev,x-systemd.mount-timeout=10s,x-systemd.idle-timeout=120";
-        File.WriteAllText(Path.Combine(mountsDirectory, "games.mount"),
+        DurableFile.Write(Path.Combine(mountsDirectory, "games.mount"),
             "[Mount]\nWhat=" + unc + "\nWhere=" + MountPoint + "\nType=cifs\nOptions=" + options + "\n");
-        File.WriteAllText(Path.Combine(mountsDirectory, "games.automount"),
+        DurableFile.Write(Path.Combine(mountsDirectory, "games.automount"),
             "[Automount]\nWhere=" + MountPoint + "\nTimeoutIdleSec=120\n\n[Install]\nWantedBy=multi-user.target\n");
     }
 
@@ -96,18 +96,14 @@ public static class ShareMount
     {
         try
         {
-            File.WriteAllText(path, cred);
-            if (OperatingSystem.IsLinux())
+            // A root-owned credential file cannot be replaced by the launcher.
+            // The new text then goes to the sibling the helper installs.
+            if (File.Exists(path))
             {
-                try
-                {
-                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                }
+                using var probe = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
             }
 
+            DurableFile.Write(path, cred, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

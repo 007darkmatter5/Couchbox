@@ -8,23 +8,19 @@ namespace Couchbox.Launcher.Games;
 /// </summary>
 public sealed class ScreenScraperPad
 {
-    private static readonly string[] KeyRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-    private const string Digits = "1234567890";
-    private const string Symbols = "-_.@!";
-
     private string _dev = "";
     private string _devPassword = "";
     private string _user = "";
     private string _userPassword = "";
     private string _field = "dev";
     private bool _keyboard;
-    private int _keyIndex;
+    private readonly FieldKeyboard _keys = new();
     private string _focus = "ss-dev";
     private ScraperEntry? _result;
 
     public bool KeyboardOpen => _keyboard;
 
-    public string FocusId => _keyboard ? Keys()[Math.Clamp(_keyIndex, 0, Keys().Count - 1)].Id : _focus;
+    public string FocusId => _keyboard ? _keys.CurrentId : _focus;
 
     public string Prompt => _field switch
     {
@@ -38,15 +34,8 @@ public sealed class ScreenScraperPad
     {
         if (_keyboard)
         {
-            var keys = Keys();
-            for (var i = 0; i < keys.Count; i++)
-            {
-                if (keys[i].Id == id)
-                {
-                    _keyIndex = i;
-                    return;
-                }
-            }
+            _keys.Focus(id);
+            return;
         }
 
         _focus = id;
@@ -56,7 +45,7 @@ public sealed class ScreenScraperPad
     {
         if (_keyboard)
         {
-            return Keys();
+            return _keys.Keys();
         }
 
         return
@@ -119,7 +108,7 @@ public sealed class ScreenScraperPad
             _ => "dev",
         };
         _keyboard = true;
-        _keyIndex = 0;
+        _keys.Reset();
     }
 
     public bool HandleBack()
@@ -151,10 +140,9 @@ public sealed class ScreenScraperPad
 
     private void ApplyKey(NavCommand command)
     {
-        var keys = Keys();
         if (command is NavCommand.Left or NavCommand.Right or NavCommand.Up or NavCommand.Down)
         {
-            _keyIndex = LauncherNavigation.Move(keys, Math.Clamp(_keyIndex, 0, keys.Count - 1), command);
+            _keys.Move(command);
             return;
         }
 
@@ -163,14 +151,15 @@ public sealed class ScreenScraperPad
             return;
         }
 
-        var id = keys[Math.Clamp(_keyIndex, 0, keys.Count - 1)].Id["key:".Length..];
-        if (id == "done")
+        var stroke = _keys.Press();
+        if (stroke.Kind == "done")
         {
             _keyboard = false;
+            _keys.Reset();
             return;
         }
 
-        if (id == "delete")
+        if (stroke.Kind == "delete")
         {
             var value = Current();
             if (value.Length > 0)
@@ -181,12 +170,12 @@ public sealed class ScreenScraperPad
             return;
         }
 
-        if (Current().Length >= 64)
+        if (!stroke.IsCharacter || Current().Length >= 64)
         {
             return;
         }
 
-        SetCurrent(Current() + id);
+        SetCurrent(Current() + stroke.Text);
     }
 
     private string Current() => _field switch
@@ -214,33 +203,6 @@ public sealed class ScreenScraperPad
                 _dev = value;
                 break;
         }
-    }
-
-    private List<FocusTarget> Keys()
-    {
-        var list = new List<FocusTarget>();
-        var symbols = Digits + Symbols;
-        for (var i = 0; i < symbols.Length; i++)
-        {
-            var ch = symbols[i].ToString();
-            list.Add(new FocusTarget("key:" + ch, ch, 0, i));
-        }
-
-        var row = 1;
-        foreach (var letters in KeyRows)
-        {
-            for (var c = 0; c < letters.Length; c++)
-            {
-                var letter = letters[c].ToString();
-                list.Add(new FocusTarget("key:" + letter, letter, row, c));
-            }
-
-            row++;
-        }
-
-        list.Add(new FocusTarget("key:delete", "delete", row, 0));
-        list.Add(new FocusTarget("key:done", "done", row, 1));
-        return list;
     }
 
     private static string Bullets(int count) => count == 0 ? "" : new string('●', count);

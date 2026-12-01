@@ -69,6 +69,9 @@ public class LauncherNavigationTests
         Assert.Equal(NavCommand.Home, KeyMap.From("GoHome", "BrowserHome"));
         Assert.Equal(NavCommand.Home, KeyMap.From("BrowserHome", "BrowserHome"));
         Assert.Null(KeyMap.From("Home", "Home"));
+        Assert.True(KeyMap.HeldSelect(true, "Enter", "Enter"));
+        Assert.False(KeyMap.HeldSelect(false, "Enter", "Enter"));
+        Assert.False(KeyMap.HeldSelect(true, "ArrowDown", "ArrowDown"));
     }
 
     [Fact]
@@ -368,6 +371,7 @@ public class LauncherShellTests : BunitContext
         Assert.Equal("detail", cut.Find(".cb-games").GetAttribute("data-games"));
         Assert.Contains("Play", cut.Markup);
         Assert.Contains("On this box", cut.Markup);
+        Assert.Contains("is-focused", cut.Find("[data-id=play]").GetAttribute("class"));
         await Press(cut, "Enter");
         Assert.Equal("detail", cut.Find(".cb-games").GetAttribute("data-games"));
         Assert.Contains("play:quest:False", _host.Actions);
@@ -411,6 +415,11 @@ public class LauncherShellTests : BunitContext
         Assert.Contains("reboot-ready", cut.Find(".cb-choice.is-focused").GetAttribute("class"));
         Assert.DoesNotContain("wrote the slot", cut.Markup);
         Assert.DoesNotContain("Update now", cut.Markup);
+        Assert.DoesNotContain("Check for updates", cut.Markup);
+        await Press(cut, "ArrowDown");
+        await Press(cut, "ArrowRight");
+        Assert.Equal("settings-reboot", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
+        Assert.Contains("Restart now", cut.Markup);
         Assert.DoesNotContain("Check for updates", cut.Markup);
     }
 
@@ -592,6 +601,36 @@ public class LauncherShellTests : BunitContext
         await Press(cut, "Enter");
         await Press(cut, "Enter");
         await Press(cut, "Enter");
+    }
+
+    [Fact]
+    public async Task Play_and_start_over_both_show_a_focus_ring()
+    {
+        _host.Games =
+        [
+            new GameTile("quest", "snes", "Super Nintendo", "Quest", 1995, 1, false, false, false, true, "2026-11-02", CanResume: true),
+        ];
+        var cut = Render<LauncherShell>();
+        await Press(cut, "ArrowRight");
+        await Press(cut, "Enter");
+        await Press(cut, "ArrowDown");
+        await Press(cut, "Enter");
+        Assert.Contains("is-focused", cut.Find("[data-id=play]").GetAttribute("class"));
+        await Press(cut, "ArrowDown");
+        Assert.Contains("is-focused", cut.Find("[data-id=fresh]").GetAttribute("class"));
+    }
+
+    [Fact]
+    public async Task A_held_enter_does_not_press_the_button_the_new_page_focused()
+    {
+        var cut = Render<LauncherShell>();
+        Assert.Equal("plex", cut.Find(".cb-tile.is-focused").GetAttribute("data-id"));
+        await Press(cut, "Enter");
+        Assert.Equal("Plex", cut.Find(".cb-shell").GetAttribute("data-screen"));
+        Assert.Contains("Plex HTPC is not installed yet", cut.Markup);
+        await cut.Find(".cb-shell").KeyDownAsync(new KeyboardEventArgs { Key = "Enter", Code = "Enter", Repeat = true });
+        Assert.Contains("Plex HTPC is not installed yet", cut.Markup);
+        Assert.DoesNotContain("The download did not finish", cut.Markup);
     }
 
     private static async Task Press(IRenderedComponent<LauncherShell> cut, string key)

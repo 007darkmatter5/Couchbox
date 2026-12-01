@@ -274,6 +274,8 @@ The Games screens speak pad buttons only:
 | Favorite | Y, on a game tile or the detail page | — |
 | Home | Guide, or hold B+Start for 2 seconds | Home |
 
+Hold B+Start still delivers Start to the game. RetroArch reads the pad on its own file, and the launcher cannot swallow those presses without taking the whole pad. The hold still saves and returns home.
+
 Y is `BTN_NORTH`. The current map sends Y and Start both as Menu, and the shell ignores Menu. Games adds a Favorite action on Y only. Start stays unused on these screens so it does not also toggle the favorite. X stays unmapped. CEC arrives as the same `NavAction` values the pad already sends. Games does not wait on the adapter. The IT15's own HDMI port is not a CEC source; the adapter is the one in [design.md](design.md) §4.
 
 ---

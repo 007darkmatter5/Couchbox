@@ -94,6 +94,13 @@ public static class UpdateProgress
         }
 
         var line = message.Split('\n', '\r')[0].Trim();
+        if (line.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("urlopen", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("temporary failure", StringComparison.OrdinalIgnoreCase))
+        {
+            return "The update check did not finish. Try again.";
+        }
+
         if (line.Length == 0 || line.Length > 120 || line.Contains('%') || line.Contains("http", StringComparison.OrdinalIgnoreCase))
         {
             return "The update did not finish.";

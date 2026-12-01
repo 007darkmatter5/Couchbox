@@ -5,11 +5,14 @@ public sealed class InputActionQueue
     private readonly Queue<string> _items = new();
     private int _consumed;
 
-    public void Enqueue(string action)
+    public void Enqueue(string action) => Enqueue(null, action);
+
+    public void Enqueue(string? source, string action)
     {
+        var item = string.IsNullOrEmpty(source) ? action : source + ":" + action;
         lock (_items)
         {
-            _items.Enqueue(action);
+            _items.Enqueue(item);
             while (_items.Count > 32)
             {
                 _items.Dequeue();

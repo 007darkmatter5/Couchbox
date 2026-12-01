@@ -43,6 +43,8 @@ public class UpdateProgressTests
     {
         Assert.Equal("The update did not finish.", UpdateProgress.FriendlyError("Got 12% of http://example"));
         Assert.Equal("The updater did not start.", UpdateProgress.FriendlyError("The updater did not start."));
+        Assert.Equal("The update check did not finish. Try again.", UpdateProgress.FriendlyError("<urlopen error timed out>"));
+        Assert.Equal("The update check did not finish. Try again.", UpdateProgress.FriendlyError("The check failed. <urlopen error timed out>"));
     }
 
     [Fact]
@@ -56,5 +58,8 @@ public class UpdateProgressTests
         Assert.True(gate.Accept("Down", fromHost: false, nowMs: 1000));
         Assert.False(gate.Accept("Down", fromHost: true, nowMs: 2000));
         Assert.True(gate.Accept("Down", fromHost: false, nowMs: 3600));
+        Assert.True(gate.Accept("Select", fromHost: false, nowMs: 4000));
+        Assert.False(gate.Accept("Select", fromHost: true, nowMs: 6000, "keyboard-mouse"));
+        Assert.True(gate.Accept("Select", fromHost: true, nowMs: 6100, "gamepad"));
     }
 }

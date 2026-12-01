@@ -1,5 +1,7 @@
 using System.Xml;
 using System.Xml.Linq;
+using Couchbox.Games;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 
 namespace Couchbox.Launcher.Hosting;
 
@@ -62,5 +64,47 @@ public static class DataProtectionKeys
         {
             return false;
         }
+    }
+}
+
+/// <summary>
+/// Writes each key with a fsync and a rename, so a power cut cannot leave an empty key file.
+/// </summary>
+public sealed class DurableKeyRepository : IXmlRepository
+{
+    private readonly string _directory;
+
+    public DurableKeyRepository(string directory) => _directory = directory;
+
+    public IReadOnlyCollection<XElement> GetAllElements()
+    {
+        if (!Directory.Exists(_directory))
+        {
+            return [];
+        }
+
+        var list = new List<XElement>();
+        foreach (var path in Directory.EnumerateFiles(_directory, "*.xml"))
+        {
+            if (!DataProtectionKeys.IsKeyXml(path))
+            {
+                continue;
+            }
+
+            list.Add(XElement.Load(path));
+        }
+
+        return list;
+    }
+
+    public void StoreElement(XElement element, string friendlyName)
+    {
+        var name = new string((friendlyName ?? "").Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
+        if (name.Length == 0)
+        {
+            name = Guid.NewGuid().ToString("N");
+        }
+
+        DurableFile.Write(Path.Combine(_directory, name + ".xml"), element.ToString(SaveOptions.DisableFormatting));
     }
 }

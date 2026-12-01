@@ -3,7 +3,10 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 python3 - "$ROOT/image/mkosi.extra/usr/lib/couchbox/update_check.py" <<'PY'
+import contextlib
 import importlib.util
+import io
+import json
 import sys
 
 path = sys.argv[1]
@@ -35,5 +38,13 @@ assert plain and plain.group(1) == "0.2.3"
 assert suffixed and suffixed.group(1) == "0.2.3"
 assert not mod.TAG_RE.match("latest")
 assert mod.best_newer("0.2.2", {"0.2.2", "0.2.3"}) == "0.2.3"
+out = io.StringIO()
+err = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+    mod.report_failure("0.4.0", TimeoutError("urlopen error timed out"))
+body = json.loads(out.getvalue())
+assert body["message"] == "The update check did not finish. Try again."
+assert "urlopen error timed out" in err.getvalue()
+assert "urlopen" not in body["message"]
 print("update helper checks passed")
 PY

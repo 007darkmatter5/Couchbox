@@ -293,17 +293,7 @@ public static class ShareDiscovery
             else
             {
                 auth = Path.Combine(Path.GetTempPath(), "couchbox-auth-" + Guid.NewGuid().ToString("N"));
-                File.WriteAllText(auth, AuthFile(user, password));
-                if (OperatingSystem.IsLinux())
-                {
-                    try
-                    {
-                        File.SetUnixFileMode(auth, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                    }
-                }
+                DurableFile.Write(auth, AuthFile(user, password), UnixFileMode.UserRead | UnixFileMode.UserWrite);
 
                 all.Add("-A");
                 all.Add(auth);

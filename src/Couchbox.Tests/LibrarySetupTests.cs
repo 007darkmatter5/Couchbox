@@ -67,6 +67,9 @@ public class LibrarySetupTests
         setup.Apply(NavCommand.Select);
         Assert.Null(setup.TakeAction());
         Assert.Equal("That share didn't open. Check the name and password.", setup.Error);
+        setup.Focus("password");
+        setup.Type("x");
+        Assert.Null(setup.Error);
     }
 
     [Fact]
@@ -91,7 +94,9 @@ public class LibrarySetupTests
         setup.Focus("type-path");
         setup.Apply(NavCommand.Select);
         Assert.True(setup.KeyboardOpen);
-        setup.Apply(NavCommand.Select);
+        Assert.Contains(setup.Targets(), key => key.Id == "key:shift");
+        Press(setup, "key:symbols");
+        Press(setup, "key:/");
         Assert.StartsWith("/", setup.PathText);
         setup.Focus("key:done");
         setup.Apply(NavCommand.Select);
@@ -116,8 +121,13 @@ public class LibrarySetupTests
         if (OperatingSystem.IsLinux())
         {
             File.SetUnixFileMode(cred, UnixFileMode.None);
-            ShareMount.Write(root, cred, "//unas/ROMs", true, null, null);
-            Assert.Equal("username=guest\npassword=\n", File.ReadAllText(cred + ".next"));
+            // Root can still open a mode-000 file, so the launcher would replace it
+            // instead of leaving the sibling. That is not the locked-file case.
+            if (!CanReadLockedFile(cred))
+            {
+                ShareMount.Write(root, cred, "//unas/ROMs", true, null, null);
+                Assert.Equal("username=guest\npassword=\n", File.ReadAllText(cred + ".next"));
+            }
         }
         Assert.True(File.Exists(Path.Combine(root, "games.automount")));
         Assert.True(ShareMount.IsMounted("/srv/shares/games", "36 35 98:0 / /srv/shares/games rw - cifs //unas/ROMs ro\n"));
@@ -126,6 +136,19 @@ public class LibrarySetupTests
         Assert.Equal((true, false, true), ShareStatus.Read("user\n"));
         Assert.Equal((false, false, false), ShareStatus.Read("username=guest\npassword=secret\n"));
         Assert.DoesNotContain("secret", ShareStatus.Format(false));
+    }
+
+    private static bool CanReadLockedFile(string path)
+    {
+        try
+        {
+            using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
     }
 
     [Fact]
@@ -183,6 +206,40 @@ public class LibrarySetupTests
         Assert.Equal(["ROMs"], listed.Names);
         var folders = ShareDiscovery.ParseFolders("  snes                                D        0  Mon Nov 30\n  readme.txt                          N       12  Mon Nov 30\n");
         Assert.Equal(["snes"], folders);
+    }
+
+    [Fact]
+    public void A_path_can_use_capitals_and_the_share_symbols()
+    {
+        var setup = new LibrarySetup();
+        setup.ShowServers([]);
+        setup.Focus("type-path");
+        setup.Apply(NavCommand.Select);
+        Assert.Contains(setup.Targets(), key => key.Id == "key:shift");
+        Press(setup, "key:symbols");
+        var symbols = setup.Targets();
+        foreach (var ch in FieldKeyboard.SymbolCharacters + " 0123456789")
+        {
+            var id = ch == ' ' ? "key:space" : "key:" + ch;
+            Assert.Contains(symbols, key => key.Id == id);
+        }
+
+        foreach (var ch in FieldKeyboard.SymbolCharacters)
+        {
+            Assert.True(setup.Type(ch.ToString()), ch.ToString());
+        }
+
+        setup.Type(" ");
+        Press(setup, "key:symbols");
+        Press(setup, "key:shift");
+        Press(setup, "key:s");
+        Assert.Equal(FieldKeyboard.SymbolCharacters + " S", setup.PathText);
+        setup.FinishField();
+        setup.Focus("password");
+        setup.Apply(NavCommand.Select);
+        Assert.Contains(setup.Targets(), key => key.Id == "key:shift");
+        Assert.Contains(setup.Targets(), key => key.Id == "key:symbols");
+        Assert.Contains(setup.Targets(), key => key.Id == "key:space");
     }
 
     private static void Press(LibrarySetup setup, string id)

@@ -1,28 +1,43 @@
 namespace Couchbox.Launcher.Focus;
 
 /// <summary>
-/// One physical press can arrive from the input host and from the page.
-/// The second copy of that same press is dropped. A later repeat from the
-/// same device is kept. On a slow VM the host copy can arrive more than a
-/// second after the page saw the key, so the window is long enough for that.
+/// One physical key can arrive from the page and from the keyboard reader.
+/// Those two are the same press, whichever arrives second, with no time limit.
+/// A pad press is its own press. A later press from the same place is kept.
 /// </summary>
 public sealed class NavDeduper
 {
-    public const int EchoWindowMs = 1500;
     private string? _action;
-    private bool _fromHost;
-    private long _at;
+    private string? _origin;
 
-    public bool Accept(string action, bool fromHost, long nowMs)
+    public bool Accept(string action, bool fromHost, long nowMs, string? source = null)
     {
-        if (_action == action && _fromHost != fromHost && nowMs - _at >= 0 && nowMs - _at < EchoWindowMs)
+        _ = nowMs;
+        var origin = Origin(fromHost, source);
+        if (origin == "pad")
         {
+            return true;
+        }
+
+        if (_action == action && _origin is not null && _origin != origin)
+        {
+            _action = null;
+            _origin = null;
             return false;
         }
 
         _action = action;
-        _fromHost = fromHost;
-        _at = nowMs;
+        _origin = origin;
         return true;
+    }
+
+    private static string Origin(bool fromHost, string? source)
+    {
+        if (string.Equals(source, "gamepad", StringComparison.Ordinal))
+        {
+            return "pad";
+        }
+
+        return fromHost ? "keyboard" : "page";
     }
 }

@@ -28,6 +28,7 @@ public class InputTests
         var pad = Keymap.Load(Path.Combine(root, "config/input/gamepad.toml"));
         Assert.Equal(NavAction.Up, keys[KeyCodes.Require("KEY_UP")]);
         Assert.Equal(NavAction.Select, keys[KeyCodes.Require("KEY_ENTER")]);
+        Assert.False(keys.ContainsKey(KeyCodes.Require("KEY_SPACE")));
         Assert.Equal(NavAction.Back, keys[KeyCodes.Require("KEY_ESC")]);
         Assert.Equal(NavAction.Home, keys[KeyCodes.Require("KEY_F12")]);
         Assert.Equal(NavAction.Home, keys[KeyCodes.Require("BTN_MIDDLE")]);
@@ -81,6 +82,25 @@ public class InputTests
         Assert.Equal(NavAction.Right, hold.Poll(start.AddMilliseconds(490)));
         hold.Set(null, start.AddSeconds(1));
         Assert.Null(hold.Poll(start.AddSeconds(2)));
+    }
+
+    [Fact]
+    public void A_new_press_is_not_also_counted_as_a_repeat()
+    {
+        var hold = new DirectionHold();
+        var start = DateTimeOffset.UnixEpoch;
+        var tooSoon = 0;
+        Parallel.For(0, 2000, i =>
+        {
+            var now = start.AddMilliseconds(i);
+            hold.Set(null, now);
+            hold.Set(NavAction.Right, now);
+            if (hold.Poll(now.AddMilliseconds(4)) is not null)
+            {
+                Interlocked.Increment(ref tooSoon);
+            }
+        });
+        Assert.Equal(0, tooSoon);
     }
 
     [Fact]
@@ -194,6 +214,15 @@ public class RepoHygieneTests
         Assert.Contains("srv-shares-games.mount", shareHelper);
         Assert.Contains(".status", shareHelper);
         Assert.DoesNotContain("password=", shareHelper);
+        var synced = shareHelper.IndexOf("os.fsync", StringComparison.Ordinal);
+        var renamed = shareHelper.IndexOf("mv -f", StringComparison.Ordinal);
+        var syncedDir = shareHelper.IndexOf("os.fsync", synced + 1, StringComparison.Ordinal);
+        var removed = shareHelper.IndexOf("rm -f \"$src\"", StringComparison.Ordinal);
+        Assert.True(synced >= 0 && synced < renamed && renamed < syncedDir && syncedDir < removed);
+        Assert.Contains("still delivers Start to the game", File.ReadAllText(Path.Combine(root, "docs/games.md")));
+        var css = File.ReadAllText(Path.Combine(root, "src/Couchbox.Launcher/wwwroot/couchbox-launcher.css"));
+        Assert.Contains(".cb-play.is-focused", css);
+        Assert.Contains("color: var(--cb-focus-text)", css);
         Assert.Contains(",timeo=", shareHelper);
         Assert.Contains("RequiresMountsFor=/var/tmp", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/systemd-resolved.service.d/after-var.conf")));
         Assert.Contains("<span class=\"sub\">System</span>", page);

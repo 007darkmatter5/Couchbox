@@ -42,8 +42,11 @@ if (droppedKeys > 0)
     Console.WriteLine("couchbox-core: dropped " + droppedKeys + " broken data-protection key(s)");
 }
 
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+builder.Services.AddDataProtection();
+builder.Services.Configure<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>(options =>
+{
+    options.XmlRepository = new DurableKeyRepository(keyDirectory);
+});
 var app = builder.Build();
 
 app.Use(async (context, next) =>
@@ -87,7 +90,7 @@ app.MapPost("/api/input/action", (InputActionQueue queue, InputActionBody body) 
 {
     if (!string.IsNullOrWhiteSpace(body.Action))
     {
-        queue.Enqueue(body.Action);
+        queue.Enqueue(body.Source, body.Action);
     }
 
     return Results.Json(new { ok = true });
@@ -183,7 +186,7 @@ app.Run();
 
 internal sealed record LauncherRequest(string? Launcher);
 
-internal sealed record InputActionBody(string? Action);
+internal sealed record InputActionBody(string? Action, string? Source);
 
 internal static class UpdateStatus
 {

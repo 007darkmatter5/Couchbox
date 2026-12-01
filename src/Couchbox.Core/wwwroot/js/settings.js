@@ -113,7 +113,7 @@ function couchboxReduceUpdate(view, body, now) {
       }
       show(body);
     } catch (error) {
-      statusEl.textContent = "The check failed. " + error;
+      statusEl.textContent = "The update check did not finish. Try again.";
     } finally {
       checkBtn.disabled = false;
     }

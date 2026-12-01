@@ -110,6 +110,10 @@ public static class RetroArchPlan
                 : "This one isn't stored on the box, and the shelf isn't answering.");
         }
 
+        // RetroArch names the state after the content file. A share path and a
+        // cache path would otherwise be two different saves for one game.
+        content = StableContent(dataRoot, game.Id, content);
+
         var version = CoreVersion(corePath);
         var saveDir = Path.Combine(dataRoot, "saves", "default", game.Id);
         var stateDir = Path.Combine(dataRoot, "states", "default", game.Id, version);
@@ -121,6 +125,9 @@ public static class RetroArchPlan
         Directory.CreateDirectory(Path.GetDirectoryName(systemConfig)!);
         var scale = game.SystemId is "psx" or "psp" ? 2 : 1;
         File.WriteAllText(baseConfig, BaseConfig(lite, autoconfigDirectory, dataRoot));
+        // One file name for every session. RetroArch otherwise switches to a
+        // content hash after the core starts, and slot 0 of the ROM name is empty.
+        var stateFile = UnifyState(stateDir);
         File.WriteAllText(systemConfig, SystemConfig(scale, stateDir, saveDir, HasState(stateDir)));
         var resume = HasState(stateDir);
         var args = new List<string>
@@ -137,6 +144,107 @@ public static class RetroArchPlan
     public const int CommandPort = 55355;
 
     public const string SaveCommand = "SAVE_STATE\n";
+
+    /// <summary>How long a slow box may take before the core will accept LOAD_STATE.</summary>
+    public static readonly TimeSpan ResumeWait = TimeSpan.FromSeconds(45);
+
+    /// <summary>
+    /// A log line that means the core has the game. GET_STATUS is not used:
+    /// RetroArch 1.20 segfaults when that UDP command arrives.
+    /// </summary>
+    public static bool CoreReadyLine(string? line) =>
+        !string.IsNullOrEmpty(line)
+        && (line.Contains("SET_INPUT_DESCRIPTORS", StringComparison.Ordinal)
+            || line.Contains("Loading content file", StringComparison.Ordinal));
+
+    public const string ResumeMissed = "Couldn't pick up where you left off, starting from the beginning.";
+
+    /// <summary>On-screen notice. RetroArch shows the words after SHOW_MSG.</summary>
+    public static string ShowResumeMissed => "SHOW_MSG " + ResumeMissed + "\n";
+
+    /// <summary>RetroArch's own success line. It can appear even when the load then fails.</summary>
+    public static bool LoadedStateOsd(string? line) =>
+        !string.IsNullOrEmpty(line)
+        && line.Contains("Loaded state from slot", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Watches RetroArch's log for a real load of our state file.
+    /// A save also logs "Loading state" while it copies the old file into
+    /// the undo buffer. That line is not a resume.
+    /// </summary>
+    public sealed class StateLoadWatch
+    {
+        private readonly object _gate = new();
+        private bool _backup;
+
+        public bool Loaded
+        {
+            get { lock (_gate) return _loaded; }
+        }
+
+        public bool Failed
+        {
+            get { lock (_gate) return _failed; }
+        }
+
+        private bool _loaded;
+        private bool _failed;
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _backup = false;
+                _loaded = false;
+                _failed = false;
+            }
+        }
+
+        public void Note(string? line)
+        {
+            if (string.IsNullOrEmpty(line))
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (line.Contains("Saving to backup buffer", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("File already exists", StringComparison.OrdinalIgnoreCase))
+                {
+                    _backup = true;
+                    return;
+                }
+
+                var ours = line.Contains("couchbox.state", StringComparison.Ordinal);
+                if (line.Contains("Failed to load state", StringComparison.OrdinalIgnoreCase))
+                {
+                    // The failure often follows "Loading state …, N bytes" and
+                    // does not repeat the file name. That load did not happen.
+                    if (ours || _loaded)
+                    {
+                        _loaded = false;
+                        _failed = true;
+                    }
+
+                    _backup = false;
+                    return;
+                }
+
+                if (!line.Contains("Loading state", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                if (ours && !_backup && !line.Contains(", 0 bytes", StringComparison.Ordinal))
+                {
+                    _loaded = true;
+                }
+
+                _backup = false;
+            }
+        }
+    }
 
     public const string QuitCommand = "QUIT\n";
 
@@ -221,6 +329,134 @@ public static class RetroArchPlan
         return false;
     }
 
+    /// <summary>The only savestate path Play and resume use.</summary>
+    public static string StateFile(string stateDirectory) => Path.Combine(stateDirectory, "couchbox.state");
+
+    /// <summary>Last save that was fsynced. Used when the live file is empty or will not load.</summary>
+    public static string GoodStateFile(string stateDirectory) => Path.Combine(stateDirectory, "couchbox.state.good");
+
+    public static bool UsableState(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists && info.Length > 0;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Fsync the live save and keep a second copy. RetroArch does not fsync,
+    /// so a power cut can leave couchbox.state empty.
+    /// </summary>
+    public static void SealState(string stateDirectory)
+    {
+        var canonical = StateFile(stateDirectory);
+        if (!UsableState(canonical))
+        {
+            return;
+        }
+
+        DurableFile.SyncFile(canonical);
+        DurableFile.Copy(canonical, GoodStateFile(stateDirectory));
+    }
+
+    /// <summary>
+    /// Put the known-good copy in place of a save that did not load.
+    /// Returns false when there is no different copy to try.
+    /// </summary>
+    public static bool ReplaceWithGoodCopy(string stateDirectory)
+    {
+        var canonical = StateFile(stateDirectory);
+        var good = GoodStateFile(stateDirectory);
+        if (!UsableState(good))
+        {
+            return false;
+        }
+
+        if (UsableState(canonical) && SameBytes(canonical, good))
+        {
+            return false;
+        }
+
+        DurableFile.Copy(good, canonical);
+        return true;
+    }
+
+    private static bool SameBytes(string left, string right)
+    {
+        var a = File.ReadAllBytes(left);
+        var b = File.ReadAllBytes(right);
+        return a.AsSpan().SequenceEqual(b);
+    }
+
+    /// <summary>
+    /// Keep <see cref="StateFile"/> as the newest state in the directory.
+    /// A share session writes nestest.state and a later cache session writes
+    /// the hash name. The newer of those is the one resume should load.
+    /// </summary>
+    public static string UnifyState(string stateDirectory)
+    {
+        Directory.CreateDirectory(stateDirectory);
+        var canonical = StateFile(stateDirectory);
+        var newest = NewestState(stateDirectory);
+        if (newest is null || string.Equals(newest, canonical, StringComparison.OrdinalIgnoreCase))
+        {
+            return canonical;
+        }
+
+        // An empty file can be newer than the last good save. It is not a save.
+        var newer = !UsableState(canonical);
+        if (!newer)
+        {
+            newer = File.GetLastWriteTimeUtc(newest) > File.GetLastWriteTimeUtc(canonical);
+        }
+
+        if (newer)
+        {
+            DurableFile.Copy(newest, canonical);
+        }
+
+        return canonical;
+    }
+
+    /// <summary>
+    /// A link whose name does not change when play moves from the share to the cache.
+    /// RetroArch builds the state file from this name.
+    /// </summary>
+    public static string StableContent(string dataRoot, string gameId, string realPath)
+    {
+        var extension = Path.GetExtension(realPath);
+        if (string.IsNullOrEmpty(extension))
+        {
+            extension = ".bin";
+        }
+
+        var safeId = new string(gameId.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
+        if (safeId.Length == 0)
+        {
+            safeId = "game";
+        }
+
+        var dir = Path.Combine(dataRoot, "play", safeId);
+        Directory.CreateDirectory(dir);
+        var link = Path.Combine(dir, "couchbox" + extension);
+        var full = Path.GetFullPath(realPath);
+        try
+        {
+            File.Delete(link);
+            File.CreateSymbolicLink(link, full);
+            return link;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return full;
+        }
+    }
+
     public static string? NewestState(string? directory)
     {
         if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
@@ -238,6 +474,11 @@ public static class RetroArchPlan
                 written = File.GetLastWriteTimeUtc(file);
             }
             catch (IOException)
+            {
+                continue;
+            }
+
+            if (!UsableState(file))
             {
                 continue;
             }
@@ -320,6 +561,7 @@ public static class RetroArchPlan
         stdin_cmd_enable = "true"
         network_cmd_enable = "true"
         network_cmd_port = "{CommandPort}"
+        log_verbosity = "true"
         sort_savestates_enable = "false"
         sort_savestates_by_content_enable = "false"
         system_directory = "{Path.Combine(Directory.GetParent(dataRoot)!.FullName, "bios")}"
@@ -334,7 +576,8 @@ public static class RetroArchPlan
         video_scale_integer = "false"
         savestate_directory = "{stateDir}"
         savefile_directory = "{saveDir}"
-        savestate_auto_load = "{(resume ? "true" : "false")}"
+        savestate_auto_load = "false"
+        savestate_auto_save = "true"
         {(scale == 2 ? "swanstation_GPU_ResolutionScale = \"2\"\nppsspp_internal_resolution = \"2\"" : "")}
         """;
 

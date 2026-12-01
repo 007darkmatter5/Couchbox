@@ -1,3 +1,5 @@
+using Couchbox.Games;
+
 namespace Couchbox.Launcher.Settings;
 
 /// <summary>
@@ -41,12 +43,6 @@ public sealed class ThemeChoice
     public void Write(string? id)
     {
         var value = (id ?? "").Trim().ToLowerInvariant();
-        var directory = Path.GetDirectoryName(_path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        File.WriteAllText(_path, value + "\n");
+        DurableFile.Write(_path, value + "\n");
     }
 }

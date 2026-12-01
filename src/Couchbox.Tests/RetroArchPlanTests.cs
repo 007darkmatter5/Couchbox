@@ -35,7 +35,8 @@ public class RetroArchPlanTests
             Assert.Equal("SAVE_STATE\nQUIT\n", plan.QuitCommands);
             Assert.Contains("-L", plan.Arguments);
             Assert.Contains(core, plan.Arguments);
-            Assert.Contains(rom, plan.Arguments);
+            Assert.EndsWith(Path.Combine("play", "snes-id", "couchbox.sfc"), plan.Arguments[^1]);
+            Assert.Equal(Path.GetFullPath(rom), File.ResolveLinkTarget(plan.Arguments[^1], returnFinalTarget: true)!.FullName);
             var cfg = File.ReadAllText(Path.Combine(root, "data", "retroarch", "couchbox.cfg"));
             Assert.Contains("video_driver = \"vulkan\"", cfg);
             Assert.Contains("input_menu_toggle_btn = \"nul\"", cfg);
@@ -113,8 +114,13 @@ public class RetroArchPlanTests
                 root);
             Assert.True(plan.ResumeAvailable);
             Assert.Equal("LOAD_STATE\n", plan.LoadCommands);
+            Assert.DoesNotContain("-S", plan.Arguments);
+            Assert.DoesNotContain("-e", plan.Arguments);
+            Assert.EndsWith(Path.Combine("play", "psx-id", "couchbox.cue"), plan.Arguments[^1]);
+            Assert.True(File.Exists(Path.Combine(plan.StateDirectory, "couchbox.state")));
             system = File.ReadAllText(Path.Combine(root, "data", "retroarch", "systems", "psx.cfg"));
-            Assert.Contains("savestate_auto_load = \"true\"", system);
+            Assert.Contains("savestate_auto_load = \"false\"", system);
+            Assert.Contains("savestate_auto_save = \"true\"", system);
         }
         finally
         {
@@ -147,6 +153,115 @@ public class RetroArchPlanTests
             Assert.False(again.IsCompleted);
             await File.WriteAllTextAsync(path, "rewritten state");
             Assert.True(await again);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Theory]
+    [InlineData("[INFO] [Environ]: SET_INPUT_DESCRIPTORS.", true)]
+    [InlineData("[INFO] [Content]: Loading content file: \"nestest.nes\".", true)]
+    [InlineData("[INFO] [State]: Loading state \"couchbox.state\", 12 bytes.", false)]
+    [InlineData(null, false)]
+    public void A_core_log_line_means_the_game_can_take_a_state(string? line, bool ready) =>
+        Assert.Equal(ready, RetroArchPlan.CoreReadyLine(line));
+
+    [Fact]
+    public void A_save_undo_buffer_is_not_a_resume()
+    {
+        var watch = new RetroArchPlan.StateLoadWatch();
+        watch.Note("[INFO] [State]: File already exists. Saving to backup buffer.");
+        watch.Note("[INFO] [State]: Loading state \"couchbox.state\", 12 bytes.");
+        Assert.False(watch.Loaded);
+        watch.Note("[INFO] [State]: Loading state \"couchbox.state\", 12 bytes.");
+        Assert.True(watch.Loaded);
+        watch.Note("[ERROR] Failed to load state");
+        Assert.False(watch.Loaded);
+        Assert.True(watch.Failed);
+        watch.Reset();
+        watch.Note("[INFO] [State]: Failed to load state \"couchbox.state\" (0 bytes).");
+        Assert.False(watch.Loaded);
+        Assert.True(watch.Failed);
+        watch.Reset();
+        watch.Note("[INFO] [State]: Loading state \"abc123.state\", 12 bytes.");
+        Assert.False(watch.Loaded);
+    }
+
+    [Fact]
+    public void Share_and_cache_keep_the_same_state_name()
+    {
+        var root = NewRoot();
+        Directory.CreateDirectory(root);
+        try
+        {
+            var share = Path.Combine(root, "nestest.nes");
+            var cache = Path.Combine(root, "5b608f023b41399c34dfc6c847d8af084e0f7aeb.nes");
+            File.WriteAllText(share, "rom");
+            File.WriteAllText(cache, "rom");
+            var data = Path.Combine(root, "data");
+            var first = RetroArchPlan.StableContent(data, "nes-id", share);
+            var second = RetroArchPlan.StableContent(data, "nes-id", cache);
+            Assert.Equal(first, second);
+            Assert.EndsWith("couchbox.nes", first);
+            Assert.Equal(Path.GetFullPath(cache), File.ResolveLinkTarget(first, returnFinalTarget: true)!.FullName);
+            var state = Path.Combine(data, "states");
+            Directory.CreateDirectory(state);
+            File.WriteAllText(Path.Combine(state, "nestest.state"), "old");
+            File.WriteAllText(Path.Combine(state, "5b608f023b41399c34dfc6c847d8af084e0f7aeb.state"), "newer");
+            File.WriteAllText(Path.Combine(state, "couchbox.state"), "stale");
+            File.SetLastWriteTimeUtc(Path.Combine(state, "nestest.state"), DateTime.UtcNow.AddMinutes(-2));
+            File.SetLastWriteTimeUtc(Path.Combine(state, "couchbox.state"), DateTime.UtcNow.AddMinutes(-3));
+            var path = RetroArchPlan.UnifyState(state);
+            Assert.Equal("newer", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void A_hash_named_state_is_copied_to_the_one_resume_loads()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "couchbox-unify-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "5b608f023b41399c34dfc6c847d8af084e0f7aeb.state"), "progress");
+            var path = RetroArchPlan.UnifyState(dir);
+            Assert.Equal(RetroArchPlan.StateFile(dir), path);
+            Assert.Equal("progress", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void An_empty_state_falls_back_to_the_last_fsynced_copy()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "couchbox-seal-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var main = RetroArchPlan.StateFile(dir);
+            File.WriteAllText(main, "progress");
+            RetroArchPlan.SealState(dir);
+            Assert.Equal("progress", File.ReadAllText(RetroArchPlan.GoodStateFile(dir)));
+            File.WriteAllText(main, "");
+            File.SetLastWriteTimeUtc(main, DateTime.UtcNow.AddMinutes(1));
+            Assert.Equal("progress", File.ReadAllText(RetroArchPlan.UnifyState(dir)));
+            File.WriteAllText(main, "corrupt");
+            Assert.True(RetroArchPlan.ReplaceWithGoodCopy(dir));
+            Assert.Equal("progress", File.ReadAllText(main));
+            Assert.False(RetroArchPlan.ReplaceWithGoodCopy(dir));
+            Assert.StartsWith("SHOW_MSG ", RetroArchPlan.ShowResumeMissed);
+            Assert.Contains(RetroArchPlan.ResumeMissed, RetroArchPlan.ShowResumeMissed);
+            Assert.True(RetroArchPlan.LoadedStateOsd("[INFO] Loaded state from slot #0."));
+            Assert.False(RetroArchPlan.LoadedStateOsd("[ERROR] Failed to load state"));
         }
         finally
         {
