@@ -1,13 +1,15 @@
 # Couchbox
 
-A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Each opens an empty page with that title. Back, Esc, or the controller's B button returns to the tiles.
+A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status is an empty page. Settings has an **Updates** section. Back, Esc, or the controller's B button returns to the tiles.
 
-Nothing else is in this image. No updates, games, Plex, store, PIN, on-screen keyboard, themes, or HDMI-CEC.
+Nothing else is in this image. No games, Plex, store, PIN, on-screen keyboard, themes, or HDMI-CEC.
 
 ## What you can drive it with
 
 - Keyboard: arrow keys, Enter, Esc
 - Xbox-style controller: d-pad or left stick, A to select, B to go back
+
+In Settings the arrows (or the d-pad) move a highlight between **Check for updates** and **Update now**, Enter (or A) presses the highlighted one, and Esc (or B) goes back to the tiles. The buttons also work with a mouse.
 
 ## Stack
 
@@ -15,19 +17,107 @@ Debian 13 (trixie), built with mkosi. The launcher is ASP.NET Core, Blazor, and 
 
 ## Images
 
-`./build.sh` builds three images from that one script:
+`./build.sh` builds three images from that one script. The version in the name comes from `ImageVersion` in `image/mkosi.conf`:
 
 | File | Machine | Boot |
 |---|---|---|
-| `out/couchbox-pc.img.xz` | x86_64 UEFI PC, including a GEEKOM IT15 | USB |
-| `out/couchbox-pi4.img.xz` | Raspberry Pi 4 | SD card |
-| `out/couchbox-pi5.img.xz` | Raspberry Pi 5 | SD card |
+| `out/couchbox-<ver>-pc.img.xz` | x86_64 UEFI PC, including a GEEKOM IT15 | USB |
+| `out/couchbox-<ver>-pi4.img.xz` | Raspberry Pi 4 | SD card |
+| `out/couchbox-<ver>-pi5.img.xz` | Raspberry Pi 5 | SD card |
 
-Each image is one FAT boot partition plus one ext4 root. There is no A/B layout. On first boot the root partition grows to fill the card or stick. The image itself fits on a 16 GB card.
+Each target also gets an update payload, `out/couchbox-<ver>-<target>-update.ext4.xz` (the xz-compressed ext4 root filesystem). The Pi 4 and Pi 5 payloads are the same file under two names, because those two images share one root. `out/SHA256SUMS` lists every image and payload that was built.
 
-The Pi disks use a DOS partition table. The boot partition is FAT32, type `0x0C`. The Pi 4 EEPROM looks at that MBR. A GPT disk with an empty MBR, or a protective type `0xEE` entry, is not a boot disk to that firmware. `scripts/check_boot.py` fails the build when a Pi image has no type `0x0C` entry. QEMU can boot the PC image. It cannot prove the Pi EEPROM path, which is why the MBR check exists.
+### Disk layout (0.2.0 and later)
 
-Pi 4 and Pi 5 do not share a boot partition. The Pi 4 image carries `start4.elf`, `fixup4.dat`, and `bcm2711-rpi-4-b.dtb`. The Pi 5 image carries the Pi 5 device trees and a non-empty `config.txt`. The Pi 5 firmware is in the EEPROM and does not use `start4.elf`.
+Every image has the same four partitions:
+
+| # | What | Size |
+|---|---|---|
+| 1 | Boot FAT (ESP on the PC, `BOOT` on the Pi) | 512 MiB |
+| 2 | System slot A, ext4, label `root-a` | 3 GiB |
+| 3 | System slot B, ext4, label `root-b`, empty in a new image | 3 GiB |
+| 4 | Data, ext4, `LABEL=couchbox-data`, mounted at `/var/lib/couchbox` | small, grown to fill the card on first boot |
+
+The data partition holds the launcher's keys, the Chromium profile and the updater's state, so they survive updates. `/` is not in `/etc/fstab`; the kernel command line chooses the slot. 0.2.0 changed the disk layout, so coming from 0.1.x needs **one reflash**. After that, updates are in place.
+
+The Pi disks use a DOS partition table. The boot partition is FAT32, type `0x0C`. The Pi 4 EEPROM looks at that MBR. A GPT disk with an empty MBR, or a protective type `0xEE` entry, is not a boot disk to that firmware. `scripts/check_boot.py` fails the build when a Pi image has no type `0x0C` entry, and it checks the rest of the layout described below. QEMU can boot the PC image. It cannot prove the Pi EEPROM path, which is why the MBR check exists.
+
+Pi 4 and Pi 5 do not share a boot partition. The Pi 4 image carries `start4.elf` and `fixup4.dat`. Both carry their device trees in the slot folder. The Pi 5 firmware is in the EEPROM and does not use `start4.elf`.
+
+## Updates
+
+Updates are in place and A/B. A new version is installed into the slot that is not running, the box restarts into it, and if the new version does not come up healthy the box goes back to the previous slot by itself. A bad update does not leave a dead box.
+
+### What the person sees
+
+Settings → Updates shows the version and two buttons that are always available:
+
+- **Check for updates** looks for a newer version ("Checking…", then "Up to date" or "Version 0.2.1 is ready").
+- **Update now** looks, downloads ("Downloading… 42%"), installs ("Installing…") and restarts ("Restarting to finish").
+
+If an update did not work, Settings says so in plain words: "The last update didn't work, so Couchbox went back to version 0.2.0." If the box can't reach the internet it says "Couldn't check right now. Try again later."
+
+Every night at about 3 AM America/Chicago (plus a random delay of up to 45 minutes) the box checks and installs by itself. It restarts only if it installed something, and it skips the night if the keyboard or a controller was used in the last 30 minutes. A version that already failed is not retried by the overnight job (Update now may still try it).
+
+### Where updates come from
+
+GitHub releases of `007darkmatter5/Couchbox`, read unauthenticated from `https://api.github.com/repos/007darkmatter5/Couchbox/releases`. Pre-releases count; drafts do not. Only plain tags `vX.Y.Z` are considered, and only versions strictly newer than the running one (compared as numbers, so 0.10.0 is newer than 0.9.0).
+
+A release must carry, for the target it updates:
+
+- `couchbox-<ver>-<target>-update.ext4.xz`
+- `SHA256SUMS.txt`, lines `<sha256>  <file name>` covering every image and payload
+
+The device downloads `SHA256SUMS.txt` over HTTPS from the same release and checks the payload against it before the new slot can be booted. The payload is streamed through SHA-256 straight into `xz -dc` and the slot's partition; it is never stored as a file.
+
+### Releasing
+
+CI builds and uploads artifacts only. To release: build (or take the CI artifacts of) all three targets, create a release tagged `vX.Y.Z` (pre-release is fine), and upload
+
+```
+couchbox-X.Y.Z-pc.img.xz           couchbox-X.Y.Z-pc-update.ext4.xz
+couchbox-X.Y.Z-pi4.img.xz          couchbox-X.Y.Z-pi4-update.ext4.xz
+couchbox-X.Y.Z-pi5.img.xz          couchbox-X.Y.Z-pi5-update.ext4.xz
+SHA256SUMS.txt
+```
+
+`SHA256SUMS.txt` is the `SHA256SUMS.txt` artifact of the CI `checksums` job (all six files, bare names). Bump `ImageVersion` in `image/mkosi.conf` first: the box compares against the version baked into the image. A root filesystem has to fit in a 3 GiB slot.
+
+### How it works
+
+- **Privilege split.** The launcher runs as `couch` and never gets root. "Check for updates" runs inside the launcher. "Update now" writes `/run/couchbox/update-request`; a systemd path unit (`couchbox-update.path`) starts `couchbox-update.service`, which runs the same binary as root: `Couchbox.Launcher --updater now`. The overnight timer (`couchbox-update.timer`) runs `--updater auto`. Progress is published as `/run/couchbox-update/status.json`, which the Settings screen polls. The contents of the request file are never used.
+- **Slot helper.** `/usr/lib/couchbox/slot` does the disk work: which slot is running, which device is the other one, and, after the payload is verified, `e2fsck`, `resize2fs`, a fresh filesystem UUID (`tune2fs -U random`), and installing the slot's boot files.
+- **Version.** `/usr/lib/couchbox/version`, written at build time from `ImageVersion`.
+- **State.** `/var/lib/couchbox/update/state.json` (root-owned, on the data partition) records the pending update, the last result and versions that failed. At boot, if a pending update's slot is not the one that booted, it is recorded as rolled back and its version is not retried overnight.
+- **Health.** `couchbox-health.service` waits for the launcher's `http://127.0.0.1:8080/health` (5 minutes by default). On success the new slot is kept. On failure, if the version is on trial, the box restarts; a slot that is already kept never causes a restart loop.
+
+### PC (systemd-boot boot counting)
+
+The ESP holds `/a/vmlinuz`, `/a/initrd.img` (and `/b/...`) and one loader entry per slot, `couchbox-a.conf` / `couchbox-b.conf`, with `sort-key couchbox` and a `version` line. `loader.conf` has `default couchbox-*`, `timeout 0`, `editor no`. The root is chosen by GPT partition name: `root=PARTLABEL=root-a` / `root-b`.
+
+An update writes the other slot's kernel and initramfs to the ESP and a new entry named `couchbox-<slot>+3.conf`. systemd-boot tries it up to three times and sorts it last if all three fail, so the old slot boots. `systemd-bless-boot` renames the entry to plain `couchbox-<slot>.conf` once `boot-complete.target` is reached, and `couchbox-health` is ordered before that target and required by it. A hang or panic reboots (`panic=10` on the command line, `RuntimeWatchdogSec=60`) and burns a try.
+
+### Pi 4 and Pi 5 (firmware `os_prefix`)
+
+The Pi `tryboot` flag cannot be set from Debian's mainline kernel, so it is not used. Instead the FAT partition has a folder per slot, `a/` and `b/`, each with `vmlinuz`, `initrd.img`, `cmdline.txt` (that slot's `root=PARTUUID=<disk id>-02` or `-03`), the device tree(s) and `overlays/` (with a `README`, without which the firmware ignores the prefix for overlays). Firmware blobs stay at the FAT root. `config.txt` is the same settings as before plus one line, `os_prefix=a/` (or `b/`). It deliberately does not use `include`; the Pi 5 boots from EEPROM, which does not support it. `couchbox-target` on the FAT partition says `pi4` or `pi5`.
+
+An update writes the other slot's folder, then a trial file `couchbox-trial` (`slot=b tries=3 fallback=a`), then switches `config.txt` (write a temporary file, flush, rename, flush the directory). Early in each boot `couchbox-trial.service` counts a try; on the last one it points `config.txt` back at the old slot first, so a failure on that boot returns to the old slot on the next reboot. When the health check passes, `config.txt` is switched to the new slot for good and the trial file is deleted. If the health check fails on a trial boot the box restarts. The hardware watchdog (`bcm2835_wdt`) and `panic=10` make hangs and panics restart too.
+
+**Limit on the Pi:** rollback is done by Linux. A new kernel that cannot even reach early userspace (it hangs before the first service runs, with no watchdog yet) cannot be rolled back on the Pi, because without `tryboot` nothing outside Linux counts the try. A panic is covered by `panic=10`, a hang after systemd starts by the watchdog.
+
+### Testing an update without a public release
+
+If the root-owned file `/var/lib/couchbox/update/update.conf` exists it overrides the defaults. It is `KEY=VALUE` lines (`#` comments allowed):
+
+```
+FeedUrl=http://10.0.2.2:8000/releases.json
+HealthTimeoutSec=60
+```
+
+- `FeedUrl`: a URL that returns JSON in the same shape as the GitHub releases API (`tag_name`, `draft`, `prerelease`, `assets[].name`, `assets[].browser_download_url`). Plain `http://` is accepted only from this file; the default feed and its downloads are HTTPS only.
+- `HealthTimeoutSec`: how long a new version gets to answer `/health` (default 300, allowed 1–3600). A small value makes a rollback test quick.
+
+For an end-to-end test in QEMU, serve a feed and the release files from the host, write `update.conf` into the data partition, and press **Update now**. To test a rollback, serve a payload whose launcher does not start and set a short `HealthTimeoutSec`.
 
 ## Build
 
@@ -39,9 +129,9 @@ The host needs the .NET 10 SDK, mkosi 27, and the usual disk tools. `scripts/ci-
 ./build.sh pi       # Pi 4 and Pi 5
 ```
 
-GitHub Actions runs the same script, uploads each `.img.xz`, and uploads `SHA256SUMS`. The PC job also boots the image in QEMU.
+GitHub Actions runs the same script, uploads each `.img.xz` and update payload, and uploads `SHA256SUMS.txt`. The PC job also boots the image in QEMU and waits for the health check to report healthy. CI does not create releases.
 
-Hashes for a local build are in `out/SHA256SUMS`.
+Hashes for a local build are in `out/SHA256SUMS`. A cached root filesystem or Pi root from an older version is not reused; `REBUILD=1` forces a full rebuild.
 
 ## Flash
 
@@ -57,4 +147,4 @@ Then:
 - PC: plug the stick into a USB port and boot it with UEFI. The stick is the system disk.
 - Pi 4 or Pi 5: put the card in the SD slot and power on. Boot from SD. Leave the EEPROM boot order alone.
 
-The screen should show the two tiles. Status and Settings are empty pages. Esc or B comes back.
+The screen should show the two tiles. Esc or B comes back from a page.

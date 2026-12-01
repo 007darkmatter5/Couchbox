@@ -1,0 +1,20 @@
+[Unit]
+Description=Check that this version of Couchbox came up
+Documentation=https://github.com/007darkmatter5/Couchbox
+After=local-fs.target couchbox-grow-root.service couchbox-trial.service couchbox-launcher.service
+Wants=couchbox-launcher.service
+Before=boot-complete.target
+
+[Service]
+Type=oneshot
+# Waits for the launcher's /health, records a rollback if the last update did
+# not stick, keeps a good slot, and restarts the box if a version on trial is
+# not answering. A version that is already kept never causes a restart.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --updater boot-check
+TimeoutStartSec=3900
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=boot-complete.target

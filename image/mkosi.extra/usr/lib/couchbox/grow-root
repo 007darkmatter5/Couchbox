@@ -1,11 +1,15 @@
 #!/bin/bash
-# Grow the root partition to the end of the disk, then the filesystem.
+# Grow the data partition (the last one on the disk) to the end of the disk,
+# then its filesystem. The two system slots keep their fixed size.
 # A no-op when the image already fills the disk (QEMU smoke, or a card
 # that was flashed at full size). Failure must not stop the boot.
 set -u
-src=$(findmnt -n -o SOURCE / || true)
+src=$(findmnt -n -o SOURCE /var/lib/couchbox || true)
 if [[ -z ${src} || ! -b ${src} ]]; then
-  echo "couchbox-grow-root: no block device for /"
+  src=$(readlink -f /dev/disk/by-label/couchbox-data 2>/dev/null || true)
+fi
+if [[ -z ${src} || ! -b ${src} ]]; then
+  echo "couchbox-grow-root: no data partition"
   exit 0
 fi
 part=$(basename "$src")
@@ -24,6 +28,14 @@ if (( psectors + 2048 >= avail )); then
   exit 0
 fi
 echo "couchbox-grow-root: growing /dev/${pk} partition ${num}"
+# A GPT disk written to a bigger device has its backup header in the middle.
+# Move it to the end first, so the table has room to grow.
+if [[ $(blkid -o value -s PTTYPE "/dev/${pk}" 2>/dev/null || true) == gpt ]]; then
+  sfdisk --relocate gpt-bak-std "/dev/${pk}" || true
+  disk=$(cat "/sys/class/block/${pk}/size")
+  # Leave 33 sectors at the end for the backup table.
+  avail=$((disk - 33 - start))
+fi
 printf '%s\n' "${start},${avail}" | sfdisk --no-reread -N "$num" "/dev/${pk}" || true
 partx -u -n "${num}:${num}" "/dev/${pk}" || true
 resize2fs "$src" || true

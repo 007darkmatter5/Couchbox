@@ -1,6 +1,10 @@
 enable couchbox-grow-root.service
 enable couchbox-launcher.service
 enable couchbox-kiosk.service
+enable couchbox-health.service
+enable couchbox-trial.service
+enable couchbox-update.path
+enable couchbox-update.timer
 enable systemd-networkd.service
 enable systemd-resolved.service
 enable systemd-timesyncd.service

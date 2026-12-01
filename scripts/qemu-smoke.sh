@@ -3,7 +3,15 @@
 # This does not prove the Pi images. Those are checked by scripts/check_boot.py.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-img=${1:-out/couchbox-pc.img}
+# CI passes the path. Without one, use the newest versioned PC image.
+img=${1:-}
+if [[ -z $img ]]; then
+  img=$(ls -t out/couchbox-*-pc.img 2>/dev/null | head -n1 || true)
+fi
+if [[ -z $img || ! -f $img ]]; then
+  echo "no PC image given and none found in out/ (expected out/couchbox-<version>-pc.img)" >&2
+  exit 1
+fi
 mkdir -p out
 serial=$(pwd)/out/qemu-serial.log
 shot=$(pwd)/out/qemu-launcher.ppm
@@ -60,6 +68,22 @@ for _ in $(seq 1 180); do
 done
 if [[ $ready != 1 ]]; then
   echo "the launcher did not listen on serial" >&2
+  tail -n 100 "$serial" >&2 || true
+  exit 1
+fi
+
+# The health check is what lets an update be kept. It must pass on a good image.
+echo "waiting for couchbox-health"
+healthy=0
+for _ in $(seq 1 60); do
+  if grep -q "couchbox-health: healthy" "$serial"; then
+    healthy=1
+    break
+  fi
+  sleep 2
+done
+if [[ $healthy != 1 ]]; then
+  echo "couchbox-health never reported healthy" >&2
   tail -n 100 "$serial" >&2 || true
   exit 1
 fi

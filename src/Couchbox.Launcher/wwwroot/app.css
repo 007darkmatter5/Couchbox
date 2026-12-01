@@ -66,3 +66,61 @@ body {
     font-weight: 600;
     letter-spacing: -0.03em;
 }
+
+.settings-title {
+    margin: 0 0 4vh;
+    font-size: clamp(2rem, 5vw, 6rem);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+}
+
+.settings-panel {
+    max-width: 60vw;
+}
+
+.settings-heading {
+    margin: 0 0 1.5vh;
+    font-size: clamp(1.2rem, 2.2vw, 3rem);
+    font-weight: 600;
+    color: #9aa6ba;
+}
+
+.settings-version {
+    margin: 0 0 1vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+}
+
+.settings-status {
+    min-height: 1.4em;
+    margin: 0 0 3vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    color: #b7c0d0;
+}
+
+.settings-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 2vh;
+    align-items: flex-start;
+}
+
+.setting-button {
+    appearance: none;
+    border: 0;
+    border-radius: clamp(12px, 1.2vw, 24px);
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    font-size: clamp(1.2rem, 2vw, 2.8rem);
+    cursor: none;
+    padding: 1.6vh 2.4vw;
+    min-width: 22vw;
+    text-align: left;
+    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.setting-button.focused {
+    background: #222a3b;
+    transform: scale(1.03);
+    box-shadow: 0 0 0 6px #8eb6ff;
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for an Update now request from Settings
+
+[Path]
+PathExists=/run/couchbox/update-request
+Unit=couchbox-update.service
+
+[Install]
+WantedBy=paths.target

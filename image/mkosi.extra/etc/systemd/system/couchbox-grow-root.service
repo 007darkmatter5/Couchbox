@@ -1,5 +1,5 @@
 [Unit]
-Description=Grow the root partition to fill the disk
+Description=Grow the data partition to fill the disk
 After=local-fs.target
 Before=couchbox-launcher.service
 ConditionPathExists=/usr/lib/couchbox/grow-root

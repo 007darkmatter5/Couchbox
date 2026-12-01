@@ -8,18 +8,42 @@ the MBR also hangs the firmware shipped with Debian trixie's
 raspi-firmware (seven blinks, kernel not found). Pi images therefore use
 a plain DOS table, and the FAT boot partition is type 0x0C.
 
-QEMU cannot exercise that EEPROM path. This check is what CI runs instead.
+Since 0.2.0 every image has two system slots (A and B) and a data
+partition: boot FAT, root A, root B, data. The Pi firmware is pointed at a
+slot's folder on the FAT partition with os_prefix; the PC boots a slot
+through systemd-boot entries. This check covers both.
+
+QEMU cannot exercise the Pi EEPROM path. This check is what CI runs instead.
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
-import sys
+import uuid
 from pathlib import Path
 
 FAT32_LBA = 0x0C
+LINUX = 0x83
 PROTECTIVE_GPT = 0xEE
+BOOTABLE = 0x80
+
+ESP_GUID = uuid.UUID("C12A7328-F81F-11D2-BA4B-00A0C93EC93B")
+LINUX_GUID = uuid.UUID("0FC63DAF-8483-4772-8E79-3D69D8477DE4")
+PC_PARTITIONS = ["ESP", "root-a", "root-b", "data"]
+
+MAX_IMAGE_BYTES = 14_000_000_000  # marketed 16 GB cards are smaller than 16 GiB
+
+QUIET_FLAGS = [
+    "quiet",
+    "loglevel=3",
+    "vt.global_cursor_default=0",
+    "systemd.show_status=false",
+    "rd.systemd.show_status=false",
+    "panic=10",
+    "rootwait",
+]
 
 
 def read_mbr(path: Path) -> bytes:
@@ -60,6 +84,12 @@ def format_entries(entries: list[dict]) -> str:
     return "\n".join(parts)
 
 
+def mbr_disk_id(path: Path) -> str:
+    """The 32-bit disk signature, as the kernel prints it in root=PARTUUID=."""
+    mbr = read_mbr(path)
+    return f"{int.from_bytes(mbr[440:444], 'little'):08x}"
+
+
 def assert_pi_mbr(path: Path) -> list[dict]:
     mbr = read_mbr(path)
     if mbr == b"\x00" * 512 or mbr[:510] == b"\x00" * 510:
@@ -85,12 +115,34 @@ def assert_pi_mbr(path: Path) -> list[dict]:
     return entries
 
 
+def assert_pi_layout(path: Path, entries: list[dict]) -> None:
+    """Boot FAT first and bootable, then root A, root B and data, all Linux."""
+    boot, a, b, data = entries
+    if boot["type"] != FAT32_LBA or boot["status"] != BOOTABLE:
+        raise SystemExit(f"{path}: partition 1 must be a bootable type 0x0C FAT partition")
+    for name, entry in (("root A", a), ("root B", b), ("data", data)):
+        if entry["type"] != LINUX or entry["sectors"] == 0:
+            raise SystemExit(
+                f"{path}: {name} (partition {entry['slot']}) must be a type 0x83 partition\n"
+                f"{format_entries(entries)}"
+            )
+    if a["sectors"] != b["sectors"]:
+        raise SystemExit(f"{path}: the two system slots must be the same size")
+    ends = [entry["start"] + entry["sectors"] for entry in entries]
+    starts = [entry["start"] for entry in entries]
+    if any(ends[i] > starts[i + 1] for i in range(3)):
+        raise SystemExit(f"{path}: partitions overlap or are out of order")
+    size = path.stat().st_size
+    if size > MAX_IMAGE_BYTES:
+        raise SystemExit(f"{path}: {size} bytes does not fit on a 16 GB card")
+
+
 def fat_offset(entries: list[dict]) -> int:
     fat = next(entry for entry in entries if entry["type"] == FAT32_LBA)
     return fat["start"] * 512
 
 
-def mcopy_text(image: Path, offset: int, name: str) -> str:
+def mcopy_bytes(image: Path, offset: int, name: str) -> bytes:
     result = subprocess.run(
         ["mcopy", "-i", f"{image}@@{offset}", f"::{name}", "-"],
         check=False,
@@ -100,66 +152,155 @@ def mcopy_text(image: Path, offset: int, name: str) -> str:
         raise SystemExit(
             f"{image}: {name} is not on the FAT boot partition\n{result.stderr.decode()}"
         )
-    return result.stdout.decode()
+    return result.stdout
+
+
+def mcopy_text(image: Path, offset: int, name: str) -> str:
+    return mcopy_bytes(image, offset, name).decode()
 
 
 def assert_names(image: Path, offset: int, names: list[str]) -> None:
     # mdir prints 8.3 names, so a text search misses cmdline.txt. Reading
     # each long name with mcopy is the check that matches what the firmware sees.
     for name in names:
-        result = subprocess.run(
-            ["mcopy", "-i", f"{image}@@{offset}", f"::{name}", "-"],
-            check=False,
-            capture_output=True,
-        )
-        if result.returncode != 0:
-            raise SystemExit(
-                f"{image}: {name} is not on the FAT boot partition\n{result.stderr.decode()}"
-            )
+        mcopy_bytes(image, offset, name)
+
+
+def assert_cmdline(image: Path, cmdline: str, root: str, console: str | None) -> None:
+    if "cma=" in cmdline:
+        raise SystemExit(f"{image}: cmdline must not set cma= (unbootable on Pi 4)")
+    if "\n" in cmdline or not cmdline:
+        raise SystemExit(f"{image}: cmdline must be exactly one line")
+    words = cmdline.split()
+    if f"root={root}" not in words:
+        raise SystemExit(f"{image}: cmdline must contain root={root}\n{cmdline}")
+    if console is not None and console not in words:
+        raise SystemExit(f"{image}: cmdline must contain {console}\n{cmdline}")
+    for flag in QUIET_FLAGS:
+        if flag not in words:
+            raise SystemExit(f"{image}: cmdline is missing {flag}\n{cmdline}")
 
 
 def assert_pi_files(image: Path, kind: str) -> None:
     entries = assert_pi_mbr(image)
+    assert_pi_layout(image, entries)
     offset = fat_offset(entries)
-    common = ["config.txt", "cmdline.txt", "vmlinuz", "initrd.img"]
+    disk_id = mbr_disk_id(image)
+    if disk_id == "00000000":
+        raise SystemExit(f"{image}: the MBR has no disk id, so root=PARTUUID cannot work")
+
     if kind == "pi4":
-        names = common + ["start4.elf", "fixup4.dat", "bcm2711-rpi-4-b.dtb"]
+        firmware = ["start4.elf", "fixup4.dat"]
+        dtbs = ["bcm2711-rpi-4-b.dtb"]
     elif kind == "pi5":
-        names = common + ["bcm2712-rpi-5-b.dtb"]
+        firmware = []
+        dtbs = ["bcm2712-rpi-5-b.dtb"]
     else:
         raise SystemExit(f"not a pi image: {kind}")
-    assert_names(image, offset, names)
+
+    assert_names(image, offset, ["config.txt", "couchbox-target"] + firmware)
+    if mcopy_text(image, offset, "couchbox-target").strip() != kind:
+        raise SystemExit(f"{image}: couchbox-target must say {kind}")
+
     config = mcopy_text(image, offset, "config.txt")
     if not config.strip():
         raise SystemExit(f"{image}: config.txt is empty")
-    if "kernel=vmlinuz" not in config:
+    lines = [line.strip() for line in config.splitlines()]
+    if sum(1 for line in lines if line.startswith("os_prefix=")) != 1 or "os_prefix=a/" not in lines:
+        raise SystemExit(f"{image}: config.txt must set os_prefix=a/ exactly once")
+    if "kernel=vmlinuz" not in lines:
         raise SystemExit(f"{image}: config.txt does not set kernel=vmlinuz")
-    if kind == "pi4" and "bcm2711-rpi-4-b.dtb" not in config:
+    if "initramfs initrd.img" not in lines:
+        raise SystemExit(f"{image}: config.txt must say 'initramfs initrd.img'")
+    if any("followkernel" in line for line in lines):
+        raise SystemExit(f"{image}: config.txt must not use followkernel")
+    if any(line.startswith("include") for line in lines):
+        raise SystemExit(f"{image}: config.txt must not use include (the Pi 5 EEPROM ignores it)")
+    if kind == "pi4" and "device_tree=bcm2711-rpi-4-b.dtb" not in lines:
         raise SystemExit(f"{image}: Pi 4 config.txt does not name bcm2711-rpi-4-b.dtb")
-    cmdline = mcopy_text(image, offset, "cmdline.txt").strip()
-    if "root=LABEL=root" not in cmdline or "\n" in cmdline:
-        raise SystemExit(f"{image}: cmdline.txt must be one line with root=LABEL=root")
-    if "cma=" in cmdline:
-        raise SystemExit(f"{image}: cmdline.txt must not set cma= (unbootable on Pi 4)")
+
+    # Slot A's folder, which os_prefix points the firmware at.
+    assert_names(image, offset, ["a/vmlinuz", "a/initrd.img", "a/cmdline.txt"])
+    assert_names(image, offset, [f"a/{dtb}" for dtb in dtbs])
+    if any(line.startswith("dtoverlay=") for line in lines):
+        # Without a README the firmware ignores the prefix for overlays.
+        assert_names(image, offset, ["a/overlays/README"])
+    cmdline = mcopy_text(image, offset, "a/cmdline.txt").strip()
+    assert_cmdline(image, cmdline, f"PARTUUID={disk_id}-02", "console=tty0")
     print(f"{image}: {kind} boot files ok")
 
 
-def assert_pc(image: Path) -> None:
+def gpt_partitions(image: Path) -> list[dict]:
     with image.open("rb") as handle:
         handle.seek(512)
-        header = handle.read(8)
-    if header != b"EFI PART":
-        raise SystemExit(f"{image}: GPT header is missing at LBA 1")
-    # The removable-media path is what a PC firmware uses for a USB stick.
-    boot = subprocess.run(
-        ["mcopy", "-i", f"{image}@@{8192 * 512}", "::/EFI/BOOT/BOOTX64.EFI", "-"],
-        check=False,
-        capture_output=True,
-    )
-    if boot.returncode != 0 or not boot.stdout:
-        raise SystemExit(
-            f"{image}: ESP is missing EFI/BOOT/BOOTX64.EFI\n{boot.stderr.decode()}"
+        header = handle.read(92)
+        if header[:8] != b"EFI PART":
+            raise SystemExit(f"{image}: GPT header is missing at LBA 1")
+        backup = int.from_bytes(header[32:40], "little")
+        first_entry_lba = int.from_bytes(header[72:80], "little")
+        count = int.from_bytes(header[80:84], "little")
+        size = int.from_bytes(header[84:88], "little")
+        handle.seek(first_entry_lba * 512)
+        table = handle.read(count * size)
+    last_lba = image.stat().st_size // 512 - 1
+    if backup != last_lba:
+        raise SystemExit(f"{image}: the backup GPT header is not at the end of the image")
+    parts = []
+    for i in range(count):
+        raw = table[i * size : (i + 1) * size]
+        type_guid = uuid.UUID(bytes_le=raw[:16])
+        if type_guid.int == 0:
+            continue
+        parts.append(
+            {
+                "type": type_guid,
+                "start": int.from_bytes(raw[32:40], "little"),
+                "end": int.from_bytes(raw[40:48], "little"),
+                "name": raw[56:128].decode("utf-16-le").rstrip("\x00"),
+            }
         )
+    return parts
+
+
+def assert_pc(image: Path) -> None:
+    parts = gpt_partitions(image)
+    names = [part["name"] for part in parts]
+    if names != PC_PARTITIONS:
+        raise SystemExit(f"{image}: GPT partitions must be {PC_PARTITIONS}, found {names}")
+    if parts[0]["type"] != ESP_GUID:
+        raise SystemExit(f"{image}: the first partition must be an EFI System Partition")
+    if any(part["type"] != LINUX_GUID for part in parts[1:]):
+        raise SystemExit(f"{image}: root-a, root-b and data must be Linux filesystem partitions")
+    sizes = {part["name"]: part["end"] - part["start"] + 1 for part in parts}
+    if sizes["root-a"] != sizes["root-b"]:
+        raise SystemExit(f"{image}: the two system slots must be the same size")
+    if image.stat().st_size > MAX_IMAGE_BYTES:
+        raise SystemExit(f"{image}: {image.stat().st_size} bytes does not fit on a 16 GB card")
+
+    offset = parts[0]["start"] * 512
+    # The removable-media path is what a PC firmware uses for a USB stick.
+    boot = mcopy_bytes(image, offset, "EFI/BOOT/BOOTX64.EFI")
+    if not boot:
+        raise SystemExit(f"{image}: ESP is missing EFI/BOOT/BOOTX64.EFI")
+
+    loader = [line.strip() for line in mcopy_text(image, offset, "loader/loader.conf").splitlines()]
+    for wanted in ("default couchbox-*", "timeout 0", "editor no"):
+        if wanted not in loader:
+            raise SystemExit(f"{image}: loader.conf must contain '{wanted}'")
+
+    assert_names(image, offset, ["a/vmlinuz", "a/initrd.img"])
+    entry = mcopy_text(image, offset, "loader/entries/couchbox-a.conf")
+    fields: dict[str, str] = {}
+    for line in entry.splitlines():
+        key, _, value = line.strip().partition(" ")
+        fields[key] = value.strip()
+    if fields.get("linux") != "/a/vmlinuz" or fields.get("initrd") != "/a/initrd.img":
+        raise SystemExit(f"{image}: couchbox-a.conf must boot /a/vmlinuz and /a/initrd.img")
+    if fields.get("sort-key") != "couchbox":
+        raise SystemExit(f"{image}: couchbox-a.conf must have 'sort-key couchbox'")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", fields.get("version", "")):
+        raise SystemExit(f"{image}: couchbox-a.conf needs a 'version X.Y.Z' line")
+    assert_cmdline(image, fields.get("options", ""), "PARTLABEL=root-a", None)
     print(f"{image}: PC UEFI ESP ok")
 
 

@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+# This workflow builds artifacts. It never creates a release; releases are
+# made by hand from these files (see "Releasing" in the README).
+
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -34,18 +37,23 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^ImageVersion=//p' image/mkosi.conf | head -n1)" >> "$GITHUB_ENV"
       - name: Host tools
         run: ./scripts/ci-host-setup.sh
       - name: Build the PC image
         run: ./build.sh pc
+      - name: Boot-file check
+        run: python3 scripts/check_boot.py "out/couchbox-${VERSION}-pc.img" --kind pc
       - name: QEMU smoke
-        run: ./scripts/qemu-smoke.sh out/couchbox-pc.img
-      - name: Upload the PC image
+        run: ./scripts/qemu-smoke.sh "out/couchbox-${VERSION}-pc.img"
+      - name: Upload the PC image and update
         uses: actions/upload-artifact@v4
         with:
           name: couchbox-pc
           path: |
-            out/couchbox-pc.img.xz
+            out/couchbox-${{ env.VERSION }}-pc.img.xz
+            out/couchbox-${{ env.VERSION }}-pc-update.ext4.xz
             out/SHA256SUMS
       - name: Upload the QEMU screenshot
         if: always()
@@ -66,27 +74,33 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^ImageVersion=//p' image/mkosi.conf | head -n1)" >> "$GITHUB_ENV"
       - name: Host tools
         run: ./scripts/ci-host-setup.sh
       - name: Build the Pi images
         run: ./build.sh pi
       - name: MBR and boot-file check
         run: |
-          python3 scripts/check_boot.py out/couchbox-pi4.img --kind pi4
-          python3 scripts/check_boot.py out/couchbox-pi5.img --kind pi5
-      - name: Upload the Pi 4 image
+          python3 scripts/check_boot.py "out/couchbox-${VERSION}-pi4.img" --kind pi4
+          python3 scripts/check_boot.py "out/couchbox-${VERSION}-pi5.img" --kind pi5
+      - name: The two Pi update payloads are the same file
+        run: cmp "out/couchbox-${VERSION}-pi4-update.ext4.xz" "out/couchbox-${VERSION}-pi5-update.ext4.xz"
+      - name: Upload the Pi 4 image and update
         uses: actions/upload-artifact@v4
         with:
           name: couchbox-pi4
           path: |
-            out/couchbox-pi4.img.xz
+            out/couchbox-${{ env.VERSION }}-pi4.img.xz
+            out/couchbox-${{ env.VERSION }}-pi4-update.ext4.xz
             out/SHA256SUMS
-      - name: Upload the Pi 5 image
+      - name: Upload the Pi 5 image and update
         uses: actions/upload-artifact@v4
         with:
           name: couchbox-pi5
           path: |
-            out/couchbox-pi5.img.xz
+            out/couchbox-${{ env.VERSION }}-pi5.img.xz
+            out/couchbox-${{ env.VERSION }}-pi5-update.ext4.xz
             out/SHA256SUMS
 
   checksums:
@@ -98,12 +112,18 @@ jobs:
           path: images
           pattern: couchbox-*
           merge-multiple: false
-      - name: Combined SHA256SUMS
+      - name: Combined SHA256SUMS.txt
+        # Bare file names, one line per image and update payload. This is the
+        # file a release carries and the updater verifies against.
         run: |
-          find images -name '*.img.xz' -print
-          sha256sum $(find images -name '*.img.xz' | sort) > SHA256SUMS
-          cat SHA256SUMS
+          find images -type f \( -name '*.img.xz' -o -name '*-update.ext4.xz' \) -print
+          find images -type f \( -name '*.img.xz' -o -name '*-update.ext4.xz' \) -print | sort |
+            while read -r file; do
+              (cd "$(dirname "$file")" && sha256sum "$(basename "$file")")
+            done > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 6
       - uses: actions/upload-artifact@v4
         with:
           name: SHA256SUMS
-          path: SHA256SUMS
+          path: SHA256SUMS.txt

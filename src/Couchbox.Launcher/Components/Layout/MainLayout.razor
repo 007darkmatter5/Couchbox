@@ -58,6 +58,7 @@
     [JSInvokable]
     public Task OnKey(string key, bool repeat)
     {
+        InputActivity.Touch();
         if (repeat && key is "Enter" or "NumpadEnter")
         {
             return Task.CompletedTask;
@@ -70,6 +71,7 @@
     [JSInvokable]
     public Task OnPadButton(int index)
     {
+        InputActivity.Touch();
         var command = GamepadMap.FromButton(index);
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }
@@ -77,6 +79,7 @@
     [JSInvokable]
     public Task OnPadStick(double x, double y)
     {
+        InputActivity.Touch();
         var command = GamepadMap.FromStick(x, y);
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }

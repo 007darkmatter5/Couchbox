@@ -1,0 +1,10 @@
+[Unit]
+Description=Overnight Couchbox update check and install
+Documentation=https://github.com/007darkmatter5/Couchbox
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --updater auto
+TimeoutStartSec=4h
+StandardOutput=journal+console
+StandardError=journal+console
