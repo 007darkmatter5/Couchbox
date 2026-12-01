@@ -1,15 +1,42 @@
 # Couchbox
 
-A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status is an empty page. Settings has an **Updates** section. Back, Esc, or the controller's B button returns to the tiles.
+A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status is an empty page. Settings is a menu with two entries, **Updates** and **Network**. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles).
 
-Nothing else is in this image. No games, Plex, store, PIN, on-screen keyboard, themes, or HDMI-CEC.
+Nothing else is in this image. No games, Plex, store, PIN, themes, or HDMI-CEC. (The only on-screen keyboard is the small one used by Settings > Network.)
 
 ## What you can drive it with
 
 - Keyboard: arrow keys, Enter, Esc
 - Xbox-style controller: d-pad or left stick, A to select, B to go back
 
-In Settings the arrows (or the d-pad) move a highlight between **Check for updates** and **Update now**, Enter (or A) presses the highlighted one, and Esc (or B) goes back to the tiles. The buttons also work with a mouse.
+Everywhere in Settings the arrows (or the d-pad) move the highlight, Enter (or A) presses the highlighted button, and Esc (or B) goes back. On Settings > Updates the two buttons are **Check for updates** and **Update now**. Everything also works with a mouse.
+
+## Network
+
+Settings > Network shows one card per wired and Wi-Fi connection (virtual interfaces are skipped): its state (Connected, Not connected, Connecting…, No cable), the Wi-Fi network name, IP address, subnet mask, gateway, DNS servers, and whether it is set to Automatic or Manual. A box with no Wi-Fi adapter says "This Couchbox has no Wi-Fi."
+
+- **Choose a Wi-Fi network** scans, lists networks with signal (four bars and Strong/Good/Fair/Weak) and whether they need a password. Pick one; a network that needs a password opens the on-screen keyboard. Progress and errors are plain: "Connecting…", "Connected", "Wrong password, try again.", "Couldn't connect." **Forget this network** removes the current one. Saved networks reconnect after reboots and updates.
+- **Change settings** chooses **Automatic** or **Manual** per connection. Manual takes IP address, subnet mask (like 255.255.255.0), gateway, DNS 1 and optional DNS 2. Mistakes are explained next to the field (bad address, bad mask, gateway on another network, reserved address).
+- **Safety net.** A Manual change is on trial for 60 seconds with a **Keep these settings** button. The page counts down ("Going back to the old settings in 42 s. Press Keep these settings to keep the new ones."), and the button is highlighted so Enter or A keeps them. If it is not pressed in time, the previous settings come back by themselves, whether or not the new ones seem to work, and Network says "Those settings didn't work, so Couchbox went back." This is done by the root service (and also at boot if the power went out during a trial), not by the page. Automatic is always one press away.
+- **On-screen keyboard.** Arrows move over keys, Enter types, Esc closes it and the field keeps its old value, Done applies. Letters (with Shift), digits, a symbols page, Space, Backspace and Show/Hide for passwords; a numeric one for the address fields. A physical keyboard also types while it is open.
+
+### How it works
+
+- **Stack.** systemd-networkd keeps doing addresses, gateway and DNS for wired and Wi-Fi alike. `iwd` (with `EnableNetworkConfiguration=false`) only signs in to Wi-Fi. The shipped `20-wired.network` and `25-wireless.network` are the Automatic defaults. A Manual connection is a generated `/run/systemd/network/10-couchbox-<interface>.network`, which sorts first.
+- **Privilege split.** The launcher (user `couch`) never gets root. `couchbox-netd.socket` creates `/run/couchbox-net/net.sock` (root, group `couch`, 0660) and starts `couchbox-netd.service`, which is this same binary: `Couchbox.Launcher --netd serve`, as root. It speaks one JSON line per request and only knows `status`, `scan`, `connect`, `forget`, `set` and `confirm`; everything is validated again there. Passwords are written to a root-only iwd profile file, never put on a command line and never logged. Status comes from `ip -j`, `resolvectl dns` and iwd's D-Bus objects (via `busctl --json=short`).
+- **Persistence.** `/var/lib/couchbox/network/connections.json` (per-connection Automatic/Manual values) and `/var/lib/couchbox/network/iwd/` (iwd's saved networks, via `STATE_DIRECTORY`) are on the data partition, root-only, and survive A/B updates. `couchbox-net-apply.service` runs before networkd at every boot (`Couchbox.Launcher --netd apply`): it creates those directories on a first boot, puts back an unconfirmed trial, and writes the networkd files.
+- **Revert.** `pending.json` records the previous settings while a change is on trial. The service checks every 2 seconds; after 60 seconds without "Keep" it restores the previous settings. There is no reachability check; only the button keeps a change.
+- **Firmware.** Pi 4/5 get `firmware-brcm80211` (brcmfmac43455), the PC gets `firmware-iwlwifi`, and `wireless-regdb` is installed everywhere. `mkosi.postinst.chroot` fails the build if the key files are missing.
+
+### Trying the Network page without hardware
+
+Run the launcher with `COUCHBOX_NET_MOCK=1` (or `COUCHBOX_NET_MOCK=nowifi` for a box with no Wi-Fi adapter) and it uses an in-process fake with one wired and one Wi-Fi connection:
+
+```bash
+COUCHBOX_NET_MOCK=1 dotnet run --project src/Couchbox.Launcher
+```
+
+In the fake, a Manual change goes back after 60 seconds unless you press Keep, the Wi-Fi password `wrongpass` is refused, "Hallway" never connects and "Corp (work)" is a network type Couchbox can't join.
 
 ## Stack
 

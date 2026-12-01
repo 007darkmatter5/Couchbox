@@ -55,14 +55,16 @@ public class SettingsTests : TestContext
         var tiles = Services.GetRequiredService<LauncherNavigation>();
         tiles.Apply(NavCommand.Right);
         tiles.Apply(NavCommand.Select);
+        // The Settings menu opens first; Updates is its first entry.
+        tiles.Apply(NavCommand.Select);
         var nav = Services.GetRequiredService<FakeNavigationManager>();
-        nav.NavigateTo("/settings");
+        nav.NavigateTo("/settings/updates");
 
         var layout = RenderComponent<MainLayout>(p => p.Add(
             l => l.Body,
             (RenderFragment)(b =>
             {
-                b.OpenComponent<Settings>(0);
+                b.OpenComponent<SettingsUpdates>(0);
                 b.CloseComponent();
             })));
         return (layout, nav, tiles);
@@ -136,20 +138,26 @@ public class SettingsTests : TestContext
     }
 
     [Fact]
-    public async Task Escape_goes_back_to_the_tiles_with_settings_still_highlighted()
+    public async Task Escape_goes_back_to_the_settings_menu_then_to_the_tiles()
     {
         var (layout, nav, tiles) = RenderSettings();
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("Escape", false));
 
+        Assert.Equal(LauncherScreen.Settings, tiles.Screen);
+        Assert.Equal(LauncherNavigation.UpdatesMenuId, tiles.MenuFocusId);
+        Assert.Equal("/settings", new Uri(nav.Uri).AbsolutePath);
+
+        await layout.InvokeAsync(() => layout.Instance.OnKey("Escape", false));
+
         Assert.Equal(LauncherScreen.Home, tiles.Screen);
         Assert.Equal(LauncherNavigation.SettingsId, tiles.FocusId);
-        Assert.True(new Uri(nav.Uri).AbsolutePath == "/");
+        Assert.Equal("/", new Uri(nav.Uri).AbsolutePath);
     }
 
     [Fact]
-    public async Task Reopening_settings_starts_on_the_first_button()
+    public async Task Reopening_updates_starts_on_the_first_button()
     {
         var (layout, _, tiles) = RenderSettings();
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
@@ -157,7 +165,7 @@ public class SettingsTests : TestContext
 
         tiles.Apply(NavCommand.Select);
 
-        Assert.Equal(LauncherScreen.Settings, tiles.Screen);
+        Assert.Equal(LauncherScreen.Updates, tiles.Screen);
         Assert.Equal(LauncherNavigation.CheckButtonId, tiles.SettingsFocusId);
     }
 

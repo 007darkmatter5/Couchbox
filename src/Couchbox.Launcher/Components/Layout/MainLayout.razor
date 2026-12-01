@@ -68,6 +68,20 @@
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }
 
+    /// <summary>A letter, digit, symbol or "Backspace" from a physical keyboard. Only a page with a keyboard open uses it.</summary>
+    [JSInvokable]
+    public Task OnText(string key)
+    {
+        InputActivity.Touch();
+        return InvokeAsync(() =>
+        {
+            if (Nav.ApplyText(key))
+            {
+                StateHasChanged();
+            }
+        });
+    }
+
     [JSInvokable]
     public Task OnPadButton(int index)
     {

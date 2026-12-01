@@ -1,0 +1,247 @@
+@page "/settings/network"
+@inject LauncherNavigation Nav
+@inject INetClient Client
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Network</PageTitle>
+
+<h1 class="settings-title">Network</h1>
+
+<div class="net-scroll">
+    @if (_vm.Status is null)
+    {
+        <p class="settings-status">@(_vm.Unavailable ? "Network settings aren't available right now." : "Looking at your network…")</p>
+        @if (_vm.Unavailable)
+        {
+            <NetButton Vm="_vm" Id="retry">Try again</NetButton>
+        }
+    }
+    else
+    {
+        @if (_vm.Message is not null)
+        {
+            <p class="settings-status net-message @(_vm.MessageIsError ? "error" : null)" role="status" aria-live="polite">@_vm.Message</p>
+        }
+
+        @if (_vm.View == NetView.Overview)
+        {
+            @if (_vm.Status.Pending is { } pending)
+            {
+                <div class="net-pending" role="alert">
+                    <p>Going back to the old settings in @pending.SecondsLeft s. Press Keep these settings to keep the new ones.</p>
+                    <NetButton Vm="_vm" Id="keep">Keep these settings</NetButton>
+                </div>
+            }
+            else if (_vm.Status.Reverted)
+            {
+                <p class="net-notice" role="status">Those settings didn't work, so Couchbox went back.</p>
+            }
+
+            @foreach (var iface in _vm.Status.Interfaces)
+            {
+                var chooseId = "choose:" + iface.Id;
+                var forgetId = "forget:" + iface.Id;
+                var settingsId = "settings:" + iface.Id;
+                <section class="net-card" aria-label="@iface.Name">
+                    <h2 class="net-card-title">@iface.Name <span class="net-state net-@(iface.State.ToString().ToLowerInvariant())">@StateText(iface.State)</span></h2>
+                    <dl class="net-rows">
+                        @if (iface.Kind == NetKind.Wifi)
+                        {
+                            <dt>Network</dt>
+                            <dd>@Or(iface.Ssid)</dd>
+                        }
+                        <dt>IP address</dt>
+                        <dd>@Or(iface.Address)</dd>
+                        <dt>Subnet mask</dt>
+                        <dd>@Or(iface.SubnetMask)</dd>
+                        <dt>Gateway</dt>
+                        <dd>@Or(iface.Gateway)</dd>
+                        <dt>DNS</dt>
+                        <dd>@(iface.Dns.Length == 0 ? "—" : string.Join(", ", iface.Dns))</dd>
+                        <dt>Settings</dt>
+                        <dd>@(iface.Mode == ConnectionMode.Manual ? "Manual" : "Automatic")</dd>
+                    </dl>
+                    <div class="net-buttons">
+                        @if (iface.Kind == NetKind.Wifi)
+                        {
+                            <NetButton Vm="_vm" Id="@chooseId">Choose a Wi-Fi network</NetButton>
+                            @if (iface.Ssid is not null)
+                            {
+                                <NetButton Vm="_vm" Id="@forgetId">Forget this network</NetButton>
+                            }
+                        }
+                        <NetButton Vm="_vm" Id="@settingsId">Change settings</NetButton>
+                    </div>
+                </section>
+            }
+
+            @if (!_vm.Status.HasWifi)
+            {
+                <section class="net-card" aria-label="Wi-Fi">
+                    <h2 class="net-card-title">Wi-Fi</h2>
+                    <p class="net-empty">This Couchbox has no Wi-Fi.</p>
+                </section>
+            }
+        }
+        else if (_vm.View == NetView.Connection)
+        {
+            var current = _vm.Interface(_vm.CurrentInterface);
+            <section class="net-card" aria-label="Change settings">
+                <h2 class="net-card-title">@(current?.Name) settings</h2>
+                <p class="net-help">Automatic gets everything from your router. Manual lets you choose the address yourself.</p>
+                <div class="net-buttons">
+                    <NetButton Vm="_vm" Id="auto">@(current?.Mode == ConnectionMode.Automatic ? "✓ " : string.Empty)Automatic</NetButton>
+                    <NetButton Vm="_vm" Id="manual">@(current?.Mode == ConnectionMode.Manual ? "✓ " : string.Empty)Manual</NetButton>
+                    <NetButton Vm="_vm" Id="back">Back</NetButton>
+                </div>
+            </section>
+        }
+        else if (_vm.View == NetView.Manual)
+        {
+            <section class="net-card" aria-label="Manual settings">
+                <h2 class="net-card-title">@(_vm.Interface(_vm.CurrentInterface)?.Name) manual settings</h2>
+                <p class="net-help">Press Enter on a line to type. After you apply them, Couchbox goes back to the old settings after a minute unless you press Keep these settings.</p>
+                <div class="net-fields">
+                    @foreach (var key in NetworkViewModel.FieldKeys)
+                    {
+                        var field = key;
+                        var fieldId = "f:" + field;
+                        var value = _vm.Fields.GetValueOrDefault(field);
+                        <div class="net-field">
+                            <NetButton Vm="_vm" Id="@fieldId" Class="net-field-button">
+                                <span class="net-field-label">@NetworkViewModel.FieldLabel(field)</span>
+                                <span class="net-field-value">@(string.IsNullOrEmpty(value) ? "Not set" : value)</span>
+                            </NetButton>
+                            @if (_vm.FieldErrors.TryGetValue(field, out var error))
+                            {
+                                <p class="net-field-error" role="alert">@error</p>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="net-buttons">
+                    <NetButton Vm="_vm" Id="apply">Apply</NetButton>
+                    <NetButton Vm="_vm" Id="cancel">Cancel</NetButton>
+                </div>
+            </section>
+        }
+        else if (_vm.View == NetView.Wifi)
+        {
+            <section class="net-card" aria-label="Wi-Fi networks">
+                <h2 class="net-card-title">Wi-Fi networks</h2>
+                @if (_vm.Scanning)
+                {
+                    <p class="net-help">Looking for networks…</p>
+                }
+
+                @if (_vm.Scan is { } scan)
+                {
+                    <div class="net-list">
+                        @for (var i = 0; i < scan.Networks.Length; i++)
+                        {
+                            var network = scan.Networks[i];
+                            var id = "net:" + i;
+                            <NetButton Vm="_vm" Id="@id" Class="net-network">
+                                <span class="net-ssid">@network.Ssid</span>
+                                <span class="net-signal">@SignalBars.Glyphs(network.Bars) @SignalBars.Label(network.Bars)</span>
+                                <span class="net-lock">@(network.Connected ? "Connected" : network.Secured ? "Password needed" : "Open")</span>
+                            </NetButton>
+                        }
+                    </div>
+                }
+
+                <div class="net-buttons">
+                    @if (!_vm.Scanning)
+                    {
+                        <NetButton Vm="_vm" Id="rescan">Scan again</NetButton>
+                    }
+                    <NetButton Vm="_vm" Id="back">Back</NetButton>
+                </div>
+            </section>
+        }
+    }
+</div>
+
+<OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKeyClick" />
+
+@code {
+    private NetworkViewModel _vm = null!;
+    private CancellationTokenSource? _stop;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new NetworkViewModel(Client);
+        _vm.Changed += OnChanged;
+        Nav.Page = _vm;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task Poll(CancellationToken token)
+    {
+        try
+        {
+            await _vm.RefreshAsync(token);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await _vm.RefreshAsync(token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // Scroll the highlighted button into view; the list can be longer than the screen.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.Keyboard is null ? _vm.FocusId : "keyboard";
+        var key = $"{_vm.View}/{marker}";
+        if (key == _revealed)
+        {
+            return;
+        }
+
+        _revealed = key;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private Task OnKeyClick((int Row, int Column) key)
+    {
+        _vm.ClickKey(key.Row, key.Column);
+        return Task.CompletedTask;
+    }
+
+    private static string StateText(LinkState state) => state switch
+    {
+        LinkState.Connected => "Connected",
+        LinkState.Connecting => "Connecting…",
+        LinkState.NoCable => "No cable",
+        _ => "Not connected",
+    };
+
+    private static string Or(string? value) => string.IsNullOrEmpty(value) ? "—" : value;
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

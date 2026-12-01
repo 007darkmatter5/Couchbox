@@ -124,3 +124,199 @@ body {
     transform: scale(1.03);
     box-shadow: 0 0 0 6px #8eb6ff;
 }
+
+/* Settings > Network */
+.net-scroll {
+    max-height: 72vh;
+    overflow-y: auto;
+    padding: 8px 12px 12px 8px;
+    margin: -8px;
+}
+
+.net-message {
+    margin-bottom: 2vh;
+}
+
+.net-message.error,
+.net-field-error {
+    color: #ffb4a8;
+}
+
+.net-notice {
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    color: #ffd98e;
+    margin: 0 0 2vh;
+}
+
+.net-pending {
+    background: #2b2616;
+    border-radius: clamp(12px, 1.2vw, 24px);
+    padding: 2vh 2vw;
+    margin-bottom: 3vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+}
+
+.net-pending p {
+    margin: 0 0 2vh;
+}
+
+.net-card {
+    background: #10141d;
+    border-radius: clamp(12px, 1.2vw, 24px);
+    padding: 2vh 2vw;
+    margin-bottom: 3vh;
+    max-width: 60vw;
+}
+
+.net-card-title {
+    margin: 0 0 1.5vh;
+    font-size: clamp(1.3rem, 2.3vw, 3.2rem);
+    font-weight: 600;
+}
+
+.net-state {
+    margin-left: 1vw;
+    font-size: 0.7em;
+    font-weight: 400;
+    color: #9aa6ba;
+}
+
+.net-state.net-connected {
+    color: #8fe3a4;
+}
+
+.net-state.net-connecting {
+    color: #ffd98e;
+}
+
+.net-rows {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.6vh 2vw;
+    margin: 0 0 2vh;
+    font-size: clamp(1.1rem, 1.8vw, 2.4rem);
+}
+
+.net-rows dt {
+    color: #9aa6ba;
+}
+
+.net-rows dd {
+    margin: 0;
+}
+
+.net-help,
+.net-empty {
+    margin: 0 0 2vh;
+    font-size: clamp(1rem, 1.6vw, 2.2rem);
+    color: #b7c0d0;
+}
+
+.net-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2vh 1.5vw;
+}
+
+.net-fields,
+.net-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4vh;
+    margin-bottom: 2vh;
+}
+
+.setting-button.net-field-button,
+.setting-button.net-network {
+    display: flex;
+    justify-content: space-between;
+    gap: 2vw;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.net-field-label,
+.net-signal,
+.net-lock {
+    color: #9aa6ba;
+}
+
+.net-field-error {
+    margin: 0.6vh 0 0;
+    font-size: clamp(1rem, 1.5vw, 2rem);
+}
+
+/* On-screen keyboard */
+.osk {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    padding: 2vh 6vw 2.5vh;
+    background: #0d1018;
+    box-shadow: 0 -2vh 6vh rgba(0, 0, 0, 0.7);
+    z-index: 10;
+}
+
+.osk-label {
+    color: #9aa6ba;
+    font-size: clamp(1rem, 1.6vw, 2.2rem);
+}
+
+.osk-text {
+    min-height: 1.4em;
+    margin: 0.5vh 0 1.5vh;
+    padding: 0.8vh 1vw;
+    border-radius: 10px;
+    background: #171c27;
+    font-size: clamp(1.4rem, 2.4vw, 3.2rem);
+    letter-spacing: 0.08em;
+    word-break: break-all;
+}
+
+.osk-caret {
+    color: #8eb6ff;
+}
+
+.osk-row {
+    display: flex;
+    justify-content: center;
+    gap: 0.6vw;
+    margin-bottom: 0.8vh;
+}
+
+.osk-key {
+    appearance: none;
+    border: 0;
+    border-radius: 10px;
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    font-size: clamp(1.2rem, 2vw, 2.8rem);
+    cursor: none;
+    min-width: 5.2vw;
+    padding: 1.1vh 0.6vw;
+}
+
+.osk-key.osk-space {
+    flex: 1;
+}
+
+.osk-key.osk-done,
+.osk-key.osk-reveal,
+.osk-key.osk-symbols,
+.osk-key.osk-letters {
+    min-width: 9vw;
+}
+
+.osk-key.focused {
+    background: #222a3b;
+    box-shadow: 0 0 0 4px #8eb6ff;
+}
+
+.osk-hint {
+    text-align: center;
+    color: #6f7b90;
+    font-size: clamp(0.9rem, 1.3vw, 1.8rem);
+}

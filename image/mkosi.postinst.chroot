@@ -35,6 +35,9 @@ chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
   /usr/lib/couchbox/kiosk /usr/lib/couchbox/kiosk-session
 systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-trial.service \
   couchbox-update.path couchbox-update.timer
+# Settings > Network: connection files before networkd, the root service behind
+# its socket, and iwd for Wi-Fi sign-in.
+systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.service iwd.service
 
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
 for tool in xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash; do
@@ -42,6 +45,15 @@ for tool in xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount um
 done
 command -v chromium >/dev/null
 command -v cage >/dev/null
+# Settings > Network needs these.
+for tool in ip busctl resolvectl networkctl; do
+  command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
+done
+test -x /usr/libexec/iwd || test -x /usr/lib/iwd/iwd || test -n "$(find /usr -name iwd -type f -perm -u+x -print -quit)"
+test -f /usr/lib/systemd/system/iwd.service
+# Wi-Fi regulatory database (the kernel loads it from /lib/firmware).
+test -n "$(find /usr/lib/firmware /lib/firmware -name 'regulatory.db*' -print -quit 2>/dev/null)" \
+  || { echo "couchbox: wireless-regdb files missing" >&2; exit 1; }
 ls /boot/vmlinuz-* >/dev/null
 # Package setup can configure the kernel before initramfs-tools is available.
 if command -v update-initramfs >/dev/null; then
@@ -62,6 +74,16 @@ if [[ ${DISTRIBUTION_ARCHITECTURE:-} == arm64 ]]; then
   test -n "$(find /usr /boot -name fixup4.dat -print -quit)"
   test -n "$(find /usr /boot -name bcm2711-rpi-4-b.dtb -print -quit)"
   test -n "$(find /usr /boot -name bcm2712-rpi-5-b.dtb -print -quit)"
+  # Pi 4 and Pi 5 Wi-Fi (Cypress/Broadcom 43455, driver brcmfmac): firmware, regulatory
+  # blob, and the Raspberry Pi board nvram file, all from firmware-brcm80211.
+  for f in brcmfmac43455-sdio.bin brcmfmac43455-sdio.clm_blob; do
+    test -n "$(find /usr/lib/firmware /lib/firmware -path '*/brcm/*' -name "$f*" -print -quit 2>/dev/null)" \
+      || { echo "couchbox: Wi-Fi firmware $f missing" >&2; exit 1; }
+  done
+  test -n "$(find /usr/lib/firmware /lib/firmware -path '*/brcm/*' -iname 'brcmfmac43455-sdio.*4*model*b*.txt' -print -quit 2>/dev/null)" \
+    || { echo "couchbox: Wi-Fi board file for Pi 4 missing" >&2; exit 1; }
+  test -n "$(find /usr/lib/firmware /lib/firmware -path '*/brcm/*' -iname 'brcmfmac43455-sdio.*5*model*b*.txt' -print -quit 2>/dev/null)" \
+    || echo "couchbox: warning: no Pi 5 Wi-Fi board file; the Pi 5 will use the generic one" >&2
   # The hardware watchdog reboots a hung trial boot. systemd feeds it
   # (RuntimeWatchdogSec); the driver has to be loaded for that.
   mkdir -p /etc/modules-load.d
@@ -70,6 +92,9 @@ fi
 
 if [[ ${DISTRIBUTION_ARCHITECTURE:-} == amd64 || ${DISTRIBUTION_ARCHITECTURE:-} == x86-64 ]]; then
   test -n "$(find /usr -name systemd-bootx64.efi -print -quit)"
+  # Intel Wi-Fi (iwlwifi) firmware from firmware-iwlwifi.
+  test -n "$(find /usr/lib/firmware /lib/firmware -maxdepth 1 -name 'iwlwifi-*' -print -quit 2>/dev/null)" \
+    || { echo "couchbox: iwlwifi firmware missing" >&2; exit 1; }
   # Boot counting: systemd-bless-boot marks a boot good once boot-complete.target is reached.
   test -n "$(find /usr -name systemd-bless-boot -type f -print -quit)"
 fi

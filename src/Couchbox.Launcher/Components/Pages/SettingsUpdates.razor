@@ -1,0 +1,102 @@
+@page "/settings/updates"
+@inject LauncherNavigation Nav
+@inject UpdateService Updates
+@implements IDisposable
+
+<PageTitle>Updates</PageTitle>
+
+<h1 class="settings-title">Settings</h1>
+
+<section class="settings-panel" aria-label="Updates">
+    <h2 class="settings-heading">Updates</h2>
+    <p class="settings-version">Version @Updates.CurrentVersion</p>
+    <p class="settings-status" aria-live="polite">@Updates.Message</p>
+
+    <div class="settings-buttons">
+        <button type="button" @ref="_check"
+                class="setting-button @(Focused(LauncherNavigation.CheckButtonId))"
+                @onclick="ClickCheck">
+            Check for updates
+        </button>
+        <button type="button" @ref="_update"
+                class="setting-button @(Focused(LauncherNavigation.UpdateButtonId))"
+                @onclick="ClickUpdate">
+            Update now
+        </button>
+    </div>
+</section>
+
+@code {
+    private ElementReference _check;
+    private ElementReference _update;
+    private string? _focusedId;
+    private CancellationTokenSource? _stop;
+
+    protected override void OnInitialized()
+    {
+        Nav.Changed += OnChanged;
+        Nav.SettingsActivated += OnActivated;
+        Updates.Changed += OnChanged;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private string? Focused(string id) => Nav.SettingsFocusId == id ? "focused" : null;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Pick up progress written by the root updater.
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                Updates.Refresh();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void OnActivated(string id) => _ = InvokeAsync(() => Press(id));
+
+    private Task Press(string id) =>
+        id == LauncherNavigation.CheckButtonId ? Updates.CheckAsync() : Updates.UpdateNowAsync();
+
+    private Task ClickCheck()
+    {
+        Nav.FocusSettingsButton(0);
+        return Press(LauncherNavigation.CheckButtonId);
+    }
+
+    private Task ClickUpdate()
+    {
+        Nav.FocusSettingsButton(1);
+        return Press(LauncherNavigation.UpdateButtonId);
+    }
+
+    // Keep DOM focus on the highlighted button, like the tiles do.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var id = Nav.SettingsFocusId;
+        if (id == _focusedId)
+        {
+            return;
+        }
+
+        _focusedId = id;
+        await (id == LauncherNavigation.UpdateButtonId ? _update : _check).FocusAsync();
+    }
+
+    public void Dispose()
+    {
+        Nav.Changed -= OnChanged;
+        Nav.SettingsActivated -= OnActivated;
+        Updates.Changed -= OnChanged;
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

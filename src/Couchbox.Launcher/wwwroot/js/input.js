@@ -2,6 +2,13 @@
 // GamepadMap in the launcher: A=0, B=1, d-pad=12..15, left stick=axes 0 and 1.
 // The stick dead-zone matches GamepadMap.StickDeadzone (0.5).
 window.couchboxInput = {
+  // Scroll the highlighted button (or key) into view on long pages.
+  reveal() {
+    const el = document.querySelector(".net-scroll .focused, .osk .focused");
+    if (el && el.scrollIntoView) {
+      el.scrollIntoView({ block: "nearest" });
+    }
+  },
   start(dotNet) {
     const state = { dotNet, raf: 0, buttons: new Map(), stick: "" };
     const keys = new Set([
@@ -16,6 +23,18 @@ window.couchboxInput = {
 
     state.onKey = (event) => {
       if (!keys.has(event.key)) {
+        // Typing on a physical keyboard. The launcher only uses it while its
+        // on-screen keyboard is open.
+        if (
+          !event.ctrlKey &&
+          !event.altKey &&
+          !event.metaKey &&
+          (event.key.length === 1 || event.key === "Backspace")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          state.dotNet.invokeMethodAsync("OnText", event.key);
+        }
         return;
       }
       event.preventDefault();

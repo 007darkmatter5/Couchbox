@@ -1,6 +1,7 @@
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Focus;
 using Microsoft.AspNetCore.DataProtection;
+using Couchbox.Launcher.Network;
 using Couchbox.Launcher.Updates;
 using MudBlazor.Services;
 
@@ -9,6 +10,12 @@ using MudBlazor.Services;
 if (args.Length >= 1 && args[0] == "--updater")
 {
     return await UpdaterCli.RunAsync(args[1..]);
+}
+
+// The root half of Settings > Network, also this binary: --netd serve|apply.
+if (args.Length >= 1 && args[0] == "--netd")
+{
+    return await NetdCli.RunAsync(args[1..]);
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -30,6 +37,17 @@ builder.Services.AddScoped<LauncherNavigation>();
 builder.Services.AddSingleton(UpdatePaths.Default);
 builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
 builder.Services.AddSingleton<UpdateService>();
+// COUCHBOX_NET_MOCK=1 (or =nowifi) swaps the root service for an in-process fake.
+var netMock = Environment.GetEnvironmentVariable("COUCHBOX_NET_MOCK");
+if (!string.IsNullOrWhiteSpace(netMock) && netMock != "0")
+{
+    builder.Services.AddSingleton<INetClient>(MockNetClient.FromEnvironment(netMock));
+}
+else
+{
+    builder.Services.AddSingleton<INetClient>(new SocketNetClient());
+}
+
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

@@ -1,9 +1,24 @@
 namespace Couchbox.Launcher.Focus;
 
 /// <summary>
-/// Two tiles on the home screen, Status and Settings. Back returns to the
-/// tiles and leaves the highlight where it was. On the Settings screen the
-/// arrows move a highlight between its two buttons and Select presses one.
+/// A page that wants keys before the launcher's own navigation sees them (the Network page,
+/// which has sub-screens and an on-screen keyboard).
+/// </summary>
+public interface INavPage
+{
+    /// <summary>True if the page used the command, including Back that only closes something inside the page.</summary>
+    bool Handle(NavCommand command);
+
+    /// <summary>A key from a physical keyboard: one character, or "Backspace". True if used.</summary>
+    bool HandleText(string key);
+}
+
+/// <summary>
+/// Two tiles on the home screen, Status and Settings. Back returns to the tiles and leaves the
+/// highlight where it was. Settings is a menu of two entries, Updates and Network; Back from
+/// either returns to the menu with the same entry highlighted. On the Updates screen the arrows
+/// move a highlight between its two buttons and Select presses one. The Network screen has its
+/// own navigation (<see cref="INavPage"/>).
 /// </summary>
 public sealed class LauncherNavigation
 {
@@ -12,10 +27,16 @@ public sealed class LauncherNavigation
 
     public static readonly string[] Tiles = [StatusId, SettingsId];
 
+    public const string UpdatesMenuId = "updates";
+    public const string NetworkMenuId = "network";
+
+    /// <summary>The Settings menu, top to bottom.</summary>
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId];
+
     public const string CheckButtonId = "check";
     public const string UpdateButtonId = "update";
 
-    /// <summary>The two buttons of the Updates section, top to bottom.</summary>
+    /// <summary>The two buttons of the Updates screen, top to bottom.</summary>
     public static readonly string[] SettingsButtons = [CheckButtonId, UpdateButtonId];
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
@@ -24,12 +45,20 @@ public sealed class LauncherNavigation
 
     public string FocusId => Tiles[Index];
 
-    /// <summary>Which Settings button has the highlight. Only meaningful on the Settings screen.</summary>
+    /// <summary>Which Settings menu entry has the highlight.</summary>
+    public int MenuIndex { get; private set; }
+
+    public string MenuFocusId => MenuEntries[MenuIndex];
+
+    /// <summary>Which Updates button has the highlight. Only meaningful on the Updates screen.</summary>
     public int SettingsIndex { get; private set; }
 
     public string SettingsFocusId => SettingsButtons[SettingsIndex];
 
-    /// <summary>Raised when Select is pressed on the Settings screen, with the focused button's id.</summary>
+    /// <summary>Set by the Network page while it is showing.</summary>
+    public INavPage? Page { get; set; }
+
+    /// <summary>Raised when Select is pressed on the Updates screen, with the focused button's id.</summary>
     public event Action<string>? SettingsActivated;
 
     /// <summary>Raised after Apply or FocusTile so views that read the highlight can re-render.</summary>
@@ -44,6 +73,15 @@ public sealed class LauncherNavigation
         }
     }
 
+    public void FocusMenu(int index)
+    {
+        if (Screen == LauncherScreen.Settings)
+        {
+            MenuIndex = Math.Clamp(index, 0, MenuEntries.Length - 1);
+            Changed?.Invoke();
+        }
+    }
+
     public void FocusSettingsButton(int index)
     {
         SettingsIndex = Math.Clamp(index, 0, SettingsButtons.Length - 1);
@@ -54,6 +92,8 @@ public sealed class LauncherNavigation
     {
         LauncherScreen.Status => "/status",
         LauncherScreen.Settings => "/settings",
+        LauncherScreen.Updates => "/settings/updates",
+        LauncherScreen.Network => "/settings/network",
         _ => "/",
     };
 
@@ -63,19 +103,59 @@ public sealed class LauncherNavigation
         {
             "/status" => LauncherScreen.Status,
             "/settings" => LauncherScreen.Settings,
+            "/settings/updates" => LauncherScreen.Updates,
+            "/settings/network" => LauncherScreen.Network,
             _ => LauncherScreen.Home,
         };
+
+        if (Screen == LauncherScreen.Updates)
+        {
+            MenuIndex = 0;
+        }
+        else if (Screen == LauncherScreen.Network)
+        {
+            MenuIndex = 1;
+        }
     }
+
+    /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
+    public bool ApplyText(string key) => Screen == LauncherScreen.Network && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
-        if (Screen == LauncherScreen.Settings && command != NavCommand.Back)
+        switch (Screen)
         {
-            ApplyToSettings(command);
-            Changed?.Invoke();
-            return;
+            case LauncherScreen.Updates:
+                if (command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+                else
+                {
+                    ApplyToUpdates(command);
+                }
+
+                break;
+            case LauncherScreen.Network:
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Settings:
+                ApplyToMenu(command);
+                break;
+            default:
+                ApplyToTiles(command);
+                break;
         }
 
+        Changed?.Invoke();
+    }
+
+    private void ApplyToTiles(NavCommand command)
+    {
         switch (command)
         {
             case NavCommand.Left:
@@ -98,7 +178,7 @@ public sealed class LauncherNavigation
                 if (Screen == LauncherScreen.Home)
                 {
                     Screen = FocusId == SettingsId ? LauncherScreen.Settings : LauncherScreen.Status;
-                    SettingsIndex = 0;
+                    MenuIndex = 0;
                 }
 
                 break;
@@ -106,11 +186,39 @@ public sealed class LauncherNavigation
                 Screen = LauncherScreen.Home;
                 break;
         }
-
-        Changed?.Invoke();
     }
 
-    private void ApplyToSettings(NavCommand command)
+    private void ApplyToMenu(NavCommand command)
+    {
+        switch (command)
+        {
+            case NavCommand.Left:
+            case NavCommand.Up:
+                MenuIndex = Math.Max(0, MenuIndex - 1);
+                break;
+            case NavCommand.Right:
+            case NavCommand.Down:
+                MenuIndex = Math.Min(MenuEntries.Length - 1, MenuIndex + 1);
+                break;
+            case NavCommand.Select:
+                if (MenuFocusId == UpdatesMenuId)
+                {
+                    Screen = LauncherScreen.Updates;
+                    SettingsIndex = 0;
+                }
+                else
+                {
+                    Screen = LauncherScreen.Network;
+                }
+
+                break;
+            case NavCommand.Back:
+                Screen = LauncherScreen.Home;
+                break;
+        }
+    }
+
+    private void ApplyToUpdates(NavCommand command)
     {
         switch (command)
         {
