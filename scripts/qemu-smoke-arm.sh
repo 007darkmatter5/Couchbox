@@ -85,7 +85,7 @@ fi
 qemu-system-aarch64 \
   -machine virt,accel=${accel} -cpu ${cpu} -m 4096 -smp 2 \
   -kernel "$kernel" -initrd "$initrd" \
-  -append "root=/dev/vda${root_part} ro console=ttyAMA0 rootwait systemd.setenv=WLR_LIBINPUT_NO_DEVICES=1" \
+  -append "root=/dev/vda${root_part} ro console=ttyAMA0 rootwait apparmor=0 systemd.setenv=WLR_LIBINPUT_NO_DEVICES=1 systemd.setenv=COUCHBOX_CHROMIUM_NO_SANDBOX=1" \
   -serial file:"$LOG" \
   -display vnc=127.0.0.1:${vnc_display} \
   -device virtio-gpu-pci,romfile= \

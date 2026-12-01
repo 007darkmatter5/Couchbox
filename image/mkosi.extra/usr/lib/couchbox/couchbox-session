@@ -68,6 +68,12 @@ fi
 
 sandbox=()
 fail=0
+# The virt boot test sets this. Ubuntu's kernel blocks Chromium's user
+# namespace sandbox, and the browser process then stays up without a page.
+if [[ ${COUCHBOX_CHROMIUM_NO_SANDBOX:-} == 1 ]]; then
+  echo "couchbox-session: sandbox disabled for this boot" >&2
+  sandbox=(--no-sandbox)
+fi
 echo "couchbox-session: starting chromium" >&2
 while true; do
   # shellcheck disable=SC2093
@@ -75,6 +81,14 @@ while true; do
   pid=$!
   echo "$pid" >/run/couchbox/chromium.pid
   echo "couchbox-session: chromium pid ${pid}" >&2
+  if [[ ${COUCHBOX_CHROMIUM_NO_SANDBOX:-} == 1 && ! -f /run/couchbox/chromium-log-echo ]]; then
+    : >/run/couchbox/chromium-log-echo
+    (
+      sleep 30
+      echo "couchbox-session: chromium log" >&2
+      tail -n 40 /var/lib/couchbox/chromium.log >&2 || true
+    ) &
+  fi
   sleep 4
   if kill -0 "$pid" 2>/dev/null; then
     if [[ ! -f /run/couchbox/blessed ]]; then
