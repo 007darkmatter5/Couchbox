@@ -60,15 +60,27 @@ if ! command -v 7z >/dev/null 2>&1 && ! command -v 7zz >/dev/null 2>&1; then
 fi
 
 cache=${TMPDIR:-/var/tmp}/couchbox-cores-$archive.7z
-if [[ ! -f $cache ]] || [[ $(sha256sum "$cache" | awk '{print $1}') != "$archive" ]]; then
+fetch_archive() {
   tmp=$cache.partial
   curl -fL --retry 3 -o "$tmp" "$url"
   got=$(sha256sum "$tmp" | awk '{print $1}')
   if [[ $got != "$archive" ]]; then
-    echo "core archive hash mismatch" >&2
-    exit 1
+    rm -f "$tmp"
+    return 1
   fi
   mv -f "$tmp" "$cache"
+}
+if [[ ! -f $cache ]] || [[ $(sha256sum "$cache" | awk '{print $1}') != "$archive" ]]; then
+  # The nightly file is replaced in place. A download during that replace
+  # hashes wrong; one more fetch is enough when the pin itself is still current.
+  if ! fetch_archive; then
+    echo "core archive hash mismatch; retrying once" >&2
+    sleep 15
+    if ! fetch_archive; then
+      echo "core archive hash mismatch" >&2
+      exit 1
+    fi
+  fi
 fi
 
 work=$(mktemp -d)
