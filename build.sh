@@ -21,15 +21,18 @@ Usage: ./build.sh [image|qemu|test] [options]
   test     Run the unit tests only
 
 Options for image:
+  --arch ARCH            x86_64 (default) or arm64
+  --board NAME           rpi4 when --arch arm64 (the default for that arch)
   --ssh-keys-url URL     Bake GitHub (or any) authorized_keys into the admin user
   --ssh-keys-file PATH   Bake a local authorized_keys file
   --profile NAME         Copy profiles/NAME into the image (optional; default is generic)
   --skip-tests           Do not run dotnet test first
   --no-compress          Do not write the .img.zst next to the image
 
-The image is one generic x86-64 UEFI disk for typical Intel and AMD mini PCs.
-Flash it with dd, Etcher, or Rufus in DD mode.
-Plex HTPC is not inside the image; the Plex tile downloads it.
+The default image is one generic x86-64 UEFI disk for typical Intel and AMD mini PCs.
+--arch arm64 builds the Pi 4 disk (USB SSD daily, SD card installer). It has no Plex tile.
+Flash it with Raspberry Pi Imager or dd.
+Plex HTPC is not inside either image.
 EOF
 }
 
@@ -39,6 +42,8 @@ compress=1
 ssh_url=""
 ssh_file=""
 profile=""
+arch=x86_64
+board=""
 original=("$@")
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -46,12 +51,31 @@ while [[ $# -gt 0 ]]; do
     --ssh-keys-url) ssh_url=${2:?}; shift 2 ;;
     --ssh-keys-file) ssh_file=${2:?}; shift 2 ;;
     --profile) profile=${2:?}; shift 2 ;;
+    --arch) arch=${2:?}; shift 2 ;;
+    --board) board=${2:?}; shift 2 ;;
     --skip-tests) skip_tests=1; shift ;;
     --no-compress) compress=0; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+case "$arch" in
+  x86_64) ;;
+  arm64)
+    if [[ -z $board ]]; then
+      board=rpi4
+    fi
+    if [[ $board != rpi4 ]]; then
+      echo "This milestone builds --board rpi4." >&2
+      exit 2
+    fi
+    ;;
+  *)
+    echo "Unknown architecture: $arch" >&2
+    exit 2
+    ;;
+esac
 
 if [[ ${EUID} -ne 0 && $command_name != test ]]; then
   exec sudo -E -- "$ROOT/build.sh" "${original[@]}"
@@ -66,10 +90,18 @@ need_cmd() {
 ensure_host_deps() {
   local missing=()
   local pkg
-  for pkg in debian-archive-keyring apt-utils dpkg-dev systemd-boot systemd-boot-efi \
+  local pkgs=(debian-archive-keyring apt-utils dpkg-dev p7zip-full \
     ca-certificates curl gnupg zstd xz-utils unzip cpio dosfstools e2fsprogs mtools \
-    squashfs-tools bubblewrap git python3 python3-venv python3-pip python3-pefile \
-    systemd-ukify qemu-system-x86 ovmf; do
+    squashfs-tools bubblewrap git python3 python3-venv python3-pip python3-pefile)
+  if [[ $arch == arm64 ]]; then
+    pkgs+=(qemu-system-arm qemu-efi-aarch64)
+    if [[ $(uname -m) != aarch64 ]]; then
+      pkgs+=(qemu-user-static)
+    fi
+  else
+    pkgs+=(systemd-boot systemd-boot-efi systemd-ukify qemu-system-x86 ovmf)
+  fi
+  for pkg in "${pkgs[@]}"; do
     if ! dpkg -s "$pkg" >/dev/null 2>&1; then
       missing+=("$pkg")
     fi
@@ -87,6 +119,18 @@ ensure_host_deps() {
   if ! command -v systemd-repart >/dev/null 2>&1; then
     echo "systemd-repart is not on PATH. mkosi needs it to build the disk image." >&2
     exit 1
+  fi
+  if [[ $arch == arm64 && $(uname -m) != aarch64 ]]; then
+    if [[ ! -d /proc/sys/fs/binfmt_misc ]]; then
+      mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
+    fi
+    if [[ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 && -x /usr/lib/systemd/systemd-binfmt ]]; then
+      /usr/lib/systemd/systemd-binfmt || true
+    fi
+    if [[ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]]; then
+      echo "qemu-aarch64 binfmt is not registered, so arm64 package scripts cannot run." >&2
+      exit 1
+    fi
   fi
 }
 
@@ -164,8 +208,19 @@ stage_payload() {
   rm -rf "$extra/usr/share/couchbox/autoconfig"
   mkdir -p "$extra/usr/share/couchbox/autoconfig"
   cp -a "$ROOT/config/games/autoconfig/." "$extra/usr/share/couchbox/autoconfig/"
-  install -m 0644 "$ROOT/config/cores.lock" "$extra/usr/share/couchbox/cores.lock"
-  bash "$ROOT/scripts/fetch-cores.sh" "$extra/usr/lib/libretro"
+  local cores_lock=$ROOT/config/cores.lock
+  if [[ $arch == arm64 ]]; then
+    cores_lock=$ROOT/config/cores.arm64.lock
+  fi
+  install -m 0644 "$cores_lock" "$extra/usr/share/couchbox/cores.lock"
+  COUCHBOX_CORES_LOCK=$cores_lock bash "$ROOT/scripts/fetch-cores.sh" "$extra/usr/lib/libretro"
+  if [[ $arch == arm64 ]]; then
+    install -d -m 0755 "$extra/usr/share/couchbox/boards" "$extra/etc/couchbox"
+    install -m 0644 "$ROOT/config/games/boards/pi4.toml" "$extra/usr/share/couchbox/boards/pi4.toml"
+    printf '%s\n' "$board" >"$extra/etc/couchbox/board"
+  else
+    rm -f "$extra/etc/couchbox/board"
+  fi
   local commit=unknown
   if command -v git >/dev/null 2>&1; then
     commit=$(git -c safe.directory="$ROOT" -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)
@@ -180,6 +235,8 @@ mkosi=${COUCHBOX_MKOSI_REF}
 git_commit=${commit}
 hardware_profile=${profile_name}
 video_policy=runtime
+arch=${arch}
+board=${board:-x86_64}
 EOF
   rm -f "$extra/usr/lib/couchbox/admin.authorized_keys"
   if [[ -n $ssh_url ]]; then
@@ -214,16 +271,30 @@ UnifiedKernelImageFormat=couchbox_${COUCHBOX_VERSION}
 KernelCommandLine=root=PARTLABEL=couchbox_${COUCHBOX_VERSION}
 KernelCommandLine=ro
 EOF
-  sed -i -E "s/^Label=.*/Label=couchbox_${COUCHBOX_VERSION}/" "$ROOT/image/mkosi.repart/10-root-a.conf"
+  if [[ $arch == arm64 ]]; then
+    cat >"$ROOT/image/mkosi.conf.d/00-arch.conf" <<'EOF'
+[Distribution]
+Architecture=arm64
+EOF
+    sed -i -E "s/^Label=.*/Label=couchbox_${COUCHBOX_VERSION}/" "$ROOT/image/mkosi.repart.rpi/10-root-a.conf"
+    sed -i -E "s/^Label=boot_.*/Label=boot_${COUCHBOX_VERSION}/" "$ROOT/image/mkosi.repart.rpi/05-boot-a.conf"
+  else
+    rm -f "$ROOT/image/mkosi.conf.d/00-arch.conf"
+    sed -i -E "s/^Label=.*/Label=couchbox_${COUCHBOX_VERSION}/" "$ROOT/image/mkosi.repart/10-root-a.conf"
+  fi
 }
 
 publish_dotnet() {
   local stage=$ROOT/.cache/publish
+  local rid=linux-x64
+  if [[ $arch == arm64 ]]; then
+    rid=linux-arm64
+  fi
   rm -rf "$stage"
   dotnet publish "$ROOT/src/Couchbox.Core/Couchbox.Core.csproj" -c Release -o "$stage/core" --nologo \
-    -p:Version="$COUCHBOX_VERSION" -p:InformationalVersion="$COUCHBOX_VERSION"
+    -r "$rid" -p:Version="$COUCHBOX_VERSION" -p:InformationalVersion="$COUCHBOX_VERSION"
   dotnet publish "$ROOT/src/Couchbox.Input.Host/Couchbox.Input.Host.csproj" -c Release -o "$stage/input" --nologo \
-    -p:Version="$COUCHBOX_VERSION" -p:InformationalVersion="$COUCHBOX_VERSION"
+    -r "$rid" -p:Version="$COUCHBOX_VERSION" -p:InformationalVersion="$COUCHBOX_VERSION"
   local dest=$ROOT/image/mkosi.extra/usr/lib/couchbox
   install -m 0755 "$stage/core/couchbox-core" "$dest/couchbox-core"
   if [[ -f $stage/core/libe_sqlite3.so ]]; then
@@ -253,8 +324,29 @@ build_image() {
   log "mkosi build"
   local mkosi_start mkosi_end
   mkosi_start=$(date +%s)
+  local mkosi_arch=x86-64
+  local repart_swapped=0
+  restore_repart() {
+    if [[ $repart_swapped -eq 1 ]]; then
+      rm -rf "$ROOT/image/mkosi.repart"
+      mv "$ROOT/image/mkosi.repart.x86" "$ROOT/image/mkosi.repart"
+      repart_swapped=0
+    fi
+  }
+  trap restore_repart EXIT
+  if [[ $arch == arm64 ]]; then
+    mkosi_arch=arm64
+    # mkosi always reads mkosi.repart, and an extra directory is added to it
+    # rather than replacing it. Swap in the Pi table for this build only.
+    mv "$ROOT/image/mkosi.repart" "$ROOT/image/mkosi.repart.x86"
+    mkdir "$ROOT/image/mkosi.repart"
+    cp -a "$ROOT/image/mkosi.repart.rpi"/. "$ROOT/image/mkosi.repart"/
+    repart_swapped=1
+  fi
   SOURCE_DATE_EPOCH=$COUCHBOX_SOURCE_DATE_EPOCH \
-    "$MKOSI" --directory "$ROOT/image" --force build
+    "$MKOSI" --directory "$ROOT/image" --architecture "$mkosi_arch" --force build
+  restore_repart
+  trap - EXIT
   mkosi_end=$(date +%s)
   if [[ -f $ROOT/out/couchbox.raw ]]; then
     img=$ROOT/out/couchbox.raw
@@ -265,7 +357,11 @@ build_image() {
     ls -la "$ROOT/out" >&2
     exit 1
   fi
-  final=$ROOT/out/couchbox-${COUCHBOX_VERSION}.img
+  if [[ $arch == arm64 ]]; then
+    final=$ROOT/out/couchbox-${COUCHBOX_VERSION}-rpi.img
+  else
+    final=$ROOT/out/couchbox-${COUCHBOX_VERSION}.img
+  fi
   mv -f "$img" "$final"
   # Give the filesystem its per-version UUID before hashing or compressing.
   # Doing that afterwards makes SHA256SUMS describe a different image than the .zst.

@@ -20,6 +20,8 @@ from pathlib import Path
 REPO = "007darkmatter5/Couchbox"
 ROOT_RE = re.compile(r"^couchbox_(\d+\.\d+\.\d+)_[0-9a-fA-F-]{36}\.root\.gz$")
 EFI_RE = re.compile(r"^couchbox_(\d+\.\d+\.\d+)\.efi$")
+RPI_ROOT_RE = re.compile(r"^couchbox_(\d+\.\d+\.\d+)_[0-9a-fA-F-]{36}\.root-rpi\.gz$")
+RPI_BOOT_RE = re.compile(r"^couchbox_(\d+\.\d+\.\d+)_rpi\.boot\.gz$")
 # v0.2.3 and v0.2.3-m2-test both count. The version used for ordering is the
 # numeric part. Pre-releases stay in the list because we read /releases, not /latest.
 TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)(?:-.*)?$")
@@ -44,20 +46,31 @@ def filename_of(line: str) -> str | None:
     return name.split("/")[-1]
 
 
-def versions_in_sums(text: str) -> set[str]:
+def board_id() -> str:
+    path = Path("/etc/couchbox/board")
+    if path.exists():
+        text = path.read_text().strip()
+        if text:
+            return text
+    return "x86_64"
+
+
+def versions_in_sums(text: str, board: str = "x86_64") -> set[str]:
     roots: set[str] = set()
-    efis: set[str] = set()
+    partners: set[str] = set()
+    root_re = RPI_ROOT_RE if board == "rpi4" else ROOT_RE
+    partner_re = RPI_BOOT_RE if board == "rpi4" else EFI_RE
     for line in text.splitlines():
         name = filename_of(line)
         if not name:
             continue
-        root = ROOT_RE.match(name)
-        efi = EFI_RE.match(name)
+        root = root_re.match(name)
+        partner = partner_re.match(name)
         if root:
             roots.add(root.group(1))
-        if efi:
-            efis.add(efi.group(1))
-    return roots & efis
+        if partner:
+            partners.add(partner.group(1))
+    return roots & partners
 
 
 def best_newer(current: str, versions: set[str] | list[str]) -> str | None:
@@ -91,7 +104,7 @@ def fetch(url: str) -> bytes:
 def from_directory(base: str) -> tuple[str | None, str]:
     url = base.rstrip("/") + "/"
     text = fetch(url + "SHA256SUMS").decode()
-    return best_newer(current_version(), versions_in_sums(text)), url
+    return best_newer(current_version(), versions_in_sums(text, board_id())), url
 
 
 def from_github(current: str) -> tuple[str | None, str | None]:
@@ -110,9 +123,13 @@ def from_github(current: str) -> tuple[str | None, str | None]:
         names = {str(asset.get("name") or "") for asset in release.get("assets") or []}
         if "SHA256SUMS" not in names:
             continue
-        if not any(ROOT_RE.match(name) and ROOT_RE.match(name).group(1) == version for name in names):
+        root_re = RPI_ROOT_RE if board_id() == "rpi4" else ROOT_RE
+        if not any(root_re.match(name) and root_re.match(name).group(1) == version for name in names):
             continue
-        if f"couchbox_{version}.efi" not in names:
+        if board_id() == "rpi4":
+            if f"couchbox_{version}_rpi.boot.gz" not in names:
+                continue
+        elif f"couchbox_{version}.efi" not in names:
             continue
         found[version] = f"https://github.com/{REPO}/releases/download/{tag}/"
     best = best_newer(current, found)

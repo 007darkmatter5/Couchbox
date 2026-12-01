@@ -14,6 +14,8 @@ public static class RetroArchPlan
     public const string LiteSentence = "This box has no graphics chip for that system.";
     public const string MissingRetroArch = "RetroArch is not on this box yet.";
 
+    public const string NotPlayableSentence = BoardPlay.NotPlayable;
+
     private static readonly HashSet<string> Heavy = new(StringComparer.OrdinalIgnoreCase)
     {
         "n64", "gc", "wii", "segacd", "saturn", "dreamcast", "psx", "ps2", "psp",
@@ -65,8 +67,14 @@ public static class RetroArchPlan
         bool lite,
         string retroarchPath,
         IEnumerable<string> coreDirectories,
-        string autoconfigDirectory)
+        string autoconfigDirectory,
+        string? board = null)
     {
+        if (BoardPlay.IsBlocked(board, game.SystemId))
+        {
+            return LaunchPlan.Blocked(NotPlayableSentence);
+        }
+
         if (game.SystemId.Equals("unsorted", StringComparison.OrdinalIgnoreCase) || system is null || system.Core.Length == 0)
         {
             return LaunchPlan.Blocked(game.SystemId == "unsorted" ? UnsortedSentence : NotReadySentence);

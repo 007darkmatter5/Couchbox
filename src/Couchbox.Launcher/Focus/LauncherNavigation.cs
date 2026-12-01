@@ -26,6 +26,33 @@ public sealed class LauncherNavigation
         new("settings", "Settings", 0, 3),
     ];
 
+    public static IReadOnlyList<FocusTarget> PiHomeTargets { get; } =
+    [
+        new("games", "Games", 0, 0),
+        new("status", "Status", 0, 1),
+        new("settings", "Settings", 0, 2),
+    ];
+
+    public static IReadOnlyList<FocusTarget> UsbInstallTargets { get; } =
+    [
+        new("usb-install", "Install Couchbox onto the USB disk", 0, 0),
+        new("usb-skip", "Not now", 1, 0),
+    ];
+
+    public void UseBoard(string board)
+    {
+        if (board != "rpi4" || Screen != LauncherScreen.Home || _back.Count != 0)
+        {
+            return;
+        }
+
+        if (Targets.Count > 0 && Targets[0].Id == "plex")
+        {
+            Targets = PiHomeTargets;
+            Index = 0;
+        }
+    }
+
     public static IReadOnlyList<FocusTarget> SettingsMenu { get; } =
     [
         new("cat-system", "System", 0, 0),
@@ -111,6 +138,11 @@ public sealed class LauncherNavigation
         var id = FocusId;
         if (Screen == LauncherScreen.Home)
         {
+            if (id is "usb-install" or "usb-skip")
+            {
+                return id;
+            }
+
             Push();
             Open(id switch
             {

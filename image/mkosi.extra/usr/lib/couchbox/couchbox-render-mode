@@ -7,7 +7,7 @@ for card in /sys/class/drm/card*; do
   [[ -e $card/device/driver ]] || continue
   driver=$(basename "$(readlink -f "$card/device/driver")")
   case "$driver" in
-    i915|xe|amdgpu|radeon|nvidia|nouveau) mode=full ;;
+    i915|xe|amdgpu|radeon|nvidia|nouveau|vc4|v3d) mode=full ;;
   esac
 done
 install -d -m 0755 /run/couchbox

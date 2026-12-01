@@ -8,7 +8,11 @@ export APT_LISTCHANGES_FRONTEND=none
 # shellcheck disable=SC1091
 source /usr/lib/couchbox/pins.env
 
-echo "couchbox postinst: snapshot ${COUCHBOX_DEBIAN_SNAPSHOT}"
+board=x86_64
+if [[ -f /etc/couchbox/board ]]; then
+  board=$(tr -d '[:space:]' </etc/couchbox/board)
+fi
+echo "couchbox postinst: snapshot ${COUCHBOX_DEBIAN_SNAPSHOT} board ${board}"
 
 cat >/etc/apt/apt.conf.d/99-couchbox-snapshot <<'EOF'
 Acquire::Check-Valid-Until "false";
@@ -44,6 +48,24 @@ Pin-Priority: 100
 EOF
 
 /usr/bin/apt-get update
+firmware_pkgs=(
+  "firmware-misc-nonfree=${COUCHBOX_FIRMWARE}"
+  "firmware-iwlwifi=${COUCHBOX_FIRMWARE}"
+  "firmware-realtek=${COUCHBOX_FIRMWARE}"
+  "firmware-atheros=${COUCHBOX_FIRMWARE}"
+  "firmware-brcm80211=${COUCHBOX_FIRMWARE}"
+  "firmware-mediatek=${COUCHBOX_FIRMWARE}"
+)
+# firmware-linux-nonfree pulls Intel and AMD GPU blobs. The PC image wants
+# that set. The Pi image keeps the Wi-Fi and misc blobs only.
+if [[ $board != rpi4 ]]; then
+  firmware_pkgs+=(
+    "firmware-intel-graphics=${COUCHBOX_FIRMWARE}"
+    "firmware-amd-graphics=${COUCHBOX_FIRMWARE}"
+    "firmware-linux-nonfree=${COUCHBOX_FIRMWARE}"
+    "firmware-linux=${COUCHBOX_FIRMWARE}"
+  )
+fi
 /usr/bin/apt-get install -y --no-install-recommends \
   -o Dpkg::Options::=--force-confdef \
   -o Dpkg::Options::=--force-confold \
@@ -54,16 +76,7 @@ EOF
   "libgbm1=${COUCHBOX_MESA}" \
   "libglx-mesa0=${COUCHBOX_MESA}" \
   "libgl1-mesa-dri=${COUCHBOX_MESA}" \
-  "firmware-misc-nonfree=${COUCHBOX_FIRMWARE}" \
-  "firmware-intel-graphics=${COUCHBOX_FIRMWARE}" \
-  "firmware-amd-graphics=${COUCHBOX_FIRMWARE}" \
-  "firmware-iwlwifi=${COUCHBOX_FIRMWARE}" \
-  "firmware-realtek=${COUCHBOX_FIRMWARE}" \
-  "firmware-atheros=${COUCHBOX_FIRMWARE}" \
-  "firmware-brcm80211=${COUCHBOX_FIRMWARE}" \
-  "firmware-mediatek=${COUCHBOX_FIRMWARE}" \
-  "firmware-linux-nonfree=${COUCHBOX_FIRMWARE}" \
-  "firmware-linux=${COUCHBOX_FIRMWARE}"
+  "${firmware_pkgs[@]}"
 
 theme=/usr/share/plymouth/themes/couchbox
 if [[ -d /usr/share/plymouth/themes/spinner ]]; then
@@ -74,21 +87,45 @@ if command -v plymouth-set-default-theme >/dev/null; then
   plymouth-set-default-theme couchbox || echo "couchbox postinst: plymouth theme not selected yet"
 fi
 
-echo "couchbox postinst: installing backports kernel ${COUCHBOX_LINUX_META}"
-/usr/bin/apt-get install -y --no-install-recommends \
-  -o Dpkg::Options::=--force-confdef \
-  -o Dpkg::Options::=--force-confold \
-  "linux-base=${COUCHBOX_LINUX_BASE}" \
-  "linux-image-amd64=${COUCHBOX_LINUX_META}" \
-  "linux-headers-amd64=${COUCHBOX_LINUX_META}"
+if [[ $board == rpi4 ]]; then
+  echo "couchbox postinst: installing Raspberry Pi kernel ${COUCHBOX_RPI_KERNEL}"
+  # Debian 13's sqv rejects this archive key: its self-signature is SHA1, which
+  # sqv stopped accepting on 2026-02-01. The signature does verify with the
+  # key we ship. Trusted is limited to this one pinned install.
+  cat >/etc/apt/sources.list.d/raspberrypi.sources <<'EOF'
+Types: deb
+URIs: https://archive.raspberrypi.com/debian
+Suites: trixie
+Components: main
+Trusted: yes
+Architectures: arm64
+EOF
+  /usr/bin/apt-get update
+  /usr/bin/apt-get install -y --no-install-recommends \
+    -o Dpkg::Options::=--force-confdef \
+    -o Dpkg::Options::=--force-confold \
+    "linux-image-rpi-v8=${COUCHBOX_RPI_KERNEL}" \
+    "raspi-firmware=${COUCHBOX_RPI_FIRMWARE}" \
+    "rpi-eeprom=${COUCHBOX_RPI_EEPROM}"
+  bash /usr/lib/couchbox/couchbox-stage-pi-boot
+else
+  echo "couchbox postinst: installing backports kernel ${COUCHBOX_LINUX_META}"
+  /usr/bin/apt-get install -y --no-install-recommends \
+    -o Dpkg::Options::=--force-confdef \
+    -o Dpkg::Options::=--force-confold \
+    "linux-base=${COUCHBOX_LINUX_BASE}" \
+    "linux-image-amd64=${COUCHBOX_LINUX_META}" \
+    "linux-headers-amd64=${COUCHBOX_LINUX_META}"
 
-media=$(dpkg-query -W -f '${Version}' intel-media-va-driver-non-free)
-if [[ "$media" != "$COUCHBOX_MEDIA_DRIVER" ]]; then
-  echo "intel-media-va-driver-non-free is ${media}, expected ${COUCHBOX_MEDIA_DRIVER}" >&2
-  exit 1
+  media=$(dpkg-query -W -f '${Version}' intel-media-va-driver-non-free)
+  if [[ "$media" != "$COUCHBOX_MEDIA_DRIVER" ]]; then
+    echo "intel-media-va-driver-non-free is ${media}, expected ${COUCHBOX_MEDIA_DRIVER}" >&2
+    exit 1
+  fi
 fi
 
-rm -f /etc/apt/sources.list.d/couchbox-build.sources /etc/apt/sources.list.d/couchbox-build-security.sources
+rm -f /etc/apt/sources.list.d/couchbox-build.sources /etc/apt/sources.list.d/couchbox-build-security.sources \
+  /etc/apt/sources.list.d/raspberrypi.sources
 rm -rf /var/lib/couchbox-build
 
 cat >/etc/apt/sources.list.d/debian.sources <<'EOF'
@@ -121,8 +158,9 @@ rm -rf /var/lib/apt/lists/*
 {
   echo "kernel_modules=$(ls /lib/modules | tr '\n' ' ')"
   dpkg-query -W -f 'pkg ${Package} ${Version}\n' \
-    linux-image-amd64 linux-headers-amd64 mesa-libgallium mesa-vulkan-drivers \
-    mesa-va-drivers     intel-media-va-driver-non-free firmware-misc-nonfree \
+    linux-image-amd64 linux-headers-amd64 linux-image-rpi-v8 raspi-firmware rpi-eeprom \
+    mesa-libgallium mesa-vulkan-drivers mesa-va-drivers \
+    intel-media-va-driver-non-free firmware-misc-nonfree \
     firmware-intel-graphics firmware-amd-graphics firmware-iwlwifi \
     cage chromium || true
 } >>/etc/couchbox/image-build-info

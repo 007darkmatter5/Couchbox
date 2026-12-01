@@ -448,7 +448,8 @@ public sealed class CoreLauncherHost : ILauncherHost
             RenderPace.Lite(),
             "/usr/bin/retroarch",
             CoreDirectories(),
-            "/usr/share/couchbox/autoconfig");
+            "/usr/share/couchbox/autoconfig",
+            BoardFile());
         if (!plan.CanPlay)
         {
             return plan.Reason ?? RetroArchPlan.NotReadySentence;
@@ -530,7 +531,10 @@ public sealed class CoreLauncherHost : ILauncherHost
     private GameTile ToTile(LibraryGame game, bool lite, string dataRoot)
     {
         var system = BundledSystems().ById(game.SystemId);
-        var blocked = game.SystemId.Equals("unsorted", StringComparison.OrdinalIgnoreCase) || system is null || system.Core.Length == 0
+        var board = BoardFile();
+        var blocked = BoardPlay.IsBlocked(board, game.SystemId)
+            ? RetroArchPlan.NotPlayableSentence
+            : game.SystemId.Equals("unsorted", StringComparison.OrdinalIgnoreCase) || system is null || system.Core.Length == 0
             ? game.SystemId.Equals("unsorted", StringComparison.OrdinalIgnoreCase) ? RetroArchPlan.UnsortedSentence : RetroArchPlan.NotReadySentence
             : game.BiosNeeded
                 ? RetroArchPlan.BiosSentence
@@ -708,9 +712,76 @@ public sealed class CoreLauncherHost : ILauncherHost
     private static string GamesDataRoot(string dbPath) =>
         Path.GetDirectoryName(dbPath) ?? "/var/lib/couchbox/games";
 
+    public Task<string> BoardAsync() => Task.FromResult(BoardFile());
+
+    public Task<string?> UsbInstallOfferAsync()
+    {
+        const string path = "/run/couchbox/usb-install";
+        if (!File.Exists(path))
+        {
+            return Task.FromResult<string?>(null);
+        }
+
+        var disk = "";
+        foreach (var line in File.ReadAllLines(path))
+        {
+            if (line.StartsWith("disk=", StringComparison.Ordinal))
+            {
+                disk = line["disk=".Length..].Trim();
+            }
+        }
+
+        return Task.FromResult<string?>(disk.Length == 0 ? null : disk);
+    }
+
+    public Task<string> InstallUsbAsync()
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = "sudo",
+                ArgumentList = { "-n", "/usr/lib/couchbox/couchbox-install-usb", "apply" },
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            });
+            if (process is null)
+            {
+                return Task.FromResult("The installer did not start.");
+            }
+
+            var error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                return Task.FromResult(string.IsNullOrWhiteSpace(error)
+                    ? "The USB disk was not installed."
+                    : error.Trim());
+            }
+
+            return Task.FromResult("");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return Task.FromResult("The installer did not start.");
+        }
+    }
+
+    private static string BoardFile()
+    {
+        const string path = "/etc/couchbox/board";
+        if (!File.Exists(path))
+        {
+            return "";
+        }
+
+        return File.ReadAllText(path).Trim();
+    }
+
     private static IEnumerable<string> CoreDirectories() =>
     [
         "/usr/lib/x86_64-linux-gnu/libretro",
+        "/usr/lib/aarch64-linux-gnu/libretro",
         "/usr/lib/libretro",
     ];
 

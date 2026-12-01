@@ -1,0 +1,7 @@
+# Systems that stay in the grid with no Play button on a Pi 4.
+# The sentence is the exact line the TV shows.
+[blocked]
+gc = "Not playable on this platform"
+wii = "Not playable on this platform"
+ps2 = "Not playable on this platform"
+n3ds = "Not playable on this platform"

@@ -48,6 +48,25 @@
             }
         </main>
     }
+    else if (_nav.Screen == LauncherScreen.Home && _usbOffer)
+    {
+        <main class="cb-settings" data-settings="usb" @key="@("body-usb")">
+            <p class="cb-brand">Install Couchbox onto the USB disk</p>
+            <p class="cb-copy">This erases that disk. Daily use then runs from the USB disk. The SD card stays in as the installer.</p>
+            @if (_usbMessage.Length > 0)
+            {
+                <p class="cb-copy">@_usbMessage</p>
+            }
+            <div class="cb-actions">
+                @foreach (var target in _nav.Targets)
+                {
+                    <CbButton Id="@target.Id" Focused="@IsFocused(target.Id)" Css="@ChoiceCss(target.Id)" Clicked="ActivateAsync">
+                        @target.Label
+                    </CbButton>
+                }
+            </div>
+        </main>
+    }
     else if (_nav.Screen == LauncherScreen.Home)
     {
         <main class="cb-tiles" @key="@($"body-{_nav.Screen}")">
@@ -201,6 +220,10 @@
     private string _pinDots => new string('●', _pinDigits.Length) + new string('○', Math.Max(0, 4 - _pinDigits.Length));
     private readonly NavDeduper _keys = new();
     private string _version = "…";
+    private string _board = "";
+    private bool _usbOffer;
+    private bool _ready;
+    private string _usbMessage = "";
     private string _mode = LauncherChoice.Blazor;
     private string _zone = "";
     private bool _showUpdate;
@@ -239,6 +262,15 @@
         try
         {
             _version = await Host.VersionAsync();
+            _board = await Host.BoardAsync();
+            _nav.UseBoard(_board);
+            var usb = await Host.UsbInstallOfferAsync();
+            if (!string.IsNullOrEmpty(usb))
+            {
+                _usbOffer = true;
+                _nav.SetTargets(LauncherNavigation.UsbInstallTargets, "usb-install");
+            }
+
             _mode = await Host.LauncherModeAsync();
             _zone = TimeZones.CurrentId(await Host.TimeZoneAsync());
             Themes.Select(await Host.ThemeAsync());
@@ -247,11 +279,13 @@
         {
             _version = "unknown";
         }
+
+        _ready = true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && Interlocked.Exchange(ref _announced, 1) == 0 && _nav.Screen == LauncherScreen.Home)
+        if (_ready && Interlocked.Exchange(ref _announced, 1) == 0 && _nav.Screen == LauncherScreen.Home)
         {
             Console.WriteLine($"couchbox-launcher: blazor home focus={_nav.FocusId}");
             Console.Out.Flush();
@@ -1078,6 +1112,27 @@
         {
             case "home":
                 await Host.HomeAsync();
+                break;
+            case "usb-install":
+                _usbMessage = "Copying this system onto the USB disk. This takes several minutes.";
+                var installed = await Host.InstallUsbAsync();
+                _usbMessage = installed.Length == 0
+                    ? "Installed. Restarting onto the USB disk."
+                    : installed;
+                if (installed.Length == 0)
+                {
+                    await Host.RebootAsync();
+                }
+
+                break;
+            case "usb-skip":
+                _usbOffer = false;
+                _nav.UseBoard(_board);
+                if (_nav.Targets.Count == 0 || _nav.Targets[0].Id == "usb-install")
+                {
+                    _nav.SetTargets(_board == "rpi4" ? LauncherNavigation.PiHomeTargets : LauncherNavigation.HomeTargets, "games");
+                }
+
                 break;
             case "plex-install":
                 await InstallPlexAsync();

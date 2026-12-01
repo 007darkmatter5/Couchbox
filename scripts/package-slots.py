@@ -161,14 +161,24 @@ def main() -> None:
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
     slot_id = str(uuid.uuid4())
-    packed = out_dir / f"couchbox_{version}_{slot_id}.root.gz"
+    pi = "autoboot" in names
+    root_name = f"couchbox_{version}_{slot_id}.root-rpi.gz" if pi else f"couchbox_{version}_{slot_id}.root.gz"
+    packed = out_dir / root_name
     print(f"==> Packing {slot_name} ({slot['size']} bytes) as {packed.name}", flush=True)
     compress_partition(image, slot, packed)
-    uki = extract_uki(image, parts, out_dir, version)
-    lines = [
-        sums_line(sha256(packed), packed.name),
-        sums_line(sha256(uki), uki.name),
-    ]
+    lines = [sums_line(sha256(packed), packed.name)]
+    if pi:
+        boot_name = f"boot_{version}"
+        boots = [part for part in parts if part["name"] == boot_name]
+        if len(boots) != 1:
+            raise SystemExit(f"Expected one {boot_name} partition. Found: {names}")
+        boot = out_dir / f"couchbox_{version}_rpi.boot.gz"
+        print(f"==> Packing {boot_name} as {boot.name}", flush=True)
+        compress_partition(image, boots[0], boot)
+        lines.append(sums_line(sha256(boot), boot.name))
+    else:
+        uki = extract_uki(image, parts, out_dir, version)
+        lines.append(sums_line(sha256(uki), uki.name))
     (out_dir / "SHA256SUMS").write_text("".join(lines))
     full = list(lines)
     full.append(sums_line(sha256(image), image.name))

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-lock=$root/config/cores.lock
+lock=${COUCHBOX_CORES_LOCK:-$root/config/cores.lock}
 dest=${1:-$root/image/mkosi.extra/usr/lib/libretro}
 
 if [[ ! -f $lock ]]; then

@@ -32,10 +32,13 @@ def partitions(path: Path) -> list[dict[str, int | str]]:
         first = struct.unpack_from("<Q", entry, 32)[0]
         last = struct.unpack_from("<Q", entry, 40)[0]
         name = entry[56:128].decode("utf-16le", errors="replace").split("\x00", 1)[0]
+        d1, d2, d3 = struct.unpack_from("<IHH", entry, 0)
+        type_guid = f"{d1:08x}-{d2:04x}-{d3:04x}-{entry[8:10].hex()}-{entry[10:16].hex()}"
         found.append(
             {
                 "index": index,
                 "name": name,
+                "type": type_guid,
                 "start": first * 512,
                 "end": (last + 1) * 512,
                 "size": (last - first + 1) * 512,

@@ -32,6 +32,17 @@ public class LauncherNavigationTests
     }
 
     [Fact]
+    public void A_Pi_4_home_row_has_no_Plex_tile()
+    {
+        var nav = new LauncherNavigation();
+        nav.UseBoard("rpi4");
+        Assert.Equal("games", nav.FocusId);
+        Assert.DoesNotContain(nav.Targets, target => target.Id == "plex");
+        nav.Apply(NavCommand.Right);
+        Assert.Equal("status", nav.FocusId);
+    }
+
+    [Fact]
     public void Enter_opens_a_tile_and_back_returns_to_it()
     {
         var nav = new LauncherNavigation();
@@ -713,6 +724,14 @@ public class LauncherShellTests : BunitContext
             Actions.Add("play:" + id + ":" + resume);
             return Task.FromResult("");
         }
+
+        public string Board { get; set; } = "";
+
+        public Task<string> BoardAsync() => Task.FromResult(Board);
+
+        public Task<string?> UsbInstallOfferAsync() => Task.FromResult<string?>(null);
+
+        public Task<string> InstallUsbAsync() => Task.FromResult("");
 
         public Task<IReadOnlyList<string>?> DrainActionsAsync()
         {

@@ -1,0 +1,47 @@
+#!/bin/bash
+# Copy the Pi firmware and kernel onto the two directories repart puts on the
+# FAT slots. Runs inside the image build, after the Raspberry Pi packages
+# are installed.
+set -euo pipefail
+# shellcheck disable=SC1091
+source /usr/lib/couchbox/pins.env
+
+src=""
+for candidate in /boot/firmware /boot; do
+  if [[ -f $candidate/kernel8.img || -f $candidate/start4.elf ]]; then
+    src=$candidate
+    break
+  fi
+done
+if [[ -z $src ]]; then
+  echo "couchbox-stage-pi-boot: kernel8.img was not installed" >&2
+  ls -la /boot /boot/firmware >&2 || true
+  exit 1
+fi
+
+slot=/usr/lib/couchbox/pi-boot/slot
+auto=/usr/lib/couchbox/pi-boot/autoboot
+rm -rf "$slot" "$auto"
+mkdir -p "$slot" "$auto"
+cp -a "$src"/. "$slot"/
+# The package's own config is replaced. The slot must boot this root.
+cat >"$slot/config.txt" <<'EOF'
+arm_64bit=1
+kernel=kernel8.img
+dtoverlay=vc4-kms-v3d
+dtparam=audio=on
+disable_overscan=1
+EOF
+printf '%s\n' "console=serial0,115200 console=tty1 root=PARTLABEL=couchbox_${COUCHBOX_VERSION} rootwait ro quiet splash vt.global_cursor_default=0" >"$slot/cmdline.txt"
+
+# Partition 1 only has to be recognised, then autoboot.txt selects slot A or B.
+cp -a "$slot/start4.elf" "$slot/fixup4.dat" "$auto"/ 2>/dev/null || true
+if [[ ! -f $auto/start4.elf && ! -f $slot/config.txt ]]; then
+  echo "couchbox-stage-pi-boot: no start4.elf for the autoboot partition" >&2
+  exit 1
+fi
+printf '%s\n' '[all]' 'tryboot_a_b=1' 'boot_partition=2' '[tryboot]' 'boot_partition=3' >"$auto/autoboot.txt"
+# Pi 5 treats a FAT partition with config.txt as bootable. Pi 4 wants start4.elf.
+printf '%s\n' 'arm_64bit=1' >"$auto/config.txt"
+printf '%s\n' "boot_${COUCHBOX_VERSION}" >/usr/lib/couchbox/pi-boot/boot-label
+echo "couchbox-stage-pi-boot: staged $(find "$slot" -type f | wc -l) boot files"

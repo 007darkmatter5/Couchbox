@@ -75,4 +75,13 @@ public interface ILauncherHost
 
     /// <summary>Empty when RetroArch started. Otherwise the sentence to show.</summary>
     Task<string> PlayAsync(string id, bool resume);
+
+    /// <summary>Empty on the PC image. rpi4 on the Pi 4 image.</summary>
+    Task<string> BoardAsync();
+
+    /// <summary>The USB disk to install onto, or null when this boot should show the tiles.</summary>
+    Task<string?> UsbInstallOfferAsync();
+
+    /// <summary>Empty when the copy was started. Otherwise the sentence to show.</summary>
+    Task<string> InstallUsbAsync();
 }

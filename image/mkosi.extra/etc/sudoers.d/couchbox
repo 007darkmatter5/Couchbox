@@ -4,4 +4,4 @@ Defaults:couch !requiretty
 # stalls sudo and the Status page never leaves "Collecting".
 Defaults:couch !fqdn
 admin ALL=(ALL) NOPASSWD:ALL
-couch ALL=(root) NOPASSWD: /usr/lib/couchbox/couchbox-diag, /usr/lib/couchbox/couchbox-plex-install, /usr/lib/couchbox/couchbox-xone-setup, /usr/lib/couchbox/couchbox-update apply, /usr/lib/couchbox/couchbox-update bless, /usr/lib/couchbox/couchbox-update reboot, /usr/lib/couchbox/couchbox-share install
+couch ALL=(root) NOPASSWD: /usr/lib/couchbox/couchbox-diag, /usr/lib/couchbox/couchbox-plex-install, /usr/lib/couchbox/couchbox-xone-setup, /usr/lib/couchbox/couchbox-update apply, /usr/lib/couchbox/couchbox-update bless, /usr/lib/couchbox/couchbox-update reboot, /usr/lib/couchbox/couchbox-share install, /usr/lib/couchbox/couchbox-install-usb apply

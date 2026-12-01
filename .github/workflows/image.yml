@@ -29,6 +29,8 @@ jobs:
         run: bash scripts/test-net-check.sh
       - name: Update screen checks
         run: node scripts/test-update-ui.mjs
+      - name: USB boot order rewrite
+        run: bash scripts/test-usb-boot-order.sh
 
   image:
     runs-on: ubuntu-latest
@@ -88,3 +90,32 @@ jobs:
             /tmp/couchbox-update-qemu.log
           if-no-files-found: warn
           retention-days: 14
+
+  image-arm64:
+    runs-on: ubuntu-24.04-arm
+    needs: test
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the Pi 4 disk image
+        run: sudo ./build.sh --arch arm64 --board rpi4 --skip-tests
+      - name: Boot the userspace in QEMU virt
+        run: sudo ./scripts/qemu-smoke-arm.sh
+      - name: Upload the Pi image and the virt screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-0.4.0-rpi
+          path: |
+            out/*-rpi.img.zst
+            out/*-rpi.img.sha256
+            out/*-rpi.img.zst.sha256
+            out/*.build-info
+            out/SHA256SUMS
+            out/*.update/**
+            out/launcher-arm.ppm
+            out/launcher-arm.png
+            out/qemu-arm-serial.log
+          if-no-files-found: warn
+          retention-days: 14
+          compression-level: 0

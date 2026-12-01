@@ -21,6 +21,14 @@ cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  couchbox-0.2.1
 dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd *couchbox_0.2.2_aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.root.gz
 """
 assert mod.versions_in_sums(text) == {"0.2.1"}
+pi = """
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  couchbox_0.4.1_11111111-2222-3333-4444-555555555555.root-rpi.gz
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  couchbox_0.4.1_rpi.boot.gz
+cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  couchbox_0.4.1.efi
+"""
+assert mod.versions_in_sums(pi) == set()
+assert mod.versions_in_sums(pi, "rpi4") == {"0.4.1"}
+assert mod.versions_in_sums(text, "rpi4") == set()
 plain = mod.TAG_RE.match("v0.2.3")
 suffixed = mod.TAG_RE.match("v0.2.3-m2-test")
 assert plain and plain.group(1) == "0.2.3"

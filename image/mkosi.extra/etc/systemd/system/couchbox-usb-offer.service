@@ -1,0 +1,10 @@
+[Unit]
+Description=Offer to install Couchbox onto the USB disk
+ConditionPathExists=/etc/couchbox/board
+After=local-fs.target
+Before=couchbox-kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/couchbox-install-usb offer
+RemainAfterExit=yes

@@ -1,0 +1,112 @@
+#!/bin/bash
+# First boot from the SD card can copy this disk onto a USB SSD and ask the
+# Pi firmware to try USB before the card. Later updates do not touch the EEPROM.
+set -euo pipefail
+
+board_file=/etc/couchbox/board
+offer=/run/couchbox/usb-install
+flag=/var/lib/couchbox/usb-installed
+
+log() { printf '%s\n' "$*"; }
+
+board() {
+  if [[ -f $board_file ]]; then
+    tr -d '[:space:]' <"$board_file"
+  fi
+}
+
+root_disk() {
+  local src base
+  src=$(findmnt -n -o SOURCE / 2>/dev/null || true)
+  [[ -n $src ]] || return 1
+  src=$(readlink -f "$src")
+  base=${src##*/}
+  if [[ $base =~ ^(mmcblk[0-9]+)p[0-9]+$ ]]; then
+    printf '%s\n' "/dev/${BASH_REMATCH[1]}"
+  elif [[ $base =~ ^(nvme[0-9]+n[0-9]+)p[0-9]+$ ]]; then
+    printf '%s\n' "/dev/${BASH_REMATCH[1]}"
+  elif [[ $base =~ ^([a-z]+)[0-9]+$ ]]; then
+    printf '%s\n' "/dev/${BASH_REMATCH[1]}"
+  else
+    return 1
+  fi
+}
+
+usb_disk() {
+  local name tran
+  while read -r name tran; do
+    [[ $tran == usb ]] || continue
+    [[ -b /dev/$name ]] || continue
+    printf '%s\n' "/dev/$name"
+    return 0
+  done < <(lsblk -dn -o NAME,TRAN)
+  return 1
+}
+
+rewrite_boot_order() {
+  local file=$1
+  if grep -q '^BOOT_ORDER=' "$file"; then
+    sed -i 's/^BOOT_ORDER=.*/BOOT_ORDER=0xf14/' "$file"
+  else
+    printf '\nBOOT_ORDER=0xf14\n' >>"$file"
+  fi
+}
+
+cmd=${1:-}
+if [[ $cmd == rewrite-test ]]; then
+  rewrite_boot_order "${2:?}"
+  exit 0
+fi
+
+if [[ $(board) != rpi4 ]]; then
+  exit 0
+fi
+
+case "$cmd" in
+  offer)
+    [[ -f $flag ]] && exit 0
+    src=$(root_disk || true)
+    [[ $src == /dev/mmcblk* ]] || exit 0
+    target=$(usb_disk || true)
+    [[ -n ${target:-} && $target != "$src" ]] || exit 0
+    install -d -m 0755 /run/couchbox
+    printf 'disk=%s\nsource=%s\n' "$target" "$src" >"$offer"
+    log "couchbox-install-usb: offering ${target}"
+    ;;
+  apply)
+    [[ -f $offer ]] || { echo "No USB disk is waiting." >&2; exit 1; }
+    # shellcheck disable=SC1090
+    source "$offer"
+    [[ -n ${disk:-} && -b $disk ]] || { echo "The USB disk is gone." >&2; exit 1; }
+    [[ -n ${source:-} && -b $source ]] || { echo "The SD card is not the disk this system booted." >&2; exit 1; }
+    src_bytes=$(blockdev --getsize64 "$source")
+    dst_bytes=$(blockdev --getsize64 "$disk")
+    if [[ $dst_bytes -lt $src_bytes ]]; then
+      echo "The USB disk is smaller than the SD card." >&2
+      exit 1
+    fi
+    install -d -m 0755 /var/lib/couchbox
+    : >"$flag"
+    sync
+    log "couchbox-install-usb: copying ${source} to ${disk}"
+    dd if="$source" of="$disk" bs=4M conv=fsync status=progress
+    sync
+    current=$(mktemp)
+    next=$(mktemp)
+    if rpi-eeprom-config >"$current"; then
+      cp "$current" "$next"
+      rewrite_boot_order "$next"
+      rpi-eeprom-config --apply "$next"
+      log "couchbox-install-usb: EEPROM boot order will be USB then SD after reboot"
+    else
+      echo "The bootloader config could not be read. The copy is on the USB disk. Set BOOT_ORDER=0xf14 and reboot." >&2
+      exit 1
+    fi
+    rm -f "$current" "$next"
+    log "couchbox-install-usb: installed"
+    ;;
+  *)
+    echo "Usage: couchbox-install-usb offer|apply" >&2
+    exit 2
+    ;;
+esac

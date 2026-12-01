@@ -108,8 +108,56 @@ read_offer() {
 
 write_definitions() {
   local url=$1
+  local board=x86_64
+  if [[ -f /etc/couchbox/board ]]; then
+    board=$(tr -d '[:space:]' </etc/couchbox/board)
+  fi
   mkdir -p "$defs"
   rm -f "$defs"/*.transfer
+  if [[ $board == rpi4 ]]; then
+    cat >"$defs/60-root.transfer" <<EOF
+[Transfer]
+ProtectVersion=%A
+Verify=no
+
+[Source]
+Type=url-file
+Path=${url}
+MatchPattern=couchbox_@v_@u.root-rpi.gz
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=couchbox_@v
+MatchPartitionType=root
+PartitionFlags=0
+ReadOnly=1
+PartitionNoAuto=yes
+InstancesMax=2
+EOF
+    cat >"$defs/70-boot.transfer" <<EOF
+[Transfer]
+ProtectVersion=%A
+Verify=no
+
+[Source]
+Type=url-file
+Path=${url}
+MatchPattern=couchbox_@v_rpi.boot.gz
+
+[Target]
+Type=partition
+Path=auto
+MatchPattern=boot_@v
+MatchPattern=boot_empty
+MatchPartitionType=esp
+PartitionFlags=0
+ReadOnly=0
+PartitionNoAuto=yes
+InstancesMax=2
+EOF
+    return
+  fi
   cat >"$defs/60-root.transfer" <<EOF
 [Transfer]
 ProtectVersion=%A
