@@ -1,6 +1,7 @@
 @page "/"
 @inject LauncherNavigation Nav
 @inject NavigationManager Navigation
+@implements IDisposable
 
 <PageTitle>Couchbox</PageTitle>
 
@@ -9,12 +10,12 @@
 </header>
 
 <div class="tiles" role="list">
-    <button type="button"
+    <button type="button" @ref="_status"
             class="tile @(Nav.FocusId == LauncherNavigation.StatusId ? "focused" : null)"
             @onclick="OpenStatus">
         <MudText Typo="Typo.h3">Status</MudText>
     </button>
-    <button type="button"
+    <button type="button" @ref="_settings"
             class="tile @(Nav.FocusId == LauncherNavigation.SettingsId ? "focused" : null)"
             @onclick="OpenSettings">
         <MudText Typo="Typo.h3">Settings</MudText>
@@ -22,6 +23,30 @@
 </div>
 
 @code {
+    private ElementReference _status;
+    private ElementReference _settings;
+    private string? _focusedId;
+
+    protected override void OnInitialized() => Nav.Changed += OnNavChanged;
+
+    private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Keep DOM focus on the highlighted tile so the browser's native Enter
+    // activation can never hit a different button than the highlight.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var id = Nav.FocusId;
+        if (id == _focusedId)
+        {
+            return;
+        }
+
+        _focusedId = id;
+        await (id == LauncherNavigation.SettingsId ? _settings : _status).FocusAsync();
+    }
+
+    public void Dispose() => Nav.Changed -= OnNavChanged;
+
     private void Open(int index)
     {
         Nav.FocusTile(index);

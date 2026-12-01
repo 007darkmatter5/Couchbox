@@ -17,11 +17,15 @@ public sealed class LauncherNavigation
 
     public string FocusId => Tiles[Index];
 
+    /// <summary>Raised after Apply or FocusTile so views that read the highlight can re-render.</summary>
+    public event Action? Changed;
+
     public void FocusTile(int index)
     {
         if (Screen == LauncherScreen.Home)
         {
             Index = Math.Clamp(index, 0, Tiles.Length - 1);
+            Changed?.Invoke();
         }
     }
 
@@ -73,5 +77,7 @@ public sealed class LauncherNavigation
                 Screen = LauncherScreen.Home;
                 break;
         }
+
+        Changed?.Invoke();
     }
 }
