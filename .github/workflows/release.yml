@@ -41,6 +41,11 @@ jobs:
           version = sys.argv[1]
           Path("/tmp/couchbox-release-notes.md").write_text(
               f"Couchbox {version}.\n\n"
+              "Share sign-in with a username and password is fixed. "
+              "Saved-game resume is fixed and protected against power cuts. "
+              "Settings and credentials are saved more safely. "
+              "The update check says what happened in plain words when it cannot finish. "
+              "A controller that reconnects is picked up again.\n\n"
               "The compressed disk image is the thing you flash. "
               f"The couchbox_{version}_*.root.gz file and couchbox_{version}.efi "
               "are the A/B update payloads. SHA256SUMS covers the files in this release. "
