@@ -118,6 +118,12 @@ public sealed class NetworkViewModel : INavPage
             Unavailable = status is null;
             if (status is not null)
             {
+                // The trial ended (kept or put back): "Trying the new settings…" is no longer true.
+                if (Status?.Pending is not null && status.Pending is null && Message == TryingMessage)
+                {
+                    Message = null;
+                }
+
                 Status = status;
             }
         }
@@ -402,7 +408,7 @@ public sealed class NetworkViewModel : INavPage
             var result = await _client.SetAsync(iface, ConnectionMode.Manual, fields);
             if (result.Ok)
             {
-                Say("Trying the new settings…", false);
+                Say(TryingMessage, false);
                 Show(NetView.Overview);
                 await RefreshAsync();
                 _focusId = "keep";
@@ -574,6 +580,8 @@ public sealed class NetworkViewModel : INavPage
             }
         });
     }
+
+    private const string TryingMessage = "Trying the new settings…";
 
     private void Say(string text, bool error)
     {

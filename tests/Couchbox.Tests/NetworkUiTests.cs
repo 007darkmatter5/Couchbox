@@ -429,6 +429,7 @@ public class NetworkViewModelTests
         await Go("apply");
         await _vm.RefreshAsync();
         Assert.Equal(60, _vm.Status!.Pending!.SecondsLeft);
+        Assert.Equal("Trying the new settings…", _vm.Message);
 
         _time.Advance(TimeSpan.FromSeconds(30));
         await _vm.RefreshAsync();
@@ -440,6 +441,7 @@ public class NetworkViewModelTests
         Assert.Null(_vm.Status!.Pending);
         Assert.True(_vm.Status.Reverted);
         Assert.Equal(ConnectionMode.Automatic, _vm.Interface("eth0")!.Mode);
+        Assert.Null(_vm.Message); // "Trying the new settings…" goes away once the trial is over
     }
 
     [Fact]
