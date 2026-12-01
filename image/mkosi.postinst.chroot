@@ -29,6 +29,10 @@ if [[ -f /etc/shadow ]]; then
 fi
 
 if [[ ${DISTRIBUTION_ARCHITECTURE:-} == arm64 ]]; then
+  # A CMA setting from raspi-firmware makes a Pi 4 unbootable.
+  for f in /etc/default/raspi-firmware /boot/firmware/cmdline.txt; do
+    if [[ -f $f ]]; then sed -i -E 's/(^|[[:space:]])cma=[^[:space:]"]*//g' "$f"; fi
+  done
   test -n "$(find /usr /boot -name start4.elf -print -quit)"
   test -n "$(find /usr /boot -name fixup4.dat -print -quit)"
   test -n "$(find /usr /boot -name bcm2711-rpi-4-b.dtb -print -quit)"

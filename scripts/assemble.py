@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_boot import assert_pc, assert_pi_files  # noqa: E402
+from check_boot import assert_pc, assert_pi_files, assert_pi_mbr, fat_offset  # noqa: E402
 
 SECTOR = 512
 START = 8192  # 4 MiB, the gap Raspberry Pi OS leaves in front of the boot partition
@@ -34,9 +34,9 @@ PC_CMDLINE = (
     "rd.systemd.show_status=false console=ttyS0,115200"
 )
 PI_CMDLINE = (
-    "console=serial0,115200 root=LABEL=root rootfstype=ext4 rootwait rw quiet "
+    "console=tty0 root=LABEL=root rootfstype=ext4 rootwait rw quiet "
     "loglevel=3 vt.global_cursor_default=0 systemd.show_status=false "
-    "rd.systemd.show_status=false fsck.repair=yes cma=64M"
+    "rd.systemd.show_status=false fsck.repair=yes"
 )
 PI4_CONFIG = """\
 # Pi 4 boots this card from the SD slot. The EEPROM loads start4.elf.
@@ -44,7 +44,7 @@ arm_64bit=1
 enable_uart=1
 upstream_kernel=1
 kernel=vmlinuz
-initramfs initrd.img followkernel
+initramfs initrd.img
 device_tree=bcm2711-rpi-4-b.dtb
 disable_overscan=1
 hdmi_force_hotplug=1
@@ -59,7 +59,7 @@ arm_64bit=1
 enable_uart=1
 upstream_kernel=1
 kernel=vmlinuz
-initramfs initrd.img followkernel
+initramfs initrd.img
 disable_overscan=1
 """
 
@@ -136,6 +136,11 @@ def stage_boot(kind: str, root: Path, dest: Path) -> None:
         )
         return
 
+    # Debian's raspi-firmware can generate its own cmdline.txt. A CMA
+    # setting there makes a Pi 4 unbootable, so refuse to build with one.
+    rootfs_cmdline = root / "boot/firmware/cmdline.txt"
+    if rootfs_cmdline.is_file() and "cma=" in rootfs_cmdline.read_text():
+        raise SystemExit(f"{rootfs_cmdline} contains cma=; strip it in the image postinst")
     (dest / "cmdline.txt").write_text(PI_CMDLINE + "\n")
     if kind == "pi4":
         for name in ("start4.elf", "fixup4.dat"):
@@ -347,6 +352,20 @@ def self_test() -> None:
             # after mkfs would be more code; a 32 MiB boot + the normal slack
             # is still only a few hundred megabytes and proves the table.
             assemble(kind, root, publish, output, boot_bytes, slack=8 * 1024 * 1024)
+
+        cma = work / "cma.img"
+        shutil.copy(work / "pi4.img", cma)
+        bad = work / "cmdline.txt"
+        bad.write_text(PI_CMDLINE + " cma=64M\n")
+        fat = fat_offset(assert_pi_mbr(cma))
+        run(["mcopy", "-o", "-i", f"{cma}@@{fat}", str(bad), "::cmdline.txt"])
+        try:
+            assert_pi_files(cma, "pi4")
+        except SystemExit as error:
+            if "cma=" not in str(error):
+                raise
+        else:
+            raise SystemExit("cmdline.txt with cma= was accepted")
 
         broken = work / "zero.img"
         shutil.copy(work / "pi4.img", broken)

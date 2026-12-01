@@ -139,6 +139,8 @@ def assert_pi_files(image: Path, kind: str) -> None:
     cmdline = mcopy_text(image, offset, "cmdline.txt").strip()
     if "root=LABEL=root" not in cmdline or "\n" in cmdline:
         raise SystemExit(f"{image}: cmdline.txt must be one line with root=LABEL=root")
+    if "cma=" in cmdline:
+        raise SystemExit(f"{image}: cmdline.txt must not set cma= (unbootable on Pi 4)")
     print(f"{image}: {kind} boot files ok")
 
 
