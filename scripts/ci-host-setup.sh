@@ -32,7 +32,21 @@ rm -f "$keyring_deb"
 if ! command -v mkosi >/dev/null || [[ $(mkosi --version 2>/dev/null) != *27.1* ]]; then
   src=$(mktemp -d)
   git clone --depth 1 --branch v27.1 https://github.com/systemd/mkosi.git "$src"
-  sudo python3 -m pip install --break-system-packages "$src"
+  # pip's build cleanup cannot delete mkosi's read-only package data and
+  # then exits non-zero, so copy the pure-Python package into place.
+  chmod -R u+w "$src"
+  py=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+  dest="/usr/local/lib/python${py}/dist-packages/mkosi"
+  sudo rm -rf "$dest"
+  sudo cp -a "$src/mkosi" "$dest"
+  sudo tee /usr/local/bin/mkosi >/dev/null <<'EOF'
+#!/usr/bin/python3
+from mkosi.__main__ import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+EOF
+  sudo chmod 755 /usr/local/bin/mkosi
   rm -rf "$src"
 fi
 
