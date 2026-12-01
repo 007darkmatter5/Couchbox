@@ -71,17 +71,22 @@ PY
 )
 
 echo "QEMU virt boot of the Pi root (partition ${root_part}). Not a Pi firmware boot."
+# The virt machine has no PS/2 keyboard. Cage exits when libinput finds no
+# seat device, which the virtio keyboard does not always satisfy in time.
+# WLR_LIBINPUT_NO_DEVICES lets the picture come up. romfile= skips the
+# missing efi-virtio.rom; -kernel does not use it.
 qemu-system-aarch64 \
   -machine virt -cpu cortex-a72 -m 4096 -smp 2 \
   -kernel "$kernel" -initrd "$initrd" \
-  -append "root=/dev/vda${root_part} ro console=ttyAMA0 rootwait" \
+  -append "root=/dev/vda${root_part} ro console=ttyAMA0 rootwait systemd.setenv=WLR_LIBINPUT_NO_DEVICES=1" \
   -serial file:"$LOG" \
   -display vnc=127.0.0.1:${vnc_display} \
-  -device virtio-gpu-pci \
+  -device virtio-gpu-pci,romfile= \
+  -device virtio-keyboard-pci,romfile= \
   -drive if=none,id=hd,file="$IMG",format=raw \
-  -device virtio-blk-pci,drive=hd,bootindex=1 \
+  -device virtio-blk-pci,drive=hd,bootindex=1,romfile= \
   -netdev user,id=n0 \
-  -device virtio-net-pci,netdev=n0 \
+  -device virtio-net-pci,netdev=n0,romfile= \
   -monitor telnet:127.0.0.1:${mon_port},server,nowait \
   -name couchbox-arm \
   >/tmp/couchbox-arm-qemu.stdout 2>&1 &
