@@ -325,9 +325,10 @@ build_image() {
   local mkosi_start mkosi_end
   mkosi_start=$(date +%s)
   local mkosi_arch=x86-64
-  local repart_swapped=0
+  # The exit trap runs outside this function, so this cannot be local.
+  repart_swapped=0
   restore_repart() {
-    if [[ $repart_swapped -eq 1 ]]; then
+    if [[ ${repart_swapped:-0} -eq 1 ]]; then
       rm -rf "$ROOT/image/mkosi.repart"
       mv "$ROOT/image/mkosi.repart.x86" "$ROOT/image/mkosi.repart"
       repart_swapped=0

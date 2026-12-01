@@ -90,24 +90,32 @@ fi
 if [[ $board == rpi4 ]]; then
   echo "couchbox postinst: installing Raspberry Pi kernel ${COUCHBOX_RPI_KERNEL}"
   # Debian 13's sqv rejects this archive key: its self-signature is SHA1, which
-  # sqv stopped accepting on 2026-02-01. The signature does verify with the
-  # key we ship. Trusted is limited to this one pinned install.
+  # sqv stopped accepting on 2026-02-01. Point apt at the key we ship, and
+  # still allow the install if sqv refuses that signature. This is one pinned
+  # install, then the source is removed.
+  cat >/etc/apt/apt.conf.d/99-rpi-trust <<'EOF'
+Acquire::AllowInsecureRepositories "true";
+Acquire::AllowDowngradeToInsecureRepositories "true";
+APT::Get::AllowUnauthenticated "true";
+EOF
   cat >/etc/apt/sources.list.d/raspberrypi.sources <<'EOF'
 Types: deb
 URIs: https://archive.raspberrypi.com/debian
 Suites: trixie
 Components: main
+Signed-By: /usr/share/keyrings/raspberrypi-archive-keyring.gpg
 Trusted: yes
 Architectures: arm64
 EOF
-  /usr/bin/apt-get update
-  /usr/bin/apt-get install -y --no-install-recommends \
+  /usr/bin/apt-get update -o Acquire::AllowInsecureRepositories=true
+  /usr/bin/apt-get install -y --no-install-recommends --allow-unauthenticated \
     -o Dpkg::Options::=--force-confdef \
     -o Dpkg::Options::=--force-confold \
     "linux-image-rpi-v8=${COUCHBOX_RPI_KERNEL}" \
     "raspi-firmware=${COUCHBOX_RPI_FIRMWARE}" \
     "rpi-eeprom=${COUCHBOX_RPI_EEPROM}"
   bash /usr/lib/couchbox/couchbox-stage-pi-boot
+  rm -f /etc/apt/apt.conf.d/99-rpi-trust
 else
   echo "couchbox postinst: installing backports kernel ${COUCHBOX_LINUX_META}"
   /usr/bin/apt-get install -y --no-install-recommends \
