@@ -87,8 +87,14 @@ if command -v plymouth-set-default-theme >/dev/null; then
   plymouth-set-default-theme couchbox || echo "couchbox postinst: plymouth theme not selected yet"
 fi
 
+rpi_image_pkg=linux-image-rpi-v8
 if [[ $board == rpi4 ]]; then
-  echo "couchbox postinst: installing Raspberry Pi kernel ${COUCHBOX_RPI_KERNEL}"
+  # linux-image-rpi-v8 only exists at the newest version. The numbered image
+  # stays in the archive, so the pin keeps installing that kernel.
+  rpi_upstream=${COUCHBOX_RPI_KERNEL#*:}
+  rpi_upstream=${rpi_upstream%%-*}
+  rpi_image_pkg="linux-image-${rpi_upstream}+rpt-rpi-v8"
+  echo "couchbox postinst: installing Raspberry Pi kernel ${rpi_image_pkg} ${COUCHBOX_RPI_KERNEL}"
   # The key at Signed-By is the same CF8A1AF5… archive key, taken from
   # raspberrypi-archive-keyring 2025.1+rpt1. That package re-signed the user id
   # with SHA-512. The 2012 copy only had a SHA1 binding, which Debian 13's sqv
@@ -105,7 +111,7 @@ EOF
   /usr/bin/apt-get install -y --no-install-recommends \
     -o Dpkg::Options::=--force-confdef \
     -o Dpkg::Options::=--force-confold \
-    "linux-image-rpi-v8=${COUCHBOX_RPI_KERNEL}" \
+    "${rpi_image_pkg}=${COUCHBOX_RPI_KERNEL}" \
     "raspi-firmware=${COUCHBOX_RPI_FIRMWARE}" \
     "rpi-eeprom=${COUCHBOX_RPI_EEPROM}"
   bash /usr/lib/couchbox/couchbox-stage-pi-boot
@@ -159,7 +165,7 @@ rm -rf /var/lib/apt/lists/*
 {
   echo "kernel_modules=$(ls /lib/modules | tr '\n' ' ')"
   dpkg-query -W -f 'pkg ${Package} ${Version}\n' \
-    linux-image-amd64 linux-headers-amd64 linux-image-rpi-v8 raspi-firmware rpi-eeprom \
+    linux-image-amd64 linux-headers-amd64 "$rpi_image_pkg" raspi-firmware rpi-eeprom \
     mesa-libgallium mesa-vulkan-drivers mesa-va-drivers \
     intel-media-va-driver-non-free firmware-misc-nonfree \
     firmware-intel-graphics firmware-amd-graphics firmware-iwlwifi \
