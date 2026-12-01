@@ -5,9 +5,6 @@ namespace Couchbox.Launcher.Games;
 /// <summary>Where are your games? A server found on the network, or a path typed with the pad.</summary>
 public sealed class LibrarySetup
 {
-    private static readonly string[] KeyRows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-    private static readonly string DigitRow = "1234567890";
-
     private readonly List<DiscoveredServer> _servers = [];
     private readonly List<string> _shares = [];
     private readonly List<string> _folders = [];
@@ -22,8 +19,7 @@ public sealed class LibrarySetup
     private bool _guest = true;
     private bool _typed;
     private bool _keyboard;
-    private bool _shift;
-    private int _keyIndex;
+    private readonly FieldKeyboard _keys = new();
     private string _focus = "refresh";
     private string _field = "path";
     private SetupAction? _action;
@@ -37,7 +33,7 @@ public sealed class LibrarySetup
 
     public bool KeyboardOpen => _keyboard;
 
-    public string FocusId => _keyboard ? Keys()[Math.Clamp(_keyIndex, 0, Keys().Count - 1)].Id : _focus;
+    public string FocusId => _keyboard ? _keys.CurrentId : _focus;
 
     /// <summary>Username is enough to try. An empty password is still sent.</summary>
     public bool CanConnect => _user.Length > 0;
@@ -99,7 +95,7 @@ public sealed class LibrarySetup
         _step = "account";
         _line = "Guest, or a username and password. The password stays on this box.";
         _keyboard = false;
-        _shift = false;
+        _keys.Reset();
         _focus = _user.Length == 0 ? "username" : "password";
     }
 
@@ -155,15 +151,8 @@ public sealed class LibrarySetup
     {
         if (_keyboard)
         {
-            var keys = Keys();
-            for (var i = 0; i < keys.Count; i++)
-            {
-                if (keys[i].Id == id)
-                {
-                    _keyIndex = i;
-                    return;
-                }
-            }
+            _keys.Focus(id);
+            return;
         }
 
         _focus = id;
@@ -173,7 +162,7 @@ public sealed class LibrarySetup
     {
         if (_keyboard)
         {
-            return Keys();
+            return _keys.Keys();
         }
 
         if (_step == "searching")
@@ -281,7 +270,7 @@ public sealed class LibrarySetup
             _typed = true;
             _field = "path";
             _keyboard = true;
-            _keyIndex = 0;
+            _keys.Reset();
             return;
         }
 
@@ -424,10 +413,9 @@ public sealed class LibrarySetup
 
     private void ApplyKey(NavCommand command)
     {
-        var keys = Keys();
         if (command is NavCommand.Left or NavCommand.Right or NavCommand.Up or NavCommand.Down)
         {
-            _keyIndex = LauncherNavigation.Move(keys, Math.Clamp(_keyIndex, 0, keys.Count - 1), command);
+            _keys.Move(command);
             return;
         }
 
@@ -436,26 +424,23 @@ public sealed class LibrarySetup
             return;
         }
 
-        var id = keys[Math.Clamp(_keyIndex, 0, keys.Count - 1)].Id["key:".Length..];
-        if (id == "done")
+        var stroke = _keys.Press();
+        if (stroke.Kind == "done")
         {
             FinishField();
             return;
         }
 
-        if (id == "shift")
-        {
-            _shift = !_shift;
-            return;
-        }
-
-        if (id == "delete")
+        if (stroke.Kind == "delete")
         {
             DeleteOne();
             return;
         }
 
-        Append(id == "space" ? " " : Shifted(id));
+        if (stroke.IsCharacter)
+        {
+            Append(stroke.Text);
+        }
     }
 
     /// <summary>
@@ -489,7 +474,7 @@ public sealed class LibrarySetup
     public void FinishField()
     {
         _keyboard = false;
-        _shift = false;
+        _keys.Reset();
         if (_field == "path")
         {
             _step = "account";
@@ -529,8 +514,7 @@ public sealed class LibrarySetup
         Error = null;
         _field = field;
         _keyboard = true;
-        _shift = false;
-        _keyIndex = 0;
+        _keys.Reset();
     }
 
     private bool EnsureEditing()
@@ -601,51 +585,6 @@ public sealed class LibrarySetup
         SetCurrent(Current() + (text.Length > room ? text[..room] : text));
     }
 
-    private string Shifted(string id) =>
-        _shift && id.Length == 1 && char.IsLetter(id[0]) ? id.ToUpperInvariant() : id;
-
-    private List<FocusTarget> Keys()
-    {
-        var list = new List<FocusTarget>();
-        var symbols = _field == "path" ? "/" + DigitRow + "." : DigitRow;
-        for (var i = 0; i < symbols.Length; i++)
-        {
-            var ch = symbols[i].ToString();
-            list.Add(new FocusTarget("key:" + ch, ch, 0, i));
-        }
-
-        var row = 1;
-        for (var r = 0; r < KeyRows.Length; r++)
-        {
-            var letters = KeyRows[r];
-            for (var c = 0; c < letters.Length; c++)
-            {
-                var letter = letters[c].ToString();
-                var label = _shift ? letter.ToUpperInvariant() : letter;
-                list.Add(new FocusTarget("key:" + letter, label, row + r, c));
-            }
-        }
-
-        row += KeyRows.Length;
-        if (_field is "user" or "password")
-        {
-            var extra = new[] { "space", "@", "!", "$", "\\", ".", "-", "_", "+" };
-            for (var i = 0; i < extra.Length; i++)
-            {
-                list.Add(new FocusTarget("key:" + extra[i], extra[i], row, i));
-            }
-
-            row++;
-            list.Add(new FocusTarget("key:shift", _shift ? "abc" : "ABC", row, 0));
-            list.Add(new FocusTarget("key:delete", "delete", row, 1));
-            list.Add(new FocusTarget("key:done", "done", row, 2));
-            return list;
-        }
-
-        list.Add(new FocusTarget("key:delete", "delete", row, 0));
-        list.Add(new FocusTarget("key:done", "done", row, 1));
-        return list;
-    }
 }
 
 public sealed record DiscoveredServer(string Name, string Host);
