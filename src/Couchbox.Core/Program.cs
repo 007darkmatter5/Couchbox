@@ -42,8 +42,11 @@ if (droppedKeys > 0)
     Console.WriteLine("couchbox-core: dropped " + droppedKeys + " broken data-protection key(s)");
 }
 
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+builder.Services.AddDataProtection();
+builder.Services.Configure<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>(options =>
+{
+    options.XmlRepository = new DurableKeyRepository(keyDirectory);
+});
 var app = builder.Build();
 
 app.Use(async (context, next) =>

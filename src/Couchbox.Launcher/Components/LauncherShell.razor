@@ -403,7 +403,12 @@
             }
 
             // Space selects when a field is not taking the character.
-            args = new KeyboardEventArgs { Key = "Enter", Code = "Enter" };
+            args = new KeyboardEventArgs { Key = "Enter", Code = "Enter", Repeat = args.Repeat };
+        }
+
+        if (!fromHost && KeyMap.HeldSelect(args.Repeat, args.Key, args.Code))
+        {
+            return;
         }
 
         var keyboardSelect = fromHost && string.Equals(source, "keyboard-mouse", StringComparison.Ordinal);
@@ -1282,7 +1287,7 @@
                 ShowApply = true,
                 Target = available,
                 ApplyLabel = "Update now",
-                Message = string.IsNullOrEmpty(message) ? "Version " + available + " is available." : message,
+                Message = UpdateProgress.FriendlyError(string.IsNullOrEmpty(message) ? "Version " + available + " is available." : message),
                 LastUpdated = DateTimeOffset.Now,
             };
         }
@@ -1291,7 +1296,7 @@
             _update = _update with
             {
                 ShowApply = false,
-                Message = string.IsNullOrEmpty(message) ? "This is the newest one this box can see." : message,
+                Message = UpdateProgress.FriendlyError(string.IsNullOrEmpty(message) ? "This is the newest one this box can see." : message),
                 LastUpdated = DateTimeOffset.Now,
             };
         }

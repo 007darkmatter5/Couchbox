@@ -34,4 +34,11 @@ public static class KeyMap
             _ => null,
         };
     }
+
+    /// <summary>
+    /// A held Enter repeats after the screen has already changed. That second
+    /// press would activate whatever the new page focused.
+    /// </summary>
+    public static bool HeldSelect(bool repeat, string? key, string? code) =>
+        repeat && From(key, code) == NavCommand.Select;
 }

@@ -2,6 +2,8 @@ namespace Couchbox.Input;
 
 /// <summary>
 /// Guide is Home. Pads without a Guide button use Back+Start held for two seconds.
+/// RetroArch opens the pad itself, so this process cannot stop Start from
+/// reaching the game. Taking the pad exclusively would hide every other button too.
 /// </summary>
 public sealed class HomeChord
 {

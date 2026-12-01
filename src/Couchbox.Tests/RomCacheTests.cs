@@ -54,7 +54,8 @@ public class RomCacheTests
                 "quest", "snes", "Quest", "quest", "USA", 1995, 1, null, "filename", false,
                 [new LibraryRom("snes/quest.sfc", "primary", 11, "stamp", null, null, null)]);
             var first = RetroArchPlan.Create(game, system, library, data, false, retroarch, [coreDir], root);
-            Assert.Equal(rom, first.Arguments[^1]);
+            Assert.EndsWith(Path.Combine("play", "quest", "couchbox.sfc"), first.Arguments[^1]);
+            Assert.Equal(Path.GetFullPath(rom), File.ResolveLinkTarget(first.Arguments[^1], returnFinalTarget: true)!.FullName);
 
             var cached = await RomCache.CopyAsync(rom, Path.Combine(data, "cache"), "snes", ".sfc");
             Assert.True(RomCache.HashMatchesName(cached!));
@@ -63,7 +64,8 @@ public class RomCacheTests
                 Roms = [new LibraryRom("snes/quest.sfc", "primary", 11, "stamp", null, null, null, cached, true)],
             };
             var second = RetroArchPlan.Create(again, system, library, data, false, retroarch, [coreDir], root);
-            Assert.Equal(cached, second.Arguments[^1]);
+            Assert.Equal(first.Arguments[^1], second.Arguments[^1]);
+            Assert.Equal(Path.GetFullPath(cached!), File.ResolveLinkTarget(second.Arguments[^1], returnFinalTarget: true)!.FullName);
 
             File.WriteAllBytes(cached!, "not-the-same"u8.ToArray());
             var broken = RetroArchPlan.Create(again, system, "", data, false, retroarch, [coreDir], root);

@@ -1,3 +1,5 @@
+using Couchbox.Games;
+
 namespace Couchbox.Launcher.Settings;
 
 /// <summary>
@@ -66,7 +68,7 @@ public sealed class LauncherChoice
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(stamp, "new-launcher\n");
+            DurableFile.Write(stamp, "new-launcher\n");
         }
         catch (IOException)
         {
@@ -86,12 +88,6 @@ public sealed class LauncherChoice
     public void Write(string? mode)
     {
         var value = mode == Classic ? Classic : Blazor;
-        var directory = Path.GetDirectoryName(_path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        File.WriteAllText(_path, value + "\n");
+        DurableFile.Write(_path, value + "\n");
     }
 }

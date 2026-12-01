@@ -26,9 +26,31 @@ fi
 sed -e 's/,timeo=[0-9]*//' -e 's/timeo=[0-9]*,//' "$src/games.mount" >"/run/systemd/system/${unit}.mount"
 chmod 0644 "/run/systemd/system/${unit}.mount"
 install -m 0644 "$src/games.automount" "/run/systemd/system/${unit}.automount"
+# Write the new bytes, fsync them, rename over the destination, fsync the
+# directory, and only then delete the source. A power cut must not leave an
+# empty credential file with the previous copy already gone.
+durable_replace() {
+  local src=$1 dest=$2 mode=$3
+  local tmp=${dest}.writing
+  install -m "$mode" -o root -g root "$src" "$tmp"
+  python3 - "$tmp" <<'PY'
+import os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+os.fsync(fd)
+os.close(fd)
+PY
+  mv -f "$tmp" "$dest"
+  python3 - "$(dirname "$dest")" <<'PY'
+import os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY)
+os.fsync(fd)
+os.close(fd)
+PY
+  rm -f "$src"
+}
+
 if [[ -f ${cred}.next ]]; then
-  install -m 0600 -o root -g root "${cred}.next" "$cred"
-  rm -f "${cred}.next"
+  durable_replace "${cred}.next" "$cred" 0600
 elif [[ -f $cred ]]; then
   chown root:root "$cred"
   chmod 0600 "$cred"
@@ -40,8 +62,8 @@ if [[ -f $cred ]]; then
   if [[ $(head -n 1 "$cred") == 'username=guest' ]]; then
     kind=guest
   fi
-  printf '%s\n' "$kind" > "${cred}.status"
-  chmod 0644 "${cred}.status"
+  printf '%s\n' "$kind" > "${cred}.status.next"
+  durable_replace "${cred}.status.next" "${cred}.status" 0644
 fi
 systemctl daemon-reload
 if ! systemctl start "${unit}.mount"; then

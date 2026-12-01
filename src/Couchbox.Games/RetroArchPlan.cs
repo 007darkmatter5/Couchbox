@@ -102,6 +102,10 @@ public static class RetroArchPlan
                 : "This one isn't stored on the box, and the shelf isn't answering.");
         }
 
+        // RetroArch names the state after the content file. A share path and a
+        // cache path would otherwise be two different saves for one game.
+        content = StableContent(dataRoot, game.Id, content);
+
         var version = CoreVersion(corePath);
         var saveDir = Path.Combine(dataRoot, "saves", "default", game.Id);
         var stateDir = Path.Combine(dataRoot, "states", "default", game.Id, version);
@@ -124,9 +128,8 @@ public static class RetroArchPlan
             "-L", corePath,
             "--config", baseConfig,
             "--appendconfig", systemConfig,
-            "-S", stateFile,
+            content,
         };
-        args.Add(content);
         return new LaunchPlan(true, null, retroarchPath, args, stateDir, resume, "SAVE_STATE\nQUIT\n", resume ? "LOAD_STATE\n" : "");
     }
 
@@ -146,11 +149,83 @@ public static class RetroArchPlan
         && (line.Contains("SET_INPUT_DESCRIPTORS", StringComparison.Ordinal)
             || line.Contains("Loading content file", StringComparison.Ordinal));
 
-    /// <summary>RetroArch logged that a state file was actually read.</summary>
-    public static bool StateLoadedLine(string? line) =>
-        !string.IsNullOrEmpty(line)
-        && (line.Contains("Loading state", StringComparison.OrdinalIgnoreCase)
-            || line.Contains("Loaded state", StringComparison.OrdinalIgnoreCase));
+    public const string ResumeMissed = "Couldn't pick up where you left off, starting from the beginning.";
+
+    /// <summary>
+    /// Watches RetroArch's log for a real load of our state file.
+    /// A save also logs "Loading state" while it copies the old file into
+    /// the undo buffer. That line is not a resume.
+    /// </summary>
+    public sealed class StateLoadWatch
+    {
+        private readonly object _gate = new();
+        private bool _backup;
+
+        public bool Loaded
+        {
+            get { lock (_gate) return _loaded; }
+        }
+
+        public bool Failed
+        {
+            get { lock (_gate) return _failed; }
+        }
+
+        private bool _loaded;
+        private bool _failed;
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _backup = false;
+                _loaded = false;
+                _failed = false;
+            }
+        }
+
+        public void Note(string? line)
+        {
+            if (string.IsNullOrEmpty(line))
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (line.Contains("Saving to backup buffer", StringComparison.OrdinalIgnoreCase)
+                    || line.Contains("File already exists", StringComparison.OrdinalIgnoreCase))
+                {
+                    _backup = true;
+                    return;
+                }
+
+                var ours = line.Contains("couchbox.state", StringComparison.Ordinal);
+                if (line.Contains("Failed to load state", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (ours)
+                    {
+                        _failed = true;
+                    }
+
+                    _backup = false;
+                    return;
+                }
+
+                if (!line.Contains("Loading state", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                if (ours && !_backup && !line.Contains(", 0 bytes", StringComparison.Ordinal))
+                {
+                    _loaded = true;
+                }
+
+                _backup = false;
+            }
+        }
+    }
 
     public const string QuitCommand = "QUIT\n";
 
@@ -239,26 +314,66 @@ public static class RetroArchPlan
     public static string StateFile(string stateDirectory) => Path.Combine(stateDirectory, "couchbox.state");
 
     /// <summary>
-    /// Copy the newest existing state onto <see cref="StateFile"/> when that
-    /// file is missing, so a hash-named state from an older session still resumes.
+    /// Keep <see cref="StateFile"/> as the newest state in the directory.
+    /// A share session writes nestest.state and a later cache session writes
+    /// the hash name. The newer of those is the one resume should load.
     /// </summary>
     public static string UnifyState(string stateDirectory)
     {
         Directory.CreateDirectory(stateDirectory);
         var canonical = StateFile(stateDirectory);
-        if (File.Exists(canonical))
+        var newest = NewestState(stateDirectory);
+        if (newest is null || string.Equals(newest, canonical, StringComparison.OrdinalIgnoreCase))
         {
             return canonical;
         }
 
-        var newest = NewestState(stateDirectory);
-        if (newest is not null
-            && !string.Equals(newest, canonical, StringComparison.OrdinalIgnoreCase))
+        var newer = !File.Exists(canonical);
+        if (!newer)
         {
-            File.Copy(newest, canonical);
+            newer = File.GetLastWriteTimeUtc(newest) > File.GetLastWriteTimeUtc(canonical);
+        }
+
+        if (newer)
+        {
+            File.Copy(newest, canonical, overwrite: true);
         }
 
         return canonical;
+    }
+
+    /// <summary>
+    /// A link whose name does not change when play moves from the share to the cache.
+    /// RetroArch builds the state file from this name.
+    /// </summary>
+    public static string StableContent(string dataRoot, string gameId, string realPath)
+    {
+        var extension = Path.GetExtension(realPath);
+        if (string.IsNullOrEmpty(extension))
+        {
+            extension = ".bin";
+        }
+
+        var safeId = new string(gameId.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
+        if (safeId.Length == 0)
+        {
+            safeId = "game";
+        }
+
+        var dir = Path.Combine(dataRoot, "play", safeId);
+        Directory.CreateDirectory(dir);
+        var link = Path.Combine(dir, "couchbox" + extension);
+        var full = Path.GetFullPath(realPath);
+        try
+        {
+            File.Delete(link);
+            File.CreateSymbolicLink(link, full);
+            return link;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return full;
+        }
     }
 
     public static string? NewestState(string? directory)

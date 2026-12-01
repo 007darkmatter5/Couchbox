@@ -14,7 +14,7 @@ public sealed class ForegroundApps
     private string? _stateDir;
     private int _playReturned;
     private int _coreReady;
-    private int _stateLoaded;
+    private readonly RetroArchPlan.StateLoadWatch _loads = new();
     private readonly string _failuresPath = "/var/lib/couchbox/plex-htpc-failures";
 
     public async Task<object> HomeAsync()
@@ -153,7 +153,8 @@ public sealed class ForegroundApps
         }
 
         Interlocked.Exchange(ref _coreReady, 0);
-        Interlocked.Exchange(ref _stateLoaded, 0);
+        _loads.Reset();
+        ResumeMissed = false;
         var started = await StartTrackedAsync("retroarch", file, args, redirectInput: true);
         if (!started)
         {
@@ -219,7 +220,7 @@ public sealed class ForegroundApps
         var sentAt = DateTimeOffset.MinValue;
         while (DateTimeOffset.UtcNow < deadline && !process.HasExited)
         {
-            if (Volatile.Read(ref _stateLoaded) == 1)
+            if (_loads.Loaded)
             {
                 Console.WriteLine("couchbox-core: retroarch load sent");
                 return;
@@ -236,10 +237,14 @@ public sealed class ForegroundApps
             await Task.Delay(TimeSpan.FromMilliseconds(250));
         }
 
-        Console.WriteLine(Volatile.Read(ref _stateLoaded) == 1
+        var loaded = _loads.Loaded;
+        Console.WriteLine(loaded
             ? "couchbox-core: retroarch load sent"
             : "couchbox-core: retroarch load was not accepted");
+        ResumeMissed = !loaded;
     }
+
+    public bool ResumeMissed { get; private set; }
 
     private void WatchForegroundExit(Process? process)
     {
@@ -322,10 +327,7 @@ public sealed class ForegroundApps
                     Interlocked.Exchange(ref _coreReady, 1);
                 }
 
-                if (RetroArchPlan.StateLoadedLine(line))
-                {
-                    Interlocked.Exchange(ref _stateLoaded, 1);
-                }
+                _loads.Note(line);
 
                 if (line.Contains("command", StringComparison.OrdinalIgnoreCase) || line.Contains("state", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase) || line.Contains("Saved", StringComparison.Ordinal) || line.Contains("INPUT_DESCRIPTOR", StringComparison.Ordinal))
                 {

@@ -304,24 +304,8 @@ public static class ScreenScraperStore
 
     public static void Write(string path, string devId, string devPassword, string? user, string? userPassword)
     {
-        var directory = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
         var body = "devid=" + devId.Trim() + "\ndevpassword=" + devPassword + "\nuser=" + (user ?? "").Trim() + "\nuserpassword=" + (userPassword ?? "") + "\n";
-        File.WriteAllText(path, body);
-        if (OperatingSystem.IsLinux())
-        {
-            try
-            {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
-        }
+        DurableFile.Write(path, body, UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
     private static Secrets? Read(string path)

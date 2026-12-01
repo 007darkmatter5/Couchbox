@@ -195,6 +195,12 @@ public class RepoHygieneTests
         Assert.Contains("srv-shares-games.mount", shareHelper);
         Assert.Contains(".status", shareHelper);
         Assert.DoesNotContain("password=", shareHelper);
+        var synced = shareHelper.IndexOf("os.fsync", StringComparison.Ordinal);
+        var renamed = shareHelper.IndexOf("mv -f", StringComparison.Ordinal);
+        var syncedDir = shareHelper.IndexOf("os.fsync", synced + 1, StringComparison.Ordinal);
+        var removed = shareHelper.IndexOf("rm -f \"$src\"", StringComparison.Ordinal);
+        Assert.True(synced >= 0 && synced < renamed && renamed < syncedDir && syncedDir < removed);
+        Assert.Contains("still delivers Start to the game", File.ReadAllText(Path.Combine(root, "docs/games.md")));
         Assert.Contains(",timeo=", shareHelper);
         Assert.Contains("RequiresMountsFor=/var/tmp", File.ReadAllText(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/systemd-resolved.service.d/after-var.conf")));
         Assert.Contains("<span class=\"sub\">System</span>", page);

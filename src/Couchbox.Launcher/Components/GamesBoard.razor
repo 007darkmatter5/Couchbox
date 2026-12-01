@@ -33,10 +33,10 @@
                     {
                         <p class="cb-copy">Picks up where you left off.</p>
                     }
-                    <CbButton Id="play" Focused="@(_browser.FocusId == "play")" Css="cb-choice cb-play" Text="Play" Clicked="Clicked" />
+                    <CbButton Id="play" Focused="@(_browser.FocusId == "play")" Css="@("cb-choice cb-play" + (_browser.FocusId == "play" ? " is-focused" : ""))" Text="Play" Clicked="Clicked" />
                     @if (game.CanResume)
                     {
-                        <CbButton Id="fresh" Focused="@(_browser.FocusId == "fresh")" Css="cb-choice" Text="Start from the beginning" Clicked="Clicked" />
+                        <CbButton Id="fresh" Focused="@(_browser.FocusId == "fresh")" Css="@("cb-choice" + (_browser.FocusId == "fresh" ? " is-focused" : ""))" Text="Start from the beginning" Clicked="Clicked" />
                     }
                     @if (!string.IsNullOrEmpty(_browser.Notice))
                     {

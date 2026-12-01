@@ -6,5 +6,6 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="MudBlazor" Version="9.14.0" />
+    <ProjectReference Include="..\Couchbox.Games\Couchbox.Games.csproj" />
   </ItemGroup>
 </Project>

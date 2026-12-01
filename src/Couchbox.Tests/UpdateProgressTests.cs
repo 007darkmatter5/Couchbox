@@ -44,6 +44,7 @@ public class UpdateProgressTests
         Assert.Equal("The update did not finish.", UpdateProgress.FriendlyError("Got 12% of http://example"));
         Assert.Equal("The updater did not start.", UpdateProgress.FriendlyError("The updater did not start."));
         Assert.Equal("The update check did not finish. Try again.", UpdateProgress.FriendlyError("<urlopen error timed out>"));
+        Assert.Equal("The update check did not finish. Try again.", UpdateProgress.FriendlyError("The check failed. <urlopen error timed out>"));
     }
 
     [Fact]

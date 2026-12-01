@@ -21,8 +21,7 @@ public sealed class PinStore
 
         var salt = RandomNumberGenerator.GetBytes(16);
         var hash = Hash(pin, salt);
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        File.WriteAllText(_path, Convert.ToHexString(salt) + " " + Convert.ToHexString(hash) + "\n");
+        DurableFile.Write(_path, Convert.ToHexString(salt) + " " + Convert.ToHexString(hash) + "\n", UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
     public bool Check(string pin)
