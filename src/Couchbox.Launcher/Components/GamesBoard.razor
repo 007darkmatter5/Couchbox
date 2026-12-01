@@ -65,10 +65,15 @@
         </div>
         @if (_browser.KeyboardOpen)
         {
-            <div class="cb-keys">
-                @foreach (var key in _browser.Targets())
+            <div class="cb-key-board">
+                @foreach (var row in _browser.Targets().GroupBy(key => key.Row))
                 {
-                    <CbButton Id="@key.Id" Focused="@(_browser.FocusId == key.Id)" Css="cb-choice cb-key" Text="@key.Label" Clicked="Clicked" />
+                    <div class="cb-key-row">
+                        @foreach (var key in row)
+                        {
+                            <CbButton Id="@key.Id" Focused="@(_browser.FocusId == key.Id)" Css="cb-choice cb-key" Text="@key.Label" Clicked="Clicked" />
+                        }
+                    </div>
                 }
             </div>
         }

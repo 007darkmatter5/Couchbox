@@ -121,14 +121,46 @@ public static class RetroArchPlan
             "-L", corePath,
             "--config", baseConfig,
             "--appendconfig", systemConfig,
-            content,
         };
+        if (resume)
+        {
+            // Slot 0 is where SAVE_STATE writes. Auto-load uses it once the core is ready.
+            args.Add("-e");
+            args.Add("0");
+        }
+
+        args.Add(content);
         return new LaunchPlan(true, null, retroarchPath, args, stateDir, resume, "SAVE_STATE\nQUIT\n", resume ? "LOAD_STATE\n" : "");
     }
 
     public const int CommandPort = 55355;
 
+    public const string StatusCommand = "GET_STATUS";
+
     public const string SaveCommand = "SAVE_STATE\n";
+
+    /// <summary>How long a slow box may take before the core is actually running.</summary>
+    public static readonly TimeSpan ResumeWait = TimeSpan.FromSeconds(45);
+
+    /// <summary>
+    /// True when RetroArch's GET_STATUS says a game is on screen.
+    /// CONTENTLESS and MENU are not ready: LOAD_STATE is ignored then.
+    /// </summary>
+    public static bool ContentIsRunning(string? reply)
+    {
+        if (string.IsNullOrWhiteSpace(reply))
+        {
+            return false;
+        }
+
+        var text = reply.ToUpperInvariant();
+        if (text.Contains("CONTENTLESS", StringComparison.Ordinal) || text.Contains("MENU", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return text.Contains("PLAYING", StringComparison.Ordinal) || text.Contains("PAUSED", StringComparison.Ordinal);
+    }
 
     public const string QuitCommand = "QUIT\n";
 
@@ -327,6 +359,7 @@ public static class RetroArchPlan
         savestate_directory = "{stateDir}"
         savefile_directory = "{saveDir}"
         savestate_auto_load = "{(resume ? "true" : "false")}"
+        savestate_auto_save = "true"
         {(scale == 2 ? "swanstation_GPU_ResolutionScale = \"2\"\nppsspp_internal_resolution = \"2\"" : "")}
         """;
 

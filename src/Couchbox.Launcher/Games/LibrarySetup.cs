@@ -277,6 +277,7 @@ public sealed class LibrarySetup
 
         if (_focus == "type-path")
         {
+            Error = null;
             _typed = true;
             _field = "path";
             _keyboard = true;
@@ -467,6 +468,8 @@ public sealed class LibrarySetup
             return false;
         }
 
+        Error = null;
+
         if (key == " ")
         {
             Append(" ");
@@ -523,6 +526,7 @@ public sealed class LibrarySetup
 
     private void OpenField(string field)
     {
+        Error = null;
         _field = field;
         _keyboard = true;
         _shift = false;

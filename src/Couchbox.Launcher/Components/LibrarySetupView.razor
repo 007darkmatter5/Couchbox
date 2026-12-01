@@ -11,10 +11,15 @@
     {
         <p class="cb-copy">@_setup.EntryLabel</p>
         <p class="cb-copy">@(_setup.EntryValue.Length == 0 ? "…" : _setup.EntryValue)</p>
-        <div class="cb-keys">
-            @foreach (var key in _setup.Targets())
+        <div class="cb-key-board">
+            @foreach (var row in _setup.Targets().GroupBy(key => key.Row))
             {
-                <CbButton Id="@key.Id" Focused="@(_setup.FocusId == key.Id)" Css="@Choice(key.Id, true)" Text="@key.Label" Clicked="Clicked" />
+                <div class="cb-key-row">
+                    @foreach (var key in row)
+                    {
+                        <CbButton Id="@key.Id" Focused="@(_setup.FocusId == key.Id)" Css="@Choice(key.Id, true)" Text="@key.Label" Clicked="Clicked" />
+                    }
+                </div>
             }
         </div>
     }

@@ -364,6 +364,18 @@
 
     private async Task OnKey(KeyboardEventArgs args, bool fromHost)
     {
+        if (!fromHost
+            && _nav.Screen == LauncherScreen.Settings
+            && !_settingsUnlocked
+            && !_showUpdate
+            && args.Key is { Length: 1 } digit
+            && char.IsDigit(digit[0]))
+        {
+            await PressPinAsync(digit);
+            StateHasChanged();
+            return;
+        }
+
         if (!fromHost && _nav.Screen == LauncherScreen.Games && _setup is not null)
         {
             var typed = KeyMap.From(args.Key, args.Code);
@@ -379,12 +391,11 @@
                 return;
             }
 
-            // A keyboard Enter finishes the field. The pad's Enter still presses the highlighted key.
-            if (typed == NavCommand.Select && _setup.KeyboardOpen)
+            // The Enter that opened the keyboard arrives again from the page. Drop that echo.
+            // A later Enter, including from a remote that types Enter, presses the highlighted key.
+            if (typed == NavCommand.Select && _setup.KeyboardOpen
+                && !_keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64))
             {
-                _keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64);
-                _setup.FinishField();
-                StateHasChanged();
                 return;
             }
         }
@@ -891,6 +902,11 @@
 
                     break;
                 case LauncherScreen.Settings:
+                    _settingsUnlocked = false;
+                    _pinDigits = "";
+                    _pinMessage = "";
+                    _ssPad = null;
+                    _nav.SetTargets(PinTargets(), "pin-0");
                     var version = await Host.VersionAsync();
                     var mode = await Host.LauncherModeAsync();
                     var zone = await Host.TimeZoneAsync();

@@ -113,8 +113,11 @@ public class RetroArchPlanTests
                 root);
             Assert.True(plan.ResumeAvailable);
             Assert.Equal("LOAD_STATE\n", plan.LoadCommands);
+            Assert.Contains("-e", plan.Arguments);
+            Assert.Contains("0", plan.Arguments);
             system = File.ReadAllText(Path.Combine(root, "data", "retroarch", "systems", "psx.cfg"));
             Assert.Contains("savestate_auto_load = \"true\"", system);
+            Assert.Contains("savestate_auto_save = \"true\"", system);
         }
         finally
         {
@@ -153,6 +156,16 @@ public class RetroArchPlanTests
             Directory.Delete(dir, true);
         }
     }
+
+    [Theory]
+    [InlineData("GET_STATUS PLAYING", true)]
+    [InlineData("PAUSED", true)]
+    [InlineData("GET_STATUS CONTENTLESS", false)]
+    [InlineData("GET_STATUS MENU", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Load_state_waits_until_the_game_is_actually_running(string? reply, bool running) =>
+        Assert.Equal(running, RetroArchPlan.ContentIsRunning(reply));
 
     private static string NewRoot() => Path.Combine(Path.GetTempPath(), "couchbox-ra-" + Guid.NewGuid().ToString("N"));
 

@@ -67,6 +67,9 @@ public class LibrarySetupTests
         setup.Apply(NavCommand.Select);
         Assert.Null(setup.TakeAction());
         Assert.Equal("That share didn't open. Check the name and password.", setup.Error);
+        setup.Focus("password");
+        setup.Type("x");
+        Assert.Null(setup.Error);
     }
 
     [Fact]

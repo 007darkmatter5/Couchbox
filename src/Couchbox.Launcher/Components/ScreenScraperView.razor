@@ -6,10 +6,15 @@
     @if (_pad.KeyboardOpen)
     {
         <p class="cb-copy">@_pad.Prompt</p>
-        <div class="cb-keys">
-            @foreach (var key in _pad.Targets())
+        <div class="cb-key-board">
+            @foreach (var row in _pad.Targets().GroupBy(key => key.Row))
             {
-                <CbButton Id="@key.Id" Focused="@(_pad.FocusId == key.Id)" Css="@Choice(key.Id, true)" Text="@key.Label" Clicked="Clicked" />
+                <div class="cb-key-row">
+                    @foreach (var key in row)
+                    {
+                        <CbButton Id="@key.Id" Focused="@(_pad.FocusId == key.Id)" Css="@Choice(key.Id, true)" Text="@key.Label" Clicked="Clicked" />
+                    }
+                </div>
             }
         </div>
     }
