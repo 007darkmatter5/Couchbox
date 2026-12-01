@@ -4,7 +4,7 @@ This is the first arm64 image. It is the basic system: launcher, Games, Status, 
 
 ## What this image can prove here
 
-GitHub's arm64 runner builds the disk and boots its userspace under QEMU's generic `virt` machine. That checks that the launcher comes up. It does not load the Pi firmware, so it cannot prove tryboot, the USB install, HDMI, CEC, or the V3D graphics.
+GitHub's arm64 runner builds the disk and boots its userspace under QEMU's generic `virt` machine. That boot reaches couchbox-core and Chromium. On that runner the Blazor picture does not finish painting, so the job does not produce a launcher screenshot. A boot of the same userspace under a Debian kernel logged `couchbox-launcher: blazor home focus=games`, and DevTools showed the page titled Couchbox at `/launcher`. The virt machine does not load the Pi firmware, so it cannot prove tryboot, the USB install, HDMI, CEC, or the V3D graphics.
 
 ## Flash the SD card
 
