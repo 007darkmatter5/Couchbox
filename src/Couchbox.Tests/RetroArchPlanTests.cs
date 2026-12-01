@@ -260,6 +260,8 @@ public class RetroArchPlanTests
             Assert.False(RetroArchPlan.ReplaceWithGoodCopy(dir));
             Assert.StartsWith("SHOW_MSG ", RetroArchPlan.ShowResumeMissed);
             Assert.Contains(RetroArchPlan.ResumeMissed, RetroArchPlan.ShowResumeMissed);
+            Assert.True(RetroArchPlan.LoadedStateOsd("[INFO] Loaded state from slot #0."));
+            Assert.False(RetroArchPlan.LoadedStateOsd("[ERROR] Failed to load state"));
         }
         finally
         {

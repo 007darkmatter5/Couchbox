@@ -154,6 +154,11 @@ public static class RetroArchPlan
     /// <summary>On-screen notice. RetroArch shows the words after SHOW_MSG.</summary>
     public static string ShowResumeMissed => "SHOW_MSG " + ResumeMissed + "\n";
 
+    /// <summary>RetroArch's own success line. It can appear even when the load then fails.</summary>
+    public static bool LoadedStateOsd(string? line) =>
+        !string.IsNullOrEmpty(line)
+        && line.Contains("Loaded state from slot", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Watches RetroArch's log for a real load of our state file.
     /// A save also logs "Loading state" while it copies the old file into

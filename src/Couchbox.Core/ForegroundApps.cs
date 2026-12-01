@@ -350,10 +350,40 @@ public sealed class ForegroundApps
     {
         ResumeMissed = true;
         Console.WriteLine("couchbox-core: retroarch load was not accepted");
-        if (!process.HasExited)
+        CoverFailedLoad(process);
+        _ = Task.Run(async () =>
         {
-            SendRetroArch(process, RetroArchPlan.ShowResumeMissed, quiet: true);
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1));
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (ResumeMissed)
+            {
+                CoverFailedLoad(process);
+            }
+        });
+    }
+
+    private static void CoverFailedLoad(Process process)
+    {
+        try
+        {
+            if (process.HasExited)
+            {
+                return;
+            }
         }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        SendRetroArch(process, RetroArchPlan.ShowResumeMissed, quiet: true);
     }
 
     public bool ResumeMissed { get; private set; }
@@ -439,7 +469,7 @@ public sealed class ForegroundApps
         }
     }
 
-    private void PumpRetroArchLog(StreamReader reader)
+    private void PumpRetroArchLog(Process process, StreamReader reader)
     {
         try
         {
@@ -451,6 +481,10 @@ public sealed class ForegroundApps
                 }
 
                 _loads.Note(line);
+                if (ResumeMissed && RetroArchPlan.LoadedStateOsd(line))
+                {
+                    CoverFailedLoad(process);
+                }
 
                 if (line.Contains("command", StringComparison.OrdinalIgnoreCase) || line.Contains("state", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase) || line.Contains("Saved", StringComparison.Ordinal) || line.Contains("INPUT_DESCRIPTOR", StringComparison.Ordinal))
                 {
@@ -590,8 +624,8 @@ public sealed class ForegroundApps
 
             if (redirectInput)
             {
-                _ = Task.Run(() => PumpRetroArchLog(process.StandardError));
-                _ = Task.Run(() => PumpRetroArchLog(process.StandardOutput));
+                _ = Task.Run(() => PumpRetroArchLog(process, process.StandardError));
+                _ = Task.Run(() => PumpRetroArchLog(process, process.StandardOutput));
             }
 
             return true;

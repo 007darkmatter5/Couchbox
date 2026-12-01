@@ -490,7 +490,7 @@
             _showUpdate = false;
         }
 
-        if (_nav.Screen == LauncherScreen.Settings && before == LauncherScreen.Settings && _settingsUnlocked && _ssPad is null)
+        if (_nav.Screen == LauncherScreen.Settings && before == LauncherScreen.Settings && _settingsUnlocked && _ssPad is null && !_showUpdate)
         {
             var category = SettingsCategory();
             if (category == "games" && _shownSettings != "games")

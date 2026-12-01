@@ -405,6 +405,11 @@ public class LauncherShellTests : BunitContext
         Assert.DoesNotContain("wrote the slot", cut.Markup);
         Assert.DoesNotContain("Update now", cut.Markup);
         Assert.DoesNotContain("Check for updates", cut.Markup);
+        await Press(cut, "ArrowDown");
+        await Press(cut, "ArrowRight");
+        Assert.Equal("settings-reboot", cut.Find(".cb-choice.is-focused").GetAttribute("data-id"));
+        Assert.Contains("Restart now", cut.Markup);
+        Assert.DoesNotContain("Check for updates", cut.Markup);
     }
 
     [Theory]

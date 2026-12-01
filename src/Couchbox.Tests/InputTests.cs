@@ -85,6 +85,25 @@ public class InputTests
     }
 
     [Fact]
+    public void A_new_press_is_not_also_counted_as_a_repeat()
+    {
+        var hold = new DirectionHold();
+        var start = DateTimeOffset.UnixEpoch;
+        var tooSoon = 0;
+        Parallel.For(0, 2000, i =>
+        {
+            var now = start.AddMilliseconds(i);
+            hold.Set(null, now);
+            hold.Set(NavAction.Right, now);
+            if (hold.Poll(now.AddMilliseconds(4)) is not null)
+            {
+                Interlocked.Increment(ref tooSoon);
+            }
+        });
+        Assert.Equal(0, tooSoon);
+    }
+
+    [Fact]
     public void Gamepad_repeat_comes_from_the_hold_not_a_second_key_event()
     {
         var root = RepoRoot();

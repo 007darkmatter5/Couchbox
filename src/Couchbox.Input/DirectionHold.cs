@@ -8,30 +8,41 @@ public sealed class DirectionHold
 {
     public static readonly TimeSpan InitialDelay = TimeSpan.FromMilliseconds(350);
     public static readonly TimeSpan RepeatEvery = TimeSpan.FromMilliseconds(140);
+    private readonly object _gate = new();
     private NavAction? _held;
     private DateTimeOffset _next;
 
-    public NavAction? Held => _held;
+    public NavAction? Held
+    {
+        get { lock (_gate) return _held; }
+    }
 
     public void Set(NavAction? direction, DateTimeOffset now)
     {
-        if (direction == _held)
+        lock (_gate)
         {
-            return;
-        }
+            if (direction == _held)
+            {
+                return;
+            }
 
-        _held = direction;
-        _next = now + InitialDelay;
+            _held = direction;
+            _next = now + InitialDelay;
+        }
     }
 
     public NavAction? Poll(DateTimeOffset now)
     {
-        if (_held is null || now < _next)
+        lock (_gate)
         {
-            return null;
-        }
+            if (_held is null || now < _next)
+            {
+                return null;
+            }
 
-        _next = now + RepeatEvery;
-        return _held;
+            var action = _held;
+            _next = now + RepeatEvery;
+            return action;
+        }
     }
 }
