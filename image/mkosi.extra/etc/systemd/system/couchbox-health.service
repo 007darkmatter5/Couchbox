@@ -1,7 +1,7 @@
 [Unit]
 Description=Check that this version of Couchbox came up
 Documentation=https://github.com/007darkmatter5/Couchbox
-After=local-fs.target couchbox-grow-root.service couchbox-trial.service couchbox-launcher.service
+After=local-fs.target var-lib-couchbox.mount couchbox-grow-root.service couchbox-trial.service couchbox-launcher.service
 Wants=couchbox-launcher.service
 Before=boot-complete.target
 

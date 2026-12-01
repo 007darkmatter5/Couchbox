@@ -109,12 +109,12 @@ OVERLAYS_README = "Couchbox: the firmware reads overlays from this folder when t
 PC_FSTAB = """\
 # The root comes from the kernel command line (slot A or B), not from here.
 LABEL=ESP /boot vfat defaults,umask=0077,nofail 0 2
-LABEL=couchbox-data /var/lib/couchbox ext4 defaults,nofail 0 2
+LABEL=couchbox-data /var/lib/couchbox ext4 defaults,nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=30s 0 2
 """
 PI_FSTAB = """\
 # The root comes from the kernel command line (slot A or B), not from here.
 LABEL=BOOT /boot/firmware vfat defaults,nofail 0 2
-LABEL=couchbox-data /var/lib/couchbox ext4 defaults,nofail 0 2
+LABEL=couchbox-data /var/lib/couchbox ext4 defaults,nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=30s 0 2
 """
 
 

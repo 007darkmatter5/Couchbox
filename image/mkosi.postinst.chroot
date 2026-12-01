@@ -33,7 +33,7 @@ mkdir -p /boot/firmware /var/lib/couchbox
 # mkosi.extra say the same; this does not depend on a preset pass having run.
 chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
   /usr/lib/couchbox/kiosk /usr/lib/couchbox/kiosk-session
-systemctl enable couchbox-health.service couchbox-trial.service \
+systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-trial.service \
   couchbox-update.path couchbox-update.timer
 
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"

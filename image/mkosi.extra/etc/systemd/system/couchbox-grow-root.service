@@ -1,6 +1,10 @@
 [Unit]
 Description=Grow the data partition to fill the disk
-After=local-fs.target
+# Before the data partition is checked and mounted, so the resize is offline.
+DefaultDependencies=no
+Wants=dev-disk-by\x2dlabel-couchbox\x2ddata.device
+After=dev-disk-by\x2dlabel-couchbox\x2ddata.device
+Before=systemd-fsck@dev-disk-by\x2dlabel-couchbox\x2ddata.service var-lib-couchbox.mount local-fs.target
 Before=couchbox-launcher.service
 ConditionPathExists=/usr/lib/couchbox/grow-root
 
@@ -10,4 +14,4 @@ ExecStart=/usr/lib/couchbox/grow-root
 RemainAfterExit=yes
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=local-fs.target

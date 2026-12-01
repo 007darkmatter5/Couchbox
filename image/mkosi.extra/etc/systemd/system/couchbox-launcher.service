@@ -1,6 +1,6 @@
 [Unit]
 Description=Couchbox launcher
-After=couchbox-grow-root.service local-fs.target
+After=couchbox-grow-root.service local-fs.target var-lib-couchbox.mount
 Wants=couchbox-grow-root.service
 
 [Service]

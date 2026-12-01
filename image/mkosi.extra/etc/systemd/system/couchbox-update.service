@@ -1,6 +1,7 @@
 [Unit]
 Description=Install a Couchbox update now (Settings, Update now)
 Documentation=https://github.com/007darkmatter5/Couchbox
+After=var-lib-couchbox.mount
 
 [Service]
 Type=oneshot

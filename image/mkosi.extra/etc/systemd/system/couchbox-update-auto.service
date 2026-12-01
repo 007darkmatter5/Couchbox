@@ -1,6 +1,7 @@
 [Unit]
 Description=Overnight Couchbox update check and install
 Documentation=https://github.com/007darkmatter5/Couchbox
+After=var-lib-couchbox.mount
 
 [Service]
 Type=oneshot

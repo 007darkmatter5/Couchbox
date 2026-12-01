@@ -1,13 +1,12 @@
 #!/bin/bash
 # Grow the data partition (the last one on the disk) to the end of the disk,
 # then its filesystem. The two system slots keep their fixed size.
+# Runs before the partition is mounted (see couchbox-grow-root.service), so the
+# resize is offline and the partition change cannot unmount anything.
 # A no-op when the image already fills the disk (QEMU smoke, or a card
 # that was flashed at full size). Failure must not stop the boot.
 set -u
-src=$(findmnt -n -o SOURCE /var/lib/couchbox || true)
-if [[ -z ${src} || ! -b ${src} ]]; then
-  src=$(readlink -f /dev/disk/by-label/couchbox-data 2>/dev/null || true)
-fi
+src=$(readlink -f /dev/disk/by-label/couchbox-data 2>/dev/null || true)
 if [[ -z ${src} || ! -b ${src} ]]; then
   echo "couchbox-grow-root: no data partition"
   exit 0
@@ -38,5 +37,13 @@ if [[ $(blkid -o value -s PTTYPE "/dev/${pk}" 2>/dev/null || true) == gpt ]]; th
 fi
 printf '%s\n' "${start},${avail}" | sfdisk --no-reread -N "$num" "/dev/${pk}" || true
 partx -u -n "${num}:${num}" "/dev/${pk}" || true
-resize2fs "$src" || true
+udevadm settle --timeout=10 || true
+# The filesystem is not mounted yet. An offline resize needs a clean check.
+rc=0
+e2fsck -fy "$src" || rc=$?
+if (( rc <= 1 )); then
+  resize2fs "$src" || true
+else
+  echo "couchbox-grow-root: filesystem check failed ($rc); not resizing"
+fi
 exit 0
