@@ -113,6 +113,9 @@ public static class RetroArchPlan
         Directory.CreateDirectory(Path.GetDirectoryName(systemConfig)!);
         var scale = game.SystemId is "psx" or "psp" ? 2 : 1;
         File.WriteAllText(baseConfig, BaseConfig(lite, autoconfigDirectory, dataRoot));
+        // One file name for every session. RetroArch otherwise switches to a
+        // content hash after the core starts, and slot 0 of the ROM name is empty.
+        var stateFile = UnifyState(stateDir);
         File.WriteAllText(systemConfig, SystemConfig(scale, stateDir, saveDir, HasState(stateDir)));
         var resume = HasState(stateDir);
         var args = new List<string>
@@ -121,46 +124,33 @@ public static class RetroArchPlan
             "-L", corePath,
             "--config", baseConfig,
             "--appendconfig", systemConfig,
+            "-S", stateFile,
         };
-        if (resume)
-        {
-            // Slot 0 is where SAVE_STATE writes. Auto-load uses it once the core is ready.
-            args.Add("-e");
-            args.Add("0");
-        }
-
         args.Add(content);
         return new LaunchPlan(true, null, retroarchPath, args, stateDir, resume, "SAVE_STATE\nQUIT\n", resume ? "LOAD_STATE\n" : "");
     }
 
     public const int CommandPort = 55355;
 
-    public const string StatusCommand = "GET_STATUS";
-
     public const string SaveCommand = "SAVE_STATE\n";
 
-    /// <summary>How long a slow box may take before the core is actually running.</summary>
+    /// <summary>How long a slow box may take before the core will accept LOAD_STATE.</summary>
     public static readonly TimeSpan ResumeWait = TimeSpan.FromSeconds(45);
 
     /// <summary>
-    /// True when RetroArch's GET_STATUS says a game is on screen.
-    /// CONTENTLESS and MENU are not ready: LOAD_STATE is ignored then.
+    /// A log line that means the core has the game. GET_STATUS is not used:
+    /// RetroArch 1.20 segfaults when that UDP command arrives.
     /// </summary>
-    public static bool ContentIsRunning(string? reply)
-    {
-        if (string.IsNullOrWhiteSpace(reply))
-        {
-            return false;
-        }
+    public static bool CoreReadyLine(string? line) =>
+        !string.IsNullOrEmpty(line)
+        && (line.Contains("SET_INPUT_DESCRIPTORS", StringComparison.Ordinal)
+            || line.Contains("Loading content file", StringComparison.Ordinal));
 
-        var text = reply.ToUpperInvariant();
-        if (text.Contains("CONTENTLESS", StringComparison.Ordinal) || text.Contains("MENU", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        return text.Contains("PLAYING", StringComparison.Ordinal) || text.Contains("PAUSED", StringComparison.Ordinal);
-    }
+    /// <summary>RetroArch logged that a state file was actually read.</summary>
+    public static bool StateLoadedLine(string? line) =>
+        !string.IsNullOrEmpty(line)
+        && (line.Contains("Loading state", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("Loaded state", StringComparison.OrdinalIgnoreCase));
 
     public const string QuitCommand = "QUIT\n";
 
@@ -243,6 +233,32 @@ public static class RetroArchPlan
         }
 
         return false;
+    }
+
+    /// <summary>The only savestate path Play and resume use.</summary>
+    public static string StateFile(string stateDirectory) => Path.Combine(stateDirectory, "couchbox.state");
+
+    /// <summary>
+    /// Copy the newest existing state onto <see cref="StateFile"/> when that
+    /// file is missing, so a hash-named state from an older session still resumes.
+    /// </summary>
+    public static string UnifyState(string stateDirectory)
+    {
+        Directory.CreateDirectory(stateDirectory);
+        var canonical = StateFile(stateDirectory);
+        if (File.Exists(canonical))
+        {
+            return canonical;
+        }
+
+        var newest = NewestState(stateDirectory);
+        if (newest is not null
+            && !string.Equals(newest, canonical, StringComparison.OrdinalIgnoreCase))
+        {
+            File.Copy(newest, canonical);
+        }
+
+        return canonical;
     }
 
     public static string? NewestState(string? directory)
@@ -344,6 +360,7 @@ public static class RetroArchPlan
         stdin_cmd_enable = "true"
         network_cmd_enable = "true"
         network_cmd_port = "{CommandPort}"
+        log_verbosity = "true"
         sort_savestates_enable = "false"
         sort_savestates_by_content_enable = "false"
         system_directory = "{Path.Combine(Directory.GetParent(dataRoot)!.FullName, "bios")}"
@@ -358,7 +375,7 @@ public static class RetroArchPlan
         video_scale_integer = "false"
         savestate_directory = "{stateDir}"
         savefile_directory = "{saveDir}"
-        savestate_auto_load = "{(resume ? "true" : "false")}"
+        savestate_auto_load = "false"
         savestate_auto_save = "true"
         {(scale == 2 ? "swanstation_GPU_ResolutionScale = \"2\"\nppsspp_internal_resolution = \"2\"" : "")}
         """;

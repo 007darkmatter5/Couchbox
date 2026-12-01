@@ -325,10 +325,11 @@
                     {
                         foreach (var action in pending)
                         {
-                            var key = LauncherInput.KeyFor(action);
+                            var (source, name) = SplitHostAction(action);
+                            var key = LauncherInput.KeyFor(name);
                             if (key is not null)
                             {
-                                await OnKey(key, fromHost: true);
+                                await OnKey(key, fromHost: true, source);
                             }
                         }
                     });
@@ -360,9 +361,26 @@
         }
     }
 
-    private Task OnKey(KeyboardEventArgs args) => OnKey(args, fromHost: false);
+    private Task OnKey(KeyboardEventArgs args) => OnKey(args, fromHost: false, source: null);
 
-    private async Task OnKey(KeyboardEventArgs args, bool fromHost)
+    private static (string? Source, string Action) SplitHostAction(string raw)
+    {
+        const string keyboard = "keyboard-mouse:";
+        const string pad = "gamepad:";
+        if (raw.StartsWith(keyboard, StringComparison.Ordinal))
+        {
+            return (keyboard[..^1], raw[keyboard.Length..]);
+        }
+
+        if (raw.StartsWith(pad, StringComparison.Ordinal))
+        {
+            return (pad[..^1], raw[pad.Length..]);
+        }
+
+        return (null, raw);
+    }
+
+    private async Task OnKey(KeyboardEventArgs args, bool fromHost, string? source)
     {
         if (!fromHost
             && _nav.Screen == LauncherScreen.Settings
@@ -376,38 +394,48 @@
             return;
         }
 
-        if (!fromHost && _nav.Screen == LauncherScreen.Games && _setup is not null)
+        if (!fromHost && args.Key == " ")
         {
-            var typed = KeyMap.From(args.Key, args.Code);
-            if (typed is null && _setup.Type(args.Key))
+            if (_nav.Screen == LauncherScreen.Games && _setup is not null && _setup.Type(" "))
             {
-                // Space is also Select on the keyboard map. Record it so the host copy is dropped.
-                if (args.Key == " ")
-                {
-                    _keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64);
-                }
-
                 StateHasChanged();
                 return;
             }
 
-            // The Enter that opened the keyboard arrives again from the page. Drop that echo
-            // so the field stays open. A new Enter on the first key finishes typing.
-            // A new Enter on any other key presses it, which is how a remote types.
+            // Space selects when a field is not taking the character.
+            args = new KeyboardEventArgs { Key = "Enter", Code = "Enter" };
+        }
+
+        var keyboardSelect = fromHost && string.Equals(source, "keyboard-mouse", StringComparison.Ordinal);
+        if ((keyboardSelect || !fromHost) && _nav.Screen == LauncherScreen.Games && _setup is not null)
+        {
+            var typed = KeyMap.From(args.Key, args.Code);
+            if (!fromHost && typed is null && _setup.Type(args.Key))
+            {
+                StateHasChanged();
+                return;
+            }
+
+            // One physical Enter. Whichever copy arrives first decides, and the other is dropped.
+            // The first key finishes the field. Any other key is pressed, including by a remote.
             if (typed == NavCommand.Select && _setup.KeyboardOpen)
             {
-                if (!_keys.Accept(NavCommand.Select.ToString(), fromHost: false, Environment.TickCount64))
+                if (!_keys.Accept(NavCommand.Select.ToString(), fromHost, Environment.TickCount64))
                 {
                     return;
                 }
 
                 var keys = _setup.Targets();
-                if (keys.Count == 0 || _setup.FocusId == keys[0].Id)
+                if (SetupTyping.FinishesField(keys.Count == 0 ? "" : keys[0].Id, _setup.FocusId))
                 {
                     _setup.FinishField();
                     StateHasChanged();
                     return;
                 }
+
+                await DriveSetupAsync(NavCommand.Select, null);
+                StateHasChanged();
+                return;
             }
         }
 

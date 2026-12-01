@@ -113,10 +113,12 @@ public class RetroArchPlanTests
                 root);
             Assert.True(plan.ResumeAvailable);
             Assert.Equal("LOAD_STATE\n", plan.LoadCommands);
-            Assert.Contains("-e", plan.Arguments);
-            Assert.Contains("0", plan.Arguments);
+            Assert.Contains("-S", plan.Arguments);
+            Assert.Contains(RetroArchPlan.StateFile(plan.StateDirectory), plan.Arguments);
+            Assert.DoesNotContain("-e", plan.Arguments);
+            Assert.True(File.Exists(Path.Combine(plan.StateDirectory, "couchbox.state")));
             system = File.ReadAllText(Path.Combine(root, "data", "retroarch", "systems", "psx.cfg"));
-            Assert.Contains("savestate_auto_load = \"true\"", system);
+            Assert.Contains("savestate_auto_load = \"false\"", system);
             Assert.Contains("savestate_auto_save = \"true\"", system);
         }
         finally
@@ -158,14 +160,37 @@ public class RetroArchPlanTests
     }
 
     [Theory]
-    [InlineData("GET_STATUS PLAYING", true)]
-    [InlineData("PAUSED", true)]
-    [InlineData("GET_STATUS CONTENTLESS", false)]
-    [InlineData("GET_STATUS MENU", false)]
-    [InlineData("", false)]
+    [InlineData("[INFO] [Environ]: SET_INPUT_DESCRIPTORS.", true)]
+    [InlineData("[INFO] [Content]: Loading content file: \"nestest.nes\".", true)]
+    [InlineData("[INFO] [State]: Loading state \"couchbox.state\", 12 bytes.", false)]
     [InlineData(null, false)]
-    public void Load_state_waits_until_the_game_is_actually_running(string? reply, bool running) =>
-        Assert.Equal(running, RetroArchPlan.ContentIsRunning(reply));
+    public void A_core_log_line_means_the_game_can_take_a_state(string? line, bool ready) =>
+        Assert.Equal(ready, RetroArchPlan.CoreReadyLine(line));
+
+    [Theory]
+    [InlineData("[INFO] [State]: Loading state \"couchbox.state\", 12 bytes.", true)]
+    [InlineData("Loaded state from slot #0.", true)]
+    [InlineData("[INFO] [Content]: Loading content file.", false)]
+    public void A_state_log_line_means_the_save_was_read(string line, bool loaded) =>
+        Assert.Equal(loaded, RetroArchPlan.StateLoadedLine(line));
+
+    [Fact]
+    public void A_hash_named_state_is_copied_to_the_one_resume_loads()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "couchbox-unify-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "5b608f023b41399c34dfc6c847d8af084e0f7aeb.state"), "progress");
+            var path = RetroArchPlan.UnifyState(dir);
+            Assert.Equal(RetroArchPlan.StateFile(dir), path);
+            Assert.Equal("progress", File.ReadAllText(path));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 
     private static string NewRoot() => Path.Combine(Path.GetTempPath(), "couchbox-ra-" + Guid.NewGuid().ToString("N"));
 

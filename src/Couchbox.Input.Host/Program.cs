@@ -82,7 +82,7 @@ internal sealed class InputWorker : BackgroundService
         if (!playing && info.SourceId is "gamepad" or "keyboard-mouse")
         {
             Console.WriteLine($"couchbox-input: {info.SourceId} {action} from {info.DeviceName}");
-            _ = PostActionAsync(action);
+            _ = PostActionAsync(info.SourceId, action);
         }
 
         if (action != NavAction.Home)
@@ -124,13 +124,13 @@ internal sealed class InputWorker : BackgroundService
         }
     }
 
-    private async Task PostActionAsync(NavAction action)
+    private async Task PostActionAsync(string source, NavAction action)
     {
         try
         {
             await _http.PostAsJsonAsync(
                 "http://127.0.0.1:8080/api/input/action",
-                new { action = action.ToString() });
+                new { action = action.ToString(), source });
         }
         catch (Exception ex)
         {

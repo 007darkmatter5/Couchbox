@@ -54,7 +54,7 @@
             <CbButton Id="shelf-retry" Focused="@(_browser.FocusId == "shelf-retry")" Css="cb-choice" Text="Try again" Clicked="Clicked" />
         }
         <div class="cb-games-bar">
-            <CbButton Id="search" Focused="@(_browser.FocusId == "search")" Css="cb-choice cb-search" Text="@(_browser.Query.Length == 0 ? "Search" : _browser.Query)" Clicked="Clicked" />
+            <CbButton Id="search" Focused="@(_browser.FocusId == "search")" Css="@("cb-choice cb-search" + (_browser.FocusId == "search" ? " is-focused" : ""))" Text="@(_browser.Query.Length == 0 ? "Search" : _browser.Query)" Clicked="Clicked" />
             <div class="cb-chips">
                 <CbButton Id="sys:all" Focused="@(_browser.FocusId == "sys:all")" Css="@Chip("all")" Text="All" Clicked="Clicked" />
                 @foreach (var system in _browser.Systems())

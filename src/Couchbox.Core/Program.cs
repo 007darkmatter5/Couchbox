@@ -87,7 +87,7 @@ app.MapPost("/api/input/action", (InputActionQueue queue, InputActionBody body) 
 {
     if (!string.IsNullOrWhiteSpace(body.Action))
     {
-        queue.Enqueue(body.Action);
+        queue.Enqueue(body.Source, body.Action);
     }
 
     return Results.Json(new { ok = true });
@@ -183,7 +183,7 @@ app.Run();
 
 internal sealed record LauncherRequest(string? Launcher);
 
-internal sealed record InputActionBody(string? Action);
+internal sealed record InputActionBody(string? Action, string? Source);
 
 internal static class UpdateStatus
 {

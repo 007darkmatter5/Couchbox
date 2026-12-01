@@ -28,6 +28,7 @@ public class InputTests
         var pad = Keymap.Load(Path.Combine(root, "config/input/gamepad.toml"));
         Assert.Equal(NavAction.Up, keys[KeyCodes.Require("KEY_UP")]);
         Assert.Equal(NavAction.Select, keys[KeyCodes.Require("KEY_ENTER")]);
+        Assert.False(keys.ContainsKey(KeyCodes.Require("KEY_SPACE")));
         Assert.Equal(NavAction.Back, keys[KeyCodes.Require("KEY_ESC")]);
         Assert.Equal(NavAction.Home, keys[KeyCodes.Require("KEY_F12")]);
         Assert.Equal(NavAction.Home, keys[KeyCodes.Require("BTN_MIDDLE")]);
