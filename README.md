@@ -15,7 +15,7 @@ Everywhere in Settings the arrows (or the d-pad) move the highlight, Enter (or A
 
 Open the Status tile and the TV shows the hardware readiness report as plain text. It starts with a short summary, then the details behind it:
 
-- GPU vendor and driver, and an honest video path: Intel Quick Sync on a PC that has a working VA-API driver, "no VA-API" on a Raspberry Pi (vc4/v3d), "virtual GPU" in QEMU, or "software fallback" when nothing hardware-assisted is available. If `vainfo` or a VA-API driver is not in the image, the report says that instead of guessing.
+- GPU vendor and driver, and an honest video path: Intel Quick Sync on a PC that has a working VA-API driver, "no VA-API" on a Raspberry Pi (vc4/v3d), "virtual GPU" in QEMU, or "software fallback" when nothing hardware-assisted is available. The PC image includes `vainfo` and the Intel VA-API driver (`intel-media-va-driver-non-free`) so Quick Sync can be tested; the Pi image does not. If either is missing, the report says that instead of guessing.
 - HDMI audio, game controllers, network (default route, reachability, DNS), kernel, Mesa (only if the package is there) and an HDMI-CEC adapter.
 - A Details section with the raw output: DRM cards, kernel command line, loaded modules, sound cards, input devices, addresses and routes, resolver status, USB devices, and the package versions that are installed.
 

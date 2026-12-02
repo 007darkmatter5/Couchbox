@@ -128,7 +128,7 @@ fi
 render_node=""
 for n in "$ROOT"/dev/dri/renderD*; do [[ -e $n ]] && { render_node=$n; break; }; done
 
-# VA-API. vainfo is not in this image; say so plainly, and look for driver files instead.
+# VA-API. The PC image ships vainfo; a Pi image does not. If it is missing, say so plainly and look for driver files instead.
 declare -a va_files=()
 for f in "$ROOT"/usr/lib/*/dri/*_drv_video.so "$ROOT"/usr/lib/dri/*_drv_video.so; do
   [[ -e $f ]] && va_files+=("$(basename "$f")")
@@ -364,7 +364,7 @@ build_body() {
   t 10 dpkg-query -W -f '${Package} ${Version}\n' \
     linux-image-amd64 linux-image-arm64 raspi-firmware systemd iwd cage chromium \
     mesa-libgallium libgl1-mesa-dri firmware-intel-graphics firmware-amd-graphics \
-    firmware-iwlwifi firmware-brcm80211 2>/dev/null || true
+    firmware-iwlwifi firmware-brcm80211 vainfo intel-media-va-driver-non-free 2>/dev/null || true
 }
 
 # Belt and braces: hide any line that looks like a secret, even though nothing above reads one.

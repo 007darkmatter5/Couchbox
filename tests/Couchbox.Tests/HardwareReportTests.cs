@@ -198,6 +198,31 @@ public class CollectorSummaryTests : IDisposable
     }
 
     [Fact]
+    public void Intel_where_vainfo_lists_decode_only_is_not_called_transcode()
+    {
+        _h.Gpu("card0", "xe", "0x8086", render: true);
+        _h.Fake("vainfo", "echo 'VAProfileH264Main : VAEntrypointVLD'");
+
+        var report = _h.Collect();
+
+        Assert.Contains("Quick Sync decode", CollectorHarness.Line(report, "Video path"));
+        Assert.DoesNotContain("decode and transcode", CollectorHarness.Line(report, "Video path"));
+    }
+
+    [Fact]
+    public void The_pc_image_fragment_ships_the_va_api_packages_and_the_pi_one_does_not()
+    {
+        var dir = Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf.d");
+        var pc = File.ReadAllLines(Path.Combine(dir, "10-pc.conf")).Select(l => l.Trim()).ToArray();
+        var pi = File.ReadAllText(Path.Combine(dir, "10-pi.conf"));
+        Assert.Contains("vainfo", pc);
+        Assert.Contains("intel-media-va-driver-non-free", pc);
+        Assert.DoesNotContain("vainfo", pi);
+        Assert.DoesNotContain("va-driver", pi);
+        Assert.DoesNotContain(pc, l => l.Contains("i965"));
+    }
+
+    [Fact]
     public void Intel_without_vainfo_or_a_driver_says_so_plainly()
     {
         _h.Gpu("card0", "i915", "0x8086", render: true);
@@ -230,6 +255,7 @@ public class CollectorSummaryTests : IDisposable
         var report = _h.Collect();
 
         Assert.Contains("did not list VA profiles", CollectorHarness.Line(report, "VA-API"));
+        Assert.DoesNotContain("not installed", CollectorHarness.Line(report, "VA-API"));
         Assert.Contains("software fallback", CollectorHarness.Line(report, "Video path"));
     }
 

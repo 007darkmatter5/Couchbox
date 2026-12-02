@@ -100,6 +100,11 @@ if [[ ${DISTRIBUTION_ARCHITECTURE:-} == amd64 || ${DISTRIBUTION_ARCHITECTURE:-} 
   # Intel Wi-Fi (iwlwifi) firmware from firmware-iwlwifi.
   test -n "$(find /usr/lib/firmware /lib/firmware -maxdepth 1 -name 'iwlwifi-*' -print -quit 2>/dev/null)" \
     || { echo "couchbox: iwlwifi firmware missing" >&2; exit 1; }
+  # VA-API tools for the Quick Sync test in the hardware report. (i965 is not required.)
+  command -v vainfo >/dev/null \
+    || { echo "couchbox: vainfo missing" >&2; exit 1; }
+  test -n "$(find /usr/lib -name iHD_drv_video.so -print -quit 2>/dev/null)" \
+    || { echo "couchbox: iHD_drv_video.so (intel-media-va-driver-non-free) missing" >&2; exit 1; }
   # Boot counting: systemd-bless-boot marks a boot good once boot-complete.target is reached.
   test -n "$(find /usr -name systemd-bless-boot -type f -print -quit)"
 fi
