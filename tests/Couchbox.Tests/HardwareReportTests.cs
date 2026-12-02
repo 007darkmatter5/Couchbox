@@ -220,6 +220,13 @@ public class CollectorSummaryTests : IDisposable
         Assert.DoesNotContain("vainfo", pi);
         Assert.DoesNotContain("va-driver", pi);
         Assert.DoesNotContain(pc, l => l.Contains("i965"));
+
+        // The driver is in Debian's non-free component: only the PC fragment enables it.
+        Assert.Contains("Repositories=non-free", pc);
+        Assert.DoesNotContain(pi.Split('\n').Select(l => l.Trim()), l => l == "Repositories=non-free");
+        var common = File.ReadAllText(Path.Combine(dir, "..", "mkosi.conf"));
+        Assert.DoesNotContain(common.Split('\n').Select(l => l.Trim()), l => l == "Repositories=non-free");
+        Assert.Contains("Repositories=non-free-firmware", common);
     }
 
     [Fact]
