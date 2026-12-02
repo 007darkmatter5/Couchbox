@@ -51,6 +51,8 @@ for tool in ip busctl resolvectl networkctl; do
 done
 test -x /usr/libexec/iwd || test -x /usr/lib/iwd/iwd || test -n "$(find /usr -name iwd -type f -perm -u+x -print -quit)"
 test -f /usr/lib/systemd/system/iwd.service
+# The Network page and on-screen keyboard use ✓ ⇧ ⌫ ▮ ▯, which Liberation lacks.
+test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf || { echo "couchbox: DejaVu font missing" >&2; exit 1; }
 # Wi-Fi regulatory database (the kernel loads it from /lib/firmware).
 test -n "$(find /usr/lib/firmware /lib/firmware -name 'regulatory.db*' -print -quit 2>/dev/null)" \
   || { echo "couchbox: wireless-regdb files missing" >&2; exit 1; }

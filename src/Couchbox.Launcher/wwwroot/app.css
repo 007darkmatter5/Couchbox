@@ -74,6 +74,12 @@ body {
     letter-spacing: -0.03em;
 }
 
+/* The page title gets focus after navigation (for screen readers); the remote's
+   highlight is the only focus ring people should see. */
+.settings-title:focus {
+    outline: none;
+}
+
 .settings-panel {
     max-width: 60vw;
 }
