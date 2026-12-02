@@ -19,4 +19,7 @@ public enum LauncherScreen
 
     /// <summary>Settings, Help improve Couchbox (also the first-boot ask).</summary>
     Help,
+
+    /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
+    Install,
 }

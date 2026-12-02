@@ -1,4 +1,5 @@
 using Couchbox.Launcher.Diagnostics;
+using Couchbox.Launcher.Install;
 using Couchbox.Launcher.Share;
 
 namespace Couchbox.Launcher.Focus;
@@ -34,8 +35,24 @@ public sealed class LauncherNavigation
     public const string NetworkMenuId = "network";
     public const string HelpMenuId = "help";
 
-    /// <summary>The Settings menu, top to bottom.</summary>
+    public const string InstallMenuId = "install";
+
+    /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
     public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, HelpMenuId];
+
+    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, HelpMenuId, InstallMenuId];
+
+    private bool _installOffered;
+
+    /// <summary>The Settings menu as it is now: a fourth entry only when Install to this PC is offered.</summary>
+    public IReadOnlyList<string> Menu => _installOffered ? MenuWithInstall : MenuEntries;
+
+    /// <summary>Set when Settings opens (and once at startup) from the install detection.</summary>
+    public void SetInstallOffered(bool offered)
+    {
+        _installOffered = offered;
+        MenuIndex = Math.Clamp(MenuIndex, 0, Menu.Count - 1);
+    }
 
     public const string CheckButtonId = "check";
     public const string UpdateButtonId = "update";
@@ -52,7 +69,7 @@ public sealed class LauncherNavigation
     /// <summary>Which Settings menu entry has the highlight.</summary>
     public int MenuIndex { get; private set; }
 
-    public string MenuFocusId => MenuEntries[MenuIndex];
+    public string MenuFocusId => Menu[Math.Clamp(MenuIndex, 0, Menu.Count - 1)];
 
     /// <summary>Which Updates button has the highlight. Only meaningful on the Updates screen.</summary>
     public int SettingsIndex { get; private set; }
@@ -91,7 +108,7 @@ public sealed class LauncherNavigation
     {
         if (Screen == LauncherScreen.Settings)
         {
-            MenuIndex = Math.Clamp(index, 0, MenuEntries.Length - 1);
+            MenuIndex = Math.Clamp(index, 0, Menu.Count - 1);
             Changed?.Invoke();
         }
     }
@@ -110,6 +127,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Updates => "/settings/updates",
         LauncherScreen.Network => "/settings/network",
         LauncherScreen.Help => "/settings/help",
+        LauncherScreen.Install => "/settings/install",
         _ => "/",
     };
 
@@ -123,6 +141,7 @@ public sealed class LauncherNavigation
             "/settings/updates" => LauncherScreen.Updates,
             "/settings/network" => LauncherScreen.Network,
             "/settings/help" => LauncherScreen.Help,
+            "/settings/install" => LauncherScreen.Install,
             _ => LauncherScreen.Home,
         };
 
@@ -137,6 +156,12 @@ public sealed class LauncherNavigation
         else if (Screen == LauncherScreen.Help)
         {
             MenuIndex = 2;
+        }
+        else if (Screen == LauncherScreen.Install)
+        {
+            // The entry is only ever offered as the fourth one.
+            _installOffered = true;
+            MenuIndex = 3;
         }
     }
 
@@ -183,6 +208,18 @@ public sealed class LauncherNavigation
                 else if (Page is ShareChoiceModel { LeaveRequested: true })
                 {
                     LeaveHelp();
+                }
+
+                break;
+            case LauncherScreen.Install:
+                // Every key belongs to the page: it cancels (back to the menu) or, mid-install, ignores them.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+                else if (Page is InstallModel { LeaveRequested: true })
+                {
+                    Screen = LauncherScreen.Settings;
                 }
 
                 break;
@@ -264,7 +301,7 @@ public sealed class LauncherNavigation
                 break;
             case NavCommand.Right:
             case NavCommand.Down:
-                MenuIndex = Math.Min(MenuEntries.Length - 1, MenuIndex + 1);
+                MenuIndex = Math.Min(Menu.Count - 1, MenuIndex + 1);
                 break;
             case NavCommand.Select:
                 if (MenuFocusId == UpdatesMenuId)
@@ -279,6 +316,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == HelpMenuId)
                 {
                     Screen = LauncherScreen.Help;
+                }
+                else if (MenuFocusId == InstallMenuId)
+                {
+                    Screen = LauncherScreen.Install;
                 }
 
                 break;

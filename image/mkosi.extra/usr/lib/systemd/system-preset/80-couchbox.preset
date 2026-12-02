@@ -1,4 +1,5 @@
 enable couchbox-grow-root.service
+enable couchbox-fix-entries.service
 enable couchbox-launcher.service
 enable couchbox-kiosk.service
 enable couchbox-health.service
@@ -11,6 +12,8 @@ enable couchbox-netd.service
 enable iwd.service
 enable couchbox-diag-boot.service
 enable couchbox-diag.path
+enable couchbox-install.path
+enable couchbox-install-reboot.path
 enable systemd-networkd.service
 enable systemd-resolved.service
 enable systemd-timesyncd.service

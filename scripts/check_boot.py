@@ -256,6 +256,7 @@ def gpt_partitions(image: Path) -> list[dict]:
                 "type": type_guid,
                 "start": int.from_bytes(raw[32:40], "little"),
                 "end": int.from_bytes(raw[40:48], "little"),
+                "uuid": str(uuid.UUID(bytes_le=raw[16:32])),
                 "name": raw[56:128].decode("utf-16-le").rstrip("\x00"),
             }
         )
@@ -300,7 +301,9 @@ def assert_pc(image: Path) -> None:
         raise SystemExit(f"{image}: couchbox-a.conf must have 'sort-key couchbox'")
     if not re.fullmatch(r"\d+\.\d+\.\d+", fields.get("version", "")):
         raise SystemExit(f"{image}: couchbox-a.conf needs a 'version X.Y.Z' line")
-    assert_cmdline(image, fields.get("options", ""), "PARTLABEL=root-a", None)
+    # By GPT partition UUID, never by name or label: after "Install to this PC"
+    # two disks carry the same names. The UUID must be the one in this image.
+    assert_cmdline(image, fields.get("options", ""), f"PARTUUID={parts[1]['uuid']}", None)
     print(f"{image}: PC UEFI ESP ok")
 
 

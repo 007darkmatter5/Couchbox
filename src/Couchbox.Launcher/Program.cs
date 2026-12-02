@@ -1,6 +1,7 @@
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
+using Couchbox.Launcher.Install;
 using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Network;
 using Couchbox.Launcher.Share;
@@ -24,6 +25,12 @@ if (args.Length >= 1 && args[0] == "--report-exit")
 if (args.Length >= 1 && args[0] == "--netd")
 {
     return await NetdCli.RunAsync(args[1..]);
+}
+
+// The root half of Install to this PC, also this binary: --installer run|reboot.
+if (args.Length >= 1 && args[0] == "--installer")
+{
+    return await InstallCli.RunAsync(args[1..]);
 }
 
 var builder = WebApplication.CreateBuilder(args);
@@ -51,6 +58,8 @@ builder.Services.AddHostedService<ShareSendService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
 builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton(InstallPaths.Default);
+builder.Services.AddSingleton(sp => new InstallService(sp.GetRequiredService<InstallPaths>()));
 // COUCHBOX_NET_MOCK=1 (or =nowifi) swaps the root service for an in-process fake.
 var netMock = Environment.GetEnvironmentVariable("COUCHBOX_NET_MOCK");
 if (!string.IsNullOrWhiteSpace(netMock) && netMock != "0")
@@ -87,6 +96,19 @@ app.MapStaticAssets();
 app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+// Look at the disks once at startup; Settings looks again whenever it opens.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    try
+    {
+        app.Services.GetRequiredService<InstallService>().Detect();
+    }
+    catch (Exception e)
+    {
+        Console.Error.WriteLine($"couchbox-launcher: could not look at the disks: {e.Message}");
+    }
+});
 
 app.Lifetime.ApplicationStarted.Register(() =>
     Console.WriteLine("couchbox-launcher: listening on http://127.0.0.1:8080"));
