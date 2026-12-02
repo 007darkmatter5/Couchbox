@@ -1,9 +1,0 @@
-[Unit]
-Description=Watch for the restart request after Install to this PC
-
-[Path]
-PathExists=/run/couchbox/install-reboot-request
-Unit=couchbox-install-reboot.service
-
-[Install]
-WantedBy=paths.target
