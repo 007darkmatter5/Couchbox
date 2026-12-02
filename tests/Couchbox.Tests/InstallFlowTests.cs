@@ -1146,6 +1146,26 @@ public class InstallRestartTests
     }
 
     [Fact]
+    public void The_stick_vanishing_with_no_request_restarts_directly()
+    {
+        var p = new Probe { RequestAfter = int.MaxValue, BootDiskThere = false };
+        Assert.True(p.Make().WaitAndRestart(10));
+        Assert.Equal(0, p.Systemctl);
+        Assert.Equal(1, p.Direct);
+        Assert.Equal(0, p.Deleted);
+        Assert.Equal(new[] { "couchbox-install: the USB stick is gone, restarting directly" }, p.Log);
+    }
+
+    [Fact]
+    public void The_stick_present_with_no_request_does_nothing()
+    {
+        var p = new Probe { RequestAfter = int.MaxValue };
+        Assert.False(p.Make().WaitAndRestart(5));
+        Assert.Equal(0, p.Systemctl);
+        Assert.Equal(0, p.Direct);
+    }
+
+    [Fact]
     public void It_waits_through_the_polls_until_the_request_appears()
     {
         var p = new Probe { RequestAfter = 3 };
@@ -1185,7 +1205,9 @@ public class InstallImageTests
         Assert.Contains("Type=exec", service);
         Assert.DoesNotContain("Type=oneshot", service);
         Assert.Contains("After=var-lib-couchbox.mount", service);
-        Assert.Contains("RequiresMountsFor=/var/lib/couchbox /boot", service);
+        Assert.Contains("WantsMountsFor=/var/lib/couchbox /boot", service);
+        Assert.DoesNotContain("RequiresMountsFor", service);
+        Assert.Contains("LimitMEMLOCK=infinity", service);
         Assert.DoesNotContain("TimeoutStartSec", service);
         Assert.Contains("StandardOutput=journal+console", service);
         Assert.Contains("ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --installer run", service);
@@ -1224,6 +1246,13 @@ public class InstallImageTests
         Assert.Contains("PROGRESS bootsetup", script);
         Assert.Contains("tune2fs -U random -L root-b", script);
         Assert.DoesNotContain("diagnostics", script.Replace("diagnostics/ is left behind", string.Empty));
+        // The service only Wants the mounts, so the helper checks them before the erase.
+        var erased = script.IndexOf("echo \"ERASED\"", StringComparison.Ordinal);
+        Assert.True(erased > 0);
+        var dataCheck = script.IndexOf("mountpoint -q /var/lib/couchbox", StringComparison.Ordinal);
+        var bootCheck = script.IndexOf("mountpoint -q /boot", StringComparison.Ordinal);
+        Assert.True(dataCheck > 0 && dataCheck < erased);
+        Assert.True(bootCheck > 0 && bootCheck < erased);
         // Never named by label to pick a device: partitions are found by their sysfs number.
         Assert.DoesNotContain("/dev/disk/by-label", script);
     }

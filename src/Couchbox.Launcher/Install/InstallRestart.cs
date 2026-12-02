@@ -22,6 +22,7 @@ public sealed class InstallRestart(
 {
     public const int LinuxRebootCmdRestart = 0x01234567;
     public const int PollMilliseconds = 250;
+    private const int McLCurrent = 1;
 
     private readonly Action<string> _log = log ?? Console.WriteLine;
 
@@ -40,6 +41,14 @@ public sealed class InstallRestart(
     {
         for (var i = 0; maxPolls < 0 || i < maxPolls; i++)
         {
+            if (bootDisk is not null && !bootDiskPresent(bootDisk))
+            {
+                // Nothing that reads from the stick can be trusted now, the browser included.
+                Say("couchbox-install: the USB stick is gone, restarting directly");
+                directReboot();
+                return true;
+            }
+
             if (requestPresent())
             {
                 // Never act on the contents. The file belongs to the launcher user.
@@ -101,6 +110,7 @@ public sealed class InstallRestart(
             Marshal.Prelink(typeof(Native).GetMethod(nameof(Native.sync), BindingFlags.Static | BindingFlags.Public)!);
             Marshal.Prelink(typeof(Native).GetMethod(nameof(Native.reboot), BindingFlags.Static | BindingFlags.Public)!);
             Console.WriteLine("couchbox-install: restart ready");
+            LockMemory();
 
             var types = new List<Type> { typeof(InstallRestart) };
             types.AddRange(typeof(InstallRestart).GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic));
@@ -128,6 +138,26 @@ public sealed class InstallRestart(
         catch (Exception e)
         {
             Console.Error.WriteLine($"couchbox-install: could not prepare the restart: {e.Message}");
+        }
+    }
+
+    /// <summary>Best effort: keep the installer's own mapped pages in RAM after the stick is gone.</summary>
+    private static void LockMemory()
+    {
+        try
+        {
+            if (Native.mlockall(McLCurrent) == 0)
+            {
+                Console.WriteLine("couchbox-install: memory locked");
+            }
+            else
+            {
+                Console.Error.WriteLine($"couchbox-install: could not lock memory (errno {Marshal.GetLastPInvokeError()})");
+            }
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"couchbox-install: could not lock memory: {e.Message}");
         }
     }
 
@@ -164,6 +194,9 @@ public sealed class InstallRestart(
     {
         [DllImport("libc.so.6", EntryPoint = "sync")]
         public static extern void sync();
+
+        [DllImport("libc.so.6", EntryPoint = "mlockall", SetLastError = true)]
+        public static extern int mlockall(int flags);
 
         [DllImport("libc.so.6", EntryPoint = "reboot")]
         public static extern int reboot(int cmd);
