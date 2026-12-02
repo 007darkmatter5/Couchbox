@@ -32,15 +32,18 @@ mkdir -p /boot/firmware /var/lib/couchbox
 # Make the scripts executable and turn the updater units on. The presets in
 # mkosi.extra say the same; this does not depend on a preset pass having run.
 chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
-  /usr/lib/couchbox/kiosk /usr/lib/couchbox/kiosk-session
+  /usr/lib/couchbox/kiosk /usr/lib/couchbox/kiosk-session /usr/lib/couchbox/couchbox-diag
+bash -n /usr/lib/couchbox/couchbox-diag
 systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-trial.service \
   couchbox-update.path couchbox-update.timer
 # Settings > Network: connection files before networkd, the root service behind
 # its socket, and iwd for Wi-Fi sign-in.
 systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.service iwd.service
+# Status > hardware report: one at boot, and one whenever Refresh report is pressed.
+systemctl enable couchbox-diag-boot.service couchbox-diag.path
 
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
-for tool in xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash; do
+for tool in xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do
   command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
 done
 command -v chromium >/dev/null

@@ -1,0 +1,20 @@
+[Unit]
+Description=Save a Couchbox hardware report after boot
+Documentation=https://github.com/007darkmatter5/Couchbox
+# The data partition must already be mounted (never raced or unmounted), and udev
+# must have created the device nodes.
+After=local-fs.target var-lib-couchbox.mount systemd-udev-trigger.service systemd-networkd.service
+RequiresMountsFor=/var/lib/couchbox
+
+[Service]
+Type=oneshot
+# Give USB and HDMI devices a few seconds to show up.
+ExecStartPre=/bin/sleep 8
+ExecStart=/usr/lib/couchbox/couchbox-diag
+# Every command inside has its own limit; this is the last line of defence.
+TimeoutStartSec=120
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

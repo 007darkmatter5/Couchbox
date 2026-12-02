@@ -9,6 +9,16 @@ window.couchboxInput = {
       el.scrollIntoView({ block: "nearest" });
     }
   },
+  // Status page: scroll the report. A "line" is a comfortable chunk (about a
+  // third of the visible area), a "page" is nearly the whole area.
+  scrollReport(direction, page) {
+    const el = document.querySelector(".report-scroll");
+    if (!el) {
+      return;
+    }
+    const step = Math.max(40, el.clientHeight * (page ? 0.9 : 0.35));
+    el.scrollBy({ top: direction * step, behavior: "smooth" });
+  },
   start(dotNet) {
     const state = { dotNet, raf: 0, buttons: new Map(), stick: "" };
     const keys = new Set([

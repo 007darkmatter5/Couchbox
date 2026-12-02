@@ -55,7 +55,7 @@ public sealed class LauncherNavigation
 
     public string SettingsFocusId => SettingsButtons[SettingsIndex];
 
-    /// <summary>Set by the Network page while it is showing.</summary>
+    /// <summary>Set by the Network or Status page while it is showing.</summary>
     public INavPage? Page { get; set; }
 
     /// <summary>Raised when Select is pressed on the Updates screen, with the focused button's id.</summary>
@@ -140,6 +140,14 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Status:
+                // The Status page scrolls and presses Refresh; it leaves Back to the launcher.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
                 }
 
                 break;

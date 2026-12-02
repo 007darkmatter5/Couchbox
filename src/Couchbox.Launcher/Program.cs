@@ -1,4 +1,5 @@
 using Couchbox.Launcher.Components;
+using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
 using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Network;
@@ -34,6 +35,8 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
 }
 
 builder.Services.AddScoped<LauncherNavigation>();
+builder.Services.AddSingleton(DiagnosticsPaths.Default);
+builder.Services.AddSingleton<HardwareReportService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
 builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
 builder.Services.AddSingleton<UpdateService>();

@@ -1,5 +1,99 @@
 @page "/status"
+@inject LauncherNavigation Nav
+@inject HardwareReportService Reports
+@inject IJSRuntime JS
+@implements IDisposable
 
 <PageTitle>Status</PageTitle>
 
-<h1 class="page-title">Status</h1>
+<h1 class="settings-title">Status</h1>
+
+<p class="settings-status report-message" role="status" aria-live="polite">@_model.Message</p>
+
+<div class="report-scroll" aria-label="Hardware readiness report">
+    <pre class="report-text">@_model.Text</pre>
+</div>
+
+<div class="settings-buttons report-buttons">
+    <button type="button" @ref="_refresh" class="setting-button focused" @onclick="Press">
+        Refresh report
+    </button>
+</div>
+
+@code {
+    private StatusReportModel _model = null!;
+    private ElementReference _refresh;
+    private CancellationTokenSource? _stop;
+    private bool _focused;
+
+    protected override void OnInitialized()
+    {
+        _model = new StatusReportModel(Reports);
+        _model.Changed += OnChanged;
+        _model.ScrollRequested += OnScroll;
+        Nav.Page = _model;
+        // The boot service already wrote the file. Read it; do not collect again.
+        _model.Load();
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnScroll(ReportScroll scroll) => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.scrollReport", scroll.Direction, scroll.Page);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    });
+
+    // Only does anything while a refresh is running, and never blocks the page.
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (_model.Collecting)
+                {
+                    _model.Tick();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void Press() => _model.Refresh();
+
+    // Keep DOM focus on the button so the browser's own Enter agrees with the highlight.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focused)
+        {
+            return;
+        }
+
+        _focused = true;
+        await _refresh.FocusAsync();
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+
+        _model.Changed -= OnChanged;
+        _model.ScrollRequested -= OnScroll;
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

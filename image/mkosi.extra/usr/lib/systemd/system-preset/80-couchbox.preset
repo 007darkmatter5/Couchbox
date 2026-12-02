@@ -9,6 +9,8 @@ enable couchbox-net-apply.service
 enable couchbox-netd.socket
 enable couchbox-netd.service
 enable iwd.service
+enable couchbox-diag-boot.service
+enable couchbox-diag.path
 enable systemd-networkd.service
 enable systemd-resolved.service
 enable systemd-timesyncd.service

@@ -1,8 +1,8 @@
 # Couchbox
 
-A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status is an empty page. Settings is a menu with two entries, **Updates** and **Network**. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles).
+A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status shows the hardware report. Settings is a menu with two entries, **Updates** and **Network**. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
 
-Nothing else is in this image. No games, Plex, store, PIN, themes, or HDMI-CEC. (The only on-screen keyboard is the small one used by Settings > Network.)
+Nothing else is in this image. No games, Plex, store, PIN, themes, or HDMI-CEC control (the hardware report only says whether a CEC adapter is present). (The only on-screen keyboard is the small one used by Settings > Network.)
 
 ## What you can drive it with
 
@@ -10,6 +10,36 @@ Nothing else is in this image. No games, Plex, store, PIN, themes, or HDMI-CEC. 
 - Xbox-style controller: d-pad or left stick, A to select, B to go back
 
 Everywhere in Settings the arrows (or the d-pad) move the highlight, Enter (or A) presses the highlighted button, and Esc (or B) goes back. On Settings > Updates the two buttons are **Check for updates** and **Update now**. Everything also works with a mouse.
+
+## Status: the hardware report
+
+Open the Status tile and the TV shows the hardware readiness report as plain text. It starts with a short summary, then the details behind it:
+
+- GPU vendor and driver, and an honest video path: Intel Quick Sync on a PC that has a working VA-API driver, "no VA-API" on a Raspberry Pi (vc4/v3d), "virtual GPU" in QEMU, or "software fallback" when nothing hardware-assisted is available. If `vainfo` or a VA-API driver is not in the image, the report says that instead of guessing.
+- HDMI audio, game controllers, network (default route, reachability, DNS), kernel, Mesa (only if the package is there) and an HDMI-CEC adapter.
+- A Details section with the raw output: DRM cards, kernel command line, loaded modules, sound cards, input devices, addresses and routes, resolver status, USB devices, and the package versions that are installed.
+
+Up and Down scroll a comfortable chunk. Left and Right move almost a page. Esc or B goes back to the tiles. **Refresh report** is always highlighted: press Enter or A and the page says "Collecting a new hardware report.", keeps working while it waits, then shows the new text. If the box can't make one, it says so in plain words and keeps showing the old report.
+
+Opening the page only reads the file that is already on disk; it never runs the collector. (An older version started the collector through `sudo` when the page opened. On a box with no DNS, sudo's name lookup never finished and the page sat on "Collecting" with the report sitting right there.)
+
+### Where the files are
+
+- `/var/lib/couchbox/diagnostics/latest.txt` and a timestamped copy, `couchbox-diag-<UTC time>.txt`, on the data partition. The directory is `0755` and the files `0644`, owned by root, readable by everyone. The newest 20 timestamped copies are kept.
+- One more copy at the top of the boot partition, `couchbox-diagnostics.txt`: `/boot/firmware/` on a Pi (`LABEL=BOOT`) and `/boot/` on a PC (`LABEL=ESP`), so the report can be read by plugging the stick or card into another computer. It is a single file; the `a/` and `b/` slot folders, loader and kernels are not touched. If the boot partition is missing or read-only, the footer of the report says so and the data-partition copies are still written.
+- `couchbox-diag-boot.service` writes a report about 8 seconds after boot, once the data partition is mounted and udev has run.
+
+### Privilege
+
+The launcher (user `couch`) never gets root and never uses `sudo`. Refresh report writes `/run/couchbox/diag-request`. `couchbox-diag.path` sees it and starts `couchbox-diag.service`, a oneshot that runs `/usr/lib/couchbox/couchbox-diag` as root; the contents of the request file are never used. The collector says what it is doing in `/run/couchbox-diag/status` (`state=running|done|failed` and the time), and the page checks that file and `latest.txt` once a second without blocking. Every outside command in the collector has a time limit, and the service has its own, so a collect cannot hang.
+
+### What is never in it
+
+Wi-Fi passwords. The collector does not read `/var/lib/couchbox/network` (saved networks and `connections.json`), iwd profiles, `/etc/shadow` or anything of that kind. Network details come from `ip -br link`, `ip -br addr`, `ip route` and `resolvectl status`. As a last guard, any output line that looks like a secret is replaced with "(line hidden: it looked like a secret)".
+
+### Trying it by hand
+
+On a running box: `systemctl start couchbox-diag.service` (as root) collects a new report, or run `/usr/lib/couchbox/couchbox-diag` and it prints the file paths it wrote.
 
 ## Network
 

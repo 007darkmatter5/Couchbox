@@ -80,6 +80,35 @@ body {
     outline: none;
 }
 
+/* Status: the hardware report as plain text */
+.report-message {
+    margin-bottom: 1.5vh;
+}
+
+.report-scroll {
+    height: 50vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 2vh 2vw;
+    margin-bottom: 2.5vh;
+    background: #10141d;
+    border-radius: clamp(12px, 1.2vw, 24px);
+}
+
+.report-text {
+    margin: 0;
+    font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+    font-size: clamp(1rem, 1.5vw, 2.2rem);
+    line-height: 1.45;
+    color: #e3e9f3;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.report-scroll:focus {
+    outline: none;
+}
+
 .settings-panel {
     max-width: 60vw;
 }
