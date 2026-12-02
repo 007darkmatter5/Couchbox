@@ -72,6 +72,16 @@ COUCHBOX_NET_MOCK=1 dotnet run --project src/Couchbox.Launcher
 
 In the fake, a Manual change goes back after 60 seconds unless you press Keep, the Wi-Fi password `wrongpass` is refused, "Hallway" never connects and "Corp (work)" is a network type Couchbox can't join.
 
+## Help improve Couchbox (opt-in)
+
+Settings has a third entry, **Help improve Couchbox**. It explains, in plain words, what this box would later share, and lets the person choose **No thanks**, **Share anonymously** or, once sharing is on, **Stop sharing**. The default is off.
+
+This only stores the choice. **Nothing is sent**: there is no endpoint, no network code for it, and nothing is counted or collected for it. The screen says so.
+
+- **Where it lives.** `/var/lib/couchbox/share/choice.json` on the data partition (so updates keep it). The folder is created by tmpfiles (`couch`, mode 0700); the launcher writes the file itself (mode 0600) with `sharing`, `installId` and `changedAt`. The random install ID is made only the first time someone says yes, is kept when they turn sharing off, and is never shown. A missing or unreadable file means "not asked yet" and off. If the file cannot be written, the choice is kept until restart.
+- **First-boot ask.** If no choice is stored, the launcher shows this screen before the tiles (a redirect of the first page load of `/`). Once a choice is stored, boot goes straight to the tiles, including after an update. Network and Updates stay reachable from Settings.
+- **Keys.** On the first ask, **No thanks** is highlighted, and Esc or B also means No thanks (it stores off and goes on to the tiles). With a choice already stored, Esc or B only leaves.
+
 ## Stack
 
 Debian 13 (trixie), built with mkosi. The launcher is ASP.NET Core, Blazor, and MudBlazor. It runs in Chromium, which cage shows full screen. There is no desktop, login, or console on the display.

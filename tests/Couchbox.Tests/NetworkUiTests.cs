@@ -132,7 +132,7 @@ public class KeyboardModelTests
 public class SettingsMenuNavigationTests
 {
     [Fact]
-    public void Menu_arrows_select_updates_or_network()
+    public void Menu_arrows_move_between_updates_network_and_help()
     {
         var nav = new LauncherNavigation();
         nav.Apply(NavCommand.Right);
@@ -143,6 +143,10 @@ public class SettingsMenuNavigationTests
         nav.Apply(NavCommand.Down);
         Assert.Equal(LauncherNavigation.NetworkMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Down);
+        Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Down);
+        Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.NetworkMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.UpdatesMenuId, nav.MenuFocusId);
@@ -547,7 +551,7 @@ public class NetworkPagesTests : TestContext
     {
         var (layout, nav, tiles) = Render<Settings>(new MockNetClient(), "/settings", ToMenu);
 
-        Assert.Equal(new[] { "Updates", "Network" }, layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Equal(new[] { "Updates", "Network", "Help improve Couchbox" }, layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray());
         Assert.Equal("Updates", layout.Find(".setting-button.focused").TextContent.Trim());
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));

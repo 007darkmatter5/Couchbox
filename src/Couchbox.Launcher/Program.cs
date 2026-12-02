@@ -3,6 +3,7 @@ using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
 using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Network;
+using Couchbox.Launcher.Share;
 using Couchbox.Launcher.Updates;
 using MudBlazor.Services;
 
@@ -37,6 +38,8 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
 builder.Services.AddScoped<LauncherNavigation>();
 builder.Services.AddSingleton(DiagnosticsPaths.Default);
 builder.Services.AddSingleton<HardwareReportService>();
+builder.Services.AddSingleton(ShareChoicePaths.Default);
+builder.Services.AddSingleton<ShareChoiceService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
 builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
 builder.Services.AddSingleton<UpdateService>();
@@ -56,6 +59,19 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+// First boot with no stored choice: ask before the tiles. Only a page load of "/".
+app.Use(async (context, next) =>
+{
+    var share = context.RequestServices.GetRequiredService<ShareChoiceService>();
+    if (share.BeginBootAskIfNeeded(context.Request.Method, context.Request.Path.Value ?? "", context.Request.Headers.Accept.ToString()))
+    {
+        context.Response.Redirect("/settings/help");
+        return;
+    }
+
+    await next();
+});
 
 app.UseAntiforgery();
 app.UseStaticFiles();

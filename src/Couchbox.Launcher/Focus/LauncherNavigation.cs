@@ -1,4 +1,5 @@
 using Couchbox.Launcher.Diagnostics;
+using Couchbox.Launcher.Share;
 
 namespace Couchbox.Launcher.Focus;
 
@@ -31,9 +32,10 @@ public sealed class LauncherNavigation
 
     public const string UpdatesMenuId = "updates";
     public const string NetworkMenuId = "network";
+    public const string HelpMenuId = "help";
 
     /// <summary>The Settings menu, top to bottom.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, HelpMenuId];
 
     public const string CheckButtonId = "check";
     public const string UpdateButtonId = "update";
@@ -107,6 +109,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Settings => "/settings",
         LauncherScreen.Updates => "/settings/updates",
         LauncherScreen.Network => "/settings/network",
+        LauncherScreen.Help => "/settings/help",
         _ => "/",
     };
 
@@ -119,6 +122,7 @@ public sealed class LauncherNavigation
             "/settings" => LauncherScreen.Settings,
             "/settings/updates" => LauncherScreen.Updates,
             "/settings/network" => LauncherScreen.Network,
+            "/settings/help" => LauncherScreen.Help,
             _ => LauncherScreen.Home,
         };
 
@@ -129,6 +133,20 @@ public sealed class LauncherNavigation
         else if (Screen == LauncherScreen.Network)
         {
             MenuIndex = 1;
+        }
+        else if (Screen == LauncherScreen.Help)
+        {
+            MenuIndex = 2;
+        }
+    }
+
+    /// <summary>Leave the Help screen: to the tiles after the first-boot ask, otherwise to the Settings menu.</summary>
+    public void LeaveHelp()
+    {
+        if (Screen == LauncherScreen.Help)
+        {
+            Screen = Page is ShareChoiceModel model && model.Leave() ? LauncherScreen.Home : LauncherScreen.Settings;
+            Changed?.Invoke();
         }
     }
 
@@ -154,6 +172,17 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Help:
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+                else if (Page is ShareChoiceModel { LeaveRequested: true })
+                {
+                    LeaveHelp();
                 }
 
                 break;
@@ -243,9 +272,13 @@ public sealed class LauncherNavigation
                     Screen = LauncherScreen.Updates;
                     SettingsIndex = 0;
                 }
-                else
+                else if (MenuFocusId == NetworkMenuId)
                 {
                     Screen = LauncherScreen.Network;
+                }
+                else if (MenuFocusId == HelpMenuId)
+                {
+                    Screen = LauncherScreen.Help;
                 }
 
                 break;

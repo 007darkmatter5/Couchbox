@@ -145,6 +145,51 @@ body {
     max-width: 60vw;
 }
 
+/* Help improve Couchbox: the consent text is long, so it is wider and smaller and
+   everything still fits on a 1080p TV without scrolling. */
+.stage:has(.consent-panel) {
+    padding-top: 3vh;
+    padding-bottom: 3vh;
+}
+
+.consent-title {
+    margin-bottom: 1.5vh;
+    font-size: clamp(2rem, 4vw, 5rem);
+}
+
+.consent-panel {
+    max-width: 88vw;
+}
+
+.consent-panel .settings-heading {
+    margin-bottom: 0.8vh;
+}
+
+.consent-panel .settings-status {
+    margin-bottom: 1.5vh;
+}
+
+.consent-panel .settings-buttons {
+    gap: 1.2vh;
+    margin-top: 2vh;
+}
+
+.consent-panel .setting-button {
+    padding: 1.2vh 2.4vw;
+}
+
+.consent-text {
+    margin: 0 0 1vh;
+    font-size: clamp(1rem, 1.6vw, 2.3rem);
+    line-height: 1.35;
+    color: #e3e9f3;
+}
+
+.consent-text.consent-quiet {
+    font-size: clamp(0.9rem, 1.3vw, 1.9rem);
+    color: #8993a6;
+}
+
 .settings-heading {
     margin: 0 0 1.5vh;
     font-size: clamp(1.2rem, 2.2vw, 3rem);

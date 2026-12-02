@@ -18,11 +18,17 @@
             @onclick="OpenNetwork">
         Network
     </button>
+    <button type="button" @ref="_help"
+            class="setting-button @(Focused(LauncherNavigation.HelpMenuId))"
+            @onclick="OpenHelp">
+        Help improve Couchbox
+    </button>
 </div>
 
 @code {
     private ElementReference _updates;
     private ElementReference _network;
+    private ElementReference _help;
     private string? _focusedId;
 
     protected override void OnInitialized() => Nav.Changed += OnChanged;
@@ -41,7 +47,12 @@
         }
 
         _focusedId = id;
-        await (id == LauncherNavigation.NetworkMenuId ? _network : _updates).FocusAsync();
+        await (id switch
+        {
+            LauncherNavigation.NetworkMenuId => _network,
+            LauncherNavigation.HelpMenuId => _help,
+            _ => _updates,
+        }).FocusAsync();
     }
 
     public void Dispose() => Nav.Changed -= OnChanged;
@@ -56,4 +67,6 @@
     private void OpenUpdates() => Open(0);
 
     private void OpenNetwork() => Open(1);
+
+    private void OpenHelp() => Open(2);
 }

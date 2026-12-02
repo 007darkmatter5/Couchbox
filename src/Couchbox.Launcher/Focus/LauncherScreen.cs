@@ -16,4 +16,7 @@ public enum LauncherScreen
 
     /// <summary>Settings, Network.</summary>
     Network,
+
+    /// <summary>Settings, Help improve Couchbox (also the first-boot ask).</summary>
+    Help,
 }
