@@ -86,7 +86,7 @@ body {
 }
 
 .report-scroll {
-    height: 50vh;
+    height: 44vh;
     overflow-y: auto;
     box-sizing: border-box;
     padding: 2vh 2vw;
