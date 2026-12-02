@@ -107,9 +107,9 @@ Every image has the same four partitions:
 | 1 | Boot FAT (ESP on the PC, `BOOT` on the Pi) | 512 MiB |
 | 2 | System slot A, ext4, label `root-a` | 3 GiB |
 | 3 | System slot B, ext4, label `root-b`, empty in a new image | 3 GiB |
-| 4 | Data, ext4, `LABEL=couchbox-data`, mounted at `/var/lib/couchbox` | small, grown to fill the card on first boot |
+| 4 | Data, ext4, label `couchbox-data`, mounted at `/var/lib/couchbox` | small, grown to fill the card on first boot |
 
-The data partition holds the launcher's keys, the Chromium profile and the updater's state, so they survive updates. `/` is not in `/etc/fstab`; the kernel command line chooses the slot. 0.2.0 changed the disk layout, so coming from 0.1.x needs **one reflash**. After that, updates are in place.
+The data partition holds the launcher's keys, the Chromium profile and the updater's state, so they survive updates. Nothing is chosen by label or partition name, because after "Install to this PC" the stick and the internal disk carry the same ones (labels are kept only for people). The PC root is chosen by GPT PARTUUID, and `/boot` (or `/boot/firmware`) and the data partition are partitions 1 and 4 of the disk that holds the root: `couchbox-disk-generator` writes those mounts at boot. `/` and those mounts are not in `/etc/fstab`; the kernel command line chooses the slot. 0.2.0 changed the disk layout, so coming from 0.1.x needs **one reflash**. After that, updates are in place.
 
 The Pi disks use a DOS partition table. The boot partition is FAT32, type `0x0C`. The Pi 4 EEPROM looks at that MBR. A GPT disk with an empty MBR, or a protective type `0xEE` entry, is not a boot disk to that firmware. `scripts/check_boot.py` fails the build when a Pi image has no type `0x0C` entry, and it checks the rest of the layout described below. QEMU can boot the PC image. It cannot prove the Pi EEPROM path, which is why the MBR check exists.
 
@@ -164,7 +164,7 @@ SHA256SUMS.txt
 
 ### PC (systemd-boot boot counting)
 
-The ESP holds `/a/vmlinuz`, `/a/initrd.img` (and `/b/...`) and one loader entry per slot, `couchbox-a.conf` / `couchbox-b.conf`, with `sort-key couchbox` and a `version` line. `loader.conf` has `default couchbox-*`, `timeout 0`, `editor no`. The root is chosen by GPT partition name: `root=PARTLABEL=root-a` / `root-b`.
+The ESP holds `/a/vmlinuz`, `/a/initrd.img` (and `/b/...`) and one loader entry per slot, `couchbox-a.conf` / `couchbox-b.conf`, with `sort-key couchbox` and a `version` line. `loader.conf` has `default couchbox-*`, `timeout 0`, `editor no`. The root is chosen by GPT partition UUID: `root=PARTUUID=<uuid>`. Each build gives its four partitions fixed UUIDs, and the updater writes the slot's UUID on the disk it runs from into the entry (the rootfs template stays `root=PARTLABEL=root-@SLOT@`, so an older updater still writes a bootable entry). At boot, `couchbox-fix-entries.service` rewrites any such by-name entry the same way (`slot fix-entries`).
 
 An update writes the other slot's kernel and initramfs to the ESP and a new entry named `couchbox-<slot>+3.conf`. systemd-boot tries it up to three times and sorts it last if all three fail, so the old slot boots. `systemd-bless-boot` renames the entry to plain `couchbox-<slot>.conf` once `boot-complete.target` is reached, and `couchbox-health` is ordered before that target and required by it. A hang or panic reboots (`panic=10` on the command line, `RuntimeWatchdogSec=60`) and burns a try.
 
@@ -189,6 +189,16 @@ HealthTimeoutSec=60
 - `HealthTimeoutSec`: how long a new version gets to answer `/health` (default 300, allowed 1–3600). A small value makes a rollback test quick.
 
 For an end-to-end test in QEMU, serve a feed and the release files from the host, write `update.conf` into the data partition, and press **Update now**. To test a rollback, serve a payload whose launcher does not start and set a short `HealthTimeoutSec`.
+
+## Install to this PC
+
+**Settings > Install to this PC** copies Couchbox from the USB stick onto the computer's own disk, so the stick can come out. It is remote and Xbox controller only, and it is the only way to start it (no first-boot offer).
+
+- **When it shows.** Only on a PC that booted from a USB or removable disk and has at least one internal disk of 8 GiB or more. On a Pi, on a PC already running from its internal disk, or when the only other disks are USB, the menu has its usual three entries. The disk Couchbox is running from is never offered.
+- **What it does.** It **erases the whole chosen disk** (no dual boot, nothing is kept) and writes a fresh GPT with the same four partitions as the image: ESP, `root-a`, `root-b`, data. The running system is copied into both slots, systemd-boot goes on the new ESP, and the firmware boot order puts the new `Couchbox` entry first. Wi-Fi, the Help improve Couchbox choice, the launcher keys and the Chromium profile come along; update state starts fresh.
+- **The warnings.** One internal disk skips the picker. Two screens ask first, with **Cancel** and then **Don't install** highlighted; Esc or B never installs. The first names what is on the disk (Windows, an existing Couchbox, other files), from partition types only. Once **Erase and install** is pressed, no key cancels.
+- **Afterwards.** The success screen says to remove the stick and press OK, which restarts the box. The stick is untouched and stays a working recovery disk; if the install fails, or power is lost, it still boots and the next try starts over.
+- **How it works.** The launcher writes `/run/couchbox/install-request` (two lines, `disk=<by-id name>` and `size=<bytes>`). `couchbox-install.path` starts `couchbox-install.service`, which runs `Couchbox.Launcher --installer run` as root. It deletes the request, looks the disk up again with `lsblk` and refuses anything that is not eligible right now, takes the updater's lock, then runs `/usr/lib/couchbox/install-disk`, which refuses once more before it touches the disk. Progress is `/run/couchbox-install/status.json`; OK writes `/run/couchbox/install-reboot-request`.
 
 ## Build
 

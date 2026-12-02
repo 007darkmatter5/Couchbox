@@ -14,14 +14,23 @@
 #                          config.txt back at the old slot
 #   commit                 Pi: this boot is healthy, keep the slot (PC: nothing to do,
 #                          systemd-bless-boot does it)
+#   fix-entries            PC, at boot: loader entries that name their root by
+#                          PARTLABEL get the PARTUUID of this disk's slot instead
+#                          (a Pi: nothing to do)
 #
 # PC:  systemd-boot boot counting. Each slot has /<slot>/vmlinuz + initrd.img on
 #      the ESP and a loader entry; a new entry is called couchbox-<slot>+3.conf.
 # Pi:  the firmware's os_prefix. Each slot has a folder (a/, b/) on the FAT
 #      partition; config.txt names the one to boot. A "trial" file counts tries.
 #
+# The PC root is chosen by GPT PARTUUID, never by label or partition name: after
+# "Install to this PC" the stick and the internal disk carry the same names.
+#
 # For tests, COUCHBOX_CMDLINE, COUCHBOX_BOOT_DIR and COUCHBOX_TARGET replace
-# /proc/cmdline, the boot partition mount and the target detection.
+# /proc/cmdline, the boot partition mount and the target detection;
+# COUCHBOX_ROOT_SYSFS the sysfs directory of the root partition and
+# COUCHBOX_PARTUUID_CMD the program that prints a device's PARTUUID,
+# COUCHBOX_SYS_BLOCK /sys/class/block.
 set -euo pipefail
 
 CMDLINE=${COUCHBOX_CMDLINE:-/proc/cmdline}
@@ -69,19 +78,47 @@ boot_dir() {
 # Which partition of the disk the root filesystem is on, as sysfs sees it.
 root_sysfs() {
   local mm
+  if [[ -n ${COUCHBOX_ROOT_SYSFS:-} ]]; then
+    echo "$COUCHBOX_ROOT_SYSFS"
+    return
+  fi
   mm=$(mountpoint -d /)
   readlink -f "/sys/dev/block/${mm}"
+}
+
+# The GPT PARTUUID of a block device. COUCHBOX_PARTUUID_CMD replaces blkid in tests.
+partuuid_of() {
+  if [[ -n ${COUCHBOX_PARTUUID_CMD:-} ]]; then
+    "$COUCHBOX_PARTUUID_CMD" "$1"
+  else
+    blkid -s PARTUUID -o value "$1"
+  fi
+}
+
+# PARTUUID of a slot's partition on the disk that holds the running root.
+slot_partuuid() {
+  local dev id
+  dev=$(device "$1")
+  id=$(partuuid_of "$dev" 2>/dev/null | tr -d ' \r\n' || true)
+  [[ -n $id ]] || die "cannot read the PARTUUID of $dev (slot $1)"
+  echo "$id"
 }
 
 current() {
   local word
   for word in $(<"$CMDLINE"); do
     case $word in
-      root=PARTLABEL=root-a|root=PARTUUID=*-02) echo a; return ;;
-      root=PARTLABEL=root-b|root=PARTUUID=*-03) echo b; return ;;
+      root=PARTLABEL=root-a) echo a; return ;;
+      root=PARTLABEL=root-b) echo b; return ;;
     esac
+    # Pi: <8 hex digit MBR disk id>-02 / -03. A PC's GPT UUID (8-4-4-4-12) ends in
+    # twelve hex digits, so it can never match; it falls through to the lookup below.
+    if [[ $word =~ ^root=PARTUUID=[0-9a-fA-F]{8}-0([23])$ ]]; then
+      [[ ${BASH_REMATCH[1]} == 2 ]] && echo a || echo b
+      return
+    fi
   done
-  # Fall back to the partition number of the mounted root.
+  # Fall back to the partition number of the mounted root (a PC names it by GPT UUID).
   case $(<"$(root_sysfs)/partition") in
     2) echo a ;;
     3) echo b ;;
@@ -101,7 +138,7 @@ device() {
   sys=$(root_sysfs)
   disk=$(basename "$(dirname "$sys")")
   want=$(partnum "$1")
-  for part in /sys/class/block/"$disk"/*/; do
+  for part in "${COUCHBOX_SYS_BLOCK:-/sys/class/block}/$disk"/*/; do
     if [[ -f ${part}partition && $(<"${part}partition") == "$want" ]]; then
       echo "/dev/$(basename "$part")"
       return
@@ -233,10 +270,13 @@ cmd_activate() {
 
 activate_pc() {
   local slot=$1 version=$2 kernel=$3 initrd=$4 root=$5
-  local boot template entry
+  local boot template entry partuuid
   boot=$(boot_dir)
   template=$root/usr/lib/couchbox/boot/pc/entry.conf.in
   [[ -f $template ]] || die "the new system has no boot entry template"
+  # Never by name: once the PC is installed to, the stick and the internal disk
+  # both have a partition called root-a.
+  partuuid=$(slot_partuuid "$slot")
   mkdir -p "$boot/$slot" "$boot/loader/entries"
   # The slot has no entry right now (prepare removed it), so nothing can boot it half-copied.
   rm -f "$boot/loader/entries/couchbox-${slot}.conf" "$boot"/loader/entries/couchbox-"${slot}"+*.conf
@@ -249,7 +289,13 @@ activate_pc() {
   # The entry comes last. "+3" gives systemd-boot three tries before it
   # sorts the entry last; systemd-bless-boot drops the counter once the boot is good.
   entry=$boot/loader/entries/couchbox-${slot}+${TRIES}.conf
-  sed -e "s|@SLOT@|${slot}|g" -e "s|@VERSION@|${version}|g" "$template" >"$boot/couchbox-${slot}.entry.tmp"
+  sed -E -e "s|@SLOT@|${slot}|g" -e "s|@VERSION@|${version}|g" \
+    -e "s/root=PARTLABEL=root-${slot}([[:space:]]|\$)/root=PARTUUID=${partuuid}\\1/" \
+    "$template" >"$boot/couchbox-${slot}.entry.tmp"
+  if grep -q PARTLABEL "$boot/couchbox-${slot}.entry.tmp"; then
+    rm -f "$boot/couchbox-${slot}.entry.tmp"
+    die "the boot entry still names a partition by name"
+  fi
   sync "$boot/couchbox-${slot}.entry.tmp"
   mv -f "$boot/couchbox-${slot}.entry.tmp" "$entry"
   sync -f "$boot"
@@ -293,6 +339,30 @@ activate_pi() {
   set_config_slot "$slot"
 }
 
+# PC, at boot: a stick that was updated by 0.4.2 has entries with
+# root=PARTLABEL=root-a|b. Name the partitions of the disk we booted from instead,
+# so a second disk with the same names (Install to this PC) cannot be picked.
+# Never fails: the worst case is that an entry stays as it was.
+cmd_fix_entries() {
+  is_pc || return 0
+  local dir file slot id tmp
+  dir=$(boot_dir)/loader/entries
+  [[ -d $dir ]] || return 0
+  for file in "$dir"/couchbox-*.conf; do
+    [[ -f $file ]] || continue
+    for slot in a b; do
+      grep -Eq "root=PARTLABEL=root-${slot}([[:space:]]|\$)" "$file" || continue
+      id=$(slot_partuuid "$slot") || { echo "couchbox-slot: leaving ${file##*/} as it is" >&2; continue; }
+      tmp=${file}.tmp
+      sed -E "s/root=PARTLABEL=root-${slot}([[:space:]]|\$)/root=PARTUUID=${id}\\1/" "$file" >"$tmp" \
+        && sync "$tmp" && mv -f "$tmp" "$file" && sync -f "$dir" \
+        && echo "couchbox-slot: ${file##*/} now names its root by PARTUUID" \
+        || { rm -f "$tmp"; echo "couchbox-slot: could not rewrite ${file##*/}" >&2; }
+    done
+  done
+  return 0
+}
+
 cmd_trial_boot() {
   is_pc && return 0
   local cur
@@ -327,8 +397,12 @@ cmd_commit() {
   echo "couchbox-slot: slot $cur is now the default"
 }
 
+# Sourced by the tests: define the functions, run nothing.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 case ${1:-} in
   target) target ;;
+  fix-entries) cmd_fix_entries ;;
   current) current ;;
   inactive) other "$(current)" ;;
   device) device "${2:?slot}" ;;
@@ -337,7 +411,7 @@ case ${1:-} in
   trial-boot) cmd_trial_boot ;;
   commit) cmd_commit ;;
   *)
-    echo "usage: slot target|current|inactive|device <slot>|prepare <slot>|activate <slot> <version>|trial-boot|commit" >&2
+    echo "usage: slot target|current|inactive|device <slot>|prepare <slot>|activate <slot> <version>|trial-boot|commit|fix-entries" >&2
     exit 2
     ;;
 esac

@@ -6,7 +6,13 @@
 # A no-op when the image already fills the disk (QEMU smoke, or a card
 # that was flashed at full size). Failure must not stop the boot.
 set -u
-src=$(readlink -f /dev/disk/by-label/couchbox-data 2>/dev/null || true)
+# The device comes from couchbox-disk-generator (partition 4 of the disk that
+# holds /; a PC with two Couchbox disks has two couchbox-data labels). By label
+# only if the generator did not run. Same on a Pi: partition 4 of the SD card.
+DATA_DEV=
+# shellcheck disable=SC1090
+[[ -r ${COUCHBOX_DISK_ENV:-/run/couchbox/disk.env} ]] && . "${COUCHBOX_DISK_ENV:-/run/couchbox/disk.env}"
+src=$(readlink -f "${DATA_DEV:-/dev/disk/by-label/couchbox-data}" 2>/dev/null || true)
 if [[ -z ${src} || ! -b ${src} ]]; then
   echo "couchbox-grow-root: no data partition"
   exit 0

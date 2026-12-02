@@ -1,0 +1,14 @@
+[Unit]
+Description=Install Couchbox onto this PC's internal disk (Settings, Install to this PC)
+Documentation=https://github.com/007darkmatter5/Couchbox
+After=var-lib-couchbox.mount
+RequiresMountsFor=/var/lib/couchbox /boot
+
+[Service]
+Type=oneshot
+# The request file belongs to the launcher user. Nothing here removes it:
+# the installer reads it, deletes it, and uses it only as a lookup key.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --installer run
+TimeoutStartSec=2h
+StandardOutput=journal+console
+StandardError=journal+console

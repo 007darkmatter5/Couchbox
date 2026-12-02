@@ -14,7 +14,9 @@ profile and the updater's state live there and survive updates.
 PC images are GPT, with systemd-boot at the removable-media path
 EFI/BOOT/BOOTX64.EFI so a UEFI PC boots a USB stick. Each slot has its
 kernel and initramfs on the ESP (/a, /b) and a loader entry; the kernel
-command line names the root by GPT partition name (root=PARTLABEL=root-a).
+command line names the root by GPT partition UUID (root=PARTUUID=<uuid>).
+Every partition has a fixed per-build UUID, so after "Install to this PC"
+the stick and the internal disk (same labels, same names) stay apart.
 
 Pi images are a plain DOS (MBR) table. Partition 1 is FAT32 type 0x0C,
 which is the entry the Pi 4 and Pi 5 EEPROM look for. There is no
@@ -37,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 import zlib
 from pathlib import Path
 
@@ -62,7 +65,10 @@ PC_CMDLINE = (
     "vt.global_cursor_default=0 systemd.show_status=false "
     "rd.systemd.show_status=false console=ttyS0,115200 panic=10"
 )
-# The updater fills in @SLOT@ and @VERSION@ when it installs a slot.
+# The updater fills in @SLOT@ and @VERSION@ when it installs a slot. The template
+# stays generic (root=PARTLABEL) so an older updater still writes a bootable entry;
+# the slot helper then swaps in the PARTUUID of the disk it runs on, and the image
+# build writes slot A's entry with its own fixed PARTUUID.
 PC_ENTRY_TEMPLATE = (
     "title Couchbox\n"
     "sort-key couchbox\n"
@@ -108,13 +114,14 @@ OVERLAYS_README = "Couchbox: the firmware reads overlays from this folder when t
 
 PC_FSTAB = """\
 # The root comes from the kernel command line (slot A or B), not from here.
-LABEL=ESP /boot vfat defaults,umask=0077,nofail 0 2
-LABEL=couchbox-data /var/lib/couchbox ext4 defaults,nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=30s 0 2
+# /boot and /var/lib/couchbox are not here either: couchbox-disk-generator mounts
+# partitions 1 and 4 of the disk that holds /. Labels are not unique once a PC
+# has been installed to (the stick and the internal disk share them).
 """
 PI_FSTAB = """\
 # The root comes from the kernel command line (slot A or B), not from here.
-LABEL=BOOT /boot/firmware vfat defaults,nofail 0 2
-LABEL=couchbox-data /var/lib/couchbox ext4 defaults,nofail,x-systemd.before=local-fs.target,x-systemd.device-timeout=30s 0 2
+# /boot/firmware and /var/lib/couchbox are mounted by couchbox-disk-generator:
+# partitions 1 and 4 of the card that holds /.
 """
 
 
@@ -159,6 +166,11 @@ def read_version(root: Path) -> str:
 def mbr_disk_id(kind: str, version: str) -> int:
     """A fixed, non-zero MBR disk signature for this build."""
     return zlib.crc32(f"couchbox-{kind}-{version}".encode()) | 0x01000000
+
+
+def gpt_uuid(version: str, number: int) -> str:
+    """Fixed GPT UUIDs for a PC build: 0 is the disk GUID, 1-4 the partitions."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"couchbox-pc-{version}-{number}"))
 
 
 def kernel_pair(root: Path) -> tuple[Path, Path]:
@@ -258,9 +270,9 @@ def stage_boot(kind: str, root: Path, dest: Path, version: str, disk_id: int) ->
         shutil.copy(efi, dest / "EFI/BOOT/BOOTX64.EFI")
         shutil.copy(efi, dest / "EFI/systemd/systemd-bootx64.efi")
         (dest / "loader/loader.conf").write_text(PC_LOADER)
-        (dest / "loader/entries/couchbox-a.conf").write_text(
-            fill(PC_ENTRY_TEMPLATE, slot="a", version=version)
-        )
+        entry = fill(PC_ENTRY_TEMPLATE, slot="a", version=version)
+        entry = entry.replace("root=PARTLABEL=root-a", f"root=PARTUUID={gpt_uuid(version, 2)}")
+        (dest / "loader/entries/couchbox-a.conf").write_text(entry)
         return
 
     if kind == "pi4":
@@ -383,6 +395,7 @@ def write_disk(
     boot_img: Path,
     slot_img: Path,
     data_img: Path,
+    version: str = "",
 ) -> None:
     sizes = [image.stat().st_size for image in (boot_img, slot_img, data_img)]
     if any(size % MIB for size in sizes):
@@ -401,13 +414,14 @@ def write_disk(
     run(["truncate", "-s", str(total), str(path)])
     if kind == "pc":
         linux = "0FC63DAF-8483-4772-8E79-3D69D8477DE4"
+        u = [gpt_uuid(version, n) for n in range(5)]
         script = (
-            "label: gpt\nunit: sectors\n"
+            f"label: gpt\nlabel-id: {u[0]}\nunit: sectors\n"
             f"start={START}, size={boot_sectors}, "
-            "type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name=ESP\n"
-            f"start={a_start}, size={slot_sectors}, type={linux}, name=root-a\n"
-            f"start={b_start}, size={slot_sectors}, type={linux}, name=root-b\n"
-            f"start={data_start}, size={data_sectors}, type={linux}, name=data\n"
+            f"type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, uuid={u[1]}, name=ESP\n"
+            f"start={a_start}, size={slot_sectors}, type={linux}, uuid={u[2]}, name=root-a\n"
+            f"start={b_start}, size={slot_sectors}, type={linux}, uuid={u[3]}, name=root-b\n"
+            f"start={data_start}, size={data_sectors}, type={linux}, uuid={u[4]}, name=data\n"
         )
     else:
         script = (
@@ -470,7 +484,10 @@ def assemble(
         make_slot_image(payload, "a", slot_bytes, work / "slot-a.img")
         make_data_image(work / "data.img", data_bytes)
         output.parent.mkdir(parents=True, exist_ok=True)
-        write_disk(output, kind, disk_id, work / "boot.img", work / "slot-a.img", work / "data.img")
+        write_disk(
+            output, kind, disk_id, work / "boot.img", work / "slot-a.img", work / "data.img",
+            root_version,
+        )
     if kind == "pc":
         assert_pc(output)
     else:
@@ -563,8 +580,14 @@ def self_test() -> None:
                     raise SystemExit(f"{staged}/{name} was not staged into the rootfs")
             if "root=@ROOT@" not in (staged / "cmdline.txt").read_text():
                 raise SystemExit("the staged cmdline.txt must keep its @ROOT@ placeholder")
-        if "LABEL=couchbox-data /var/lib/couchbox" not in (stage / "etc/fstab").read_text():
-            raise SystemExit("fstab does not mount the data partition")
+        if "LABEL=" in (stage / "etc/fstab").read_text():
+            raise SystemExit("fstab must not name a label; labels clash after Install to this PC")
+        generator = (
+            Path(__file__).resolve().parent.parent
+            / "image/mkosi.extra/usr/lib/systemd/system-generators/couchbox-disk-generator"
+        )
+        if not generator.is_file() or not os.access(generator, os.X_OK):
+            raise SystemExit(f"{generator} must exist and be executable")
         if any(line.split()[1:2] == ["/"] for line in (stage / "etc/fstab").read_text().splitlines() if line.strip() and not line.startswith("#")):
             raise SystemExit("fstab must not mount / (both slots would clash)")
         stage_root("pc", root, publish, PC_FSTAB, stage)
@@ -659,13 +682,23 @@ def self_test() -> None:
             shutil.copy(pc, copy)
             return copy
 
+        a_uuid, b_uuid = gpt_uuid("0.2.0", 2), gpt_uuid("0.2.0", 3)
+        if f"root=PARTUUID={a_uuid}" not in good_entry or "PARTLABEL" in good_entry:
+            raise SystemExit("slot A's entry must name root=PARTUUID of partition 2")
+        if [part["uuid"] for part in gpt_partitions(pc)] != [gpt_uuid("0.2.0", n) for n in (1, 2, 3, 4)]:
+            raise SystemExit("the GPT partitions do not carry the fixed UUIDs")
+
         wrong_slot = pc_mutated("pc-wrongroot.img")
-        fat_put(wrong_slot, esp, good_entry.replace("root=PARTLABEL=root-a", "root=PARTLABEL=root-b"), "loader/entries/couchbox-a.conf", work)
-        expect_failure("PC entry with the wrong root", "PARTLABEL=root-a", assert_pc, wrong_slot)
+        fat_put(wrong_slot, esp, good_entry.replace(a_uuid, b_uuid), "loader/entries/couchbox-a.conf", work)
+        expect_failure("PC entry with the wrong root", f"PARTUUID={a_uuid}", assert_pc, wrong_slot)
+
+        by_name = pc_mutated("pc-partlabel.img")
+        fat_put(by_name, esp, good_entry.replace(f"root=PARTUUID={a_uuid}", "root=PARTLABEL=root-a"), "loader/entries/couchbox-a.conf", work)
+        expect_failure("PC entry with root=PARTLABEL", f"PARTUUID={a_uuid}", assert_pc, by_name)
 
         old_label = pc_mutated("pc-oldroot.img")
-        fat_put(old_label, esp, good_entry.replace("root=PARTLABEL=root-a", "root=LABEL=root"), "loader/entries/couchbox-a.conf", work)
-        expect_failure("PC entry with root=LABEL=root", "PARTLABEL=root-a", assert_pc, old_label)
+        fat_put(old_label, esp, good_entry.replace(f"root=PARTUUID={a_uuid}", "root=LABEL=root"), "loader/entries/couchbox-a.conf", work)
+        expect_failure("PC entry with root=LABEL=root", f"PARTUUID={a_uuid}", assert_pc, old_label)
 
         no_default = pc_mutated("pc-nodefault.img")
         fat_put(no_default, esp, good_loader.replace("default couchbox-*\n", ""), "loader/loader.conf", work)

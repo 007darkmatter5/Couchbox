@@ -1,0 +1,316 @@
+#!/bin/bash
+# Install Couchbox onto a PC's internal disk. Runs as root, only from
+# couchbox-install.service (Couchbox.Launcher --installer run), which has already
+# re-checked the disk. This script checks again: it is the last thing before an erase.
+#
+#   install-disk /dev/<whole disk>
+#
+# Prints, on stdout, what the installer turns into the TV's progress screen:
+#   PROGRESS preparing | copying <0-99> | bootsetup | finishing | done
+#   ERASED                  the disk is about to be changed; a failure from here on
+#                           leaves the computer's disk unfinished
+# Everything else (errors, warnings) goes to stderr and the journal.
+#
+# Exit codes: 0 done, 1 failed, 2 refused (nothing was touched).
+#
+# The layout is the PC image's, written fresh (new GPT, new disk and partition
+# UUIDs; never a clone of the stick): ESP 512 MiB, root-a 3 GiB, root-b 3 GiB, data.
+#
+# For tests: COUCHBOX_SYS_BLOCK (/sys/class/block), COUCHBOX_ROOT_SYSFS (the
+# sysfs dir of the partition holding /, as slot uses it), COUCHBOX_INSTALL_MNT
+# (/run/couchbox-install) and COUCHBOX_INSTALL_NO_BLOCK_CHECK=1 (the argument
+# need not be a real block device).
+set -euo pipefail
+
+MNT=${COUCHBOX_INSTALL_MNT:-/run/couchbox-install}
+SYS_BLOCK=${COUCHBOX_SYS_BLOCK:-/sys/class/block}
+MIN_BYTES=$((8 * 1024 * 1024 * 1024))
+ESP_GUID=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+LINUX_GUID=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+
+die() { echo "couchbox-install-disk: $*" >&2; exit 1; }
+refuse() { echo "couchbox-install-disk: refused: $*" >&2; exit 2; }
+
+dev=${1:-}
+[[ $dev =~ ^/dev/[A-Za-z0-9._-]+$ ]] || refuse "not a device name"
+name=${dev#/dev/}
+
+# ---- 0. Refuse anything that is not an internal, idle, whole disk ----------
+
+disk_sys=$SYS_BLOCK/$name
+[[ -d $disk_sys ]] || refuse "no such disk"
+[[ ${COUCHBOX_INSTALL_NO_BLOCK_CHECK:-} == 1 || -b $dev ]] || refuse "not a block device"
+[[ ! -e $disk_sys/partition ]] || refuse "not a whole disk"
+[[ $(lsblk -dno TYPE "$dev" 2>/dev/null | head -n1 || true) == disk ]] || refuse "not a disk"
+
+root_sysfs() {
+  local mm
+  if [[ -n ${COUCHBOX_ROOT_SYSFS:-} ]]; then
+    echo "$COUCHBOX_ROOT_SYSFS"
+    return
+  fi
+  mm=$(mountpoint -d /) || return 1
+  readlink -f "/sys/dev/block/${mm}"
+}
+
+root_sys=$(root_sysfs) || refuse "cannot tell which disk holds /"
+[[ -n $root_sys ]] || refuse "cannot tell which disk holds /"
+if [[ -f $root_sys/partition ]]; then
+  root_disk=$(basename "$(dirname "$root_sys")")
+else
+  root_disk=$(basename "$root_sys")
+fi
+[[ $name != "$root_disk" ]] || refuse "that is the disk Couchbox is running from"
+
+tran=$(lsblk -dno TRAN "$dev" 2>/dev/null | head -n1 | tr -d ' ' || true)
+[[ $tran != usb ]] || refuse "a USB disk"
+rm_flag=$(lsblk -dno RM "$dev" 2>/dev/null | head -n1 | tr -d ' ' || true)
+[[ $rm_flag != 1 && $rm_flag != true ]] || refuse "a removable disk"
+[[ ! -r $disk_sys/removable || $(<"$disk_sys/removable") != 1 ]] || refuse "a removable disk"
+
+mounted=$(lsblk -nro MOUNTPOINT "$dev" 2>/dev/null | tr -d ' \n' || true)
+[[ -z $mounted ]] || refuse "something on that disk is in use"
+
+size=$(lsblk -bdno SIZE "$dev" 2>/dev/null | head -n1 | tr -d ' ' || true)
+[[ $size =~ ^[0-9]+$ ]] || refuse "cannot read the disk size"
+(( size >= MIN_BYTES )) || refuse "the disk is too small"
+
+# ---- mounts, always undone ---------------------------------------------------
+
+MOUNTED=()
+CP_PID=
+
+mnt() {
+  local target=${@: -1}
+  mount "$@"
+  MOUNTED+=("$target")
+}
+
+unmount_all() {
+  local i
+  if [[ -n $CP_PID ]]; then
+    kill "$CP_PID" 2>/dev/null || true
+    CP_PID=
+  fi
+  for ((i = ${#MOUNTED[@]} - 1; i >= 0; i--)); do
+    umount "${MOUNTED[i]}" 2>/dev/null || umount -l "${MOUNTED[i]}" 2>/dev/null || true
+  done
+  MOUNTED=()
+}
+
+cleanup() {
+  unmount_all
+  rmdir "$MNT"/src "$MNT"/dst "$MNT"/esp "$MNT"/data 2>/dev/null || true
+}
+trap cleanup EXIT
+
+SRC=$MNT/src
+DST=$MNT/dst
+ESP=$MNT/esp
+DATA=$MNT/data
+mkdir -p "$SRC" "$DST" "$ESP" "$DATA"
+
+# Kernel name of partition number $1 of the disk, found by its sysfs number, not by building a name.
+part_dev() {
+  local file
+  for file in "$disk_sys"/*/partition; do
+    [[ -f $file ]] || continue
+    if [[ $(<"$file") == "$1" ]]; then
+      echo "/dev/$(basename "$(dirname "$file")")"
+      return 0
+    fi
+  done
+  return 1
+}
+
+check_fs() {
+  local rc=0
+  e2fsck -fy "$1" >/dev/null || rc=$?
+  (( rc <= 1 )) || die "filesystem check of $1 failed ($rc)"
+}
+
+# ---- 1. Partition and format ------------------------------------------------
+
+echo "PROGRESS preparing"
+# Say so before the first change: from here on a failure leaves the disk unfinished.
+echo "ERASED"
+for file in "$disk_sys"/*/partition; do
+  [[ -f $file ]] || continue
+  wipefs -a "/dev/$(basename "$(dirname "$file")")" >/dev/null 2>&1 || true
+done
+wipefs -a "$dev" >/dev/null
+
+# Fresh disk and partition UUIDs: sfdisk picks them at random.
+sfdisk --wipe always --wipe-partitions always "$dev" >/dev/null <<EOF
+label: gpt
+size=512MiB, type=$ESP_GUID, name=ESP
+size=3GiB, type=$LINUX_GUID, name=root-a
+size=3GiB, type=$LINUX_GUID, name=root-b
+type=$LINUX_GUID, name=data
+EOF
+partx -u "$dev" >/dev/null 2>&1 || true
+udevadm settle --timeout=30 || true
+
+p1= p2= p3= p4=
+for _ in $(seq 1 30); do
+  p1=$(part_dev 1 || true) p2=$(part_dev 2 || true) p3=$(part_dev 3 || true) p4=$(part_dev 4 || true)
+  if [[ -b $p1 && -b $p2 && -b $p3 && -b $p4 ]] 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+[[ -b $p1 && -b $p2 && -b $p3 && -b $p4 ]] || die "the new partitions did not appear"
+
+mkfs.vfat -F 32 -n ESP "$p1" >/dev/null
+mkfs.ext4 -F -q -L root-a "$p2"
+mkfs.ext4 -F -q -L root-b "$p3"
+mkfs.ext4 -F -q -L couchbox-data "$p4"
+
+# ---- 2. Copy the running system onto root-a ---------------------------------
+
+echo "PROGRESS copying 0"
+# A non-recursive bind of / has the root filesystem only: /boot, /var/lib/couchbox,
+# /proc, /sys, /dev and /run show as empty directories, which is what they should be.
+mnt --bind / "$SRC"
+mount -o remount,bind,ro "$SRC"
+mnt "$p2" "$DST"
+
+used_src=$(df --output=used -B1 "$SRC" | tail -n1 | tr -d ' ')
+[[ $used_src =~ ^[0-9]+$ ]] || used_src=1
+cp -a "$SRC"/. "$DST"/ &
+CP_PID=$!
+while kill -0 "$CP_PID" 2>/dev/null; do
+  used_dst=$(df --output=used -B1 "$DST" | tail -n1 | tr -d ' ')
+  [[ $used_dst =~ ^[0-9]+$ ]] || used_dst=0
+  pct=$(( used_dst * 99 / (used_src + 1) ))
+  (( pct > 99 )) && pct=99
+  echo "PROGRESS copying $pct"
+  sleep 2
+done
+wait "$CP_PID" || die "copying the system failed"
+CP_PID=
+sync
+unmount_all
+
+check_fs "$p2"
+tune2fs -U random -L root-a "$p2" >/dev/null
+
+# ---- 3. Root-b is a block-for-block copy of root-a, with a UUID of its own --
+
+echo "PROGRESS copying 99"
+dd if="$p2" of="$p3" bs=4M conv=fsync status=none
+check_fs "$p3"
+tune2fs -U random -L root-b "$p3" >/dev/null
+
+# ---- 4. Boot files ----------------------------------------------------------
+
+echo "PROGRESS bootsetup"
+mnt "$p1" "$ESP"
+mnt -o ro "$p2" "$DST"
+
+# No NVRAM here: efibootmgr does that below. Whatever bootctl does, both loader paths must exist.
+SYSTEMD_RELAX_ESP_CHECKS=1 bootctl install --esp-path="$ESP" --no-variables --make-entry-directory=no >&2 \
+  || SYSTEMD_RELAX_ESP_CHECKS=1 bootctl install --esp-path="$ESP" --no-variables >&2 \
+  || echo "couchbox-install-disk: warning: bootctl install failed; copying the loader by hand" >&2
+mkdir -p "$ESP/EFI/BOOT" "$ESP/EFI/systemd" "$ESP/loader/entries"
+efi=
+for candidate in /usr/lib/systemd/boot/efi/systemd-bootx64.efi /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI; do
+  if [[ -s $candidate ]]; then
+    efi=$candidate
+    break
+  fi
+done
+if [[ ! -s $ESP/EFI/BOOT/BOOTX64.EFI || ! -s $ESP/EFI/systemd/systemd-bootx64.efi ]]; then
+  [[ -n $efi ]] || die "no systemd-boot loader to copy"
+  [[ -s $ESP/EFI/BOOT/BOOTX64.EFI ]] || cp "$efi" "$ESP/EFI/BOOT/BOOTX64.EFI"
+  [[ -s $ESP/EFI/systemd/systemd-bootx64.efi ]] || cp "$efi" "$ESP/EFI/systemd/systemd-bootx64.efi"
+fi
+
+if [[ -r /boot/loader/loader.conf ]]; then
+  cp /boot/loader/loader.conf "$ESP/loader/loader.conf"
+else
+  printf 'default couchbox-*\ntimeout 0\neditor no\n' >"$ESP/loader/loader.conf"
+fi
+
+kernel=$(ls -v "$DST"/boot/vmlinuz-* 2>/dev/null | tail -n1 || true)
+[[ -n $kernel && -f $kernel ]] || die "the copied system has no kernel"
+kver=${kernel##*/vmlinuz-}
+initrd=$DST/boot/initrd.img-$kver
+[[ -f $initrd ]] || die "the copied system has no initramfs"
+template=$DST/usr/lib/couchbox/boot/pc/entry.conf.in
+[[ -f $template ]] || die "the copied system has no boot entry template"
+version=$(tr -d ' \r\n' <"$DST/usr/lib/couchbox/version")
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "bad version $version"
+
+for slot in a b; do
+  if [[ $slot == a ]]; then part=$p2; else part=$p3; fi
+  # -p probes the disk itself; the blkid cache may still know the old partitions.
+  partuuid=$(blkid -p -s PART_ENTRY_UUID -o value "$part" | tr -d ' \r\n')
+  [[ -n $partuuid ]] || die "cannot read the PARTUUID of slot $slot"
+  mkdir -p "$ESP/$slot"
+  cp "$kernel" "$ESP/$slot/vmlinuz"
+  cp "$initrd" "$ESP/$slot/initrd.img"
+  # No boot counter: both slots are good. The root is named by PARTUUID, never by name.
+  sed -E -e "s|@SLOT@|${slot}|g" -e "s|@VERSION@|${version}|g" \
+    -e "s/root=PARTLABEL=root-${slot}([[:space:]]|\$)/root=PARTUUID=${partuuid}\\1/" \
+    "$template" >"$ESP/loader/entries/couchbox-${slot}.conf.tmp"
+  if grep -q PARTLABEL "$ESP/loader/entries/couchbox-${slot}.conf.tmp"; then
+    die "the boot entry for slot $slot still names a partition by name"
+  fi
+  sync "$ESP/loader/entries/couchbox-${slot}.conf.tmp"
+  mv -f "$ESP/loader/entries/couchbox-${slot}.conf.tmp" "$ESP/loader/entries/couchbox-${slot}.conf"
+done
+sync
+unmount_all
+
+# ---- 5. Data: what makes it the same box, not what belongs to the stick -----
+
+mnt "$p4" "$DATA"
+chown root:root "$DATA"
+chmod 0755 "$DATA"
+for dir in keys share chromium network; do
+  if [[ -d /var/lib/couchbox/$dir ]]; then
+    cp -a "/var/lib/couchbox/$dir" "$DATA/"
+  fi
+done
+# A running browser's lock files would stop the new one from starting.
+if [[ -d $DATA/chromium ]]; then
+  find "$DATA/chromium" -maxdepth 2 -name 'Singleton*' -exec rm -rf {} + 2>/dev/null || true
+fi
+# Updater state starts fresh. diagnostics/ is left behind.
+mkdir -p "$DATA/update"
+chown root:root "$DATA/update"
+chmod 0755 "$DATA/update"
+sync
+unmount_all
+
+# ---- 6. Boot order ------------------------------------------------------------
+
+set_boot_order() {
+  command -v efibootmgr >/dev/null || return 1
+  local tab=$'\t' num new rest order
+  # Only entries that are exactly "Couchbox" are ours to remove.
+  for num in $(efibootmgr | sed -nE "s/^Boot([0-9A-Fa-f]{4})\*?[[:space:]]+Couchbox(${tab}|\$).*/\1/p"); do
+    efibootmgr -B -b "$num" >/dev/null || return 1
+  done
+  efibootmgr -c -d "$dev" -p 1 -L Couchbox -l '\EFI\systemd\systemd-bootx64.efi' >/dev/null || return 1
+  new=$(efibootmgr | sed -nE "s/^Boot([0-9A-Fa-f]{4})\*?[[:space:]]+Couchbox(${tab}|\$).*/\1/p" | head -n1)
+  [[ -n $new ]] || return 1
+  order=$(efibootmgr | sed -nE 's/^BootOrder:[[:space:]]*(.*)$/\1/p' | head -n1)
+  rest=$(printf '%s' "$order" | tr ',' '\n' | grep -v -i -x "$new" | paste -sd, - || true)
+  if [[ -n $rest ]]; then
+    efibootmgr -o "$new,$rest" >/dev/null || return 1
+  else
+    efibootmgr -o "$new" >/dev/null || return 1
+  fi
+}
+
+# Not fatal: the removable path (EFI/BOOT/BOOTX64.EFI) still lets the firmware find the disk.
+if ! set_boot_order; then
+  echo "couchbox-install-disk: warning: could not set the boot order; the firmware may need to be told to boot this disk" >&2
+fi
+
+echo "PROGRESS finishing"
+sync
+unmount_all
+echo "PROGRESS done"

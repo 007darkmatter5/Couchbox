@@ -1,0 +1,113 @@
+@page "/settings/install"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject InstallService Installer
+@implements IDisposable
+
+<PageTitle>Install to this PC</PageTitle>
+
+<h1 class="settings-title consent-title">Settings</h1>
+
+<section class="settings-panel consent-panel" aria-label="Install to this PC">
+    @switch (_model.Screen)
+    {
+        case InstallScreen.Picker:
+            <h2 class="settings-heading">@InstallText.PickerHeading</h2>
+            break;
+        default:
+            <h2 class="settings-heading">@InstallText.Heading</h2>
+            break;
+    }
+
+    @switch (_model.Screen)
+    {
+        case InstallScreen.Confirm1:
+            <p class="consent-text">Couchbox will be copied onto this disk: <b>@_model.Description</b>.</p>
+            <p class="consent-text">@InstallText.Contents(_model.Chosen?.Contents ?? DiskContents.Empty)</p>
+            break;
+        case InstallScreen.Confirm2:
+            <p class="consent-text">This will permanently erase everything on <b>@_model.Description</b>.</p>
+            <p class="consent-text">@InstallText.Blunt</p>
+            break;
+        case InstallScreen.Progress:
+            <p class="settings-status" aria-live="polite">@_model.StatusLine</p>
+            break;
+        case InstallScreen.Done:
+            <p class="consent-text">@InstallText.DoneTitle</p>
+            <p class="consent-text">@(_model.Restarting ? InstallText.Restarting : InstallText.DoneHint)</p>
+            break;
+        case InstallScreen.Failed:
+            <p class="consent-text">@_model.FailureLine</p>
+            break;
+    }
+
+    <div class="settings-buttons">
+        @for (var i = 0; i < _model.Buttons.Count; i++)
+        {
+            var index = i;
+            <button type="button" @key="KeyOf(index)"
+                    class="setting-button @(_model.Focus == index ? "focused" : null)"
+                    @onclick="() => Click(index)">
+                @_model.Buttons[index]
+            </button>
+        }
+    </div>
+</section>
+
+@code {
+    private InstallModel _model = null!;
+    private CancellationTokenSource? _stop;
+
+    protected override void OnInitialized()
+    {
+        _model = new InstallModel(Installer);
+        _model.Changed += OnChanged;
+        Nav.Changed += OnChanged;
+        Nav.Page = _model;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private string KeyOf(int index) => _model.Screen + "-" + index;
+
+    // Pick up progress written by the root installer.
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                _model.Refresh();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void Click(int index)
+    {
+        _model.Click(index);
+        if (_model.LeaveRequested)
+        {
+            // Same road as Esc: Settings, with Install to this PC still highlighted.
+            Nav.Apply(NavCommand.Back);
+            Navigation.NavigateTo(Nav.Path);
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Nav.Changed -= OnChanged;
+        _stop?.Cancel();
+        _stop?.Dispose();
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

@@ -1,10 +1,10 @@
 [Unit]
 Description=Grow the data partition to fill the disk
 # Before the data partition is checked and mounted, so the resize is offline.
+# Which device that is (partition 4 of the disk that holds /) is only known at
+# boot: couchbox-disk-generator adds the Wants/After/Before for it as a drop-in.
 DefaultDependencies=no
-Wants=dev-disk-by\x2dlabel-couchbox\x2ddata.device
-After=dev-disk-by\x2dlabel-couchbox\x2ddata.device
-Before=systemd-fsck@dev-disk-by\x2dlabel-couchbox\x2ddata.service var-lib-couchbox.mount local-fs.target
+Before=var-lib-couchbox.mount local-fs.target
 Before=couchbox-launcher.service
 ConditionPathExists=/usr/lib/couchbox/grow-root
 

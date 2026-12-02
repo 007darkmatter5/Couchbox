@@ -1,6 +1,7 @@
 @page "/settings"
 @inject LauncherNavigation Nav
 @inject NavigationManager Navigation
+@inject IServiceProvider Services
 @implements IDisposable
 
 <PageTitle>Settings</PageTitle>
@@ -23,15 +24,30 @@
             @onclick="OpenHelp">
         Help improve Couchbox
     </button>
+    @if (Nav.Menu.Contains(LauncherNavigation.InstallMenuId))
+    {
+        <button type="button" @ref="_install"
+                class="setting-button @(Focused(LauncherNavigation.InstallMenuId))"
+                @onclick="OpenInstall">
+            Install to this PC
+        </button>
+    }
 </div>
 
 @code {
     private ElementReference _updates;
     private ElementReference _network;
     private ElementReference _help;
+    private ElementReference _install;
     private string? _focusedId;
 
-    protected override void OnInitialized() => Nav.Changed += OnChanged;
+    protected override void OnInitialized()
+    {
+        Nav.Changed += OnChanged;
+        // Install to this PC shows only when the box is running from a USB disk and an internal disk exists.
+        // Looked at again every time Settings opens. Without the service the menu is the usual three.
+        Nav.SetInstallOffered((Services.GetService(typeof(InstallService)) as InstallService)?.Detect().Offered ?? false);
+    }
 
     private string? Focused(string id) => Nav.MenuFocusId == id ? "focused" : null;
 
@@ -51,6 +67,7 @@
         {
             LauncherNavigation.NetworkMenuId => _network,
             LauncherNavigation.HelpMenuId => _help,
+            LauncherNavigation.InstallMenuId => _install,
             _ => _updates,
         }).FocusAsync();
     }
@@ -69,4 +86,6 @@
     private void OpenNetwork() => Open(1);
 
     private void OpenHelp() => Open(2);
+
+    private void OpenInstall() => Open(3);
 }
