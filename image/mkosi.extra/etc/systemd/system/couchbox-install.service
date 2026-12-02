@@ -2,7 +2,9 @@
 Description=Install Couchbox onto this PC's internal disk (Settings, Install to this PC)
 Documentation=https://github.com/007darkmatter5/Couchbox
 After=var-lib-couchbox.mount
-RequiresMountsFor=/var/lib/couchbox /boot
+# Wants, not Requires: the stick holds these mounts and is pulled after a good install.
+# Requires would stop this service (and the OK wait) when the mounts go away.
+WantsMountsFor=/var/lib/couchbox /boot
 
 [Service]
 Type=exec
@@ -10,5 +12,7 @@ Type=exec
 # the installer reads it, deletes it, and uses it only as a lookup key.
 # After a good install the same process stays running until OK, then restarts the box itself.
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --installer run
+# The installer's own pages must stay in RAM once the stick is gone (mlockall).
+LimitMEMLOCK=infinity
 StandardOutput=journal+console
 StandardError=journal+console

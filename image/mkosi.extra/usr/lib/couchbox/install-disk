@@ -110,6 +110,10 @@ ESP=$MNT/esp
 DATA=$MNT/data
 mkdir -p "$SRC" "$DST" "$ESP" "$DATA"
 
+# The service only Wants these mounts. The copy reads both, so refuse before erasing if either is missing.
+mountpoint -q /var/lib/couchbox || refuse "/var/lib/couchbox is not mounted"
+mountpoint -q /boot || refuse "/boot is not mounted"
+
 # Kernel name of partition number $1 of the disk, found by its sysfs number, not by building a name.
 part_dev() {
   local file
