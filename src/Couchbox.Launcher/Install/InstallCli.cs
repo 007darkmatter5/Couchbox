@@ -95,8 +95,8 @@ public sealed class InstallStatusWriter(string path, string? diskText = null, Ti
 }
 
 /// <summary>
-/// The root half of Install to this PC: <c>Couchbox.Launcher --installer run|reboot</c>, started by
-/// couchbox-install.path and couchbox-install-reboot.path. The request file is written by the launcher user, so
+/// The root half of Install to this PC: <c>Couchbox.Launcher --installer run</c>, started by
+/// couchbox-install.path. After a successful install it stays running until OK, then restarts. The request file is written by the launcher user, so
 /// it is read, deleted, and used only as a lookup key: every check is made again here, as root, from lsblk.
 /// </summary>
 public static class InstallCli
@@ -113,15 +113,24 @@ public static class InstallCli
             switch (mode)
             {
                 case "run":
-                    return await RunInstallAsync(
+                {
+                    string? bootDisk = null;
+                    var exit = await RunInstallAsync(
                         paths,
                         () => ReadLsblk(),
                         RuntimeInformation.ProcessArchitecture,
-                        (kname, onLine) => RunHelperAsync(paths.Helper, kname, onLine));
-                case "reboot":
-                    return await RebootAsync(paths);
+                        (kname, onLine) => RunHelperAsync(paths.Helper, kname, onLine),
+                        disk => bootDisk = disk);
+                    if (exit == 0)
+                    {
+                        // The stick may be pulled from here on: stay in this process until OK, then restart.
+                        InstallRestart.Create(paths, bootDisk).WaitAndRestart();
+                    }
+
+                    return exit;
+                }
                 default:
-                    Console.Error.WriteLine("usage: Couchbox.Launcher --installer run|reboot");
+                    Console.Error.WriteLine("usage: Couchbox.Launcher --installer run");
                     return 2;
             }
         }
@@ -136,7 +145,8 @@ public static class InstallCli
         InstallPaths paths,
         Func<string?> lsblk,
         Architecture architecture,
-        HelperRunner helper)
+        HelperRunner helper,
+        Action<string?>? onBootDisk = null)
     {
         // Read the request and delete it before doing anything else, so one tap can never queue two installs.
         string? text = null;
@@ -218,6 +228,13 @@ public static class InstallCli
             return 1;
         }
 
+        // Once "done" shows, the user may pull the stick. Load everything the restart needs first.
+        if (onBootDisk is not null)
+        {
+            onBootDisk(plan.BootDisk);
+            InstallRestart.Prepare();
+        }
+
         status.Set(InstallStatusFile.Done, 100);
         Console.WriteLine("couchbox-install: done");
         return 0;
@@ -263,29 +280,6 @@ public static class InstallCli
         Console.Error.WriteLine($"couchbox-install: refused: {why}");
         status.Set(InstallStatusFile.Failed);
         return 1;
-    }
-
-    private static async Task<int> RebootAsync(InstallPaths paths)
-    {
-        var status = InstallStatusFile.Read(paths.StatusFile);
-        if (status?.State != InstallStatusFile.Done)
-        {
-            return 0;
-        }
-
-        using var sync = Process.Start("sync");
-        if (sync is not null)
-        {
-            await sync.WaitForExitAsync();
-        }
-
-        using var reboot = Process.Start("systemctl", "reboot");
-        if (reboot is not null)
-        {
-            await reboot.WaitForExitAsync();
-        }
-
-        return 0;
     }
 
     /// <summary>lsblk as the page runs it. Null if it cannot run.</summary>

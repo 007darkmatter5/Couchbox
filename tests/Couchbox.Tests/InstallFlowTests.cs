@@ -424,12 +424,11 @@ public class InstallCliTests
     }
 
     [Fact]
-    public async Task Reboot_does_nothing_unless_the_install_is_done()
+    public async Task An_unknown_mode_is_refused_and_reboot_is_no_longer_a_mode()
     {
         using var f = Ready();
-        f.WriteStatus("copying");
-        Assert.Equal(0, await InstallCli.RunAsync(["reboot"], f.Paths));
         Assert.Equal(2, await InstallCli.RunAsync(["bogus"], f.Paths));
+        Assert.Equal(2, await InstallCli.RunAsync(["reboot"], f.Paths));
     }
 
     [Fact]
@@ -1050,6 +1049,127 @@ public class InstallUiTests : TestContext
     }
 }
 
+public class InstallRestartTests
+{
+    private sealed class Probe
+    {
+        public int Polls;
+        public int RequestAfter = 0;
+        public bool BootDiskThere = true;
+        public bool SystemctlThrows;
+        public bool SystemctlFails;
+        public int Systemctl;
+        public int Direct;
+        public int Deleted;
+        public int Sleeps;
+        public List<string> Log = [];
+
+        public InstallRestart Make(string? disk = "sda") => new(
+            disk,
+            () => ++Polls > RequestAfter,
+            () => Deleted++,
+            _ => Sleeps++,
+            _ => BootDiskThere,
+            () =>
+            {
+                Systemctl++;
+                if (SystemctlThrows)
+                {
+                    throw new IOException("no systemctl");
+                }
+
+                return !SystemctlFails;
+            },
+            () => Direct++,
+            Log.Add);
+    }
+
+    [Fact]
+    public void With_the_boot_disk_present_systemctl_is_used_and_the_direct_reboot_is_not()
+    {
+        var p = new Probe();
+        Assert.True(p.Make().WaitAndRestart(5));
+        Assert.Equal(1, p.Systemctl);
+        Assert.Equal(0, p.Direct);
+        Assert.Equal(new[] { "couchbox-install: restarting" }, p.Log);
+    }
+
+    [Fact]
+    public void With_the_stick_gone_the_direct_reboot_is_used_and_systemctl_is_not()
+    {
+        var p = new Probe { BootDiskThere = false };
+        Assert.True(p.Make().WaitAndRestart(5));
+        Assert.Equal(0, p.Systemctl);
+        Assert.Equal(1, p.Direct);
+        Assert.Equal(new[] { "couchbox-install: the USB stick is gone, restarting directly" }, p.Log);
+    }
+
+    [Fact]
+    public void A_systemctl_that_throws_or_fails_falls_through_to_the_direct_reboot()
+    {
+        var thrown = new Probe { SystemctlThrows = true };
+        Assert.True(thrown.Make().WaitAndRestart(5));
+        Assert.Equal(1, thrown.Systemctl);
+        Assert.Equal(1, thrown.Direct);
+
+        var failed = new Probe { SystemctlFails = true };
+        Assert.True(failed.Make().WaitAndRestart(5));
+        Assert.Equal(1, failed.Direct);
+    }
+
+    [Fact]
+    public void The_request_is_deleted_and_never_read()
+    {
+        var p = new Probe();
+        p.Make().WaitAndRestart(5);
+        Assert.Equal(1, p.Deleted);
+
+        using var f = new InstallFixture();
+        Directory.CreateDirectory(f.Paths.RunDir);
+        File.WriteAllText(f.Paths.RebootRequestFile, "anything at all\n");
+        var path = f.Paths.RebootRequestFile;
+        var restart = new InstallRestart("sda", () => File.Exists(path), () => File.Delete(path), _ => { }, _ => true, () => true, () => { }, _ => { });
+        Assert.True(restart.WaitAndRestart(3));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void Nothing_happens_while_there_is_no_request()
+    {
+        var p = new Probe { RequestAfter = int.MaxValue };
+        Assert.False(p.Make().WaitAndRestart(10));
+        Assert.Equal(10, p.Sleeps);
+        Assert.Equal(0, p.Systemctl);
+        Assert.Equal(0, p.Direct);
+        Assert.Equal(0, p.Deleted);
+        Assert.Empty(p.Log);
+    }
+
+    [Fact]
+    public void It_waits_through_the_polls_until_the_request_appears()
+    {
+        var p = new Probe { RequestAfter = 3 };
+        Assert.True(p.Make().WaitAndRestart(10));
+        Assert.Equal(3, p.Sleeps);
+        Assert.Equal(1, p.Systemctl);
+    }
+
+    [Fact]
+    public void A_failing_log_never_blocks_the_restart()
+    {
+        var direct = 0;
+        var restart = new InstallRestart("sda", () => true, () => { }, _ => { }, _ => false, () => true, () => direct++, _ => throw new IOException("log"));
+        Assert.True(restart.WaitAndRestart(1));
+        Assert.Equal(1, direct);
+    }
+
+    [Fact]
+    public void The_install_uses_the_restart_command_constant()
+    {
+        Assert.Equal(0x01234567, InstallRestart.LinuxRebootCmdRestart);
+    }
+}
+
 public class InstallImageTests
 {
     private static string Read(string relative) => File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), relative));
@@ -1062,19 +1182,19 @@ public class InstallImageTests
         Assert.Contains("Unit=couchbox-install.service", path);
 
         var service = Read("image/mkosi.extra/etc/systemd/system/couchbox-install.service");
-        Assert.Contains("Type=oneshot", service);
+        Assert.Contains("Type=exec", service);
+        Assert.DoesNotContain("Type=oneshot", service);
         Assert.Contains("After=var-lib-couchbox.mount", service);
         Assert.Contains("RequiresMountsFor=/var/lib/couchbox /boot", service);
-        Assert.Contains("TimeoutStartSec=2h", service);
+        Assert.DoesNotContain("TimeoutStartSec", service);
         Assert.Contains("StandardOutput=journal+console", service);
         Assert.Contains("ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --installer run", service);
         Assert.DoesNotContain("ExecStartPre", service);
         Assert.DoesNotContain("User=", service);
 
-        var reboot = Read("image/mkosi.extra/etc/systemd/system/couchbox-install-reboot.service");
-        Assert.Contains("ExecStartPre=-/bin/rm -f /run/couchbox/install-reboot-request", reboot);
-        Assert.Contains("--installer reboot", reboot);
-        Assert.Contains("PathExists=/run/couchbox/install-reboot-request", Read("image/mkosi.extra/etc/systemd/system/couchbox-install-reboot.path"));
+        var root = CollectorHarness.RepoRoot();
+        Assert.False(File.Exists(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/couchbox-install-reboot.service")));
+        Assert.False(File.Exists(Path.Combine(root, "image/mkosi.extra/etc/systemd/system/couchbox-install-reboot.path")));
     }
 
     [Fact]
@@ -1082,9 +1202,10 @@ public class InstallImageTests
     {
         var preset = Read("image/mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset");
         Assert.Contains("enable couchbox-install.path", preset);
-        Assert.Contains("enable couchbox-install-reboot.path", preset);
+        Assert.DoesNotContain("couchbox-install-reboot", preset);
         var postinst = Read("image/mkosi.postinst.chroot");
-        Assert.Contains("systemctl enable couchbox-install.path couchbox-install-reboot.path", postinst);
+        Assert.Contains("systemctl enable couchbox-install.path", postinst);
+        Assert.DoesNotContain("couchbox-install-reboot", postinst);
         Assert.Contains("/usr/lib/couchbox/install-disk", postinst);
         Assert.Contains("bash -n /usr/lib/couchbox/install-disk", postinst);
         Assert.Contains("d /run/couchbox-install 0755 root root -", Read("image/mkosi.extra/etc/tmpfiles.d/couchbox.conf"));

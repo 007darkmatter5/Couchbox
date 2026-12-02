@@ -5,10 +5,10 @@ After=var-lib-couchbox.mount
 RequiresMountsFor=/var/lib/couchbox /boot
 
 [Service]
-Type=oneshot
+Type=exec
 # The request file belongs to the launcher user. Nothing here removes it:
 # the installer reads it, deletes it, and uses it only as a lookup key.
+# After a good install the same process stays running until OK, then restarts the box itself.
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --installer run
-TimeoutStartSec=2h
 StandardOutput=journal+console
 StandardError=journal+console

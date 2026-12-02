@@ -13,7 +13,6 @@ enable iwd.service
 enable couchbox-diag-boot.service
 enable couchbox-diag.path
 enable couchbox-install.path
-enable couchbox-install-reboot.path
 enable systemd-networkd.service
 enable systemd-resolved.service
 enable systemd-timesyncd.service

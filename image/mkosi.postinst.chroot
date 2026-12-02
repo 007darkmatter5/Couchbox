@@ -45,7 +45,7 @@ systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.s
 # Status > hardware report: one at boot, and one whenever Refresh report is pressed.
 systemctl enable couchbox-diag-boot.service couchbox-diag.path
 # Settings > Install to this PC: the request and the restart after it.
-systemctl enable couchbox-install.path couchbox-install-reboot.path
+systemctl enable couchbox-install.path
 
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
 for tool in xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do
