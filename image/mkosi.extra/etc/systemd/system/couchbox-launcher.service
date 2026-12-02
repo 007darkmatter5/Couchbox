@@ -12,6 +12,8 @@ Environment=ASPNETCORE_URLS=http://127.0.0.1:8080
 Environment=ASPNETCORE_ENVIRONMENT=Production
 Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher
+# Records a crash for Help improve Couchbox, only if sharing is on. Runs as root; always exits 0.
+ExecStopPost=+/usr/lib/couchbox/launcher/Couchbox.Launcher --report-exit launcher
 Restart=on-failure
 RestartSec=2
 StandardOutput=journal+console

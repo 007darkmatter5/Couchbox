@@ -18,11 +18,12 @@ public sealed class ShareChoiceModel : INavPage
 
     public static readonly string[] Consent =
     [
-        "If you say yes, this box would later send anonymous information to help make Couchbox better. Only the person who makes Couchbox can see it.",
-        "Nothing is sent yet. Sending starts later, once a private dashboard exists.",
+        "If you say yes, this box sends anonymous information to help make Couchbox better. Only the person who makes Couchbox can see it.",
+        "It goes over the internet to couchbox-intake.lv426.cloud: a short check-in about once a day, and a report if Couchbox or its updater crashes, or an update fails or is undone.",
         "This is not tied to your name. A random ID is used instead. The kind of machine (for example an Intel PC or a Pi 5) can still identify a box.",
-        "Would be sent: Couchbox version; whether this is a PC or a Pi, and which model; whether video is Intel Quick Sync or software only; and crash reports, with secrets removed the same way the Status hardware report already does.",
-        "Would never be sent: Wi-Fi names or passwords, IP addresses, Plex server names, ROM or game titles, or the full Status hardware report.",
+        "What is sent: the random ID; the Couchbox version; whether this is a PC or a Pi, and which model; whether video is Intel Quick Sync or software only; the time it was sent; and crash details, with secrets and addresses removed.",
+        "Never sent: Wi-Fi names or passwords, IP addresses, Plex server names, ROM or game titles, or the full Status hardware report.",
+        "Stop sharing stops sending right away. Crash reports are kept 90 days, and a box's check-ins until it has not been seen for 180 days.",
     ];
 
     public const string PinLine = "A parental PIN is not in Couchbox yet. When it is, this setting will sit behind it.";

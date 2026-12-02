@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Couchbox.Launcher.Share;
 
 /// <summary>
-/// Stores whether this box may later share anonymous information. This only keeps the choice;
-/// nothing is sent. No file, or an unreadable file: not asked yet (and off).
+/// Stores whether this box may share anonymous information. This only keeps the choice; sending
+/// is ShareSender, which re-reads it before every send. No file, or an unreadable file: not asked yet (and off).
 /// </summary>
 public sealed class ShareChoiceService
 {
@@ -83,11 +83,18 @@ public sealed class ShareChoiceService
     /// <summary>"Share anonymously". The install ID is created only if there is none yet.</summary>
     public ShareChoice Accept()
     {
+        ShareChoice choice;
         lock (_lock)
         {
-            return Store(true, Read()?.InstallId ?? NewInstallId());
+            choice = Store(true, Read()?.InstallId ?? NewInstallId());
         }
+
+        Accepted?.Invoke();
+        return choice;
     }
+
+    /// <summary>Raised after "Share anonymously", so a first check-in can follow soon.</summary>
+    public event Action? Accepted;
 
     private static string NewInstallId() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 

@@ -14,6 +14,12 @@ if (args.Length >= 1 && args[0] == "--updater")
     return await UpdaterCli.RunAsync(args[1..]);
 }
 
+// Run by systemd (ExecStopPost, as root) when the launcher or updater ends: --report-exit launcher|updater.
+if (args.Length >= 1 && args[0] == "--report-exit")
+{
+    return await ReportExitCli.RunAsync(args[1..]);
+}
+
 // The root half of Settings > Network, also this binary: --netd serve|apply.
 if (args.Length >= 1 && args[0] == "--netd")
 {
@@ -40,6 +46,8 @@ builder.Services.AddSingleton(DiagnosticsPaths.Default);
 builder.Services.AddSingleton<HardwareReportService>();
 builder.Services.AddSingleton(ShareChoicePaths.Default);
 builder.Services.AddSingleton<ShareChoiceService>();
+builder.Services.AddSingleton(ShareContext.Default);
+builder.Services.AddHostedService<ShareSendService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
 builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
 builder.Services.AddSingleton<UpdateService>();

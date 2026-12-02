@@ -8,6 +8,8 @@ Type=oneshot
 # The request file belongs to the launcher user. Never act on its contents.
 ExecStartPre=-/bin/rm -f /run/couchbox/update-request
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --updater now
+# Records an updater crash for Help improve Couchbox, only if sharing is on. Always exits 0.
+ExecStopPost=+/usr/lib/couchbox/launcher/Couchbox.Launcher --report-exit updater
 TimeoutStartSec=4h
 StandardOutput=journal+console
 StandardError=journal+console

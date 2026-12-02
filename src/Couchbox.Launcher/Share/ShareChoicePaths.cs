@@ -7,5 +7,11 @@ public sealed class ShareChoicePaths
 
     public string ChoiceFile => Path.Combine(Directory, "choice.json");
 
+    /// <summary>Items waiting to be sent, one JSON file each.</summary>
+    public string QueueDir => Path.Combine(Directory, "queue");
+
+    /// <summary>Last heartbeat success, recent send times and the retry backoff.</summary>
+    public string StateFile => Path.Combine(Directory, "send-state.json");
+
     public static ShareChoicePaths Default => new();
 }

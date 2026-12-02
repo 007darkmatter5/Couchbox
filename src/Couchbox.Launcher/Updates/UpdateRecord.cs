@@ -44,6 +44,10 @@ public sealed class UpdateRecord
     [JsonPropertyName("failed")]
     public List<string> Failed { get; set; } = [];
 
+    /// <summary>Set when a rollback is first seen, cleared once it has been offered to Help improve Couchbox.</summary>
+    [JsonPropertyName("rollbackUnreported")]
+    public bool RollbackUnreported { get; set; }
+
     public IReadOnlySet<SemVer> FailedVersions()
     {
         var set = new HashSet<SemVer>();
@@ -103,6 +107,7 @@ public sealed class UpdateRecord
                 Version = Pending.Version,
                 BackTo = bootedVersion.ToString(),
             };
+            RollbackUnreported = true;
             if (!Failed.Contains(Pending.Version))
             {
                 Failed.Add(Pending.Version);

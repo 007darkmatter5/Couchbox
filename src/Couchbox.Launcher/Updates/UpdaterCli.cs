@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Couchbox.Launcher.Share;
 
 namespace Couchbox.Launcher.Updates;
 
@@ -14,24 +15,31 @@ public static class UpdaterCli
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(30);
     public const int DefaultHealthSeconds = 300;
 
-    public static async Task<int> RunAsync(string[] args, UpdatePaths? paths = null)
+    /// <summary>
+    /// The exit status for an exception nothing handled. Handled failures return 1, so the
+    /// exit hook can tell the two apart and report only this one as an updater crash.
+    /// </summary>
+    public const int UnhandledExit = 70;
+
+    public static async Task<int> RunAsync(string[] args, UpdatePaths? paths = null, ShareContext? share = null)
     {
         paths ??= UpdatePaths.Default;
+        share ??= new ShareContext { Update = paths };
         var mode = args.Length > 0 ? args[0] : string.Empty;
         try
         {
             return mode switch
             {
-                "now" => await UpdateAsync(paths, automatic: false),
-                "auto" => await UpdateAsync(paths, automatic: true),
-                "boot-check" => await BootCheckAsync(paths),
+                "now" => await UpdateAsync(paths, automatic: false, share),
+                "auto" => await UpdateAsync(paths, automatic: true, share),
+                "boot-check" => await BootCheckAsync(paths, share),
                 _ => Usage(),
             };
         }
         catch (Exception e)
         {
             Console.Error.WriteLine($"couchbox-update: {mode} failed: {e.Message}");
-            return 1;
+            return UnhandledExit;
         }
     }
 
@@ -58,7 +66,7 @@ public static class UpdaterCli
         }
     }
 
-    private static async Task<int> UpdateAsync(UpdatePaths paths, bool automatic)
+    private static async Task<int> UpdateAsync(UpdatePaths paths, bool automatic, ShareContext share)
     {
         // The request is consumed here, before anything slow, so a second tap queues nothing.
         TryDelete(paths.RequestFile);
@@ -142,6 +150,9 @@ public static class UpdaterCli
             state.Pending = null;
             state.Save(paths.StateFile);
             status.Set(StatusFile.Failed, version);
+            // An install was attempted and did not finish. (A failed check never gets here.)
+            CrashRecorder.Record(share, "update_failed", ReportExitCli.UpdaterProcess, e.Message,
+                fromVersion: VersionInfo.Read(paths).ToString(), toVersion: version);
             return 1;
         }
 
@@ -151,7 +162,7 @@ public static class UpdaterCli
         return 0;
     }
 
-    private static async Task<int> BootCheckAsync(UpdatePaths paths)
+    private static async Task<int> BootCheckAsync(UpdatePaths paths, ShareContext share)
     {
         var helper = new SlotHelper(paths);
         var state = UpdateRecord.Load(paths.StateFile);
@@ -162,6 +173,15 @@ public static class UpdaterCli
         if (state.LastResult is { Kind: LastResult.RolledBack } rolledBack && state.Pending is null)
         {
             Console.WriteLine($"couchbox-health: update {rolledBack.Version} did not stick; running {version}");
+            if (state.RollbackUnreported)
+            {
+                // Once per rollback. fromVersion = the version the box is running again (where it went back
+                // to); toVersion = the version that did not stick. The marker is saved just below.
+                state.RollbackUnreported = false;
+                CrashRecorder.Record(share, "rolled_back", ReportExitCli.UpdaterProcess,
+                    $"update {rolledBack.Version} did not stick; running {version}",
+                    fromVersion: version.ToString(), toVersion: rolledBack.Version);
+            }
         }
 
         state.Save(paths.StateFile);

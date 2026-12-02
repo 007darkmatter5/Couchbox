@@ -244,17 +244,47 @@ public class ShareServiceTests : IDisposable
     }
 
     [Fact]
-    public void Share_code_and_help_page_never_use_the_network()
+    public void Choice_model_and_help_page_stay_offline()
     {
         var root = HardwareReportTests_Root();
-        var files = Directory.GetFiles(Path.Combine(root, "src/Couchbox.Launcher/Share"), "*.cs")
+        var files = new[] { "ShareChoiceService.cs", "ShareChoiceModel.cs", "ShareChoice.cs" }
+            .Select(f => Path.Combine(root, "src/Couchbox.Launcher/Share", f))
             .Append(Path.Combine(root, "src/Couchbox.Launcher/Components/Pages/SettingsHelp.razor"));
         foreach (var file in files)
         {
             var text = File.ReadAllText(file);
             Assert.DoesNotContain("HttpClient", text);
-            Assert.DoesNotContain("System.Net.Sockets", text);
+            Assert.DoesNotContain("System.Net", text);
+            Assert.DoesNotContain("IntakeUrl", text);
         }
+    }
+
+    [Fact]
+    public void Only_ShareSender_uses_the_network_and_the_intake_url_is_in_one_place()
+    {
+        var dir = Path.Combine(HardwareReportTests_Root(), "src/Couchbox.Launcher/Share");
+        var withNetwork = Directory.GetFiles(dir, "*.cs")
+            .Where(f =>
+            {
+                var t = File.ReadAllText(f);
+                return t.Contains("HttpClient") || t.Contains("System.Net.Sockets") || t.Contains("SocketsHttpHandler")
+                    || t.Contains("WebRequest") || t.Contains("TcpClient");
+            })
+            .Select(Path.GetFileName)
+            .ToArray();
+        Assert.Equal(["ShareSender.cs"], withNetwork);
+
+        var src = Path.Combine(HardwareReportTests_Root(), "src");
+        var urlFiles = Directory.GetFiles(src, "*.cs", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(src, "*.razor", SearchOption.AllDirectories))
+            .Where(f => File.ReadAllText(f).Contains("couchbox-intake.lv426.cloud"))
+            .Select(f => Path.GetFileName(f))
+            .Order()
+            .ToArray();
+        // The constant, and the consent sentence that tells the person where it goes.
+        Assert.Equal(["ShareChoiceModel.cs", "ShareContext.cs"], urlFiles);
+        Assert.Single(Directory.GetFiles(src, "ShareContext.cs", SearchOption.AllDirectories)
+            .Where(f => File.ReadAllText(f).Split("couchbox-intake.lv426.cloud").Length == 2));
     }
 
     [Fact]
@@ -431,16 +461,19 @@ public class ShareUiTests : TestContext
         Assert.Equal(
             new[]
             {
-                "If you say yes, this box would later send anonymous information to help make Couchbox better. Only the person who makes Couchbox can see it.",
-                "Nothing is sent yet. Sending starts later, once a private dashboard exists.",
+                "If you say yes, this box sends anonymous information to help make Couchbox better. Only the person who makes Couchbox can see it.",
+                "It goes over the internet to couchbox-intake.lv426.cloud: a short check-in about once a day, and a report if Couchbox or its updater crashes, or an update fails or is undone.",
                 "This is not tied to your name. A random ID is used instead. The kind of machine (for example an Intel PC or a Pi 5) can still identify a box.",
-                "Would be sent: Couchbox version; whether this is a PC or a Pi, and which model; whether video is Intel Quick Sync or software only; and crash reports, with secrets removed the same way the Status hardware report already does.",
-                "Would never be sent: Wi-Fi names or passwords, IP addresses, Plex server names, ROM or game titles, or the full Status hardware report.",
+                "What is sent: the random ID; the Couchbox version; whether this is a PC or a Pi, and which model; whether video is Intel Quick Sync or software only; the time it was sent; and crash details, with secrets and addresses removed.",
+                "Never sent: Wi-Fi names or passwords, IP addresses, Plex server names, ROM or game titles, or the full Status hardware report.",
+                "Stop sharing stops sending right away. Crash reports are kept 90 days, and a box's check-ins until it has not been seen for 180 days.",
                 "A parental PIN is not in Couchbox yet. When it is, this setting will sit behind it.",
             },
             paragraphs);
 
         var markup = layout.Markup;
+        Assert.DoesNotContain("Nothing is sent yet", markup);
+        Assert.DoesNotContain("would later", markup);
         Assert.DoesNotContain("opened", markup);
         Assert.DoesNotContain("how often", markup);
         Assert.DoesNotContain("counts", markup);

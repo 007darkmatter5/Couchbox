@@ -6,6 +6,8 @@ After=var-lib-couchbox.mount
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --updater auto
+# Records an updater crash for Help improve Couchbox, only if sharing is on. Always exits 0.
+ExecStopPost=+/usr/lib/couchbox/launcher/Couchbox.Launcher --report-exit updater
 TimeoutStartSec=4h
 StandardOutput=journal+console
 StandardError=journal+console
