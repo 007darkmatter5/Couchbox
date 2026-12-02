@@ -2,7 +2,7 @@ name: image
 
 on:
   push:
-    branches: [restart/minimal]
+    branches: [restart/minimal, demo/install-to-pc]
   pull_request:
   workflow_dispatch:
 
