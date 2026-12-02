@@ -5,9 +5,18 @@ namespace Couchbox.Launcher.Diagnostics;
 /// <summary>One scroll request: a comfortable chunk (line) or nearly a screen (page), up (-1) or down (+1).</summary>
 public readonly record struct ReportScroll(int Direction, bool Page);
 
+/// <summary>The two buttons under the report, top to bottom.</summary>
+public enum StatusButton
+{
+    Refresh,
+    CanRun,
+}
+
 /// <summary>
-/// What the Status page shows and how the remote drives it. Up and Down scroll a chunk, Left and Right
-/// move a page, Select presses Refresh report, Back is left to the launcher (it returns to the tiles).
+/// What the Status page shows and how the remote drives it. Left and Right always move a page. Down on
+/// Refresh report moves the highlight to "What this box can run" and Up on that button moves it back;
+/// otherwise Up and Down scroll a chunk. Select presses Refresh report (the launcher opens the new screen
+/// for the other button). Back is left to the launcher (it returns to the tiles).
 /// Opening the page only reads latest.txt; a new report is collected only when Refresh report is pressed.
 /// </summary>
 public sealed class StatusReportModel : INavPage
@@ -50,6 +59,9 @@ public sealed class StatusReportModel : INavPage
     public int ScrollCount { get; private set; }
 
     public ReportScroll? LastScroll { get; private set; }
+
+    /// <summary>Which button has the highlight. Opening the page starts on Refresh report.</summary>
+    public StatusButton Focus { get; private set; } = StatusButton.Refresh;
 
     public event Action? Changed;
 
@@ -154,15 +166,41 @@ public sealed class StatusReportModel : INavPage
         Changed?.Invoke();
     }
 
+    /// <summary>Move the highlight (also used when the browser focus moves, e.g. with Tab).</summary>
+    public void FocusButton(StatusButton button)
+    {
+        if (Focus != button)
+        {
+            Focus = button;
+            Changed?.Invoke();
+        }
+    }
+
     public bool Handle(NavCommand command)
     {
         switch (command)
         {
             case NavCommand.Up:
-                Scroll(new ReportScroll(-1, false));
+                if (Focus == StatusButton.CanRun)
+                {
+                    FocusButton(StatusButton.Refresh);
+                }
+                else
+                {
+                    Scroll(new ReportScroll(-1, false));
+                }
+
                 return true;
             case NavCommand.Down:
-                Scroll(new ReportScroll(1, false));
+                if (Focus == StatusButton.Refresh)
+                {
+                    FocusButton(StatusButton.CanRun);
+                }
+                else
+                {
+                    Scroll(new ReportScroll(1, false));
+                }
+
                 return true;
             case NavCommand.Left:
                 Scroll(new ReportScroll(-1, true));
@@ -171,7 +209,12 @@ public sealed class StatusReportModel : INavPage
                 Scroll(new ReportScroll(1, true));
                 return true;
             case NavCommand.Select:
-                Refresh();
+                // On "What this box can run" the launcher opens the new screen; nothing to refresh.
+                if (Focus == StatusButton.Refresh)
+                {
+                    Refresh();
+                }
+
                 return true;
             default:
                 return false;

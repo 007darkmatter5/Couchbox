@@ -1,0 +1,76 @@
+@page "/status/can-run"
+@inject LauncherNavigation Nav
+@inject HardwareReportService Reports
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>What this box can run</PageTitle>
+
+<h1 class="settings-title">What this box can run</h1>
+
+<div class="report-scroll report-scroll-tall canrun" aria-label="What this box can run">
+    <p class="canrun-text">@CanRunAudit.Intro</p>
+
+    @if (!_audit.HasContent)
+    {
+        <p class="canrun-text">@_audit.Message</p>
+    }
+    else
+    {
+        <h2 class="canrun-heading">Watching videos (Plex)</h2>
+        @for (var i = 0; i < _audit.PlexParagraphs.Count - 1; i++)
+        {
+            <p class="canrun-text">@_audit.PlexParagraphs[i]</p>
+        }
+        <p class="canrun-quiet">@CanRunAudit.PlexPassLine</p>
+
+        <h2 class="canrun-heading">Playing games</h2>
+        @foreach (var group in _audit.Games)
+        {
+            <h3 class="canrun-group">@group.Heading</h3>
+            <p class="canrun-text">@group.Systems</p>
+        }
+        @if (_audit.GamesNote is not null)
+        {
+            <p class="canrun-quiet">@_audit.GamesNote</p>
+        }
+        @if (_audit.Games.Count > 0)
+        {
+            <p class="canrun-quiet">@CanRunAudit.GamesLine</p>
+        }
+    }
+</div>
+
+@code {
+    private readonly CanRunScrollModel _model = new();
+    private CanRunAudit _audit = null!;
+
+    protected override void OnInitialized()
+    {
+        // Only reads the report that is already on disk. Never asks for a new one.
+        _audit = CanRunAudit.From(Reports.ReadLatest());
+        _model.ScrollRequested += OnScroll;
+        Nav.Page = _model;
+    }
+
+    private void OnScroll(ReportScroll scroll) => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.scrollReport", scroll.Direction, scroll.Page);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    });
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+
+        _model.ScrollRequested -= OnScroll;
+    }
+}

@@ -1,5 +1,6 @@
 @page "/status"
 @inject LauncherNavigation Nav
+@inject NavigationManager Navigation
 @inject HardwareReportService Reports
 @inject IJSRuntime JS
 @implements IDisposable
@@ -15,16 +16,24 @@
 </div>
 
 <div class="settings-buttons report-buttons">
-    <button type="button" @ref="_refresh" class="setting-button focused" @onclick="Press">
+    <button type="button" @ref="_refresh"
+            class="setting-button @(Focused(StatusButton.Refresh))"
+            @onfocus="() => OnDomFocus(StatusButton.Refresh)" @onclick="Press">
         Refresh report
+    </button>
+    <button type="button" @ref="_canRun"
+            class="setting-button @(Focused(StatusButton.CanRun))"
+            @onfocus="() => OnDomFocus(StatusButton.CanRun)" @onclick="OpenCanRun">
+        What this box can run
     </button>
 </div>
 
 @code {
     private StatusReportModel _model = null!;
     private ElementReference _refresh;
+    private ElementReference _canRun;
     private CancellationTokenSource? _stop;
-    private bool _focused;
+    private StatusButton? _domFocused;
 
     protected override void OnInitialized()
     {
@@ -72,16 +81,32 @@
 
     private void Press() => _model.Refresh();
 
-    // Keep DOM focus on the button so the browser's own Enter agrees with the highlight.
+    private void OpenCanRun()
+    {
+        _model.FocusButton(StatusButton.CanRun);
+        Nav.OpenCanRun();
+        Navigation.NavigateTo(Nav.Path);
+    }
+
+    private string? Focused(StatusButton button) => _model.Focus == button ? "focused" : null;
+
+    // The browser moved focus (Tab, Shift+Tab or a click): the highlight follows.
+    private void OnDomFocus(StatusButton button)
+    {
+        _domFocused = button;
+        _model.FocusButton(button);
+    }
+
+    // Keep DOM focus on the highlighted button so the browser's own Enter agrees with the highlight.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_focused)
+        if (_domFocused == _model.Focus)
         {
             return;
         }
 
-        _focused = true;
-        await _refresh.FocusAsync();
+        _domFocused = _model.Focus;
+        await (_model.Focus == StatusButton.CanRun ? _canRun : _refresh).FocusAsync();
     }
 
     public void Dispose()

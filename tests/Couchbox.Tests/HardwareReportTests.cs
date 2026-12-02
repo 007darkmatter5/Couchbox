@@ -974,17 +974,22 @@ public class StatusReportModelTests : IDisposable
         var seen = new List<ReportScroll>();
         model.ScrollRequested += seen.Add;
 
-        Assert.True(model.Handle(NavCommand.Down));
-        Assert.True(model.Handle(NavCommand.Up));
+        Assert.True(model.Handle(NavCommand.Up)); // on Refresh report: scrolls
+        Assert.True(model.Handle(NavCommand.Down)); // moves the highlight, no scroll
+        Assert.Equal(StatusButton.CanRun, model.Focus);
         Assert.True(model.Handle(NavCommand.Right));
         Assert.True(model.Handle(NavCommand.Left));
         Assert.False(model.Handle(NavCommand.Back));
 
         Assert.Equal(
-            new[] { new ReportScroll(1, false), new ReportScroll(-1, false), new ReportScroll(1, true), new ReportScroll(-1, true) },
+            new[] { new ReportScroll(-1, false), new ReportScroll(1, true), new ReportScroll(-1, true) },
             seen);
-        Assert.Equal(4, model.ScrollCount);
+        Assert.Equal(3, model.ScrollCount);
         Assert.False(model.Collecting);
+
+        Assert.True(model.Handle(NavCommand.Up)); // back to Refresh report, no scroll
+        Assert.Equal(StatusButton.Refresh, model.Focus);
+        Assert.Equal(3, model.ScrollCount);
 
         Assert.True(model.Handle(NavCommand.Select));
         Assert.True(model.Collecting);

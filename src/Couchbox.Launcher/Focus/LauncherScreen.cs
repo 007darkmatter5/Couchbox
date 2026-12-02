@@ -5,6 +5,9 @@ public enum LauncherScreen
     Home,
     Status,
 
+    /// <summary>Status, What this box can run.</summary>
+    CanRun,
+
     /// <summary>The Settings menu: Updates and Network.</summary>
     Settings,
 

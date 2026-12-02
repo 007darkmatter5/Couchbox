@@ -106,9 +106,11 @@ public class StatusUiTests : TestContext
         var (layout, _, _) = RenderStatus();
 
         var buttons = layout.FindAll(".setting-button");
-        Assert.Single(buttons);
+        Assert.Equal(2, buttons.Count);
         Assert.Equal("Refresh report", buttons[0].TextContent.Trim());
         Assert.Contains("focused", buttons[0].ClassList);
+        Assert.Equal("What this box can run", buttons[1].TextContent.Trim());
+        Assert.DoesNotContain("focused", buttons[1].ClassList);
     }
 
     [Fact]
@@ -140,7 +142,7 @@ public class StatusUiTests : TestContext
     {
         var (layout, _, _) = RenderStatus();
 
-        layout.Find(".setting-button").Click();
+        layout.FindAll(".setting-button")[0].Click();
 
         Assert.True(File.Exists(_paths.RequestFile));
         Assert.Equal("Collecting a new hardware report.", Message(layout));
@@ -172,15 +174,17 @@ public class StatusUiTests : TestContext
     {
         var (layout, nav, tiles) = RenderStatus();
 
-        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
+        // Up on Refresh report scrolls; Down moves to the second button; Down there scrolls.
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowUp", false));
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowRight", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowLeft", false));
 
         layout.WaitForAssertion(() => Assert.Equal(4, Scrolls().Count));
         var scrolls = Scrolls();
-        Assert.Equal(new object?[] { 1, false }, scrolls[0].ToArray());
-        Assert.Equal(new object?[] { -1, false }, scrolls[1].ToArray());
+        Assert.Equal(new object?[] { -1, false }, scrolls[0].ToArray());
+        Assert.Equal(new object?[] { 1, false }, scrolls[1].ToArray());
         Assert.Equal(new object?[] { 1, true }, scrolls[2].ToArray());
         Assert.Equal(new object?[] { -1, true }, scrolls[3].ToArray());
         Assert.Equal(LauncherScreen.Status, tiles.Screen);
@@ -193,14 +197,16 @@ public class StatusUiTests : TestContext
     {
         var (layout, _, tiles) = RenderStatus();
 
-        await layout.InvokeAsync(() => layout.Instance.OnPadButton(13)); // d-pad down
+        await layout.InvokeAsync(() => layout.Instance.OnPadButton(13)); // d-pad down: moves the highlight
         await layout.InvokeAsync(() => layout.Instance.OnPadButton(15)); // d-pad right
-        await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, -1)); // stick up
+        await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, 1)); // stick down: scrolls now
+        await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, -1)); // stick up: back to Refresh, no scroll
+        await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, -1)); // stick up: scrolls
 
         layout.WaitForAssertion(() => Assert.Equal(3, Scrolls().Count));
         var scrolls = Scrolls();
-        Assert.Equal(new object?[] { 1, false }, scrolls[0].ToArray());
-        Assert.Equal(new object?[] { 1, true }, scrolls[1].ToArray());
+        Assert.Equal(new object?[] { 1, true }, scrolls[0].ToArray());
+        Assert.Equal(new object?[] { 1, false }, scrolls[1].ToArray());
         Assert.Equal(new object?[] { -1, false }, scrolls[2].ToArray());
         Assert.Equal(LauncherScreen.Status, tiles.Screen);
     }

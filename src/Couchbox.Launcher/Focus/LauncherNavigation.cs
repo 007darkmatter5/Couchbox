@@ -1,3 +1,5 @@
+using Couchbox.Launcher.Diagnostics;
+
 namespace Couchbox.Launcher.Focus;
 
 /// <summary>
@@ -73,6 +75,16 @@ public sealed class LauncherNavigation
         }
     }
 
+    /// <summary>A mouse click on "What this box can run".</summary>
+    public void OpenCanRun()
+    {
+        if (Screen == LauncherScreen.Status)
+        {
+            Screen = LauncherScreen.CanRun;
+            Changed?.Invoke();
+        }
+    }
+
     public void FocusMenu(int index)
     {
         if (Screen == LauncherScreen.Settings)
@@ -91,6 +103,7 @@ public sealed class LauncherNavigation
     public string Path => Screen switch
     {
         LauncherScreen.Status => "/status",
+        LauncherScreen.CanRun => "/status/can-run",
         LauncherScreen.Settings => "/settings",
         LauncherScreen.Updates => "/settings/updates",
         LauncherScreen.Network => "/settings/network",
@@ -102,6 +115,7 @@ public sealed class LauncherNavigation
         Screen = path switch
         {
             "/status" => LauncherScreen.Status,
+            "/status/can-run" => LauncherScreen.CanRun,
             "/settings" => LauncherScreen.Settings,
             "/settings/updates" => LauncherScreen.Updates,
             "/settings/network" => LauncherScreen.Network,
@@ -144,10 +158,25 @@ public sealed class LauncherNavigation
 
                 break;
             case LauncherScreen.Status:
+                // "What this box can run" has the highlight: Select opens its screen.
+                if (command == NavCommand.Select && Page is StatusReportModel { Focus: StatusButton.CanRun })
+                {
+                    Screen = LauncherScreen.CanRun;
+                    break;
+                }
+
                 // The Status page scrolls and presses Refresh; it leaves Back to the launcher.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.CanRun:
+                // The page only scrolls; Back returns to Status (a new Status page starts on Refresh report).
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Status;
                 }
 
                 break;

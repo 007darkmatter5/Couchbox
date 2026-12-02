@@ -109,6 +109,38 @@ body {
     outline: none;
 }
 
+/* Status > What this box can run: same scroll box, taller (no buttons below), proportional font */
+.report-scroll.report-scroll-tall {
+    height: 65vh;
+}
+
+.canrun-text,
+.canrun-quiet {
+    margin: 0 0 1.6vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    line-height: 1.4;
+    color: #e3e9f3;
+}
+
+.canrun-quiet {
+    font-size: clamp(1rem, 1.5vw, 2.1rem);
+    color: #8993a6;
+}
+
+.canrun-heading {
+    margin: 2.5vh 0 1.2vh;
+    font-size: clamp(1.2rem, 2.2vw, 3rem);
+    font-weight: 600;
+    color: #9aa6ba;
+}
+
+.canrun-group {
+    margin: 1.6vh 0 0.6vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    font-weight: 600;
+    color: #8eb6ff;
+}
+
 .settings-panel {
     max-width: 60vw;
 }
