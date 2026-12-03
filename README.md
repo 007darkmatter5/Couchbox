@@ -122,6 +122,16 @@ On a slow USB stick, Settings > Updates > Update now used to sit at "Downloading
 - **Always fresh.** The updater re-stamps status.json every 3 s from the start of the download until Restarting or a failure, so the screen never falls back to "Checking…" (it does so after 90 s without a stamp).
 - **Compatibility.** New states are `saving`, `verifying` and `finishing` and the new fields are `elapsedSeconds` and `stalledSeconds`. `installing` still reads as before. A 0.4.6 launcher that reads a new state shows nothing (idle) instead of a message.
 
+## Boot speed on USB sticks (0.4.9)
+
+Booting from a slow USB stick was slow because Chromium and the system read about 500 MB from it while other things wrote to it at the same moment. Five small changes take that load off the stick:
+
+1. **Fewer inodes on the data partition.** The data filesystem is made with one inode per 64 KiB instead of one per 4 KiB. On first boot it is grown to the whole stick, and a filesystem with millions of inodes had the kernel zeroing hundreds of MB of inode tables in the background while Chromium started. Now there is 16 times less of that. (Installing to a disk is unchanged.)
+2. **Quiet Chromium, profile in RAM.** Chromium no longer does background networking, component updates (they downloaded about 100 MB into the profile in the first minutes), sync, crash reporting, pings or phishing checks. Its profile, config and cache live in `/run/couchbox` (RAM), so **nothing of the browser is kept between boots**. The launcher needs no browser-side storage. The old `/var/lib/couchbox/chromium` folder is simply no longer used and is left alone.
+3. **Early prefetch, USB sticks only.** `couchbox-prefetch` starts very early and, only when the disk holding the system is a USB disk, raises the read-ahead to 4 MB and reads Chromium and its biggest libraries once, in order, so they are in memory when Chromium asks for them. It stops after at most 120 s, nothing waits for it, and it never fails the boot. **Boots from an internal disk (including a Couchbox installed to a disk) and in virtual machines skip it** and do nothing. The result is one line in `/run/couchbox-prefetch/status`.
+4. **Logs are written after the launcher shows.** The boot log snapshots are still taken at the same moments, but they are only written to the stick once the launcher has shown its first page (it leaves `/run/couchbox/page-shown`), or at 4 minutes of uptime at the latest, so a white screen still gets logged. The hardware report made at boot waits the same way. Refresh report in Status is still immediate. The temporary debug upload works as before.
+5. **More in the boot log.** A new "storage" section lists the system disk and how it is connected, the USB speed, read-ahead, I/O pressure, the prefetch result, when the page was shown, and which tasks were stuck waiting for the disk.
+
 ## Stack
 
 Debian 13 (trixie), built with mkosi. The launcher is ASP.NET Core, Blazor, and MudBlazor. It runs in Chromium, which cage shows full screen. There is no desktop, login, or console on the display.
