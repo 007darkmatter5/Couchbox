@@ -67,7 +67,7 @@ fi
 # The excerpt: at most 32000 bytes of text, valid UTF-8, no control characters except newline and
 # tab, then JSON-escaped (backslash, quote, tab, newline).
 json_string() {
-  head -c 32000 "$1" | iconv -c -t UTF-8 2>/dev/null | tr -d '\000-\010\013-\037\177' \
+  head -c 32000 "$1" | iconv -c -f UTF-8 -t UTF-8 2>/dev/null | tr -d '\000-\010\013-\037\177' \
     | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g' \
     | awk 'BEGIN { ORS = "" } { print $0 "\\n" }'
 }

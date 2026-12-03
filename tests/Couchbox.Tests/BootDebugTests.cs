@@ -1,0 +1,976 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace Couchbox.Tests;
+
+/// <summary>
+/// A scratch directory with a PATH that holds only the tools listed plus whatever fakes a test adds,
+/// for running the image's shell scripts (kiosk, kiosk-session, couchbox-bootlog, couchbox-debug-upload).
+/// </summary>
+public sealed class ScriptBox : IDisposable
+{
+    private static readonly string[] RealTools =
+    [
+        "bash", "cat", "head", "tail", "sed", "awk", "grep", "tr", "date", "mktemp", "cp", "mv", "rm",
+        "ls", "chmod", "mkdir", "readlink", "basename", "dirname", "paste", "timeout", "uname",
+        "id", "sleep", "cut", "sort", "wc", "mountpoint", "env", "touch", "seq", "iconv", "od",
+        "kill", "curl", "sync", "stat", "printf", "true", "false",
+    ];
+
+    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("couchbox-bootdbg-");
+
+    public ScriptBox()
+    {
+        Directory.CreateDirectory(Bin);
+        foreach (var tool in RealTools)
+        {
+            var real = new[] { "/usr/bin", "/bin" }.Select(d => Path.Combine(d, tool)).FirstOrDefault(File.Exists);
+            if (real is not null)
+            {
+                File.CreateSymbolicLink(Path.Combine(Bin, tool), real);
+            }
+        }
+    }
+
+    public static string Image(string relative) => Path.Combine(CollectorHarness.RepoRoot(), "image", relative);
+
+    public static string Lib(string name) => Image("mkosi.extra/usr/lib/couchbox/" + name);
+
+    public string Dir => _dir.FullName;
+
+    public string Bin => Path.Combine(_dir.FullName, "bin");
+
+    public string P(string relative) => Path.Combine(_dir.FullName, relative);
+
+    public void Fake(string name, string body)
+    {
+        var path = Path.Combine(Bin, name);
+        File.Delete(path);
+        File.WriteAllText(path, "#!/bin/bash\n" + body + "\n");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    public void Put(string relative, string content)
+    {
+        var path = P(relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content);
+    }
+
+    public (int Exit, string Out, string Err) Run(string script, Dictionary<string, string> env, int timeoutMs = 90_000)
+    {
+        var info = new ProcessStartInfo("/bin/bash", script)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        info.Environment.Clear();
+        info.Environment["PATH"] = Bin;
+        info.Environment["TMPDIR"] = _dir.FullName;
+        foreach (var (k, v) in env)
+        {
+            info.Environment[k] = v;
+        }
+
+        using var process = Process.Start(info)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(timeoutMs))
+        {
+            process.Kill(true);
+            throw new TimeoutException(script + " did not finish");
+        }
+
+        process.WaitForExit();
+        return (process.ExitCode, stdout.Result, stderr.Result);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            _dir.Delete(true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+}
+
+public class KioskGraphicsTests : IDisposable
+{
+    private readonly ScriptBox _b = new();
+
+    public KioskGraphicsTests()
+    {
+        // The fake cage just records what the kiosk script decided.
+        _b.Fake("cage", "{ echo \"WLR=${WLR_RENDERER-unset}\"; echo \"GL=${LIBGL_ALWAYS_SOFTWARE-unset}\"; echo \"GPU=${COUCHBOX_GPU-unset}\"; } > \"$TEST_OUT\"");
+        _b.Fake("systemd-detect-virt", "echo none; exit 1");
+        _b.Put("cmdline", "BOOT_IMAGE=/vmlinuz root=/dev/sda2 quiet\n");
+    }
+
+    public void Dispose() => _b.Dispose();
+
+    private (string Decision, string Graphics, string Err) Kiosk(string? cmdline = null, bool flag = false)
+    {
+        if (cmdline is not null)
+        {
+            _b.Put("cmdline", cmdline);
+        }
+
+        var flagPath = _b.P("gpu-on");
+        if (flag)
+        {
+            File.WriteAllText(flagPath, "");
+        }
+
+        var (exit, _, err) = _b.Run(ScriptBox.Lib("kiosk"), new()
+        {
+            ["TEST_OUT"] = _b.P("decision"),
+            ["COUCHBOX_CAGE"] = _b.P("bin/cage"),
+            ["COUCHBOX_CMDLINE_FILE"] = _b.P("cmdline"),
+            ["COUCHBOX_GPU_FLAG"] = flagPath,
+            ["COUCHBOX_RUN_DIR"] = _b.P("run/couchbox"),
+        });
+        Assert.Equal(0, exit);
+        return (File.ReadAllText(_b.P("decision")), File.ReadAllText(_b.P("run/couchbox/graphics")).TrimEnd(), err);
+    }
+
+    [Fact]
+    public void Software_is_the_default_even_when_no_virtualisation_is_detected()
+    {
+        var (decision, graphics, err) = Kiosk();
+        Assert.Contains("WLR=pixman", decision);
+        Assert.Contains("GL=1", decision);
+        Assert.Contains("GPU=0", decision);
+        Assert.Equal("renderer=software reason=default virt=none", graphics);
+        Assert.Contains("couchbox-kiosk: renderer=software reason=default", err);
+    }
+
+    [Fact]
+    public void Software_notes_the_virtualisation_that_was_detected()
+    {
+        _b.Fake("systemd-detect-virt", "echo kvm");
+        Assert.Equal("renderer=software reason=default virt=kvm", Kiosk().Graphics);
+    }
+
+    [Fact]
+    public void The_kernel_command_line_word_turns_the_gpu_on()
+    {
+        var (decision, graphics, err) = Kiosk("root=/dev/sda2 couchbox.gpu=1 quiet\n");
+        Assert.Contains("WLR=unset", decision);
+        Assert.Contains("GL=unset", decision);
+        Assert.Contains("GPU=1", decision);
+        Assert.Equal("renderer=gpu reason=cmdline", graphics);
+        Assert.Contains("couchbox-kiosk: renderer=gpu reason=cmdline", err);
+    }
+
+    [Theory]
+    [InlineData("couchbox.gpu=10")]
+    [InlineData("xcouchbox.gpu=1")]
+    [InlineData("couchbox.gpu=0")]
+    public void Only_the_exact_word_counts(string cmdline)
+    {
+        Assert.StartsWith("renderer=software", Kiosk(cmdline + "\n").Graphics);
+    }
+
+    [Fact]
+    public void The_flag_file_turns_the_gpu_on()
+    {
+        var (decision, graphics, _) = Kiosk(flag: true);
+        Assert.Contains("GPU=1", decision);
+        Assert.Contains("WLR=unset", decision);
+        Assert.Equal("renderer=gpu reason=flagfile", graphics);
+    }
+}
+
+public class KioskSessionTests : IDisposable
+{
+    private readonly ScriptBox _b = new();
+
+    public KioskSessionTests()
+    {
+        _b.Fake("curl", "exit 0");
+        _b.Fake("sleep", "exit 0");
+        // Records its arguments per call; the third call stops the (otherwise endless) session.
+        _b.Fake("chromium", "n=$(ls \"$TEST_DIR\"/call-* 2>/dev/null | wc -l); n=$((n+1)); printf '%s\\n' \"$@\" > \"$TEST_DIR/call-$n\"; if [ \"$n\" -ge \"${STOP_AT:-1}\" ]; then kill $PPID; fi");
+        Directory.CreateDirectory(_b.P("calls"));
+        Directory.CreateDirectory(_b.P("xdg"));
+    }
+
+    public void Dispose() => _b.Dispose();
+
+    private (string[][] Calls, string Err) Session(string gpu, int stopAt)
+    {
+        var env = new Dictionary<string, string>
+        {
+            ["TEST_DIR"] = _b.P("calls"),
+            ["STOP_AT"] = stopAt.ToString(),
+            ["COUCHBOX_CHROMIUM"] = _b.P("bin/chromium"),
+            ["COUCHBOX_CURL"] = _b.P("bin/curl"),
+            ["COUCHBOX_RUN_DIR"] = _b.P("run"),
+            ["XDG_RUNTIME_DIR"] = _b.P("xdg"),
+        };
+        if (gpu.Length > 0)
+        {
+            env["COUCHBOX_GPU"] = gpu;
+        }
+
+        var (_, _, err) = _b.Run(ScriptBox.Lib("kiosk-session"), env);
+        var calls = Directory.GetFiles(_b.P("calls"), "call-*").OrderBy(f => f)
+            .Select(f => File.ReadAllLines(f)).ToArray();
+        return (calls, err);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("")]
+    public void Software_mode_disables_the_gpu_and_keeps_the_sandbox(string gpu)
+    {
+        var (calls, err) = Session(gpu, 1);
+        Assert.Single(calls);
+        Assert.Contains("--disable-gpu", calls[0]);
+        Assert.Contains("--disable-gpu-compositing", calls[0]);
+        Assert.DoesNotContain("--no-sandbox", calls[0]);
+        Assert.Contains("couchbox-session: software rendering", err);
+    }
+
+    [Fact]
+    public void Gpu_mode_passes_neither_flag()
+    {
+        var (calls, _) = Session("1", 1);
+        Assert.DoesNotContain("--disable-gpu", calls[0]);
+        Assert.DoesNotContain("--disable-gpu-compositing", calls[0]);
+        Assert.DoesNotContain("--no-sandbox", calls[0]);
+    }
+
+    [Fact]
+    public void A_fast_exit_retries_once_without_the_sandbox_and_not_again()
+    {
+        var (calls, err) = Session("0", 3);
+        Assert.Equal(3, calls.Length);
+        Assert.DoesNotContain("--no-sandbox", calls[0]);
+        Assert.Contains("--no-sandbox", calls[1]);
+        Assert.Contains("--no-sandbox", calls[2]);
+        Assert.Contains("--disable-gpu", calls[1]);
+        Assert.Equal(1, Regex.Matches(err, "chromium exited fast, retrying without the sandbox").Count);
+    }
+}
+
+public class BootlogTests : IDisposable
+{
+    private const string Journal =
+        "[  20.1] cage[1]: started\n[  20.2] couchbox-session: starting chromium";
+
+    private readonly ScriptBox _b = new();
+
+    public BootlogTests()
+    {
+        _b.Put("root/usr/lib/couchbox/version", "0.4.5\n");
+        _b.Put("root/proc/cmdline", "root=/dev/sda2 couchbox.gpu=0 quiet\n");
+        _b.Put("root/sys/class/dmi/id/sys_vendor", "GEEKOM\n");
+        _b.Put("root/sys/class/dmi/id/product_name", "IT15\n");
+        _b.Put("root/sys/class/dmi/id/product_serial", "SERIAL-SECRET-123456\n");
+        _b.Put("root/sys/class/dmi/id/product_uuid", "UUID-0000-1111-2222\n");
+        _b.Put("root/sys/class/dmi/id/board_serial", "BOARDSERIAL999\n");
+        _b.Put("up", "500.00 1.00\n");
+        _b.Put("graphics", "renderer=software reason=default virt=none\n");
+        Directory.CreateDirectory(_b.P("boot"));
+
+        // A PCI display device with a driver, and a network card that is not a display.
+        var pci = _b.P("root/sys/bus/pci/devices");
+        Directory.CreateDirectory(pci + "/0000:00:02.0");
+        File.WriteAllText(pci + "/0000:00:02.0/class", "0x030000\n");
+        File.WriteAllText(pci + "/0000:00:02.0/vendor", "0x8086\n");
+        File.WriteAllText(pci + "/0000:00:02.0/device", "0x7d51\n");
+        Directory.CreateDirectory(_b.P("root/sys/bus/drivers/i915"));
+        File.CreateSymbolicLink(pci + "/0000:00:02.0/driver", _b.P("root/sys/bus/drivers/i915"));
+        Directory.CreateDirectory(pci + "/0000:01:00.0");
+        File.WriteAllText(pci + "/0000:01:00.0/class", "0x020000\n");
+        File.WriteAllText(pci + "/0000:01:00.0/vendor", "0x10ec\n");
+        File.WriteAllText(pci + "/0000:01:00.0/device", "0x8168\n");
+        _b.Put("root/sys/class/drm/card0-HDMI-A-1/status", "connected\n");
+        _b.Put("root/sys/class/drm/card0-HDMI-A-1/enabled", "enabled\n");
+        _b.Put("root/sys/class/drm/card0-HDMI-A-1/modes", "1920x1080\n1280x720\n");
+        _b.Put("root/dev/dri/card0", "");
+
+        _b.Fake("dmesg", "echo '[    1.000000] i915 0000:00:02.0: firmware failed'; echo '[    2.000000] usb 1-1: device descriptor read error'");
+        _b.Fake("journalctl", "case \"$*\" in\n  *couchbox-kiosk*) printf '%s\\n' '" + Journal.Replace("\n", "' '") + "';;\n  *) echo '[  30.0] launcher: ready'; echo 'info: Microsoft.AspNetCore.Hosting.Diagnostics[1] Request starting HTTP/1.1 GET'; echo 'Request finished in 3ms';;\nesac");
+        _b.Fake("systemctl", "case \"$1\" in\n  --failed) echo 'couchbox-health.service loaded failed failed Health';;\n  show) echo 'ActiveState=active'; echo 'ActiveEnterTimestampMonotonic=100000000'; echo 'SubState=running';;\nesac");
+        _b.Fake("lsmod", "echo 'Module Size Used by'; echo 'i915 1000 3'; echo 'snd 10 1'; echo 'drm_kms_helper 5 1 i915'");
+        _b.Fake("ps", "echo '  PID ELAPSED STAT %CPU COMMAND'; echo '  77 00:30 Ssl 1.0 /usr/bin/cage -- /usr/lib/couchbox/kiosk-session'; echo '  88 00:29 Sl 5.0 /usr/lib/chromium/chromium --type=gpu-process'; echo '  99 00:29 Sl 5.0 /usr/lib/chromium/chromium --kiosk http://127.0.0.1:8080/'");
+        _b.Put("root/var/lib/couchbox/diagnostics/latest.txt", "Couchbox hardware readiness report\nGPU vendor: Intel\n");
+    }
+
+    public void Dispose() => _b.Dispose();
+
+    private (int Exit, string Err) Run(Dictionary<string, string>? extra = null)
+    {
+        var env = new Dictionary<string, string>
+        {
+            ["COUCHBOX_BOOTLOG_PATH"] = _b.Bin,
+            ["COUCHBOX_BOOTLOG_ROOT"] = _b.P("root"),
+            ["COUCHBOX_BOOTLOG_BOOT_DIRS"] = _b.P("boot"),
+            ["COUCHBOX_BOOTLOG_BOOT_CHECK"] = "0",
+            ["COUCHBOX_BOOTLOG_OUT"] = _b.P("out"),
+            ["COUCHBOX_BOOTLOG_RUN"] = _b.P("run"),
+            ["COUCHBOX_BOOTLOG_GRAPHICS"] = _b.P("graphics"),
+            ["COUCHBOX_BOOTLOG_UPTIME_FILE"] = _b.P("up"),
+            ["COUCHBOX_BOOTLOG_SLEEP_SCALE"] = "0",
+        };
+        if (extra is not null)
+        {
+            foreach (var (k, v) in extra)
+            {
+                env[k] = v;
+            }
+        }
+
+        var (exit, _, err) = _b.Run(ScriptBox.Lib("couchbox-bootlog"), env);
+        return (exit, err);
+    }
+
+    private string Boot(string name) => File.ReadAllText(_b.P("boot/" + name));
+
+    [Fact]
+    public void A_snapshot_has_the_sections_in_priority_order()
+    {
+        Assert.Equal(0, Run().Exit);
+        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var headings = Regex.Matches(text, @"^== (.+?) \(up (\d+)s\) ==$", RegexOptions.Multiline)
+            .Select(m => m.Groups[1].Value).ToArray();
+        Assert.Equal(
+            ["header", "renderer chosen", "graphics hardware", "services", "kernel messages", "kiosk journal",
+             "launcher journal", "processes", "latest hardware report"],
+            headings);
+        Assert.Contains("== header (up 500s) ==", text);
+        Assert.Contains("stage: early", text);
+        Assert.Contains("couchbox: 0.4.5", text);
+        Assert.Contains("machine: GEEKOM IT15", text);
+        Assert.Contains("cmdline: root=/dev/sda2 couchbox.gpu=0 quiet", text);
+        Assert.Contains("renderer=software reason=default virt=none", text);
+        Assert.Contains("0000:00:02.0 8086:7d51 class 0300 driver=i915", text);
+        Assert.DoesNotContain("10ec:8168", text);
+        Assert.Contains("card0-HDMI-A-1 status=connected enabled=enabled mode=1920x1080", text);
+        Assert.Contains("drm_kms_helper", text);
+        Assert.Contains("couchbox-health.service", text);
+        Assert.Contains("ActiveState=active", text);
+        Assert.Contains("i915 0000:00:02.0: firmware failed", text);
+        Assert.Contains("couchbox-session: starting chromium", text);
+        Assert.Contains("launcher: ready", text);
+        Assert.Contains("kiosk-session", text);
+        Assert.Contains("--kiosk http", text);
+        Assert.DoesNotContain("--type=gpu-process", text);
+        Assert.Contains("GPU vendor: Intel", text);
+    }
+
+    [Fact]
+    public void No_serial_numbers_or_uuid_and_no_asp_net_request_noise()
+    {
+        Run();
+        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        Assert.DoesNotContain("SERIAL", text);
+        Assert.DoesNotContain("UUID", text);
+        Assert.DoesNotContain("Microsoft.AspNetCore", text);
+        Assert.DoesNotContain("Request finished", text);
+    }
+
+    [Fact]
+    public void Secrets_wifi_names_and_addresses_are_scrubbed_before_any_output()
+    {
+        _b.Fake("dmesg", string.Join("\n",
+            "echo '[1.0] wlan0: SSID=HomeNetwork associated'",
+            "echo '[2.0] key psk=abcdef1234 set'",
+            "echo '[3.0] wpa handshake done'",
+            "echo '[4.0] eth0 mac aa:bb:cc:dd:ee:ff up'",
+            "echo '[5.0] eth0 got 192.168.1.77 gw 10.0.0.1'",
+            "echo '[6.0] v6 fe80::1c2d:3eff:fe4f:5a6b and 2001:db8:0:0:0:0:0:1 here'",
+            "echo '[7.0] drm: error for 0000:00:02.0 version 6.12.113'"));
+        Run();
+        foreach (var path in new[] { "run/stage-early.txt", "boot/couchbox-bootlog.txt", "out/bootlog-early.txt" })
+        {
+            var text = File.ReadAllText(_b.P(path));
+            Assert.DoesNotContain("HomeNetwork", text);
+            Assert.DoesNotContain("abcdef1234", text);
+            Assert.DoesNotContain("handshake", text);
+            Assert.DoesNotContain("aa:bb:cc", text);
+            Assert.DoesNotContain("192.168.1.77", text);
+            Assert.DoesNotContain("10.0.0.1", text);
+            Assert.DoesNotContain("fe80", text);
+            Assert.DoesNotContain("2001:db8", text);
+            Assert.Contains("(line hidden: it looked like a secret)", text);
+            Assert.Contains("eth0 mac [address] up", text);
+            Assert.Contains("got [address] gw [address]", text);
+            Assert.Contains("v6 [address] and [address] here", text);
+            // Not an address: a PCI slot and a kernel version stay readable.
+            Assert.Contains("0000:00:02.0 version 6.12.113", text);
+        }
+    }
+
+    [Fact]
+    public void The_size_cap_keeps_the_top_and_marks_the_cut()
+    {
+        Run(new() { ["COUCHBOX_BOOTLOG_MAX"] = "1500" });
+        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        Assert.True(Encoding.UTF8.GetByteCount(text) <= 1500, "snapshot is " + text.Length);
+        Assert.StartsWith("== header", text);
+        Assert.Contains("== renderer chosen", text);
+        Assert.EndsWith("(truncated)\n", text);
+        Assert.DoesNotContain("== latest hardware report", text);
+    }
+
+    [Fact]
+    public void Huge_logs_never_push_a_snapshot_over_30000_bytes()
+    {
+        var big = "for i in $(seq 1 3000); do echo \"[$i.0] i915 drm firmware line number $i xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx é\"; done";
+        _b.Fake("dmesg", big);
+        _b.Fake("journalctl", big);
+        _b.Fake("lsmod", "for i in $(seq 1 2000); do echo \"drm$i 1 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"; done");
+        Run();
+        foreach (var stage in new[] { "early", "kiosk", "late" })
+        {
+            var bytes = File.ReadAllBytes(_b.P($"run/stage-{stage}.txt"));
+            Assert.True(bytes.Length <= 30000, $"{stage} is {bytes.Length} bytes");
+            Assert.StartsWith("== header", Encoding.UTF8.GetString(bytes));
+        }
+    }
+
+    [Fact]
+    public void Three_stages_are_written_to_the_boot_partition_the_data_partition_and_the_run_directory()
+    {
+        var (exit, err) = Run();
+        Assert.Equal(0, exit);
+        Assert.Contains("stage: late", Boot("couchbox-bootlog.txt"));
+        Assert.Contains("stage: kiosk", Boot("couchbox-bootlog-prev.txt"));
+        Assert.False(File.Exists(_b.P("boot/couchbox-bootlog.tmp")));
+        Assert.False(File.Exists(_b.P("boot/couchbox-bootlog-prevboot.txt")));
+        foreach (var stage in new[] { "early", "kiosk", "late" })
+        {
+            Assert.Contains("stage: " + stage, File.ReadAllText(_b.P($"out/bootlog-{stage}.txt")));
+            Assert.True(File.Exists(_b.P($"run/stage-{stage}.done")));
+            Assert.Contains("stage: " + stage, File.ReadAllText(_b.P($"run/stage-{stage}.txt")));
+        }
+
+        Assert.Equal(3, Directory.GetFiles(_b.P("out")).Length);
+        Assert.Contains("couchbox-bootlog: wrote", err);
+    }
+
+    [Fact]
+    public void The_last_snapshot_of_the_previous_boot_is_kept_and_the_old_prev_is_dropped()
+    {
+        File.WriteAllText(_b.P("boot/couchbox-bootlog.txt"), "LAST BOOT NEWEST\n");
+        File.WriteAllText(_b.P("boot/couchbox-bootlog-prev.txt"), "LAST BOOT OLDER\n");
+        File.WriteAllText(_b.P("boot/couchbox-bootlog.tmp"), "TORN\n");
+        Run();
+        Assert.Equal("LAST BOOT NEWEST\n", Boot("couchbox-bootlog-prevboot.txt"));
+        Assert.DoesNotContain("OLDER", Boot("couchbox-bootlog-prev.txt"));
+        Assert.Contains("stage: late", Boot("couchbox-bootlog.txt"));
+        Assert.False(File.Exists(_b.P("boot/couchbox-bootlog.tmp")));
+    }
+
+    [Fact]
+    public void If_only_prev_survived_a_power_cut_it_becomes_the_previous_boot_copy()
+    {
+        File.WriteAllText(_b.P("boot/couchbox-bootlog-prev.txt"), "ONLY GOOD COPY\n");
+        Run();
+        Assert.Equal("ONLY GOOD COPY\n", Boot("couchbox-bootlog-prevboot.txt"));
+    }
+
+    [Fact]
+    public void Data_is_synced_before_the_rename_and_the_mount_afterwards()
+    {
+        // The fake sync lists the boot directory as it is at that moment.
+        _b.Fake("sync", "echo \"$* | $(ls \"$BOOTDIR\" | paste -sd ,)\" >> \"$SYNCLOG\"");
+        Run(new() { ["BOOTDIR"] = _b.P("boot"), ["SYNCLOG"] = _b.P("sync.log") });
+        var lines = File.ReadAllLines(_b.P("sync.log"));
+        var firstTmp = Array.FindIndex(lines, l => l.StartsWith("-f " + _b.P("boot/couchbox-bootlog.tmp"), StringComparison.Ordinal));
+        Assert.True(firstTmp >= 0, "no sync -f of the tmp file");
+        // While the tmp file is synced, the finished file does not exist yet (first write of the boot).
+        Assert.Equal("couchbox-bootlog.tmp", lines[firstTmp].Split(" | ")[1]);
+        var dirSync = Array.FindIndex(lines, firstTmp, l => l.StartsWith("-f " + _b.P("boot") + " |", StringComparison.Ordinal));
+        Assert.True(dirSync > firstTmp, "no sync -f of the directory after the rename");
+        Assert.Equal("couchbox-bootlog.txt", lines[dirSync].Split(" | ")[1]);
+    }
+
+    [Fact]
+    public void A_torn_write_never_replaces_a_good_copy()
+    {
+        // The second write to the boot partition dies half-way through.
+        _b.Fake("cp", "case \"$2\" in\n  *couchbox-bootlog.tmp)\n    n=$(cat \"$COUNT\" 2>/dev/null || echo 0); n=$((n+1)); echo $n > \"$COUNT\"\n    if [ $n -ge 2 ]; then echo PARTIAL > \"$2\"; exit 1; fi;;\nesac\nexec /usr/bin/cp \"$@\"");
+        Run(new() { ["COUNT"] = _b.P("count") });
+        var current = Boot("couchbox-bootlog.txt");
+        Assert.Contains("stage: early", current);
+        Assert.DoesNotContain("PARTIAL", current);
+        Assert.False(File.Exists(_b.P("boot/couchbox-bootlog.tmp")));
+        foreach (var f in Directory.GetFiles(_b.P("boot")))
+        {
+            Assert.DoesNotContain("PARTIAL", File.ReadAllText(f));
+        }
+    }
+
+    [Fact]
+    public void A_failing_sync_means_no_rename()
+    {
+        File.WriteAllText(_b.P("boot/couchbox-bootlog.txt"), "GOOD\n");
+        _b.Fake("sync", "exit 1");
+        var (exit, _) = Run();
+        Assert.Equal(0, exit);
+        // Rotated to prevboot at the first stage; nothing unsynced took the place of a good copy.
+        Assert.Equal("GOOD\n", Boot("couchbox-bootlog-prevboot.txt"));
+        Assert.False(File.Exists(_b.P("boot/couchbox-bootlog.txt")));
+        Assert.False(File.Exists(_b.P("boot/couchbox-bootlog.tmp")));
+    }
+
+    [Fact]
+    public void Without_a_mounted_boot_partition_it_skips_quietly_but_still_leaves_the_other_copies()
+    {
+        _b.Fake("mountpoint", "exit 1");
+        var (exit, err) = Run(new() { ["COUCHBOX_BOOTLOG_BOOT_CHECK"] = "1" });
+        Assert.Equal(0, exit);
+        Assert.Empty(Directory.GetFiles(_b.P("boot")));
+        Assert.Contains("boot partition not mounted", err);
+        Assert.True(File.Exists(_b.P("run/stage-late.done")));
+        Assert.True(File.Exists(_b.P("out/bootlog-early.txt")));
+    }
+
+    [Fact]
+    public void It_exits_zero_even_when_every_command_fails()
+    {
+        foreach (var tool in new[] { "dmesg", "journalctl", "systemctl", "lsmod", "ps" })
+        {
+            _b.Fake(tool, "exit 1");
+        }
+
+        var (exit, _) = Run();
+        Assert.Equal(0, exit);
+        Assert.True(File.Exists(_b.P("boot/couchbox-bootlog.txt")));
+    }
+
+    [Fact]
+    public void The_kiosk_stage_still_runs_when_the_kiosk_never_becomes_active()
+    {
+        _b.Fake("systemctl", "echo ActiveState=inactive; echo ActiveEnterTimestampMonotonic=0");
+        Assert.Equal(0, Run().Exit);
+        Assert.True(File.Exists(_b.P("run/stage-kiosk.done")));
+        Assert.True(File.Exists(_b.P("run/stage-late.done")));
+    }
+}
+
+public class DebugUploadTests : IDisposable
+{
+    private static readonly string[] Stages = ["early", "kiosk", "late"];
+
+    private readonly ScriptBox _b = new();
+    private readonly HttpListener _http = new();
+    private readonly List<(string Method, string Path, string ContentType, string Body)> _requests = [];
+    private readonly string _prefix;
+    private Func<int, int> _status = _ => 204;
+
+    public DebugUploadTests()
+    {
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        _prefix = $"http://127.0.0.1:{port}";
+        _http.Prefixes.Add(_prefix + "/");
+        _http.Start();
+        _ = Task.Run(Serve);
+        _b.Put("version", "0.4.5\n");
+        foreach (var stage in Stages)
+        {
+            Snapshot(stage, $"stage: {stage}\n");
+        }
+    }
+
+    private async Task Serve()
+    {
+        while (_http.IsListening)
+        {
+            HttpListenerContext ctx;
+            try
+            {
+                ctx = await _http.GetContextAsync();
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+            var body = await reader.ReadToEndAsync();
+            int count;
+            lock (_requests)
+            {
+                _requests.Add((ctx.Request.HttpMethod, ctx.Request.Url!.AbsolutePath, ctx.Request.ContentType ?? "", body));
+                count = _requests.Count;
+            }
+
+            ctx.Response.StatusCode = _status(count);
+            ctx.Response.Close();
+        }
+    }
+
+    public void Dispose()
+    {
+        _http.Close();
+        _b.Dispose();
+    }
+
+    private void Snapshot(string stage, string content)
+    {
+        _b.Put($"run/stage-{stage}.txt", content);
+        _b.Put($"run/stage-{stage}.done", "");
+    }
+
+    private (int Exit, string Err) Run(Dictionary<string, string>? extra = null)
+    {
+        var env = new Dictionary<string, string>
+        {
+            ["COUCHBOX_DEBUG_PATH"] = _b.Bin,
+            ["COUCHBOX_DEBUG_INTAKE"] = _prefix,
+            ["COUCHBOX_DEBUG_RUN"] = _b.P("run"),
+            ["COUCHBOX_DEBUG_ID_FILE"] = _b.P("data/debug-install-id"),
+            ["COUCHBOX_DEBUG_VERSION_FILE"] = _b.P("version"),
+            ["COUCHBOX_DEBUG_NONET"] = "1",
+            ["COUCHBOX_DEBUG_SLEEP_SCALE"] = "0",
+            ["COUCHBOX_DEBUG_ARCH"] = "x86_64",
+            ["COUCHBOX_DEBUG_DT_MODELS"] = _b.P("nomodel"),
+        };
+        if (extra is not null)
+        {
+            foreach (var (k, v) in extra)
+            {
+                env[k] = v;
+            }
+        }
+
+        Directory.CreateDirectory(_b.P("data"));
+        var (exit, _, err) = _b.Run(ScriptBox.Lib("couchbox-debug-upload"), env);
+        return (exit, err);
+    }
+
+    /// <summary>A strict parse: exactly the ten expected fields, once each, all strings.</summary>
+    private static Dictionary<string, string> Strict(string body)
+    {
+        using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
+        Assert.Equal(JsonValueKind.Object, doc.RootElement.ValueKind);
+        var fields = new Dictionary<string, string>();
+        foreach (var p in doc.RootElement.EnumerateObject())
+        {
+            Assert.Equal(JsonValueKind.String, p.Value.ValueKind);
+            Assert.True(fields.TryAdd(p.Name, p.Value.GetString()!), "duplicate " + p.Name);
+        }
+
+        Assert.Equal(
+            ["excerpt", "installId", "machine", "process", "reason", "sentAt", "version", "video"],
+            fields.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        return fields;
+    }
+
+    [Fact]
+    public void Every_stage_posts_one_valid_strict_json_crash_report()
+    {
+        var (exit, _) = Run();
+        Assert.Equal(0, exit);
+        Assert.Equal(3, _requests.Count);
+        for (var i = 0; i < 3; i++)
+        {
+            var r = _requests[i];
+            Assert.Equal("POST", r.Method);
+            Assert.Equal("/v1/crash", r.Path);
+            Assert.StartsWith("application/json", r.ContentType);
+            var f = Strict(r.Body);
+            Assert.Matches("^[0-9a-f]{32}$", f["installId"]);
+            Assert.Equal("0.4.5", f["version"]);
+            Assert.Equal("pc", f["machine"]);
+            Assert.Equal("software", f["video"]);
+            Assert.Matches(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", f["sentAt"]);
+            Assert.Equal("launcher_crash", f["reason"]);
+            Assert.Equal("debug-boot-" + Stages[i], f["process"]);
+            Assert.Equal($"stage: {Stages[i]}\n", f["excerpt"]);
+        }
+
+        Assert.Single(_requests.Select(r => Strict(r.Body)["installId"]).Distinct());
+    }
+
+    [Fact]
+    public void The_excerpt_is_escaped_exactly()
+    {
+        var nasty = "say \"hi\"\\there\tTab\nsecond line é ✓ 日本\r\nctl:\u0001\u001b[0m end\n";
+        Snapshot("early", nasty);
+        Run();
+        var excerpt = Strict(_requests[0].Body)["excerpt"];
+        Assert.Equal("say \"hi\"\\there\tTab\nsecond line é ✓ 日本\nctl:[0m end\n", excerpt);
+    }
+
+    [Fact]
+    public void A_huge_snapshot_is_cut_to_32000_bytes_on_a_character_boundary()
+    {
+        Snapshot("early", new string('é', 40000));
+        Run();
+        var excerpt = Strict(_requests[0].Body)["excerpt"];
+        Assert.True(Encoding.UTF8.GetByteCount(excerpt) <= 32768);
+        Assert.True(Encoding.UTF8.GetByteCount(excerpt) >= 31990);
+        Assert.DoesNotContain('\uFFFD', excerpt);
+    }
+
+    [Fact]
+    public void A_raspberry_pi_is_recognised_from_the_device_tree()
+    {
+        File.WriteAllText(_b.P("model"), "Raspberry Pi 5 Model B Rev 1.0\0");
+        Run(new() { ["COUCHBOX_DEBUG_DT_MODELS"] = _b.P("model"), ["COUCHBOX_DEBUG_ARCH"] = "aarch64" });
+        Assert.Equal("pi5", Strict(_requests[0].Body)["machine"]);
+        File.WriteAllText(_b.P("model"), "Raspberry Pi 4 Model B Rev 1.4\0");
+        _requests.Clear();
+        Run(new() { ["COUCHBOX_DEBUG_DT_MODELS"] = _b.P("model"), ["COUCHBOX_DEBUG_ARCH"] = "aarch64" });
+        Assert.Equal("pi4", Strict(_requests[0].Body)["machine"]);
+        _requests.Clear();
+        Run(new() { ["COUCHBOX_DEBUG_ARCH"] = "riscv64" });
+        Assert.Equal("unknown", Strict(_requests[0].Body)["machine"]);
+    }
+
+    [Fact]
+    public void The_install_id_is_kept_in_a_private_file_and_reused()
+    {
+        Run();
+        var id = File.ReadAllText(_b.P("data/debug-install-id")).Trim();
+        Assert.Matches("^[0-9a-f]{32}$", id);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(_b.P("data/debug-install-id")));
+        _requests.Clear();
+        Run();
+        Assert.All(_requests, r => Assert.Equal(id, Strict(r.Body)["installId"]));
+    }
+
+    [Fact]
+    public void An_unwritable_data_directory_still_gets_a_per_boot_id()
+    {
+        Run(new() { ["COUCHBOX_DEBUG_ID_FILE"] = _b.P("no/such/dir/id") });
+        Assert.Equal(3, _requests.Count);
+        Assert.Matches("^[0-9a-f]{32}$", Strict(_requests[0].Body)["installId"]);
+        Assert.False(File.Exists(_b.P("no/such/dir/id")));
+    }
+
+    [Fact]
+    public void A_429_stops_everything_for_this_boot()
+    {
+        _status = _ => 429;
+        var (exit, err) = Run();
+        Assert.Equal(0, exit);
+        Assert.Single(_requests);
+        Assert.Contains("couchbox-debug-upload: rate limited, stopping", err);
+    }
+
+    [Fact]
+    public void A_500_is_retried_and_the_next_stage_still_goes_out()
+    {
+        _status = n => n == 1 ? 500 : 204;
+        var (exit, err) = Run();
+        Assert.Equal(0, exit);
+        Assert.Equal(4, _requests.Count);
+        Assert.Equal(Strict(_requests[0].Body)["process"], Strict(_requests[1].Body)["process"]);
+        Assert.Equal("debug-boot-kiosk", Strict(_requests[2].Body)["process"]);
+        Assert.Contains("stage=early http=500", err);
+        Assert.Contains("stage=early http=204", err);
+    }
+
+    [Fact]
+    public void A_server_that_keeps_failing_is_given_up_on_after_five_tries_per_stage()
+    {
+        _status = _ => 503;
+        var (exit, err) = Run();
+        Assert.Equal(0, exit);
+        Assert.Equal(15, _requests.Count);
+        Assert.Contains("stage=late giving up", err);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(413)]
+    [InlineData(415)]
+    public void Other_4xx_answers_are_not_retried_but_do_not_stop_the_other_stages(int code)
+    {
+        _status = _ => code;
+        var (exit, err) = Run();
+        Assert.Equal(0, exit);
+        Assert.Equal(3, _requests.Count);
+        Assert.Contains($"stage=early http={code}", err);
+    }
+
+    [Fact]
+    public void The_log_has_one_short_line_per_attempt_and_never_the_body_or_url()
+    {
+        Snapshot("early", "stage: early\nSECRETBODYMARKER\n");
+        var (_, err) = Run();
+        Assert.DoesNotContain("SECRETBODYMARKER", err);
+        Assert.DoesNotContain(_prefix, err);
+        Assert.DoesNotContain("installId", err);
+        Assert.Equal(3, err.Split('\n').Count(l => l.Contains("http=")));
+    }
+
+    [Fact]
+    public void Missing_snapshots_end_quietly_with_exit_zero()
+    {
+        foreach (var stage in Stages)
+        {
+            File.Delete(_b.P($"run/stage-{stage}.done"));
+        }
+
+        var (exit, err) = Run();
+        Assert.Equal(0, exit);
+        Assert.Empty(_requests);
+        Assert.Contains("never finished", err);
+    }
+
+    [Fact]
+    public void A_dead_network_never_makes_it_fail()
+    {
+        // Port with nothing listening: connection refused every time.
+        var (exit, _) = Run(new() { ["COUCHBOX_DEBUG_INTAKE"] = "http://127.0.0.1:1" });
+        Assert.Equal(0, exit);
+    }
+}
+
+public class BootDebugStaticTests
+{
+    private static string Read(string relative) => File.ReadAllText(ScriptBox.Image(relative));
+
+    private static readonly string[] Scripts =
+    [
+        "kiosk", "kiosk-session", "couchbox-bootlog", "couchbox-debug-upload", "couchbox-diag",
+    ];
+
+    [Theory]
+    [InlineData("kiosk")]
+    [InlineData("kiosk-session")]
+    [InlineData("couchbox-bootlog")]
+    [InlineData("couchbox-debug-upload")]
+    [InlineData("couchbox-diag")]
+    public void Scripts_are_clean_bash_and_executable(string name)
+    {
+        var path = ScriptBox.Lib(name);
+        Assert.True(File.GetUnixFileMode(path).HasFlag(UnixFileMode.UserExecute));
+        var info = new ProcessStartInfo("/bin/bash", ["-n", path]) { RedirectStandardError = true, UseShellExecute = false };
+        using var p = Process.Start(info)!;
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, err);
+    }
+
+    [Fact]
+    public void Both_new_services_are_enabled_in_the_preset_and_the_postinst()
+    {
+        var preset = Read("mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset");
+        var postinst = Read("mkosi.postinst.chroot");
+        foreach (var unit in new[] { "couchbox-bootlog.service", "couchbox-debug-upload.service" })
+        {
+            Assert.Contains("enable " + unit, preset);
+            Assert.Matches($@"systemctl enable [^\n]*{Regex.Escape(unit)}", postinst);
+        }
+
+        foreach (var script in new[] { "couchbox-bootlog", "couchbox-debug-upload" })
+        {
+            Assert.Matches($@"chmod 755[^#]*/usr/lib/couchbox/{script}", postinst.Replace("\\\n", " "));
+            Assert.Contains($"bash -n /usr/lib/couchbox/{script}", postinst);
+        }
+    }
+
+    [Fact]
+    public void The_bootlog_unit_can_never_delay_the_boot()
+    {
+        var unit = Read("mkosi.extra/etc/systemd/system/couchbox-bootlog.service");
+        Assert.DoesNotContain("Requires=", unit);
+        Assert.DoesNotContain("RequiresMountsFor", unit);
+        Assert.Matches(@"(?m)^After=local-fs\.target systemd-udev-trigger\.service\s*$", unit);
+        Assert.Contains("Type=simple", unit);
+        Assert.Contains("WantedBy=multi-user.target", unit);
+    }
+
+    [Fact]
+    public void The_debug_upload_unit_is_gated_by_the_flag_file_and_nothing_waits_for_it()
+    {
+        var unit = Read("mkosi.extra/etc/systemd/system/couchbox-debug-upload.service");
+        Assert.Contains("ConditionPathExists=/usr/lib/couchbox/debug-upload-enabled", unit);
+        Assert.Matches(@"(?m)^After=systemd-networkd\.service couchbox-bootlog\.service\s*$", unit);
+        Assert.DoesNotContain("Wants=", unit);
+        Assert.DoesNotContain("Requires=", unit);
+        Assert.Contains("Type=simple", unit);
+        Assert.Contains("Nice=10", unit);
+        Assert.Contains("TimeoutStopSec=5", unit);
+        Assert.True(File.Exists(ScriptBox.Lib("debug-upload-enabled")));
+
+        // Nothing else is ordered after either new unit.
+        var dir = ScriptBox.Image("mkosi.extra/etc/systemd/system");
+        foreach (var file in Directory.GetFiles(dir, "*.service"))
+        {
+            var text = File.ReadAllText(file);
+            var name = Path.GetFileName(file);
+            if (name is "couchbox-debug-upload.service" or "couchbox-bootlog.service")
+            {
+                continue;
+            }
+
+            foreach (var line in text.Split('\n').Where(l => l.StartsWith("After=", StringComparison.Ordinal) || l.StartsWith("Requires=", StringComparison.Ordinal) || l.StartsWith("Wants=", StringComparison.Ordinal)))
+            {
+                Assert.DoesNotContain("couchbox-debug-upload", line);
+                Assert.DoesNotContain("couchbox-bootlog", line);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("mkosi.extra/usr/lib/couchbox/couchbox-debug-upload")]
+    [InlineData("mkosi.extra/etc/systemd/system/couchbox-debug-upload.service")]
+    [InlineData("mkosi.extra/usr/lib/couchbox/debug-upload-enabled")]
+    public void Every_temporary_file_carries_the_removal_note(string file)
+    {
+        var text = Read(file);
+        Assert.Contains("TEMPORARY DEBUG UPLOAD (0.4.5). TODO: REMOVE after the GEEKOM IT15 white-screen is fixed.", text);
+        Assert.Contains("Delete the 3 files (script, unit, flag)", text);
+    }
+
+    [Theory]
+    [InlineData("kiosk")]
+    [InlineData("kiosk-session")]
+    public void The_kiosk_scripts_carry_the_temporary_software_rendering_note(string name)
+    {
+        var text = File.ReadAllText(ScriptBox.Lib(name));
+        Assert.Contains("TEMPORARY: forced software rendering", text);
+        Assert.Contains("couchbox.gpu=1", text);
+    }
+
+    [Fact]
+    public void The_diag_boot_copy_is_synced_before_and_after_the_rename()
+    {
+        var script = File.ReadAllText(ScriptBox.Lib("couchbox-diag"));
+        var tmp = script.IndexOf("sync -f \"$boot_target.tmp\"", StringComparison.Ordinal);
+        var mv = script.IndexOf("mv -f \"$boot_target.tmp\"", StringComparison.Ordinal);
+        var dir = script.IndexOf("sync -f \"$(dirname \"$boot_target\")\"", StringComparison.Ordinal);
+        Assert.True(tmp > 0 && mv > tmp && dir > mv);
+    }
+}
+
+public class DiagBootCopyDurabilityTests : IDisposable
+{
+    private readonly CollectorHarness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    [Fact]
+    public void The_boot_partition_copy_is_synced_to_the_device_in_the_right_order()
+    {
+        var log = Path.Combine(_h.Path_, "sync.log");
+        _h.Fake("sync", $"echo \"$* | $(ls '{_h.Boot}' | paste -sd ,)\" >> '{log}'");
+        _h.Gpu("card0", "i915", "0x8086", render: true);
+        var report = _h.Collect();
+        Assert.Contains("Boot partition copy: " + Path.Combine(_h.Boot, "couchbox-diagnostics.txt"), report);
+        var lines = File.ReadAllLines(log);
+        Assert.Equal($"-f {Path.Combine(_h.Boot, "couchbox-diagnostics.txt.tmp")} | couchbox-diagnostics.txt.tmp", lines[0]);
+        Assert.Equal($"-f {_h.Boot} | couchbox-diagnostics.txt", lines[1]);
+    }
+}

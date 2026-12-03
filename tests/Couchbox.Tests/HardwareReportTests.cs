@@ -16,7 +16,7 @@ public sealed class CollectorHarness : IDisposable
     [
         "bash", "cat", "head", "tail", "sed", "awk", "grep", "tr", "date", "mktemp", "cp", "mv", "rm",
         "ls", "chmod", "mkdir", "readlink", "basename", "dirname", "paste", "timeout", "uname",
-        "hostname", "flock", "id", "sleep", "cut", "sort", "wc", "mountpoint", "findmnt", "env", "touch",
+        "hostname", "flock", "id", "sleep", "cut", "sort", "wc", "mountpoint", "findmnt", "env", "touch", "sync",
     ];
 
     public static string RepoRoot()

@@ -61,7 +61,7 @@ scrub() {
 
 # Valid UTF-8 only, no control characters except newline and tab, then scrubbed.
 clean() {
-  iconv -c -t UTF-8 2>/dev/null | tr -d '\000-\010\013-\037\177' | scrub
+  iconv -c -f UTF-8 -t UTF-8 2>/dev/null | tr -d '\000-\010\013-\037\177' | scrub
 }
 
 # ---- Sections ----------------------------------------------------------------------------------
@@ -169,7 +169,7 @@ snapshot() {
     f="$work/sec-$i"
     { printf '== %s (up %ss) ==\n' "$name" "$(up)"; "$fn" "$stage" 2>&1 | clean | tail -c "$cap"; } >"$f"
     # A tail cut may have left a broken first line and a broken character.
-    iconv -c -t UTF-8 <"$f" >"$f.u" 2>/dev/null && mv -f "$f.u" "$f"
+    iconv -c -f UTF-8 -t UTF-8 <"$f" >"$f.u" 2>/dev/null && mv -f "$f.u" "$f"
     [[ $(tail -c1 "$f" | wc -l) -eq 0 ]] && echo >>"$f"
     echo >>"$f"
     size=$(wc -c <"$f")
@@ -183,7 +183,7 @@ snapshot() {
   done
   if (( truncated )); then echo "$mark" >>"$out"; fi
   # Hard guarantee, whatever happened above.
-  head -c "$max_bytes" "$out" | iconv -c -t UTF-8 >"$out.cut" 2>/dev/null && mv -f "$out.cut" "$out"
+  head -c "$max_bytes" "$out" | iconv -c -f UTF-8 -t UTF-8 >"$out.cut" 2>/dev/null && mv -f "$out.cut" "$out"
 }
 
 # ---- Writing -----------------------------------------------------------------------------------
