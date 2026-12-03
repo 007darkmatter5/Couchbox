@@ -1,0 +1,109 @@
+#!/bin/bash
+# couchbox-prefetch (0.4.9): on a USB boot stick, read Chromium and its big libraries
+# sequentially into the page cache while the rest of the boot is still starting, with
+# a larger read-ahead, so Chromium does not have to page them in randomly from a slow stick.
+#
+# Only when the disk that holds / sits on a USB transport (the resolved /sys/block/<disk>
+# path contains "/usb"). Internal NVMe/SATA/virtio/mmc disks, an installed-to-disk Couchbox
+# and VM disks do nothing at all. Nothing waits for this script and it always exits 0.
+#
+# COUCHBOX_PREFETCH_SYS, _ROOTSRC (what findmnt would print for /), _FILES (file tree root),
+# _STATUS_DIR, _UPTIME_FILE and _TIMEOUT are for the tests only.
+set -u
+umask 022
+
+sys=${COUCHBOX_PREFETCH_SYS:-/sys}
+froot=${COUCHBOX_PREFETCH_FILES:-}
+status_dir=${COUCHBOX_PREFETCH_STATUS_DIR:-/run/couchbox-prefetch}
+uptime_file=${COUCHBOX_PREFETCH_UPTIME_FILE:-/proc/uptime}
+limit=${COUCHBOX_PREFETCH_TIMEOUT:-120}
+[[ $limit =~ ^[0-9]+$ ]] || limit=120
+
+uptime_s() { local up _; read -r up _ <"$uptime_file" 2>/dev/null; echo "${up:-0}"; }
+
+report() {
+  echo "couchbox-prefetch: $1" >&2
+  mkdir -p "$status_dir" 2>/dev/null && printf '%s\n' "$1" >"$status_dir/status" 2>/dev/null
+  exit 0
+}
+
+if [[ -n ${COUCHBOX_PREFETCH_ROOTSRC+x} ]]; then
+  src=$COUCHBOX_PREFETCH_ROOTSRC
+else
+  src=$(timeout 5 findmnt -no SOURCE / 2>/dev/null | head -n1)
+fi
+[[ $src == /dev/* ]] || report "skipped: root is not on a block device (${src:0:60})"
+dev=$(readlink -f "$src" 2>/dev/null) || dev=$src
+name=${dev##*/}
+[[ $name =~ ^[A-Za-z0-9._-]+$ ]] || report "skipped: unreadable root device name"
+
+# The disk: a partition's sysfs directory sits inside its disk's directory.
+disk=$name
+if [[ -e $sys/class/block/$name/partition ]]; then
+  parent=$(readlink -f "$sys/class/block/$name/.." 2>/dev/null)
+  disk=${parent##*/}
+fi
+[[ -d $sys/block/$disk ]] || report "skipped: no /sys/block/$disk"
+
+realsys=$(readlink -f "$sys" 2>/dev/null)
+path=$(readlink -f "$sys/block/$disk" 2>/dev/null)
+path=${path#"$realsys"}
+removable=$(head -c 8 "$sys/block/$disk/removable" 2>/dev/null)
+removable=${removable//[^0-9]/}
+if [[ $path != */usb* ]]; then
+  report "skipped: not usb ($disk) removable=${removable:-?}"
+fi
+
+ra_file=$sys/block/$disk/queue/read_ahead_kb
+ra_old=$(head -c 12 "$ra_file" 2>/dev/null)
+ra_old=${ra_old//[^0-9]/}
+ra_note=${ra_old:-?}
+if [[ -n $ra_old ]] && (( ra_old < 4096 )); then
+  if echo 4096 >"$ra_file" 2>/dev/null; then ra_note="$ra_old->4096"; else ra_note="$ra_old(not writable)"; fi
+fi
+
+started=$(uptime_s)
+deadline=$((SECONDS + limit))
+
+lib=
+for d in x86_64-linux-gnu aarch64-linux-gnu; do
+  [[ -d $froot/usr/lib/$d ]] && { lib=/usr/lib/$d; break; }
+done
+
+# Order matters: the binary first, then what it maps first.
+patterns=(
+  /usr/lib/chromium/chromium
+  '/usr/lib/chromium/*.so'
+  /usr/lib/chromium/icudtl.dat
+  '/usr/lib/chromium/*.pak'
+  '/usr/lib/chromium/*.bin'
+  /usr/lib/chromium/locales/en-US.pak
+)
+if [[ -n $lib ]]; then
+  patterns+=(
+    "$lib/libLLVM.so.*"
+    "$lib/libgallium*.so"
+    "$lib/libgtk-3.so.0"
+    "$lib/libnss3.so"
+    "$lib/libgio-2.0.so.0"
+  )
+fi
+
+bytes=0
+declare -A seen=()
+shopt -s nullglob
+for pat in "${patterns[@]}"; do
+  for f in "$froot"$pat; do
+    (( SECONDS >= deadline )) && break 2
+    real=$(readlink -f "$f" 2>/dev/null) || continue
+    [[ -f $real && -z ${seen[$real]:-} ]] || continue
+    seen[$real]=1
+    size=$(stat -c %s "$real" 2>/dev/null) || size=0
+    if timeout "$((deadline - SECONDS))" cat "$real" >/dev/null 2>&1; then
+      bytes=$((bytes + size))
+    fi
+  done
+done
+
+done_at=$(uptime_s)
+report "usb=1 removable=${removable:-?} disk=$disk read_ahead_kb=$ra_note started=$started done=$done_at bytes=$bytes"
