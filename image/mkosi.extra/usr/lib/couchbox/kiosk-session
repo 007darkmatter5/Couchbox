@@ -4,6 +4,10 @@
 # To re-enable the GPU path: add couchbox.gpu=1 to the kernel command line, or
 # create /var/lib/couchbox/couchbox-gpu-on. The kiosk script then sets
 # COUCHBOX_GPU=1 and this script passes no GPU-disabling flags.
+# Since 0.4.9 the Chromium profile (and XDG config/cache) live in RAM under
+# /run/couchbox, so nothing of the browser is kept between boots and a slow
+# stick sees no profile writes or component-update downloads. The launcher
+# needs no browser-side storage. /var/lib/couchbox/chromium is no longer used.
 # COUCHBOX_CHROMIUM, COUCHBOX_FOOT, COUCHBOX_SPLASH, COUCHBOX_UPTIME_FILE and
 # COUCHBOX_RUN_DIR are for the tests only.
 #
@@ -13,8 +17,13 @@ set -u
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 export XDG_SESSION_TYPE=wayland
-mkdir -p "${COUCHBOX_RUN_DIR:-/run/couchbox}"
+run_dir=${COUCHBOX_RUN_DIR:-/run/couchbox}
+mkdir -p "$run_dir"
 umask 022
+export XDG_CONFIG_HOME="$run_dir/xdg-config"
+export XDG_CACHE_HOME="$run_dir/xdg-cache"
+profile="$run_dir/chromium-profile"
+mkdir -p -m 0700 "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$profile" 2>/dev/null || true
 
 for _ in $(seq 1 50); do
   [[ -d $XDG_RUNTIME_DIR ]] && break
@@ -64,7 +73,15 @@ args=(
   --autoplay-policy=no-user-gesture-required
   --password-store=basic
   --disable-dev-shm-usage
-  --user-data-dir=/var/lib/couchbox/chromium
+  --disable-background-networking
+  --disable-component-update
+  --disable-sync
+  --disable-breakpad
+  --disable-domain-reliability
+  --disable-client-side-phishing-detection
+  --disable-default-apps
+  --no-pings
+  "--user-data-dir=$profile"
   "$splash_url"
 )
 
