@@ -719,6 +719,140 @@ public class BootlogTests : IDisposable
         Assert.True(File.Exists(_b.P("run/stage-kiosk.done")));
         Assert.True(File.Exists(_b.P("run/stage-late.done")));
     }
+
+    // ---- 0.4.9: writes wait for the page (or the uptime cap) ----
+
+    /// <summary>A fake sleep that counts its calls and runs an action on the third one.</summary>
+    private void SleepThatActsOnCall3(string action) =>
+        _b.Fake("sleep", "n=$(cat \"$SLEEPCOUNT\" 2>/dev/null || echo 0); n=$((n+1)); echo $n >\"$SLEEPCOUNT\"; if [ \"$n\" -eq 3 ]; then " + action + "; fi; exit 0");
+
+    private Dictionary<string, string> Held() => new()
+    {
+        ["COUCHBOX_BOOTLOG_PAGE_SHOWN"] = _b.P("page-shown"),
+        ["SLEEPCOUNT"] = _b.P("sleepcount"),
+        ["MARKER"] = _b.P("page-shown"),
+        ["UPFILE"] = _b.P("up"),
+    };
+
+    private static readonly string[] AllStages = ["early", "kiosk", "late"];
+
+    [Fact]
+    public void Without_the_marker_and_before_the_uptime_cap_nothing_is_written()
+    {
+        _b.Put("up", "130.00 1.00\n");
+        _b.Fake("sleep", "exit 0");
+        Assert.Equal(0, Run(Held()).Exit);
+        Assert.Empty(Directory.GetFileSystemEntries(_b.P("boot")));
+        Assert.False(Directory.Exists(_b.P("out")));
+        Assert.False(Directory.Exists(_b.P("run")));
+    }
+
+    [Fact]
+    public void When_the_marker_appears_the_held_stages_are_written_in_order()
+    {
+        _b.Put("up", "130.00 1.00\n");
+        _b.Put("boot/couchbox-bootlog.txt", "OLDBOOT\n");
+        SleepThatActsOnCall3("touch \"$MARKER\"");
+        Assert.Equal(0, Run(Held()).Exit);
+        foreach (var stage in AllStages)
+        {
+            Assert.True(File.Exists(_b.P($"run/stage-{stage}.done")), stage);
+            Assert.True(File.Exists(_b.P($"out/bootlog-{stage}.txt")), stage);
+        }
+
+        // early rotated the old boot's file, then kiosk, then late replaced each other.
+        Assert.Equal("OLDBOOT\n", Boot("couchbox-bootlog-prevboot.txt"));
+        Assert.Contains("stage: kiosk", Boot("couchbox-bootlog-prev.txt"));
+        Assert.Contains("stage: late", Boot("couchbox-bootlog.txt"));
+    }
+
+    [Fact]
+    public void Without_a_marker_the_uptime_cap_releases_the_writes()
+    {
+        _b.Put("up", "130.00 1.00\n");
+        SleepThatActsOnCall3("echo '240.50 1.00' >\"$UPFILE\"");
+        Assert.Equal(0, Run(Held()).Exit);
+        foreach (var stage in AllStages)
+        {
+            Assert.True(File.Exists(_b.P($"run/stage-{stage}.done")), stage);
+        }
+
+        Assert.Contains("stage: late", Boot("couchbox-bootlog.txt"));
+    }
+
+    [Fact]
+    public void The_early_snapshot_is_taken_on_time_but_written_only_later()
+    {
+        _b.Put("up", "130.00 1.00\n");
+        SleepThatActsOnCall3("touch \"$MARKER\"");
+        Run(Held());
+        // Taken at uptime 130 (before the marker), written after it.
+        Assert.Contains("== header (up 130s) ==", File.ReadAllText(_b.P("run/stage-early.txt")));
+    }
+}
+
+public class WaitPageTests : IDisposable
+{
+    private readonly ScriptBox _b = new();
+
+    public void Dispose() => _b.Dispose();
+
+    private (int Exit, int Sleeps) Run(string uptime, bool marker, string? sleepBody = null, string? cap = null)
+    {
+        _b.Put("up", uptime);
+        if (marker)
+        {
+            _b.Put("marker", "50\n");
+        }
+
+        _b.Fake("sleep", sleepBody ?? "echo x >>\"$SLEEPLOG\"; exit 0");
+        var env = new Dictionary<string, string>
+        {
+            ["COUCHBOX_WAITPAGE_MARKER"] = _b.P("marker"),
+            ["COUCHBOX_WAITPAGE_UPTIME_FILE"] = _b.P("up"),
+            ["COUCHBOX_WAITPAGE_SLEEP_SCALE"] = "0",
+            ["SLEEPLOG"] = _b.P("sleeps"),
+            ["MARKER"] = _b.P("marker"),
+        };
+        if (cap is not null)
+        {
+            env["COUCHBOX_WAITPAGE_CAP"] = cap;
+        }
+
+        var (exit, _, _) = _b.Run(ScriptBox.Lib("couchbox-wait-page"), env);
+        return (exit, File.Exists(_b.P("sleeps")) ? File.ReadAllLines(_b.P("sleeps")).Length : 0);
+    }
+
+    [Fact]
+    public void Returns_at_once_when_the_marker_exists()
+    {
+        Assert.Equal((0, 0), Run("10.00 1.00\n", marker: true));
+    }
+
+    [Fact]
+    public void Returns_at_once_when_the_uptime_is_at_the_cap()
+    {
+        Assert.Equal((0, 0), Run("240.00 1.00\n", marker: false));
+    }
+
+    [Fact]
+    public void Waits_until_the_marker_appears()
+    {
+        var (exit, sleeps) = Run("10.00 1.00\n", marker: false,
+            sleepBody: "echo x >>\"$SLEEPLOG\"; if [ \"$(wc -l <\"$SLEEPLOG\")\" -ge 3 ]; then touch \"$MARKER\"; fi; exit 0");
+        Assert.Equal(0, exit);
+        Assert.Equal(3, sleeps);
+    }
+
+    [Fact]
+    public void The_cap_can_be_changed_and_garbage_uptime_does_not_break_it()
+    {
+        Assert.Equal((0, 0), Run("100.00 1.00\n", marker: false, cap: "100"));
+        var (exit, sleeps) = Run("garbage\n", marker: false, cap: "5",
+            sleepBody: "echo x >>\"$SLEEPLOG\"; if [ \"$(wc -l <\"$SLEEPLOG\")\" -ge 2 ]; then touch \"$MARKER\"; fi; exit 0");
+        Assert.Equal(0, exit);
+        Assert.Equal(2, sleeps);
+    }
 }
 
 public class DebugUploadTests : IDisposable
@@ -1012,6 +1146,7 @@ public class BootDebugStaticTests
     [InlineData("couchbox-debug-upload")]
     [InlineData("couchbox-diag")]
     [InlineData("couchbox-prefetch")]
+    [InlineData("couchbox-wait-page")]
     public void Scripts_are_clean_bash_and_executable(string name)
     {
         var path = ScriptBox.Lib(name);
@@ -1021,6 +1156,22 @@ public class BootDebugStaticTests
         var err = p.StandardError.ReadToEnd();
         p.WaitForExit();
         Assert.True(p.ExitCode == 0, err);
+    }
+
+    [Fact]
+    public void The_boot_report_waits_for_the_page_then_settles_and_has_room_for_both()
+    {
+        var unit = Read("mkosi.extra/etc/systemd/system/couchbox-diag-boot.service");
+        Assert.DoesNotContain("sleep 8", unit);
+        var wait = unit.IndexOf("ExecStartPre=/usr/lib/couchbox/couchbox-wait-page", StringComparison.Ordinal);
+        var sleep = unit.IndexOf("ExecStartPre=/bin/sleep 5", StringComparison.Ordinal);
+        Assert.True(wait > 0 && sleep > wait);
+        Assert.Matches(@"(?m)^TimeoutStartSec=420\s*$", unit);
+        var postinst = Read("mkosi.postinst.chroot");
+        Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-wait-page", postinst.Replace("\\\n", " "));
+        Assert.Contains("bash -n /usr/lib/couchbox/couchbox-wait-page", postinst);
+        // The manual Refresh report stays immediate.
+        Assert.DoesNotContain("wait-page", Read("mkosi.extra/etc/systemd/system/couchbox-diag.service"));
     }
 
     [Fact]
