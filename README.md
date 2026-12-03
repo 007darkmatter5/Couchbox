@@ -86,6 +86,16 @@ Settings has a third entry, **Help improve Couchbox**. It explains, in plain wor
 - **First-boot ask.** If no choice is stored, the launcher shows this screen before the tiles (a redirect of the first page load of `/`). Once a choice is stored, boot goes straight to the tiles, including after an update. Network and Updates stay reachable from Settings.
 - **Keys.** On the first ask, **No thanks** is highlighted, and Esc or B also means No thanks (it stores off and goes on to the tiles). With a choice already stored, Esc or B only leaves.
 
+## Temporary boot debug (0.4.5)
+
+The 0.4.2 to 0.4.4 PC images showed a stuck white screen on a GEEKOM IT15 (Intel Arc, Arrow Lake-H) while QEMU worked. 0.4.5 adds three temporary aids. Remove them once that is fixed.
+
+- **Software graphics, always.** cage and Chromium now use software rendering on every machine, not only under QEMU. To try the GPU again, add `couchbox.gpu=1` to the kernel command line, or create the file `/var/lib/couchbox/couchbox-gpu-on` on the data partition. What was chosen is written to `/run/couchbox/graphics` and the journal.
+- **Boot logs on the boot partition.** `couchbox-bootlog.service` saves a scrubbed text snapshot (at most 30000 bytes) three times per boot (about 15 s, 20 s after the kiosk starts, and 60 s after that) to the top of the boot (FAT) partition: `couchbox-bootlog.txt` (newest), `couchbox-bootlog-prev.txt` (the one before, same boot) and `couchbox-bootlog-prevboot.txt` (the last one of the previous boot). Each write is synced to the disk before it is renamed into place, so pulling the power cannot lose both the old and the new copy. Copies also go to `/var/lib/couchbox/diagnostics/bootlog-<stage>.txt`. The scrubbing is the same as for crash reports (Wi-Fi name lines dropped, secret-looking lines hidden, addresses replaced by `[address]`); serial numbers and the machine UUID are never read.
+- **Temporary debug upload.** `couchbox-debug-upload.service` posts those three snapshots to the dashboard intake (`POST /v1/crash`, reason `launcher_crash`, process `debug-boot-early`, `debug-boot-kiosk` or `debug-boot-late`). It ignores the Help improve Couchbox setting, uses its own random ID (`/var/lib/couchbox/debug-install-id`, not the telemetry ID), and needs wired Ethernet (no Wi-Fi). The server accepts 3 crash posts per ID per 24 hours, so only the first boot of a day uploads; a 429 answer ends the attempt for that boot. It runs only while `/usr/lib/couchbox/debug-upload-enabled` exists. To remove it, delete the script, unit and flag file, their lines in the preset and `mkosi.postinst.chroot`, this section and the tests, in one commit.
+
+**Reading the boot partition on Windows.** The boot partition gets no drive letter. Open 7-Zip File Manager as administrator, go to `\\.\PhysicalDrive<N>` (N is the stick's disk number in Disk Management), and open the partition entry named like `0.ESP.img`. The `couchbox-bootlog*.txt` files and `couchbox-diagnostics.txt` are at its top.
+
 ## Stack
 
 Debian 13 (trixie), built with mkosi. The launcher is ASP.NET Core, Blazor, and MudBlazor. It runs in Chromium, which cage shows full screen. There is no desktop, login, or console on the display.
