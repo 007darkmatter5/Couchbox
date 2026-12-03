@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -380,12 +381,19 @@ def make_slot_image(payload: Path, slot: str, size: int, out: Path) -> None:
     run(["tune2fs", "-U", "random", "-L", f"root-{slot}", str(out)])
 
 
+DATA_INODE_RATIO = 65536
+
+
 def make_data_image(out: Path, size: int) -> None:
     if out.exists():
         out.unlink()
     run(["truncate", "-s", str(size), str(out)])
     # Plain and empty. tmpfiles creates the directories on first boot.
-    run(["mkfs.ext4", "-F", "-L", "couchbox-data", str(out)])
+    # One inode per 64 KiB (the default is 1 per 4 KiB at this size). grow-root
+    # resizes this filesystem to the whole stick on first boot and resize2fs
+    # keeps inodes-per-group, so the ratio carries over; ext4lazyinit then has
+    # 16x less inode table to zero in the background while Chromium starts.
+    run(["mkfs.ext4", "-F", "-i", str(DATA_INODE_RATIO), "-L", "couchbox-data", str(out)])
 
 
 def write_disk(
@@ -715,6 +723,13 @@ def self_test() -> None:
         no_kernel = pc_mutated("pc-nokernel.img")
         run(["mdel", "-i", f"{no_kernel}@@{esp}", "::a/vmlinuz"])
         expect_failure("PC without a/vmlinuz", "vmlinuz", assert_pc, no_kernel)
+        # The data filesystem gets one inode per 64 KiB (see make_data_image).
+        probe = work / "data-probe.img"
+        make_data_image(probe, 128 * MIB)
+        info = subprocess.run(["dumpe2fs", "-h", str(probe)], capture_output=True, text=True, check=True).stdout
+        count = int(re.search(r"^Inode count:\s+(\d+)", info, re.M).group(1))
+        if count > 2 * (128 * MIB // DATA_INODE_RATIO):
+            raise SystemExit(f"data image has {count} inodes, expected about {128 * MIB // DATA_INODE_RATIO}")
     print("assemble self-test ok")
 
 
