@@ -1,9 +1,36 @@
 #!/bin/bash
-# cage has to pick its renderer before it starts. Under QEMU there is no
-# TV GPU, so use the software renderer. Real hardware keeps the default.
-if systemd-detect-virt --quiet; then
+# TEMPORARY: forced software rendering until the GPU path is verified on real
+# hardware (GEEKOM IT15 white screen, 0.4.2 to 0.4.4).
+# To re-enable the GPU path: add the word couchbox.gpu=1 to the kernel command
+# line, or create the file /var/lib/couchbox/couchbox-gpu-on on the data
+# partition (not on /boot: the couch user cannot read the ESP).
+#
+# cage has to pick its renderer before it starts. kiosk-session reads
+# COUCHBOX_GPU to decide Chromium's flags.
+# COUCHBOX_CMDLINE_FILE, COUCHBOX_GPU_FLAG and COUCHBOX_RUN_DIR exist for the
+# tests only; systemd never sets them.
+cmdline_file=${COUCHBOX_CMDLINE_FILE:-/proc/cmdline}
+gpu_flag=${COUCHBOX_GPU_FLAG:-/var/lib/couchbox/couchbox-gpu-on}
+run_dir=${COUCHBOX_RUN_DIR:-/run/couchbox}
+cage=${COUCHBOX_CAGE:-/usr/bin/cage}
+
+gpu_reason=""
+if [[ -r $cmdline_file ]] && grep -Eq '(^|[[:space:]])couchbox\.gpu=1([[:space:]]|$)' "$cmdline_file" 2>/dev/null; then
+  gpu_reason=cmdline
+elif [[ -e $gpu_flag ]]; then
+  gpu_reason=flagfile
+fi
+
+if [[ -n $gpu_reason ]]; then
+  export COUCHBOX_GPU=1
+  msg="renderer=gpu reason=$gpu_reason"
+else
   export WLR_RENDERER=pixman
   export LIBGL_ALWAYS_SOFTWARE=1
-  echo "couchbox-kiosk: software rendering under $(systemd-detect-virt)" >&2
+  export COUCHBOX_GPU=0
+  virt=$(systemd-detect-virt 2>/dev/null)
+  msg="renderer=software reason=default virt=${virt:-none}"
 fi
-exec /usr/bin/cage -- /usr/lib/couchbox/kiosk-session
+{ mkdir -p "$run_dir" && printf '%s\n' "$msg" >"$run_dir/graphics"; } 2>/dev/null || true
+echo "couchbox-kiosk: $msg" >&2
+exec "$cage" -- /usr/lib/couchbox/kiosk-session

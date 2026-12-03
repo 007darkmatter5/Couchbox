@@ -1,10 +1,17 @@
 #!/bin/bash
+# TEMPORARY: forced software rendering until the GPU path is verified on real
+# hardware (GEEKOM IT15 white screen, 0.4.2 to 0.4.4).
+# To re-enable the GPU path: add couchbox.gpu=1 to the kernel command line, or
+# create /var/lib/couchbox/couchbox-gpu-on. The kiosk script then sets
+# COUCHBOX_GPU=1 and this script passes no GPU-disabling flags.
+# COUCHBOX_CHROMIUM, COUCHBOX_CURL and COUCHBOX_RUN_DIR are for the tests only.
+#
 # cage runs this. Wait for the launcher, then keep Chromium on it.
 set -u
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 export XDG_SESSION_TYPE=wayland
-mkdir -p /run/couchbox
+mkdir -p "${COUCHBOX_RUN_DIR:-/run/couchbox}"
 umask 022
 
 for _ in $(seq 1 50); do
@@ -13,7 +20,7 @@ for _ in $(seq 1 50); do
 done
 
 for _ in $(seq 1 120); do
-  if /usr/bin/curl -sf -o /dev/null --max-time 1 http://127.0.0.1:8080/health; then
+  if "${COUCHBOX_CURL:-/usr/bin/curl}" -sf -o /dev/null --max-time 1 http://127.0.0.1:8080/health; then
     break
   fi
   sleep 0.5
@@ -37,17 +44,29 @@ args=(
   http://127.0.0.1:8080/
 )
 
-# QEMU has no TV GPU. Software rendering is only for that boot.
-if systemd-detect-virt --quiet; then
-  echo "couchbox-session: software rendering under $(systemd-detect-virt)" >&2
+# COUCHBOX_GPU comes from the kiosk script; anything but 1 means software.
+sandbox=1
+if [[ ${COUCHBOX_GPU:-0} != 1 ]]; then
+  echo "couchbox-session: software rendering" >&2
   export WLR_RENDERER="${WLR_RENDERER:-pixman}"
   export LIBGL_ALWAYS_SOFTWARE=1
-  args=(--disable-gpu --disable-gpu-compositing --no-sandbox "${args[@]}")
+  args=(--disable-gpu --disable-gpu-compositing "${args[@]}")
 fi
 
+# Chromium runs as the non-root user couch, so the sandbox stays on. If it dies
+# within 10 seconds with the sandbox on, try once more without it (only once).
+retried=0
 echo "couchbox-session: starting chromium" >&2
 while true; do
-  /usr/bin/chromium "${args[@]}" || true
+  started=$SECONDS
+  "${COUCHBOX_CHROMIUM:-/usr/bin/chromium}" "${args[@]}" || true
   echo "couchbox-session: chromium exited" >&2
+  if [[ $sandbox -eq 1 && $retried -eq 0 ]] && (( SECONDS - started < 10 )); then
+    echo "couchbox-session: chromium exited fast, retrying without the sandbox" >&2
+    retried=1
+    sandbox=0
+    args=(--no-sandbox "${args[@]}")
+    continue
+  fi
   sleep 1
 done
