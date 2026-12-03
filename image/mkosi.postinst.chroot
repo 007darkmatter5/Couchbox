@@ -33,8 +33,13 @@ mkdir -p /boot/firmware /var/lib/couchbox
 # mkosi.extra say the same; this does not depend on a preset pass having run.
 chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
   /usr/lib/couchbox/kiosk /usr/lib/couchbox/kiosk-session /usr/lib/couchbox/couchbox-diag \
+  /usr/lib/couchbox/couchbox-bootlog /usr/lib/couchbox/couchbox-debug-upload \
   /usr/lib/systemd/system-generators/couchbox-disk-generator /usr/lib/couchbox/install-disk
 bash -n /usr/lib/couchbox/couchbox-diag
+bash -n /usr/lib/couchbox/couchbox-bootlog
+bash -n /usr/lib/couchbox/couchbox-debug-upload
+bash -n /usr/lib/couchbox/kiosk
+bash -n /usr/lib/couchbox/kiosk-session
 bash -n /usr/lib/couchbox/install-disk
 bash -n /usr/lib/systemd/system-generators/couchbox-disk-generator
 systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-trial.service \
@@ -44,6 +49,9 @@ systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-tri
 systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.service iwd.service
 # Status > hardware report: one at boot, and one whenever Refresh report is pressed.
 systemctl enable couchbox-diag-boot.service couchbox-diag.path
+# 0.4.5 boot debugging: durable boot logs on the boot partition, and the TEMPORARY upload of them.
+systemctl enable couchbox-bootlog.service
+systemctl enable couchbox-debug-upload.service
 # Settings > Install to this PC: the request and the restart after it.
 systemctl enable couchbox-install.path
 

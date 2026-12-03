@@ -1,0 +1,147 @@
+#!/bin/bash
+# TEMPORARY DEBUG UPLOAD (0.4.5). TODO: REMOVE after the GEEKOM IT15 white-screen is fixed.
+# Delete the 3 files (script, unit, flag), their lines in the preset and in mkosi.postinst.chroot,
+# the README section and the tests, in one commit.
+#
+# Posts the three boot-log snapshots written by couchbox-bootlog (stage early, kiosk, late) to the
+# Couchbox dashboard's crash intake, so a boot log can be read when only a Windows PC is at hand.
+# It is independent of the launcher, of the Help improve Couchbox opt-in and of Chromium, and it
+# uses its OWN random install id (/var/lib/couchbox/debug-install-id), never the real telemetry id.
+# Wired Ethernet (DHCP) only; there is no Wi-Fi handling.
+#
+# The intake only accepts the reasons launcher_crash, updater_crash, update_failed and
+# rolled_back, so "launcher_crash" is used on purpose. What marks these posts is the process
+# name: debug-boot-early, debug-boot-kiosk or debug-boot-late.
+#
+# The server allows 3 crash posts per install id per rolling 24 h and answers 429 beyond that.
+# Three stages are exactly three posts, so only the first boot of a day uploads. On 429 this script
+# stops for the boot (no retry, no loop). It never blocks the boot and always exits 0.
+#
+# The COUCHBOX_DEBUG_* variables exist so the tests can drive the script; systemd never sets them.
+set -u
+PATH=${COUCHBOX_DEBUG_PATH:-"/usr/sbin:/usr/bin:/sbin:/bin:$PATH"}
+umask 077
+
+intake=${COUCHBOX_DEBUG_INTAKE:-https://couchbox-intake.lv426.cloud}
+run_dir=${COUCHBOX_DEBUG_RUN:-/run/couchbox-bootlog}
+id_file=${COUCHBOX_DEBUG_ID_FILE:-/var/lib/couchbox/debug-install-id}
+version_file=${COUCHBOX_DEBUG_VERSION_FILE:-/usr/lib/couchbox/version}
+nonet=${COUCHBOX_DEBUG_NONET:-0}
+scale=${COUCHBOX_DEBUG_SLEEP_SCALE:-1}
+arch=${COUCHBOX_DEBUG_ARCH:-$(uname -m 2>/dev/null)}
+dt_models=${COUCHBOX_DEBUG_DT_MODELS:-"/proc/device-tree/model /sys/firmware/devicetree/base/model"}
+
+say() { echo "couchbox-debug-upload: $*" >&2; }
+nap() { sleep "$(awk -v s="$1" -v k="$scale" 'BEGIN { print s * k }')" 2>/dev/null || true; }
+
+work=$(mktemp -d 2>/dev/null) || exit 0
+trap 'rm -rf "$work"' EXIT
+
+new_id() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+
+install_id=""
+[[ -r $id_file ]] && install_id=$(head -n1 "$id_file" 2>/dev/null | tr -d '[:space:]')
+if [[ ! $install_id =~ ^[0-9a-f]{32}$ ]]; then
+  install_id=$(new_id)
+  # If the data directory is not writable, this boot just uses a fresh id.
+  { printf '%s\n' "$install_id" >"$id_file" && chmod 600 "$id_file"; } 2>/dev/null || true
+fi
+
+version=""
+[[ -r $version_file ]] && version=$(head -n1 "$version_file" | tr -d '[:space:]')
+[[ $version =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || version=0.0.0
+
+machine=unknown
+model=""
+for f in $dt_models; do
+  [[ -r $f ]] && { model=$(tr -d '\000' <"$f"); break; }
+done
+if [[ $model == *"Raspberry Pi 5"* ]]; then
+  machine=pi5
+elif [[ $model == *"Raspberry Pi 4"* ]]; then
+  machine=pi4
+elif [[ $arch == x86_64 ]]; then
+  machine=pc
+fi
+
+# The excerpt: at most 32000 bytes of text, valid UTF-8, no control characters except newline and
+# tab, then JSON-escaped (backslash, quote, tab, newline).
+json_string() {
+  head -c 32000 "$1" | iconv -c -t UTF-8 2>/dev/null | tr -d '\000-\010\013-\037\177' \
+    | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g' \
+    | awk 'BEGIN { ORS = "" } { print $0 "\\n" }'
+}
+
+build_body() { # stage snapshot-file out-file
+  {
+    printf '{"installId":"%s","version":"%s","machine":"%s","video":"software","sentAt":"%s",' \
+      "$install_id" "$version" "$machine" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf '"reason":"launcher_crash","process":"debug-boot-%s","excerpt":"' "$1"
+    json_string "$2"
+    printf '"}'
+  } >"$3"
+}
+
+have_route() {
+  [[ $nonet == 1 ]] && return 0
+  [[ -n $(timeout 5 ip -4 route show default 2>/dev/null) ]]
+}
+
+# Post one body; prints the HTTP status ("000" when there was none).
+post() {
+  local code
+  code=$(timeout 25 curl --silent --connect-timeout 5 --max-time 15 \
+    -H 'Content-Type: application/json' --data-binary @"$1" \
+    -o /dev/null -w '%{http_code}' "$intake/v1/crash" 2>/dev/null) || true
+  [[ $code =~ ^[0-9]{3}$ ]] || code=000
+  echo "$code"
+}
+
+# Upload one stage. Returns 0 when it is finished one way or another, 2 when the server rate-limits.
+upload_stage() {
+  local stage=$1 body="$work/body-$1.json" code delay
+  build_body "$stage" "$run_dir/stage-$stage.txt" "$body"
+  for delay in 0 5 20 60 120; do
+    (( delay > 0 )) && nap "$delay"
+    code=$(post "$body")
+    say "stage=$stage http=$code"
+    case $code in
+      2??) return 0 ;;
+      429) say "rate limited, stopping"; return 2 ;;
+      000|5??) ;;
+      4??) return 0 ;;
+    esac
+  done
+  say "stage=$stage giving up"
+  return 0
+}
+
+main() {
+  local stage i waited=0
+  for stage in early kiosk late; do
+    # The snapshot: up to 15 minutes in total for all three stages.
+    while [[ ! -e $run_dir/stage-$stage.done ]]; do
+      (( waited >= 450 )) && break
+      nap 2
+      waited=$((waited + 1))
+    done
+    if [[ ! -e $run_dir/stage-$stage.done ]]; then
+      say "stage=$stage never finished, skipping"
+      continue
+    fi
+    for ((i = 0; i < 450; i++)); do
+      have_route && break
+      nap 2
+    done
+    if ! have_route; then
+      say "stage=$stage no network, skipping"
+      continue
+    fi
+    upload_stage "$stage"
+    [[ $? -eq 2 ]] && return 0
+  done
+  return 0
+}
+
+main
+exit 0

@@ -1,0 +1,19 @@
+# TEMPORARY DEBUG UPLOAD (0.4.5). TODO: REMOVE after the GEEKOM IT15 white-screen is fixed.
+# Delete the 3 files (script, unit, flag), their lines in the preset and in mkosi.postinst.chroot,
+# the README section and the tests, in one commit.
+[Unit]
+Description=TEMPORARY: upload the Couchbox boot logs to the dashboard (0.4.5 debugging)
+ConditionPathExists=/usr/lib/couchbox/debug-upload-enabled
+# Nothing orders after this unit and it Wants nothing: it can never block or fail the boot.
+After=systemd-networkd.service couchbox-bootlog.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/couchbox/couchbox-debug-upload
+Nice=10
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

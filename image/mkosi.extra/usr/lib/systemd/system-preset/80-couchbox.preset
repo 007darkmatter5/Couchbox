@@ -11,6 +11,8 @@ enable couchbox-netd.socket
 enable couchbox-netd.service
 enable iwd.service
 enable couchbox-diag-boot.service
+enable couchbox-bootlog.service
+enable couchbox-debug-upload.service
 enable couchbox-diag.path
 enable couchbox-install.path
 enable systemd-networkd.service
