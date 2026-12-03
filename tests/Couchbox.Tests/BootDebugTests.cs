@@ -61,9 +61,9 @@ public sealed class ScriptBox : IDisposable
         File.WriteAllText(path, content);
     }
 
-    public (int Exit, string Out, string Err) Run(string script, Dictionary<string, string> env, int timeoutMs = 90_000)
+    public (int Exit, string Out, string Err) Run(string script, Dictionary<string, string> env, int timeoutMs = 90_000, string? arg = null)
     {
-        var info = new ProcessStartInfo("/bin/bash", script)
+        var info = new ProcessStartInfo("/bin/bash", arg is null ? [script] : [script, arg])
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -195,24 +195,32 @@ public class KioskSessionTests : IDisposable
 
     public KioskSessionTests()
     {
-        _b.Fake("curl", "exit 0");
+        // Since 0.4.6 the session must not wait for /health (the splash page does); any curl call is recorded.
+        _b.Fake("curl", "echo called >> \"$TEST_DIR/curl-calls\"; exit 0");
         _b.Fake("sleep", "exit 0");
+        // The fake foot records its arguments and when it was started.
+        _b.Fake("foot", "printf '%s\\n' \"$@\" > \"$TEST_DIR/foot-args\"; echo \"$COUCHBOX_SPLASH_START\" > \"$TEST_DIR/foot-start\"");
         // Records its arguments per call; the third call stops the (otherwise endless) session.
-        _b.Fake("chromium", "n=$(ls \"$TEST_DIR\"/call-* 2>/dev/null | wc -l); n=$((n+1)); printf '%s\\n' \"$@\" > \"$TEST_DIR/call-$n\"; if [ \"$n\" -ge \"${STOP_AT:-1}\" ]; then kill $PPID; fi");
+        // It first waits a moment for the (background) foot to have started.
+        _b.Fake("chromium", "for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e \"$TEST_DIR/foot-args\" ] && break; /bin/sleep 0.1; done; [ -e \"$TEST_DIR/foot-args\" ] && echo yes >> \"$TEST_DIR/foot-first\"; n=$(ls \"$TEST_DIR\"/call-* 2>/dev/null | wc -l); n=$((n+1)); printf '%s\\n' \"$@\" > \"$TEST_DIR/call-$n\"; if [ \"$n\" -ge \"${STOP_AT:-1}\" ]; then kill $PPID; fi");
         Directory.CreateDirectory(_b.P("calls"));
         Directory.CreateDirectory(_b.P("xdg"));
     }
 
     public void Dispose() => _b.Dispose();
 
-    private (string[][] Calls, string Err) Session(string gpu, int stopAt)
+    private (string[][] Calls, string Err) Session(string gpu, int stopAt, string? foot = null)
     {
+        _b.Put("uptime", "100.25 400.00\n");
         var env = new Dictionary<string, string>
         {
             ["TEST_DIR"] = _b.P("calls"),
             ["STOP_AT"] = stopAt.ToString(),
             ["COUCHBOX_CHROMIUM"] = _b.P("bin/chromium"),
             ["COUCHBOX_CURL"] = _b.P("bin/curl"),
+            ["COUCHBOX_FOOT"] = foot ?? _b.P("bin/foot"),
+            ["COUCHBOX_SPLASH"] = ScriptBox.Lib("couchbox-splash"),
+            ["COUCHBOX_UPTIME_FILE"] = _b.P("uptime"),
             ["COUCHBOX_RUN_DIR"] = _b.P("run"),
             ["XDG_RUNTIME_DIR"] = _b.P("xdg"),
         };
@@ -247,6 +255,51 @@ public class KioskSessionTests : IDisposable
         Assert.DoesNotContain("--disable-gpu", calls[0]);
         Assert.DoesNotContain("--disable-gpu-compositing", calls[0]);
         Assert.DoesNotContain("--no-sandbox", calls[0]);
+    }
+
+    private const string SplashPage = "file:///usr/lib/couchbox/splash/index.html";
+
+    [Fact]
+    public void Foot_starts_before_chromium_and_chromium_gets_the_splash_page_last()
+    {
+        var (calls, err) = Session("0", 1);
+        Assert.Equal("yes", File.ReadAllText(_b.P("calls/foot-first")).Trim());
+        var foot = File.ReadAllLines(_b.P("calls/foot-args"));
+        Assert.Contains("--fullscreen", foot);
+        Assert.Contains("term=xterm-256color", foot);
+        Assert.Contains("colors.background=07080c", foot);
+        Assert.Contains("font=DejaVu Sans Mono:pixelsize=49", foot);
+        Assert.EndsWith("couchbox-splash", foot[^1]);
+        Assert.Equal("100", File.ReadAllText(_b.P("calls/foot-start")).Trim());
+        Assert.Equal(SplashPage + "?t=0", calls[0][^1]);
+        Assert.Contains("couchbox-session: starting the splash", err);
+    }
+
+    [Fact]
+    public void The_session_does_not_wait_for_the_launcher()
+    {
+        Session("0", 1);
+        Assert.False(File.Exists(_b.P("calls/curl-calls")));
+        Assert.DoesNotContain("http://127.0.0.1:8080/", File.ReadAllText(_b.P("calls/call-1")));
+        Assert.DoesNotContain("seq 1 120", File.ReadAllText(ScriptBox.Lib("kiosk-session")));
+    }
+
+    [Fact]
+    public void Chromium_still_starts_when_foot_is_missing()
+    {
+        var (calls, err) = Session("0", 1, _b.P("bin/no-such-foot"));
+        Assert.Single(calls);
+        Assert.Equal(SplashPage + "?t=0", calls[0][^1]);
+        Assert.Contains("no splash", err);
+    }
+
+    [Fact]
+    public void Chromium_still_starts_when_foot_exits_at_once()
+    {
+        _b.Fake("foot", "exit 1");
+        var (calls, _) = Session("0", 1);
+        Assert.Single(calls);
+        Assert.Contains("--disable-gpu", calls[0]);
     }
 
     [Fact]
@@ -993,5 +1046,201 @@ public class DiagBootCopyDurabilityTests : IDisposable
         var lines = File.ReadAllLines(log);
         Assert.Equal($"-f {Path.Combine(_h.Boot, "couchbox-diagnostics.txt.tmp")} | couchbox-diagnostics.txt.tmp", lines[0]);
         Assert.Equal($"-f {_h.Boot} | couchbox-diagnostics.txt", lines[1]);
+    }
+}
+
+public class SplashScriptTests : IDisposable
+{
+    private readonly ScriptBox _b = new();
+
+    public void Dispose() => _b.Dispose();
+
+    private string Frame(int now, int cols = 70, int rows = 20)
+    {
+        var (exit, output, err) = _b.Run(ScriptBox.Lib("couchbox-splash"), new()
+        {
+            ["COUCHBOX_SPLASH_NOW"] = now.ToString(),
+            ["COUCHBOX_SPLASH_ONCE"] = "1",
+            ["COUCHBOX_SPLASH_COLS"] = cols.ToString(),
+            ["COUCHBOX_SPLASH_ROWS"] = rows.ToString(),
+        });
+        Assert.True(exit == 0, err);
+        return output;
+    }
+
+    private static int Percent(string frame)
+    {
+        var m = Regex.Match(frame, @"(\d+)%");
+        Assert.True(m.Success);
+        return int.Parse(m.Groups[1].Value);
+    }
+
+    private static string Plain(string frame) => Regex.Replace(frame, "\u001b\\[[0-9;?]*[A-Za-z]", "");
+
+    [Fact]
+    public void Early_frame_shows_the_starting_text()
+    {
+        var text = Plain(Frame(3));
+        Assert.Contains("Starting up, this can take a couple of minutes", text);
+        Assert.DoesNotContain("Still starting", text);
+    }
+
+    [Fact]
+    public void Progress_only_goes_up_and_stays_under_100()
+    {
+        var last = -1;
+        foreach (var t in new[] { 0, 1, 5, 30, 90, 180, 239, 240, 600, 3600, 100000 })
+        {
+            var p = Percent(Frame(t));
+            Assert.InRange(p, 0, 99);
+            Assert.True(p >= last, $"{p} after {last} at t={t}");
+            last = p;
+        }
+
+        Assert.True(Percent(Frame(180)) > 70);
+    }
+
+    [Theory]
+    [InlineData(239, false)]
+    [InlineData(240, true)]
+    [InlineData(900, true)]
+    public void The_still_starting_text_comes_after_240_seconds(int t, bool slow)
+    {
+        var text = Plain(Frame(t));
+        Assert.Equal(slow, text.Contains("Still starting. This is taking longer than usual. Please wait."));
+        Assert.Equal(!slow, text.Contains("Starting up, this can take a couple of minutes"));
+    }
+
+    [Fact]
+    public void A_narrow_screen_wraps_the_text_and_keeps_all_words()
+    {
+        var text = Plain(Frame(300, 40, 24));
+        foreach (var word in "Still starting. This is taking longer than usual. Please wait.".Split(' '))
+        {
+            Assert.Contains(word, text);
+        }
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(300)]
+    public void Only_hide_clear_position_and_colour_sequences_are_used(int t)
+    {
+        var frame = Frame(t);
+        var stripped = Regex.Replace(frame, "\u001b\\[(\\?25l|H|2J|\\d+;\\d+H|0m|38;2;\\d+;\\d+;\\d+m)", "");
+        Assert.DoesNotContain('\u001b', stripped);
+        Assert.StartsWith("\u001b[?25l", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain('\a', frame);
+    }
+
+    private void Output(string name, string status, string modes)
+    {
+        _b.Put($"drm/{name}/status", status + "\n");
+        _b.Put($"drm/{name}/modes", modes);
+    }
+
+    [Fact]
+    public void Font_size_follows_the_screen_height()
+    {
+        Output("card0-HDMI-A-1", "connected", "1920x1080\n1280x720\n");
+        var hd = int.Parse(Run("--pixelsize", "drm/*/modes"));
+        Assert.InRange(hd, 35, 70);
+
+        _b.Put("drm/card0-HDMI-A-1/modes", "3840x2160\n1920x1080\n");
+        var uhd = int.Parse(Run("--pixelsize", "drm/*/modes"));
+        Assert.InRange(uhd, hd * 2 - 2, hd * 2 + 2);
+    }
+
+    [Fact]
+    public void Font_size_defaults_to_1080_without_drm_information()
+    {
+        var def = Run("--pixelsize", "drm/*/modes");
+        Assert.Equal((1080 / 22).ToString(), def);
+        Output("card0-DP-1", "disconnected", "3840x2160\n");
+        Assert.Equal(def, Run("--pixelsize", "drm/*/modes"));
+        Assert.Equal(def, Run("--pixelsize", null));
+    }
+
+    [Fact]
+    public void A_connected_output_is_preferred_over_a_disconnected_one()
+    {
+        Output("card0-DP-1", "disconnected", "1280x720\n");
+        Output("card0-HDMI-A-1", "connected", "3840x2160\n");
+        Assert.Equal((2160 / 22).ToString(), Run("--pixelsize", "drm/*/modes"));
+    }
+
+    private string Run(string arg, string? glob)
+    {
+        var env = new Dictionary<string, string>();
+        if (glob is not null)
+        {
+            env["COUCHBOX_DRM_MODES"] = _b.P(glob);
+        }
+
+        var info = _b.Run(ScriptBox.Lib("couchbox-splash"), env, arg: arg);
+        return info.Out.Trim();
+    }
+}
+
+public class SplashPageTests
+{
+    private static string Page => File.ReadAllText(ScriptBox.Image("mkosi.extra/usr/lib/couchbox/splash/index.html"));
+
+    [Fact]
+    public void Page_is_self_contained()
+    {
+        var page = Page;
+        var urls = Regex.Matches(page, @"https?://[^\s""'<>)]*").Select(m => m.Value);
+        Assert.All(urls, u => Assert.StartsWith("http://127.0.0.1:8080/", u));
+        Assert.DoesNotContain("<link", page);
+        Assert.DoesNotContain("src=", page);
+        Assert.DoesNotContain("@import", page);
+    }
+
+    [Fact]
+    public void Page_has_both_messages_and_the_timing()
+    {
+        var page = Page;
+        Assert.Contains("Starting up, this can take a couple of minutes", page);
+        Assert.Contains("Still starting. This is taking longer than usual. Please wait.", page);
+        Assert.Contains("SLOW_AFTER_SECONDS = 240", page);
+        Assert.Contains("#07080c", page);
+    }
+
+    [Fact]
+    public void Page_polls_the_launcher_and_switches_over()
+    {
+        var page = Page;
+        Assert.Contains("http://127.0.0.1:8080/health", page);
+        Assert.Contains("mode: \"no-cors\"", page);
+        Assert.Contains("cache: \"no-store\"", page);
+        Assert.Contains("location.replace(LAUNCHER)", page);
+        Assert.Contains("LAUNCHER = \"http://127.0.0.1:8080/\"", page);
+        Assert.Contains(".catch(", page);
+        Assert.Matches(@"\[\?&\]t=", page);
+    }
+
+    [Fact]
+    public void Image_config_installs_foot_and_the_postinst_lists_the_splash()
+    {
+        var conf = File.ReadAllText(ScriptBox.Image("mkosi.conf"));
+        Assert.Matches(@"(?m)^\s+foot$", conf);
+        Assert.Contains("ImageVersion=0.4.6", conf);
+        Assert.DoesNotContain("plymouth", conf);
+        var postinst = File.ReadAllText(ScriptBox.Image("mkosi.postinst.chroot"));
+        Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-splash", postinst.Replace("\\\n", " "));
+        Assert.Contains("bash -n /usr/lib/couchbox/couchbox-splash", postinst);
+    }
+
+    [Fact]
+    public void Splash_script_is_clean_bash_and_executable()
+    {
+        var path = ScriptBox.Lib("couchbox-splash");
+        Assert.True(File.GetUnixFileMode(path).HasFlag(UnixFileMode.UserExecute));
+        var info = new ProcessStartInfo("/bin/bash", ["-n", path]) { RedirectStandardError = true, UseShellExecute = false };
+        using var p = Process.Start(info)!;
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, err);
     }
 }

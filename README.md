@@ -96,6 +96,15 @@ The 0.4.2 to 0.4.4 PC images showed a stuck white screen on a GEEKOM IT15 (Intel
 
 **Reading the boot partition on Windows.** The boot partition gets no drive letter. Open 7-Zip File Manager as administrator, go to `\\.\PhysicalDrive<N>` (N is the stick's disk number in Disk Management), and open the partition entry named like `0.ESP.img`. The `couchbox-bootlog*.txt` files and `couchbox-diagnostics.txt` are at its top.
 
+## Startup splash (0.4.6)
+
+Chromium starts slowly from the USB stick, and on software graphics the TV used to show plain white or black for about 2 minutes (3+ on the first boot). Now a Couchbox logo screen shows from the moment cage is up: the logo, "Starting up, this can take a couple of minutes", and a slow progress bar that eases towards about 90 % and never reaches 100 % by itself. After about 4 minutes the text becomes "Still starting. This is taking longer than usual. Please wait."
+
+- **Two layers.** First a native splash: `kiosk-session` starts `foot` (a tiny Wayland terminal, software renderer) fullscreen, running `/usr/lib/couchbox/couchbox-splash`, which draws the logo, text and bar with terminal text. The font size comes from the screen height (height / 22 pixels, 1080 when unknown), so it is large on 1080p and 4K. Then Chromium starts at once on `/usr/lib/couchbox/splash/index.html`, which looks the same, polls `http://127.0.0.1:8080/health` every second and switches to the launcher when it answers. Its clock continues from the native splash (`?t=` in the URL). foot stays alive behind Chromium, so the splash shows again if Chromium crashes.
+- **No GPU, no disk.** Both layers need no GPU and write nothing to disk, so pulling the power during the splash is harmless. If foot is missing or dies, the kiosk carries on without it.
+- **Where the texts live.** The constants at the top of `image/mkosi.extra/usr/lib/couchbox/couchbox-splash` (native) and the top of the script in `splash/index.html` (page): the two messages, the 240 s limit and the bar timing. Change both together.
+- **Test hooks.** `COUCHBOX_SPLASH_NOW`, `COUCHBOX_SPLASH_ONCE`, `COUCHBOX_SPLASH_COLS`, `COUCHBOX_SPLASH_ROWS`, `COUCHBOX_DRM_MODES`, `COUCHBOX_FOOT`, `COUCHBOX_SPLASH` and `COUCHBOX_UPTIME_FILE` are for the tests only.
+
 ## Stack
 
 Debian 13 (trixie), built with mkosi. The launcher is ASP.NET Core, Blazor, and MudBlazor. It runs in Chromium, which cage shows full screen. There is no desktop, login, or console on the display.

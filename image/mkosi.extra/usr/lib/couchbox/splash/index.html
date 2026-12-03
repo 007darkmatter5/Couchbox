@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Couchbox</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #07080c; color: #e8eaf0; overflow: hidden;
+    font-family: "DejaVu Sans", "Liberation Sans", sans-serif; cursor: none; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  svg.couch { width: 18vw; height: auto; }
+  h1 { font-size: 7vw; letter-spacing: 0.35em; margin: 2vh 0 6vh 0.35em; font-weight: 700; }
+  p#msg { font-size: 3vw; margin: 0 4vw 5vh; text-align: center; }
+  .bar { width: 50vw; height: 2.2vh; background: #34384a; border-radius: 1.1vh; overflow: hidden; }
+  #fill { height: 100%; width: 0; background: #7c9cff; border-radius: 1.1vh; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="couch" viewBox="0 0 200 100" aria-hidden="true">
+    <g fill="#7c9cff">
+      <rect x="30" y="10" width="140" height="45" rx="14"/>
+      <rect x="5" y="35" width="40" height="45" rx="12"/>
+      <rect x="155" y="35" width="40" height="45" rx="12"/>
+      <rect x="30" y="50" width="140" height="30" rx="8"/>
+      <rect x="25" y="80" width="14" height="14" rx="3"/>
+      <rect x="161" y="80" width="14" height="14" rx="3"/>
+    </g>
+  </svg>
+  <h1>COUCHBOX</h1>
+  <p id="msg"></p>
+  <div class="bar"><div id="fill"></div></div>
+</main>
+<script>
+// ---- The wording and the timing, in one place (couchbox-splash has the same) ----
+var TEXT_STARTING = "Starting up, this can take a couple of minutes";
+var TEXT_SLOW = "Still starting. This is taking longer than usual. Please wait.";
+var SLOW_AFTER_SECONDS = 240;
+var BAR_MAX_PERCENT = 90;
+var BAR_TAU_SECONDS = 60;
+var LAUNCHER = "http://127.0.0.1:8080/";
+var HEALTH = "http://127.0.0.1:8080/health";
+
+var m = /[?&]t=(\d+)/.exec(location.search);
+var offset = m ? parseInt(m[1], 10) : 0;
+var begun = Date.now();
+function elapsed() { return offset + (Date.now() - begun) / 1000; }
+
+var msg = document.getElementById("msg");
+var fill = document.getElementById("fill");
+function draw() {
+  var t = elapsed();
+  msg.textContent = t >= SLOW_AFTER_SECONDS ? TEXT_SLOW : TEXT_STARTING;
+  fill.style.width = (BAR_MAX_PERCENT * (1 - Math.exp(-t / BAR_TAU_SECONDS))).toFixed(1) + "%";
+}
+draw();
+setInterval(draw, 1000);
+
+// Poll the launcher forever. An opaque answer means it is up; any error means keep waiting.
+function poll() {
+  var done = false;
+  var ctl = typeof AbortController === "function" ? new AbortController() : null;
+  var timer = setTimeout(function () { if (ctl) { try { ctl.abort(); } catch (e) {} } }, 3000);
+  try {
+    fetch(HEALTH, { mode: "no-cors", cache: "no-store", signal: ctl ? ctl.signal : undefined })
+      .then(function () { done = true; location.replace(LAUNCHER); })
+      .catch(function () {})
+      .then(function () { clearTimeout(timer); if (!done) setTimeout(poll, 1000); });
+  } catch (e) {
+    clearTimeout(timer);
+    setTimeout(poll, 1000);
+  }
+}
+poll();
+</script>
+</body>
+</html>

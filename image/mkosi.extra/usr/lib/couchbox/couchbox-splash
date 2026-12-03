@@ -1,0 +1,164 @@
+#!/bin/bash
+# Couchbox startup splash (0.4.6). Runs inside foot, which kiosk-session starts
+# fullscreen as the first client of cage. It draws with terminal text only: no
+# GPU, nothing is written to disk. The page /usr/lib/couchbox/splash/index.html
+# takes over the look when Chromium starts; keep the two in step.
+#
+#   couchbox-splash             draw until killed (one frame per second)
+#   couchbox-splash --pixelsize print the font pixel size for this screen
+#
+# Test hooks (systemd never sets these): COUCHBOX_SPLASH_NOW (seconds since the
+# splash started, instead of the real clock), COUCHBOX_SPLASH_ONCE=1 (draw one
+# frame and stop), COUCHBOX_SPLASH_COLS / COUCHBOX_SPLASH_ROWS (terminal size),
+# COUCHBOX_DRM_MODES (glob for the drm "modes" files).
+set -u
+export LC_ALL=C.UTF-8
+
+# ---- The wording and the timing, in one place ----
+TEXT_STARTING="Starting up, this can take a couple of minutes"
+TEXT_SLOW="Still starting. This is taking longer than usual. Please wait."
+SLOW_AFTER_SECONDS=240
+BAR_MAX_PERCENT=90      # the bar eases towards this and never passes it
+BAR_TAU_SECONDS=60      # about 85 % after 3 minutes
+FONT_DIVISOR=22         # font pixel size = screen height / this
+DEFAULT_HEIGHT=1080
+# Colours (r;g;b). The background matches the launcher.
+COL_FG="232;234;240"
+COL_ACCENT="124;156;255"
+COL_DIM="52;56;74"
+
+screen_height() {
+  local glob=${COUCHBOX_DRM_MODES:-/sys/class/drm/card*-*/modes} f line h
+  for f in $glob; do
+    [[ -r $f ]] || continue
+    # Only connected outputs (a modes file with no status file next to it counts).
+    local st="${f%/modes}/status"
+    if [[ -r $st ]] && [[ $(<"$st") != connected ]]; then
+      continue
+    fi
+    IFS= read -r line <"$f" || continue
+    h=${line#*x}; h=${h%%[!0-9]*}
+    if [[ $line =~ ^[0-9]+x[0-9]+ && -n $h && $h -gt 0 ]]; then
+      echo "$h"
+      return
+    fi
+  done
+  echo "$DEFAULT_HEIGHT"
+}
+
+if [[ ${1:-} == --pixelsize ]]; then
+  echo $(( $(screen_height) / FONT_DIVISOR ))
+  exit 0
+fi
+
+# ---- Artwork ----
+couch=(
+  "   ▄▄▄▄▄▄▄▄▄▄▄▄▄▄   "
+  " ▄████████████████▄ "
+  " ██▀▀▀▀▀▀▀▀▀▀▀▀▀▀██ "
+  " ██████████████████ "
+  "  ▀▀            ▀▀  "
+)
+declare -A glyph=(
+  [C]="█████|█    |█    |█    |█████"
+  [O]="█████|█   █|█   █|█   █|█████"
+  [U]="█   █|█   █|█   █|█   █|█████"
+  [H]="█   █|█   █|█████|█   █|█   █"
+  [B]="████ |█   █|████ |█   █|████ "
+  [X]="█   █| █ █ |  █  | █ █ |█   █"
+)
+logo=("" "" "" "" "")
+word=COUCHBOX
+for ((i = 0; i < ${#word}; i++)); do
+  IFS='|' read -r -a rows <<<"${glyph[${word:i:1}]}"
+  for r in 0 1 2 3 4; do
+    logo[r]+="${rows[r]}"
+    ((i < ${#word} - 1)) && logo[r]+=" "
+  done
+done
+
+if [[ -z ${COUCHBOX_SPLASH_NOW:-} ]]; then
+  stty -echo 2>/dev/null || true
+fi
+
+uptime_s() { local up _; read -r up _ </proc/uptime; echo "${up%.*}"; }
+own_start=$(uptime_s)
+start=${COUCHBOX_SPLASH_START:-$own_start}
+start=${start%.*}
+
+esc=$'\e'
+last_key=""
+frame() {
+  local elapsed=$1 cols rows size
+  cols=${COUCHBOX_SPLASH_COLS:-} rows=${COUCHBOX_SPLASH_ROWS:-}
+  if [[ -z $cols || -z $rows ]]; then
+    size=$(stty size 2>/dev/null) || size=""
+    rows=${size% *} cols=${size#* }
+  fi
+  [[ $cols =~ ^[0-9]+$ && $cols -gt 0 ]] || cols=70
+  [[ $rows =~ ^[0-9]+$ && $rows -gt 0 ]] || rows=20
+
+  local pct
+  pct=$(awk -v t="$elapsed" -v m="$BAR_MAX_PERCENT" -v tau="$BAR_TAU_SECONDS" \
+    'BEGIN { printf "%d", m * (1 - exp(-t / tau)) }')
+
+  local text=$TEXT_STARTING
+  ((elapsed >= SLOW_AFTER_SECONDS)) && text=$TEXT_SLOW
+
+  # Word-wrap the message to the screen width.
+  local -a lines=()
+  local cur="" w
+  for w in $text; do
+    if [[ -n $cur && $((${#cur} + 1 + ${#w})) -gt $((cols - 2)) ]]; then
+      lines+=("$cur"); cur=$w
+    else
+      cur=${cur:+$cur }$w
+    fi
+  done
+  lines+=("$cur")
+
+  local barw=$((cols - 12)); ((barw > 50)) && barw=50; ((barw < 10)) && barw=10
+  local fill=$((barw * pct / 100)) bar="" k
+  local barfull="" bartail=""
+  for ((k = 0; k < fill; k++)); do barfull+="█"; done
+  for ((k = fill; k < barw; k++)); do bartail+="░"; done
+  local pctstr
+  pctstr=$(printf '%3d%%' "$pct")
+
+  local total=$((${#couch[@]} + 1 + ${#logo[@]} + 1 + ${#lines[@]} + 1 + 1))
+  local row=$(((rows - total) / 2 + 1)); ((row < 1)) && row=1
+
+  # Clear only when the layout changes (first frame, new text, new size), so
+  # the once-a-second redraw does not flicker.
+  local out="${esc}[?25l${esc}[H" l key="$text|$cols|$rows"
+  if [[ $key != "$last_key" ]]; then
+    out+="${esc}[2J"
+    last_key=$key
+  fi
+  put() { # text visible-width colour
+    local col=$(((cols - $2) / 2 + 1)); ((col < 1)) && col=1
+    out+="${esc}[${row};${col}H${esc}[38;2;$3m$1${esc}[0m"
+    row=$((row + 1))
+  }
+  for l in "${couch[@]}"; do put "$l" "${#l}" "$COL_ACCENT"; done
+  row=$((row + 1))
+  for l in "${logo[@]}"; do put "$l" "${#l}" "$COL_FG"; done
+  row=$((row + 1))
+  for l in "${lines[@]}"; do put "$l" "${#l}" "$COL_FG"; done
+  row=$((row + 1))
+  local bcol=$(((cols - barw - 5) / 2 + 1)); ((bcol < 1)) && bcol=1
+  out+="${esc}[${row};${bcol}H${esc}[38;2;${COL_ACCENT}m${barfull}${esc}[38;2;${COL_DIM}m${bartail}${esc}[0m ${pctstr}"
+  printf '%s' "$out"
+}
+
+trap 'exit 0' TERM INT HUP
+while true; do
+  if [[ -n ${COUCHBOX_SPLASH_NOW:-} ]]; then
+    elapsed=$COUCHBOX_SPLASH_NOW
+  else
+    elapsed=$(($(uptime_s) - start)); ((elapsed < 0)) && elapsed=0
+  fi
+  frame "$elapsed"
+  [[ -n ${COUCHBOX_SPLASH_ONCE:-} ]] && exit 0
+  sleep 1
+done
