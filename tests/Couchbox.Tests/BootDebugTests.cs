@@ -441,7 +441,7 @@ public class BootlogTests : IDisposable
             .Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(
             ["header", "renderer chosen", "graphics hardware", "services", "kernel messages", "kiosk journal",
-             "launcher journal", "processes", "latest hardware report"],
+             "launcher journal", "processes", "storage", "latest hardware report"],
             headings);
         Assert.Contains("== header (up 500s) ==", text);
         Assert.Contains("stage: early", text);
@@ -663,6 +663,86 @@ public class BootlogTests : IDisposable
         Assert.Equal(0, Run().Exit);
         Assert.True(File.Exists(_b.P("run/stage-kiosk.done")));
         Assert.True(File.Exists(_b.P("run/stage-late.done")));
+    }
+
+    // ---- 0.4.9: the storage section ----
+
+    private void RootDisk(string disk, string part, string devicePath, bool usbSpeed)
+    {
+        var dev = _b.P($"root/sys/devices/{devicePath}");
+        var d = $"{dev}/block/{disk}";
+        Directory.CreateDirectory(d + "/queue");
+        Directory.CreateDirectory($"{d}/{part}");
+        File.WriteAllText($"{d}/{part}/partition", "3\n");
+        File.WriteAllText(d + "/removable", "1\n");
+        File.WriteAllText(d + "/queue/read_ahead_kb", "4096\n");
+        File.WriteAllText(d + "/queue/scheduler", "none [mq-deadline] kyber\n");
+        File.CreateSymbolicLink(d + "/device", dev);
+        if (usbSpeed)
+        {
+            var usb = _b.P("root/sys/devices/" + devicePath[..devicePath.IndexOf("/2-1:", StringComparison.Ordinal)]);
+            File.WriteAllText(usb + "/speed", "480\n");
+            File.WriteAllText(usb + "/version", " 2.10\n");
+        }
+
+        Directory.CreateDirectory(_b.P("root/sys/block"));
+        Directory.CreateDirectory(_b.P("root/sys/class/block"));
+        File.CreateSymbolicLink(_b.P($"root/sys/block/{disk}"), d);
+        File.CreateSymbolicLink(_b.P($"root/sys/class/block/{part}"), $"{d}/{part}");
+        _b.Fake("findmnt", $"echo /dev/{part}");
+        _b.Put("root/proc/pressure/io", "some avg10=12.50 avg60=3.00 avg300=1.00 total=123\nfull avg10=9.00 avg60=2.00 avg300=0.50 total=99\n");
+        _b.Put("prefetch-status", "usb=1 removable=1 disk=sda read_ahead_kb=128->4096 started=12.3 done=41.0 bytes=500000000\n");
+        _b.Put("page-shown", "37\n");
+        _b.Fake("ps", "case \"$*\" in *wchan*) echo '  PID STAT WCHAN COMM'; echo '  101 D+ wait_on_page_bit chromium'; echo '  102 S ep_poll cage'; echo '  103 Ds jbd2_log_wait_commit kworker';; *) echo '  PID ELAPSED STAT %CPU COMMAND'; echo '  77 00:30 Ssl 1.0 /usr/bin/cage';; esac");
+    }
+
+    private string Storage()
+    {
+        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var from = text.IndexOf("== storage", StringComparison.Ordinal);
+        var to = text.IndexOf("== latest hardware report", StringComparison.Ordinal);
+        Assert.True(from > 0 && to > from);
+        return text[from..to];
+    }
+
+    [Fact]
+    public void The_storage_section_describes_a_usb_root_disk()
+    {
+        RootDisk("sda", "sda3", "pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host0/target0:0:0/0:0:0:0", usbSpeed: true);
+        Run(new()
+        {
+            ["COUCHBOX_BOOTLOG_PREFETCH_STATUS"] = _b.P("prefetch-status"),
+            ["COUCHBOX_BOOTLOG_PAGE_SHOWN"] = _b.P("page-shown"),
+        });
+        var s = Storage();
+        Assert.Contains("root: /dev/sda3 disk=sda transport=usb removable=1", s);
+        Assert.Contains("usb device 2-1: speed=480Mb/s version=2.10", s);
+        Assert.Contains("read_ahead_kb: 4096", s);
+        Assert.Contains("scheduler: none [mq-deadline] kyber", s);
+        Assert.Contains("some avg10=12.50", s);
+        Assert.Contains("usb=1 removable=1 disk=sda read_ahead_kb=128->4096", s);
+        Assert.Contains("at uptime 37s", s);
+        Assert.Contains("101 D+ wait_on_page_bit chromium", s);
+        Assert.Contains("103 Ds jbd2_log_wait_commit kworker", s);
+        Assert.DoesNotContain("ep_poll", s);
+        Assert.True(s.Length <= 1500 + 60);
+    }
+
+    [Fact]
+    public void The_storage_section_names_an_nvme_disk_without_a_usb_line_and_copes_with_missing_files()
+    {
+        RootDisk("nvme0n1", "nvme0n1p3", "pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0", usbSpeed: false);
+        File.Delete(_b.P("root/proc/pressure/io"));
+        Run(new()
+        {
+            ["COUCHBOX_BOOTLOG_PREFETCH_STATUS"] = _b.P("no-such-status"),
+            ["COUCHBOX_BOOTLOG_PAGE_SHOWN"] = _b.P("no-such-marker"),
+        });
+        var s = Storage();
+        Assert.Contains("disk=nvme0n1 transport=nvme", s);
+        Assert.DoesNotContain("usb device", s);
+        Assert.Contains("missing", s);
+        Assert.Contains("not yet", s);
     }
 
     // ---- 0.4.9: writes wait for the page (or the uptime cap) ----
