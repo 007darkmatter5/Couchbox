@@ -70,6 +70,8 @@ public sealed class InstallModel : INavPage
 
     public string StatusLine => InstallText.Progress(_status);
 
+    public bool BootEntryFailed => _status?.BootEntryFailed == true;
+
     public string FailureLine => InstallText.Failure(_status);
 
     public IReadOnlyList<string> Buttons => Screen switch

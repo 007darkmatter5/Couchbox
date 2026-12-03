@@ -416,7 +416,7 @@ public class BootlogTests : IDisposable
         var headings = Regex.Matches(text, @"^== (.+?) \(up (\d+)s\) ==$", RegexOptions.Multiline)
             .Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(
-            ["header", "renderer chosen", "graphics hardware", "services", "kernel messages", "kiosk journal",
+            ["header", "install log", "renderer chosen", "graphics hardware", "services", "kernel messages", "kiosk journal",
              "launcher journal", "processes", "latest hardware report"],
             headings);
         Assert.Contains("== header (up 500s) ==", text);
@@ -448,6 +448,61 @@ public class BootlogTests : IDisposable
         var proc = text.Split('\n').Single(l => l.Contains("--kiosk http"));
         Assert.True(proc.Length <= 180, "process line is " + proc.Length);
         Assert.Contains("GPU vendor: Intel", text);
+    }
+
+    private string Section(string text, string name)
+    {
+        var start = text.IndexOf($"== {name} (", StringComparison.Ordinal);
+        Assert.True(start >= 0, "no section " + name);
+        var next = text.IndexOf("\n== ", start + 1, StringComparison.Ordinal);
+        return next < 0 ? text[start..] : text[start..next];
+    }
+
+    [Fact]
+    public void The_install_log_section_follows_the_header_and_says_none_when_there_is_no_log()
+    {
+        Run();
+        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        Assert.True(text.IndexOf("== header", StringComparison.Ordinal) < text.IndexOf("== install log", StringComparison.Ordinal));
+        Assert.True(text.IndexOf("== install log", StringComparison.Ordinal) < text.IndexOf("== renderer chosen", StringComparison.Ordinal));
+        Assert.Contains("(none)", Section(text, "install log"));
+    }
+
+    [Fact]
+    public void The_install_log_section_prefers_the_data_partition_copy_and_falls_back_to_the_root_copy()
+    {
+        _b.Put("root/var/log/couchbox-install.log", "step checks: ok\nfrom the root copy\n");
+        Run();
+        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        Assert.Contains("from the root copy", Section(text, "install log"));
+
+        _b.Put("root/var/lib/couchbox/diagnostics/install.log", "step checks: ok\nfrom the data copy\n");
+        Run();
+        text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        Assert.Contains("from the data copy", Section(text, "install log"));
+        Assert.DoesNotContain("from the root copy", text);
+    }
+
+    [Fact]
+    public void The_install_log_section_keeps_the_tail_scrubs_addresses_and_stays_in_its_cap()
+    {
+        var lines = Enumerable.Range(1, 2000).Select(i => $"step number {i}: ok").ToList();
+        lines.Add("efibootmgr saw 192.168.1.77 and aa:bb:cc:dd:ee:ff at the end");
+        lines.Add("step finishing: ok");
+        _b.Put("root/var/lib/couchbox/diagnostics/install.log", string.Join("\n", lines) + "\n");
+        Run();
+        foreach (var path in new[] { "run/stage-early.txt", "boot/couchbox-bootlog.txt", "out/bootlog-early.txt" })
+        {
+            var text = File.ReadAllText(_b.P(path));
+            var section = Section(text, "install log");
+            Assert.True(Encoding.UTF8.GetByteCount(section) <= 3500 + 60, "install log section is " + section.Length);
+            Assert.Contains("step finishing: ok", section);
+            Assert.DoesNotContain("step number 1:", section);
+            Assert.DoesNotContain("192.168.1.77", text);
+            Assert.DoesNotContain("aa:bb:cc", text);
+            Assert.Contains("efibootmgr saw [address] and [address] at the end", section);
+            Assert.True(Encoding.UTF8.GetByteCount(text) <= 30000);
+        }
     }
 
     [Fact]
@@ -1234,7 +1289,7 @@ public class SplashPageTests
     {
         var conf = File.ReadAllText(ScriptBox.Image("mkosi.conf"));
         Assert.Matches(@"(?m)^\s+foot$", conf);
-        Assert.Contains("ImageVersion=0.4.7", conf);
+        Assert.Contains("ImageVersion=0.4.8", conf);
         Assert.DoesNotContain("plymouth", conf);
         var postinst = File.ReadAllText(ScriptBox.Image("mkosi.postinst.chroot"));
         Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-splash", postinst.Replace("\\\n", " "));

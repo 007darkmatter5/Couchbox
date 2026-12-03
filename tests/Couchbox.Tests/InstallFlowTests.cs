@@ -62,7 +62,7 @@ public sealed class InstallFixture : IDisposable
         return service;
     }
 
-    public void WriteStatus(string state, int percent = 0, bool erased = false, string? reason = null, long? at = null) =>
+    public void WriteStatus(string state, int percent = 0, bool erased = false, string? reason = null, long? at = null, string? bootEntry = null) =>
         Couchbox.Launcher.Updates.AtomicFile.Write(
             Paths.StatusFile,
             JsonSerializer.Serialize(new InstallStatusFile
@@ -71,6 +71,7 @@ public sealed class InstallFixture : IDisposable
                 Percent = percent,
                 Erased = erased,
                 Reason = reason,
+                BootEntry = bootEntry,
                 UpdatedAt = at ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             }));
 
@@ -227,6 +228,49 @@ public class InstallStatusTextTests
         InstallCli.ApplyLine(writer, "something else");
         InstallCli.ApplyLine(writer, "PROGRESS copying 900");
         Assert.Equal(100, InstallStatusFile.Read(f.Paths.StatusFile)!.Percent);
+    }
+
+    [Fact]
+    public void BOOTENTRY_lines_land_in_status_json_and_older_files_without_it_read_as_unknown()
+    {
+        using var f = new InstallFixture();
+        var writer = new InstallStatusWriter(f.Paths.StatusFile);
+        writer.Set(InstallStatusFile.Preparing);
+        Assert.DoesNotContain("bootEntry", File.ReadAllText(f.Paths.StatusFile));
+        Assert.Null(InstallStatusFile.Read(f.Paths.StatusFile)!.BootEntry);
+        Assert.False(InstallStatusFile.Read(f.Paths.StatusFile)!.BootEntryFailed);
+
+        InstallCli.ApplyLine(writer, "BOOTENTRY ok");
+        var ok = InstallStatusFile.Read(f.Paths.StatusFile)!;
+        Assert.Equal("ok", ok.BootEntry);
+        Assert.Equal("preparing", ok.State);
+        Assert.False(ok.BootEntryFailed);
+
+        InstallCli.ApplyLine(writer, "BOOTENTRY failed createfailed");
+        var failed = InstallStatusFile.Read(f.Paths.StatusFile)!;
+        Assert.Equal("failed", failed.BootEntry);
+        Assert.True(failed.BootEntryFailed);
+        // The reason goes to the log only, never into the file.
+        Assert.DoesNotContain("createfailed", File.ReadAllText(f.Paths.StatusFile));
+
+        // The state moves on and the verdict stays.
+        InstallCli.ApplyLine(writer, "PROGRESS finishing");
+        Assert.Equal("failed", InstallStatusFile.Read(f.Paths.StatusFile)!.BootEntry);
+
+        var old = JsonSerializer.Deserialize<InstallStatusFile>("""{"state":"done","percent":100,"erased":true,"updatedAt":5}""")!;
+        Assert.Null(old.BootEntry);
+        Assert.False(old.BootEntryFailed);
+    }
+
+    [Fact]
+    public void The_done_texts_for_a_failed_boot_entry_are_plain_words()
+    {
+        Assert.Equal("Couchbox is on this computer.", InstallText.DoneTitle);
+        Assert.Equal("Remove the USB stick and press OK to restart.", InstallText.DoneHint);
+        Assert.Equal("Couchbox is on this computer, but it may not start by itself.", InstallText.DoneTitleNoEntry);
+        Assert.Equal(
+            "Remove the USB stick and restart. If the old system starts, turn the computer off, turn it on again and press F7 (or F12, or Esc) as it starts, then choose the disk you picked for Couchbox.",
+            InstallText.DoneHintNoEntry);
     }
 }
 
@@ -1007,6 +1051,47 @@ public class InstallUiTests : TestContext
         Assert.True(File.Exists(_f.Paths.RebootRequestFile));
     }
 
+    [Theory]
+    [InlineData("ok")]
+    [InlineData(null)]
+    public async Task The_success_screen_keeps_the_normal_text_when_the_entry_is_ok_or_unknown(string? bootEntry)
+    {
+        var layout = Render<SettingsInstall>("/settings/install");
+        await Key(layout, "ArrowRight");
+        await Key(layout, "Enter");
+        await Key(layout, "ArrowRight");
+        await Key(layout, "Enter");
+        var model = (InstallModel)_nav.Page!;
+
+        _f.WriteStatus("done", 100, erased: true, bootEntry: bootEntry);
+        await Refresh(layout, model);
+        layout.WaitForAssertion(() => Assert.Equal("Couchbox is on this computer. Remove the USB stick and press OK to restart.", Text(layout)));
+        Assert.Equal(new[] { "OK" }, Buttons(layout));
+    }
+
+    [Fact]
+    public async Task The_success_screen_says_so_plainly_when_the_boot_entry_failed_and_ok_still_restarts()
+    {
+        var layout = Render<SettingsInstall>("/settings/install");
+        await Key(layout, "ArrowRight");
+        await Key(layout, "Enter");
+        await Key(layout, "ArrowRight");
+        await Key(layout, "Enter");
+        var model = (InstallModel)_nav.Page!;
+
+        _f.WriteStatus("done", 100, erased: true, bootEntry: "failed");
+        await Refresh(layout, model);
+        layout.WaitForAssertion(() => Assert.Equal(
+            InstallText.DoneTitleNoEntry + " " + InstallText.DoneHintNoEntry, Text(layout)));
+        Assert.Equal(new[] { "OK" }, Buttons(layout));
+        Assert.Equal("OK", Focused(layout));
+        Assert.False(File.Exists(_f.Paths.RebootRequestFile));
+
+        await Key(layout, "Enter");
+        layout.WaitForAssertion(() => Assert.Equal(InstallText.DoneTitleNoEntry + " Restarting…", Text(layout)));
+        Assert.Equal("reboot\n", File.ReadAllText(_f.Paths.RebootRequestFile));
+    }
+
     [Fact]
     public async Task A_failure_screen_ok_returns_to_settings_with_install_highlighted()
     {
@@ -1230,6 +1315,9 @@ public class InstallImageTests
         Assert.DoesNotContain("couchbox-install-reboot", postinst);
         Assert.Contains("/usr/lib/couchbox/install-disk", postinst);
         Assert.Contains("bash -n /usr/lib/couchbox/install-disk", postinst);
+        // Made executable by the same chmod 755 line as install-disk.
+        Assert.Contains("/usr/lib/couchbox/install-disk \\\n  /usr/lib/couchbox/install-bootentry\n", postinst);
+        Assert.Contains("bash -n /usr/lib/couchbox/install-bootentry", postinst);
         Assert.Contains("d /run/couchbox-install 0755 root root -", Read("image/mkosi.extra/etc/tmpfiles.d/couchbox.conf"));
     }
 
@@ -1241,11 +1329,31 @@ public class InstallImageTests
         Assert.Contains("set -euo pipefail", script);
         Assert.Contains("trap cleanup EXIT", script);
         Assert.Contains("bootctl install --esp-path=\"$ESP\" --no-variables", script);
-        Assert.Contains("-L Couchbox", script);
+        // The firmware boot entry lives in its own script now.
+        Assert.DoesNotContain("efibootmgr", script);
+        Assert.Contains("install-bootentry", script);
+        Assert.Contains("\"$BOOTENTRY\" \"$dev\" 1", script);
+        Assert.Contains("echo \"BOOTENTRY ok\"", script);
         Assert.Contains("mount -o remount,bind,ro", script);
         Assert.Contains("PROGRESS bootsetup", script);
         Assert.Contains("tune2fs -U random -L root-b", script);
-        Assert.DoesNotContain("diagnostics", script.Replace("diagnostics/ is left behind", string.Empty));
+        Assert.Contains("/var/log/couchbox-install.log", script);
+        Assert.Contains("diagnostics/install.log", script);
+        foreach (var step in new[]
+        {
+            "checks", "partitioning", "formatting", "copy to root-a", "copy to root-b", "boot files", "boot entry",
+            "data copy", "finishing",
+        })
+        {
+            Assert.Contains($"log \"step {step}: ok\"", script);
+        }
+
+        Assert.Contains("step $STEP: FAILED (rc=", script);
+        Assert.Contains("LOG_CAP=60000", script);
+        Assert.DoesNotContain("by-id", script);
+        Assert.DoesNotContain("SERIAL", script);
+        // The data copy still leaves the stick's diagnostics behind.
+        Assert.Contains("diagnostics/ is left behind", script);
         // The service only Wants the mounts, so the helper checks them before the erase.
         var erased = script.IndexOf("echo \"ERASED\"", StringComparison.Ordinal);
         Assert.True(erased > 0);
@@ -1325,8 +1433,14 @@ public class InstallDiskRefusalTests
     }
 
     [Fact]
-    public void It_refuses_a_usb_disk() =>
-        AssertRefused(Run("/dev/nvme0n1", (d, env) => env["FAKE_TRAN"] = "usb"), "USB");
+    public void It_refuses_a_usb_disk()
+    {
+        var result = Run("/dev/nvme0n1", (d, env) => env["FAKE_TRAN"] = "usb");
+        AssertRefused(result, "USB");
+        // A refusal is a line of the install log too, in the same plain format.
+        Assert.Contains("step checks: FAILED (rc=2) refused: a USB disk", result.Output);
+        Assert.DoesNotContain("BOOTENTRY", result.Output);
+    }
 
     [Fact]
     public void It_refuses_a_removable_disk() =>

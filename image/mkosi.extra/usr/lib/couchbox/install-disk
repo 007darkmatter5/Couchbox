@@ -9,7 +9,17 @@
 #   PROGRESS preparing | copying <0-99> | bootsetup | finishing | done
 #   ERASED                  the disk is about to be changed; a failure from here on
 #                           leaves the computer's disk unfinished
-# Everything else (errors, warnings) goes to stderr and the journal.
+#   BOOTENTRY ok | failed <reason>
+#                           whether the firmware now boots the new disk by default
+#                           (install-bootentry). A failure is not fatal: the disk boots by hand.
+# Everything else (errors, warnings) goes to the install log and the journal.
+#
+# The install log (0.4.8): one line per step, `step <name>: ok` or `step <name>: FAILED (rc=N) <last
+# stderr line>`, kept in $MNT/install.log (tmpfs); every command's stderr lands in it. At the end, and
+# also after a failure, it is copied (best effort, never fatal, at most 60000 bytes, tail kept) to
+#   /var/log/couchbox-install.log          in root-a and root-b of the target,
+#   diagnostics/install.log                on the target's data partition,
+#   <stick data>/diagnostics/install.log   on the running system's data partition.
 #
 # Exit codes: 0 done, 1 failed, 2 refused (nothing was touched).
 #
@@ -18,8 +28,9 @@
 #
 # For tests: COUCHBOX_SYS_BLOCK (/sys/class/block), COUCHBOX_ROOT_SYSFS (the
 # sysfs dir of the partition holding /, as slot uses it), COUCHBOX_INSTALL_MNT
-# (/run/couchbox-install) and COUCHBOX_INSTALL_NO_BLOCK_CHECK=1 (the argument
-# need not be a real block device).
+# (/run/couchbox-install), COUCHBOX_INSTALL_NO_BLOCK_CHECK=1 (the argument
+# need not be a real block device), COUCHBOX_INSTALL_BOOTENTRY (the install-bootentry
+# script) and COUCHBOX_INSTALL_STICK_DIAG (the running system's diagnostics directory).
 set -euo pipefail
 
 MNT=${COUCHBOX_INSTALL_MNT:-/run/couchbox-install}
@@ -27,9 +38,46 @@ SYS_BLOCK=${COUCHBOX_SYS_BLOCK:-/sys/class/block}
 MIN_BYTES=$((8 * 1024 * 1024 * 1024))
 ESP_GUID=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
 LINUX_GUID=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+BOOTENTRY=${COUCHBOX_INSTALL_BOOTENTRY:-/usr/lib/couchbox/install-bootentry}
+STICK_DIAG=${COUCHBOX_INSTALL_STICK_DIAG:-/var/lib/couchbox/diagnostics}
+LOG_CAP=60000
 
-die() { echo "couchbox-install-disk: $*" >&2; exit 1; }
-refuse() { echo "couchbox-install-disk: refused: $*" >&2; exit 2; }
+# The install log. Commands' stderr goes into it; fd 3 is the real stderr (the journal).
+mkdir -p "$MNT"
+LOG=$MNT/install.log
+: >"$LOG"
+exec 3>&2 2>>"$LOG"
+STEP=checks
+ERASED_SENT=0
+FAIL_LOGGED=0
+
+log() {
+  echo "$*" >>"$LOG"
+  echo "$*" >&3
+}
+die() {
+  FAIL_LOGGED=1
+  log "step $STEP: FAILED (rc=1) $*"
+  echo "couchbox-install-disk: $*" >&3
+  exit 1
+}
+refuse() {
+  FAIL_LOGGED=1
+  log "step $STEP: FAILED (rc=2) refused: $*"
+  echo "couchbox-install-disk: refused: $*" >&3
+  exit 2
+}
+# Best effort: write the capped log (tail kept) to $1, mode 0644, root-owned.
+copy_log() {
+  local dest=$1 tmp=$1.tmp
+  mkdir -p "$(dirname "$dest")" 2>/dev/null || return 1
+  if tail -c "$LOG_CAP" "$LOG" >"$tmp" 2>/dev/null && chmod 0644 "$tmp" && { chown root:root "$tmp" 2>/dev/null || true; } \
+    && mv -f "$tmp" "$dest"; then
+    return 0
+  fi
+  rm -f "$tmp" 2>/dev/null
+  return 1
+}
 
 dev=${1:-}
 [[ $dev =~ ^/dev/[A-Za-z0-9._-]+$ ]] || refuse "not a device name"
@@ -75,6 +123,15 @@ size=$(lsblk -bdno SIZE "$dev" 2>/dev/null | head -n1 | tr -d ' ' || true)
 [[ $size =~ ^[0-9]+$ ]] || refuse "cannot read the disk size"
 (( size >= MIN_BYTES )) || refuse "the disk is too small"
 
+# What the log says about the machine: model and size only, nothing that identifies it or its networks.
+{
+  echo "couchbox install log"
+  echo "date: $(date -u)"
+  echo "image version: $(tr -d ' \r\n' </usr/lib/couchbox/version 2>/dev/null || echo unknown)"
+  echo "target: kernel name $name, model $(lsblk -dno MODEL "$dev" 2>/dev/null | head -n1 | sed 's/[[:space:]]*$//' || true), $size bytes"
+} >>"$LOG"
+log "step checks: ok"
+
 # ---- mounts, always undone ---------------------------------------------------
 
 MOUNTED=()
@@ -99,8 +156,22 @@ unmount_all() {
 }
 
 cleanup() {
+  local rc=$?
+  trap - EXIT
+  set +e
+  if (( rc != 0 && FAIL_LOGGED == 0 )); then
+    log "step $STEP: FAILED (rc=$rc) $(grep -v '^step ' "$LOG" | tail -n1)"
+  fi
   unmount_all
-  rmdir "$MNT"/src "$MNT"/dst "$MNT"/esp "$MNT"/data 2>/dev/null || true
+  # The stick keeps the log whatever happened, as soon as the disk has been touched.
+  if (( ERASED_SENT )); then
+    copy_log "$STICK_DIAG/install.log" || echo "couchbox-install-disk: warning: could not write the install log to the stick" >&3
+  fi
+  if (( rc != 0 )); then
+    tail -n 40 "$LOG" >&3
+  fi
+  rmdir "$MNT"/src "$MNT"/dst "$MNT"/esp "$MNT"/data 2>/dev/null
+  exit "$rc"
 }
 trap cleanup EXIT
 
@@ -138,6 +209,12 @@ check_fs() {
 echo "PROGRESS preparing"
 # Say so before the first change: from here on a failure leaves the disk unfinished.
 echo "ERASED"
+ERASED_SENT=1
+STEP=partitioning
+{
+  echo "-- lsblk before:"
+  lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,PARTLABEL "$dev" 2>&1 || true
+} >>"$LOG"
 for file in "$disk_sys"/*/partition; do
   [[ -f $file ]] || continue
   wipefs -a "/dev/$(basename "$(dirname "$file")")" >/dev/null 2>&1 || true
@@ -164,14 +241,24 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 [[ -b $p1 && -b $p2 && -b $p3 && -b $p4 ]] || die "the new partitions did not appear"
+log "step partitioning: ok"
 
+STEP=formatting
 mkfs.vfat -F 32 -n ESP "$p1" >/dev/null
 mkfs.ext4 -F -q -L root-a "$p2"
 mkfs.ext4 -F -q -L root-b "$p3"
 mkfs.ext4 -F -q -L couchbox-data "$p4"
+{
+  echo "-- partition table of the target:"
+  sfdisk -d "$dev" 2>&1 || true
+  echo "-- lsblk of the target:"
+  lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,PARTLABEL,PARTUUID "$dev" 2>&1 || true
+} >>"$LOG"
+log "step formatting: ok"
 
 # ---- 2. Copy the running system onto root-a ---------------------------------
 
+STEP="copy to root-a"
 echo "PROGRESS copying 0"
 # A non-recursive bind of / has the root filesystem only: /boot, /var/lib/couchbox,
 # /proc, /sys, /dev and /run show as empty directories, which is what they should be.
@@ -198,24 +285,31 @@ unmount_all
 
 check_fs "$p2"
 tune2fs -U random -L root-a "$p2" >/dev/null
+log "step copy to root-a: ok"
 
 # ---- 3. Root-b is a block-for-block copy of root-a, with a UUID of its own --
 
+STEP="copy to root-b"
 echo "PROGRESS copying 99"
 dd if="$p2" of="$p3" bs=4M conv=fsync status=none
 check_fs "$p3"
 tune2fs -U random -L root-b "$p3" >/dev/null
+log "step copy to root-b: ok"
 
 # ---- 4. Boot files ----------------------------------------------------------
 
+STEP="boot files"
 echo "PROGRESS bootsetup"
 mnt "$p1" "$ESP"
 mnt -o ro "$p2" "$DST"
 
-# No NVRAM here: efibootmgr does that below. Whatever bootctl does, both loader paths must exist.
-SYSTEMD_RELAX_ESP_CHECKS=1 bootctl install --esp-path="$ESP" --no-variables --make-entry-directory=no >&2 \
-  || SYSTEMD_RELAX_ESP_CHECKS=1 bootctl install --esp-path="$ESP" --no-variables >&2 \
-  || echo "couchbox-install-disk: warning: bootctl install failed; copying the loader by hand" >&2
+# No NVRAM here: install-bootentry does that below. Whatever bootctl does, both loader paths must exist.
+if SYSTEMD_RELAX_ESP_CHECKS=1 bootctl install --esp-path="$ESP" --no-variables --make-entry-directory=no >&2 \
+  || SYSTEMD_RELAX_ESP_CHECKS=1 bootctl install --esp-path="$ESP" --no-variables >&2; then
+  log "bootctl install: ok"
+else
+  log "bootctl install: FAILED (rc=$?) copying the loader by hand"
+fi
 mkdir -p "$ESP/EFI/BOOT" "$ESP/EFI/systemd" "$ESP/loader/entries"
 efi=
 for candidate in /usr/lib/systemd/boot/efi/systemd-bootx64.efi /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI; do
@@ -228,6 +322,7 @@ if [[ ! -s $ESP/EFI/BOOT/BOOTX64.EFI || ! -s $ESP/EFI/systemd/systemd-bootx64.ef
   [[ -n $efi ]] || die "no systemd-boot loader to copy"
   [[ -s $ESP/EFI/BOOT/BOOTX64.EFI ]] || cp "$efi" "$ESP/EFI/BOOT/BOOTX64.EFI"
   [[ -s $ESP/EFI/systemd/systemd-bootx64.efi ]] || cp "$efi" "$ESP/EFI/systemd/systemd-bootx64.efi"
+  log "loader copied by hand from $efi"
 fi
 
 if [[ -r /boot/loader/loader.conf ]]; then
@@ -266,9 +361,11 @@ for slot in a b; do
 done
 sync
 unmount_all
+log "step boot files: ok"
 
 # ---- 5. Data: what makes it the same box, not what belongs to the stick -----
 
+STEP="data copy"
 mnt "$p4" "$DATA"
 chown root:root "$DATA"
 chmod 0755 "$DATA"
@@ -287,34 +384,50 @@ chown root:root "$DATA/update"
 chmod 0755 "$DATA/update"
 sync
 unmount_all
+log "step data copy: ok"
 
-# ---- 6. Boot order ------------------------------------------------------------
+# ---- 6. Boot entry ------------------------------------------------------------
 
-set_boot_order() {
-  command -v efibootmgr >/dev/null || return 1
-  local tab=$'\t' num new rest order
-  # Only entries that are exactly "Couchbox" are ours to remove.
-  for num in $(efibootmgr | sed -nE "s/^Boot([0-9A-Fa-f]{4})\*?[[:space:]]+Couchbox(${tab}|\$).*/\1/p"); do
-    efibootmgr -B -b "$num" >/dev/null || return 1
-  done
-  efibootmgr -c -d "$dev" -p 1 -L Couchbox -l '\EFI\systemd\systemd-bootx64.efi' >/dev/null || return 1
-  new=$(efibootmgr | sed -nE "s/^Boot([0-9A-Fa-f]{4})\*?[[:space:]]+Couchbox(${tab}|\$).*/\1/p" | head -n1)
-  [[ -n $new ]] || return 1
-  order=$(efibootmgr | sed -nE 's/^BootOrder:[[:space:]]*(.*)$/\1/p' | head -n1)
-  rest=$(printf '%s' "$order" | tr ',' '\n' | grep -v -i -x "$new" | paste -sd, - || true)
-  if [[ -n $rest ]]; then
-    efibootmgr -o "$new,$rest" >/dev/null || return 1
-  else
-    efibootmgr -o "$new" >/dev/null || return 1
-  fi
-}
-
-# Not fatal: the removable path (EFI/BOOT/BOOTX64.EFI) still lets the firmware find the disk.
-if ! set_boot_order; then
-  echo "couchbox-install-disk: warning: could not set the boot order; the firmware may need to be told to boot this disk" >&2
+# Not fatal: the removable path (EFI/BOOT/BOOTX64.EFI) still lets a hand-picked boot find the disk.
+# install-bootentry writes its log (the firmware's list before and after, the verify checks) to our stderr.
+STEP="boot entry"
+be_out=
+be_rc=0
+be_out=$("$BOOTENTRY" "$dev" 1) || be_rc=$?
+be_line=$(printf '%s\n' "$be_out" | grep -E '^BOOTENTRY (ok|failed [a-z]+)$' | tail -n1 || true)
+if (( be_rc == 0 )) && [[ $be_line == "BOOTENTRY ok" ]]; then
+  log "step boot entry: ok"
+  echo "BOOTENTRY ok"
+else
+  [[ $be_line == "BOOTENTRY failed "* ]] || be_line="BOOTENTRY failed unknown"
+  log "step boot entry: FAILED (rc=$be_rc) ${be_line#BOOTENTRY failed }"
+  echo "couchbox-install-disk: warning: could not set the boot entry; the firmware may need to be told to boot this disk" >&3
+  echo "$be_line"
 fi
 
+# ---- 7. Finish: the log goes last, onto the target -------------------------------
+
+STEP=finishing
 echo "PROGRESS finishing"
 sync
+log "step finishing: ok"
+log "install finished"
+
+# Best effort and never fatal: a log that cannot be copied does not fail the install.
+# (The stick's own copy is written by the EXIT trap, after these lines.)
+STEP="install log"
+for part in "$p2" "$p3"; do
+  if mnt -o rw "$part" "$DST" && mkdir -p "$DST/var/log" && copy_log "$DST/var/log/couchbox-install.log"; then
+    sync
+  else
+    echo "couchbox-install-disk: warning: could not write the install log to $part" >&3
+  fi
+  unmount_all
+done
+if mnt "$p4" "$DATA" && copy_log "$DATA/diagnostics/install.log"; then
+  sync
+else
+  echo "couchbox-install-disk: warning: could not write the install log to the data partition" >&3
+fi
 unmount_all
 echo "PROGRESS done"

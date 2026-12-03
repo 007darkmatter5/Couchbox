@@ -157,9 +157,22 @@ s_report() {
   fi
 }
 
+# The install log of Install to this PC (0.4.8): the tail, from the data partition's copy or the root's.
+s_install_log() {
+  local f
+  for f in "$ROOT/var/lib/couchbox/diagnostics/install.log" "$ROOT/var/log/couchbox-install.log"; do
+    if [[ -s $f ]]; then
+      tail -c 3500 "$f"
+      return
+    fi
+  done
+  echo "(none)"
+}
+
 # name:function:byte cap (the tail of a log is kept)
 sections=(
   "header:s_header:2000"
+  "install log:s_install_log:3500"
   "renderer chosen:s_renderer:500"
   "graphics hardware:s_graphics:4000"
   "services:s_services:2500"

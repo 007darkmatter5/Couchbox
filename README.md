@@ -240,6 +240,19 @@ For an end-to-end test in QEMU, serve a feed and the release files from the host
 - **Afterwards.** The success screen says to remove the stick and press OK, which restarts the box. Pulling the stick restarts the box right away; OK restarts it if the stick is still in. The stick is untouched and stays a working recovery disk; if the install fails, or power is lost, it still boots and the next try starts over.
 - **How it works.** The launcher writes `/run/couchbox/install-request` (two lines, `disk=<by-id name>` and `size=<bytes>`). `couchbox-install.path` starts `couchbox-install.service`, which runs `Couchbox.Launcher --installer run` as root. It deletes the request, looks the disk up again with `lsblk` and refuses anything that is not eligible right now, takes the updater's lock, then runs `/usr/lib/couchbox/install-disk`, which refuses once more before it touches the disk. Progress is `/run/couchbox-install/status.json`; OK writes `/run/couchbox/install-reboot-request`. The installer itself waits for that file after the install is done, then restarts the machine, directly if the stick is gone, and it restarts the machine by itself the moment the stick disappears. The unit only Wants its mounts, so losing the stick does not stop it, and the process locks its memory with `mlockall`.
 
+### Install to this PC: boot entry and install log (0.4.8)
+
+On a PC with two disks the install could finish and the box still boot the old system: nothing made the firmware start the new disk by default (a VM hides this, because its firmware lists every disk).
+
+- **What is done.** After the new disk's boot partition is written, `/usr/lib/couchbox/install-bootentry <disk> 1` deletes the old firmware entries labelled exactly `Couchbox` (nothing else, so Bazzite, Fedora, Windows and Ubuntu entries stay), creates a new `Couchbox` entry for `\EFI\BOOT\BOOTX64.EFI` on that boot partition and puts it first in the boot order, with every other entry after it. It then reads the firmware's list back and checks that the entry is there, active, names that disk's boot partition and is first. It prints `BOOTENTRY ok` or `BOOTENTRY failed <reason>`. A failure does not fail the install: the disk is fine and starts when chosen by hand. The success screen then says "Couchbox is on this computer, but it may not start by itself."
+- **If the old system starts.** Turn the computer off, turn it on again and press F7 (or F12, or Esc) as it starts, then choose the disk you picked for Couchbox. It starts from there.
+- **The install log.** `install-disk` writes one line per step (`step <name>: ok` or `step <name>: FAILED (rc=N) <last error line>`), with the date, the Couchbox version, the disk's model and size, its partition table and the firmware's boot list before and after. No serial numbers, no Wi-Fi or network data. At most 60000 bytes (the end is kept). It is copied, best effort and also after a failure, to three places:
+  - `/var/log/couchbox-install.log` on the installed system (in both root slots);
+  - `diagnostics/install.log` on the installed disk's data partition (`/var/lib/couchbox/diagnostics/install.log` once it runs);
+  - `/var/lib/couchbox/diagnostics/install.log` on the USB stick's data partition.
+- **Reading it.** On Couchbox: open the files above. On Windows, open 7-Zip File Manager as administrator, type `\\.\PhysicalDrive<N>` in its address bar (N is the disk's number in Disk Management), open the partition image for the data partition (or a root partition) and find `diagnostics\install.log` (or `var\log\couchbox-install.log`).
+- **Debug upload.** The temporary debug upload's boot-log snapshots get an "install log" section right after the header: the last 3500 bytes of that log, scrubbed like the rest, or `(none)`.
+
 ## Build
 
 The host needs the .NET 10 SDK, mkosi 27, and the usual disk tools. `scripts/ci-host-setup.sh` installs them on Ubuntu.

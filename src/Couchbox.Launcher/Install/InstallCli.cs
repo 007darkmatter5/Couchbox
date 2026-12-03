@@ -43,6 +43,16 @@ public sealed class InstallStatusWriter(string path, string? diskText = null, Ti
         }
     }
 
+    /// <summary>The helper's verdict on the firmware boot entry: "ok" or "failed".</summary>
+    public void SetBootEntry(string value)
+    {
+        lock (_gate)
+        {
+            _current.BootEntry = value;
+            Write();
+        }
+    }
+
     private void Write()
     {
         _current.UpdatedAt = _time.GetUtcNow().ToUnixTimeSeconds();
@@ -240,13 +250,19 @@ public static class InstallCli
         return 0;
     }
 
-    /// <summary>One stdout line of install-disk: <c>PROGRESS &lt;stage&gt; [percent]</c> or <c>ERASED</c>.</summary>
+    /// <summary>One stdout line of install-disk: <c>PROGRESS &lt;stage&gt; [percent]</c> <c>ERASED</c> or <c>BOOTENTRY ok|failed [reason]</c>.</summary>
     public static void ApplyLine(InstallStatusWriter status, string line)
     {
         var words = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 1 && words[0] == "ERASED")
         {
             status.MarkErased();
+            return;
+        }
+
+        if (words.Length >= 2 && words[0] == "BOOTENTRY" && (words[1] == "ok" || words[1] == "failed"))
+        {
+            status.SetBootEntry(words[1]);
             return;
         }
 

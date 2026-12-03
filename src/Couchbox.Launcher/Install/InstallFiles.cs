@@ -105,6 +105,15 @@ public sealed class InstallStatusFile
     [JsonPropertyName("reason")]
     public string? Reason { get; set; }
 
+    /// <summary>"ok" or "failed" once the helper has reported the boot entry; absent in older files (unknown).</summary>
+    [JsonPropertyName("bootEntry")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BootEntry { get; set; }
+
+    /// <summary>True only when the helper said the boot entry could not be set. Unknown counts as fine.</summary>
+    [JsonIgnore]
+    public bool BootEntryFailed => BootEntry == "failed";
+
     /// <summary>Unix seconds.</summary>
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
@@ -136,6 +145,8 @@ public static class InstallText
     public const string Blunt = "This cannot be undone.";
     public const string DoneTitle = "Couchbox is on this computer.";
     public const string DoneHint = "Remove the USB stick and press OK to restart.";
+    public const string DoneTitleNoEntry = "Couchbox is on this computer, but it may not start by itself.";
+    public const string DoneHintNoEntry = "Remove the USB stick and restart. If the old system starts, turn the computer off, turn it on again and press F7 (or F12, or Esc) as it starts, then choose the disk you picked for Couchbox.";
     public const string Restarting = "Restarting…";
     public const string FailedNotErased = "Couldn't install onto this disk. This USB stick still works, and you can try again.";
     public const string FailedErased = "The computer's disk was left unfinished. This USB stick still works, and you can try again.";
