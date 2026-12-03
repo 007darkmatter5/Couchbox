@@ -956,6 +956,7 @@ public class BootDebugStaticTests
     [InlineData("couchbox-bootlog")]
     [InlineData("couchbox-debug-upload")]
     [InlineData("couchbox-diag")]
+    [InlineData("couchbox-prefetch")]
     public void Scripts_are_clean_bash_and_executable(string name)
     {
         var path = ScriptBox.Lib(name);
@@ -965,6 +966,41 @@ public class BootDebugStaticTests
         var err = p.StandardError.ReadToEnd();
         p.WaitForExit();
         Assert.True(p.ExitCode == 0, err);
+    }
+
+    [Fact]
+    public void The_prefetch_service_is_enabled_early_and_nothing_waits_for_it()
+    {
+        var preset = Read("mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset");
+        var postinst = Read("mkosi.postinst.chroot");
+        Assert.Contains("enable couchbox-prefetch.service", preset);
+        Assert.Matches(@"systemctl enable [^\n]*couchbox-prefetch\.service", postinst);
+        Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-prefetch", postinst.Replace("\\\n", " "));
+        Assert.Contains("bash -n /usr/lib/couchbox/couchbox-prefetch", postinst);
+        Assert.True(File.GetUnixFileMode(ScriptBox.Lib("couchbox-prefetch")).HasFlag(UnixFileMode.UserExecute));
+
+        var unit = Read("mkosi.extra/etc/systemd/system/couchbox-prefetch.service");
+        Assert.Matches(@"(?m)^DefaultDependencies=no\s*$", unit);
+        Assert.Matches(@"(?m)^After=systemd-remount-fs\.service\s*$", unit);
+        Assert.Matches(@"(?m)^WantedBy=sysinit\.target\s*$", unit);
+        Assert.Matches(@"(?m)^Type=simple\s*$", unit);
+        Assert.Matches(@"(?m)^Conflicts=shutdown\.target\s*$", unit);
+        Assert.Matches(@"(?m)^Before=shutdown\.target\s*$", unit);
+        Assert.Matches(@"(?m)^Nice=10\s*$", unit);
+        Assert.Matches(@"(?m)^IOSchedulingClass=best-effort\s*$", unit);
+        Assert.Matches(@"(?m)^IOSchedulingPriority=7\s*$", unit);
+        Assert.Matches(@"(?m)^ConditionPathExists=/usr/lib/couchbox/couchbox-prefetch\s*$", unit);
+        Assert.Matches(@"(?m)^TimeoutStopSec=5\s*$", unit);
+        Assert.DoesNotMatch(@"(?m)^Before=.*(kiosk|launcher|multi-user)", unit);
+
+        // Nothing is ordered after it.
+        foreach (var file in Directory.GetFiles(ScriptBox.Image("mkosi.extra/etc/systemd/system"), "*.service"))
+        {
+            foreach (var line in File.ReadAllLines(file).Where(l => l.StartsWith("After=", StringComparison.Ordinal) || l.StartsWith("Requires=", StringComparison.Ordinal) || l.StartsWith("Wants=", StringComparison.Ordinal)))
+            {
+                Assert.DoesNotContain("couchbox-prefetch", line);
+            }
+        }
     }
 
     [Fact]

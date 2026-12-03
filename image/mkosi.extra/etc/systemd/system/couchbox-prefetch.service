@@ -1,0 +1,24 @@
+[Unit]
+Description=Read Chromium into the page cache early when booting from a USB stick
+Documentation=https://github.com/007darkmatter5/Couchbox
+# Started as early as possible. Nothing is ordered after this unit and it has no Before= on
+# the kiosk or the launcher, so it can never delay the splash or the page. The script does
+# nothing unless the root disk is USB, and it always exits 0.
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=shutdown.target
+Conflicts=shutdown.target
+ConditionPathExists=/usr/lib/couchbox/couchbox-prefetch
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/couchbox/couchbox-prefetch
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=sysinit.target
