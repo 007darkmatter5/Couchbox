@@ -300,10 +300,20 @@ public class BootlogTests : IDisposable
         _b.Put("root/dev/dri/card0", "");
 
         _b.Fake("dmesg", "echo '[    1.000000] i915 0000:00:02.0: firmware failed'; echo '[    2.000000] usb 1-1: device descriptor read error'");
-        _b.Fake("journalctl", "case \"$*\" in\n  *couchbox-kiosk*) printf '%s\\n' '" + Journal.Replace("\n", "' '") + "';;\n  *) echo '[  30.0] launcher: ready'; echo 'info: Microsoft.AspNetCore.Hosting.Diagnostics[1] Request starting HTTP/1.1 GET'; echo 'Request finished in 3ms';;\nesac");
+        // Like the real image: the unit match only has systemd's own lines; cage, the session and
+        // Chromium are tagged kiosk (the unit's output stream) and sit in a user session scope.
+        _b.Fake("journalctl", string.Join("\n",
+            "case \"$*\" in",
+            "  *-u\\ couchbox-kiosk*) echo '[  19.0] host systemd[1]: Started Couchbox cage kiosk.'; echo '[  19.0] host systemd[1]: Starting x';;",
+            "  *-t\\ kiosk-session*) echo '[  20.2] host kiosk-session[7]: couchbox-session: starting chromium'; echo '[  19.5] host kiosk[6]: dup line';;",
+            "  *-t\\ kiosk*) echo '[  19.5] host kiosk[6]: dup line'; echo '[  19.4] host kiosk[6]: couchbox-kiosk: renderer=software reason=default';;",
+            "  *-t\\ cage*) echo '[  20.0] host cage[7]: [backend/drm] no GPU found';;",
+            "  *-t\\ chromium*) echo '[  21.0] host chromium[9]: ERROR gpu process crashed';;",
+            "  *-u\\ couchbox-launcher*) echo '[  30.0] launcher: ready'; echo 'info: Microsoft.AspNetCore.Hosting.Diagnostics[1] Request starting HTTP/1.1 GET'; echo 'Request finished in 3ms';;",
+            "esac"));
         _b.Fake("systemctl", "case \"$1\" in\n  --failed) echo 'couchbox-health.service loaded failed failed Health';;\n  show) echo 'ActiveState=active'; echo 'ActiveEnterTimestampMonotonic=100000000'; echo 'SubState=running';;\nesac");
         _b.Fake("lsmod", "echo 'Module Size Used by'; echo 'i915 1000 3'; echo 'snd 10 1'; echo 'drm_kms_helper 5 1 i915'");
-        _b.Fake("ps", "echo '  PID ELAPSED STAT %CPU COMMAND'; echo '  77 00:30 Ssl 1.0 /usr/bin/cage -- /usr/lib/couchbox/kiosk-session'; echo '  88 00:29 Sl 5.0 /usr/lib/chromium/chromium --type=gpu-process'; echo '  99 00:29 Sl 5.0 /usr/lib/chromium/chromium --kiosk http://127.0.0.1:8080/'");
+        _b.Fake("ps", "echo '  PID ELAPSED STAT %CPU COMMAND'; echo '  77 00:30 Ssl 1.0 /usr/bin/cage -- /usr/lib/couchbox/kiosk-session'; echo '  88 00:29 Sl 5.0 /usr/lib/chromium/chromium --type=gpu-process'; echo '  99 00:29 Sl 5.0 /usr/lib/chromium/chromium --kiosk http://127.0.0.1:8080/ --flag='$(head -c 300 /dev/zero | tr '\\0' x)");
         _b.Put("root/var/lib/couchbox/diagnostics/latest.txt", "Couchbox hardware readiness report\nGPU vendor: Intel\n");
     }
 
@@ -362,10 +372,20 @@ public class BootlogTests : IDisposable
         Assert.Contains("ActiveState=active", text);
         Assert.Contains("i915 0000:00:02.0: firmware failed", text);
         Assert.Contains("couchbox-session: starting chromium", text);
+        Assert.Contains("couchbox-kiosk: renderer=software", text);
+        Assert.Contains("cage[7]: [backend/drm] no GPU found", text);
+        Assert.Contains("chromium[9]: ERROR gpu process crashed", text);
+        Assert.Contains("Started Couchbox cage kiosk.", text);
+        Assert.Equal(1, Regex.Matches(text, "dup line").Count);
+        var kj = text[text.IndexOf("== kiosk journal", StringComparison.Ordinal)..text.IndexOf("== launcher journal", StringComparison.Ordinal)];
+        var stamps = Regex.Matches(kj, @"^\[\s*(\d+\.\d+)\]", RegexOptions.Multiline).Select(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        Assert.Equal(stamps.OrderBy(x => x).ToArray(), stamps);
         Assert.Contains("launcher: ready", text);
         Assert.Contains("kiosk-session", text);
         Assert.Contains("--kiosk http", text);
         Assert.DoesNotContain("--type=gpu-process", text);
+        var proc = text.Split('\n').Single(l => l.Contains("--kiosk http"));
+        Assert.True(proc.Length <= 180, "process line is " + proc.Length);
         Assert.Contains("GPU vendor: Intel", text);
     }
 
@@ -896,6 +916,7 @@ public class BootDebugStaticTests
     {
         var unit = Read("mkosi.extra/etc/systemd/system/couchbox-debug-upload.service");
         Assert.Contains("ConditionPathExists=/usr/lib/couchbox/debug-upload-enabled", unit);
+        Assert.Matches(@"(?m)^ConditionVirtualization=no\s*$", unit);
         Assert.Matches(@"(?m)^After=systemd-networkd\.service couchbox-bootlog\.service\s*$", unit);
         Assert.DoesNotContain("Wants=", unit);
         Assert.DoesNotContain("Requires=", unit);

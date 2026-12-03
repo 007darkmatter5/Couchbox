@@ -4,6 +4,8 @@
 [Unit]
 Description=TEMPORARY: upload the Couchbox boot logs to the dashboard (0.4.5 debugging)
 ConditionPathExists=/usr/lib/couchbox/debug-upload-enabled
+# VMs (QEMU smoke runs, CI) never post to the live intake; only real hardware does.
+ConditionVirtualization=no
 # Nothing orders after this unit and it Wants nothing: it can never block or fail the boot.
 After=systemd-networkd.service couchbox-bootlog.service
 

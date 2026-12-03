@@ -122,8 +122,20 @@ s_dmesg() {
     | sort -s -n | cut -f2- | tail -n 80
 }
 
+# couchbox-kiosk.service has PAMName=login, so journald files cage, kiosk-session and Chromium
+# output under the user session scope, not the unit: -u alone returns only systemd's own lines.
+# The unit's output stream is tagged kiosk. Different match fields are ANDed, so each one is its
+# own journalctl call; the results are merged, de-duplicated and sorted by the monotonic stamp.
 s_kiosk_journal() {
-  t 15 journalctl -b -u couchbox-kiosk -o short-monotonic --no-pager 2>&1 | tail -n 120
+  {
+    t 15 journalctl -b -u couchbox-kiosk -o short-monotonic --no-pager 2>&1
+    local tag
+    for tag in kiosk kiosk-session cage chromium; do
+      t 15 journalctl -b -t "$tag" -o short-monotonic --no-pager 2>&1
+    done
+  } | grep -v '^-- ' | awk '!seen[$0]++' \
+    | awk '{ ts = $0; sub(/^\[ */, "", ts); sub(/\].*/, "", ts); printf "%014.6f\t%s\n", ts + 0, $0 }' \
+    | sort -s -n | cut -f2- | tail -n 120
 }
 
 s_launcher_journal() {
@@ -134,7 +146,7 @@ s_launcher_journal() {
 
 s_processes() {
   t 5 ps -eo pid,etime,stat,pcpu,args 2>&1 | grep -E 'cage|chromium' | grep -Ev -- '--type=|grep' \
-    | awk 'length($0) <= 200' | head -n 15
+    | cut -c1-180 | head -n 15
 }
 
 s_report() {
