@@ -202,7 +202,7 @@ public class KioskSessionTests : IDisposable
         _b.Fake("foot", "printf '%s\\n' \"$@\" > \"$TEST_DIR/foot-args\"; echo \"$COUCHBOX_SPLASH_START\" > \"$TEST_DIR/foot-start\"");
         // Records its arguments per call; the third call stops the (otherwise endless) session.
         // It first waits a moment for the (background) foot to have started.
-        _b.Fake("chromium", "for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e \"$TEST_DIR/foot-args\" ] && break; /bin/sleep 0.1; done; [ -e \"$TEST_DIR/foot-args\" ] && echo yes >> \"$TEST_DIR/foot-first\"; n=$(ls \"$TEST_DIR\"/call-* 2>/dev/null | wc -l); n=$((n+1)); printf '%s\\n' \"$@\" > \"$TEST_DIR/call-$n\"; if [ \"$n\" -ge \"${STOP_AT:-1}\" ]; then kill $PPID; fi");
+        _b.Fake("chromium", "for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e \"$TEST_DIR/foot-args\" ] && break; /bin/sleep 0.1; done; [ -e \"$TEST_DIR/foot-args\" ] && echo yes >> \"$TEST_DIR/foot-first\"; n=$(ls \"$TEST_DIR\"/call-* 2>/dev/null | wc -l); n=$((n+1)); printf '%s\\n' \"$@\" > \"$TEST_DIR/call-$n\"; printf '%s\\n' \"$XDG_CONFIG_HOME\" \"$XDG_CACHE_HOME\" > \"$TEST_DIR/xenv-$n\"; if [ \"$n\" -ge \"${STOP_AT:-1}\" ]; then kill $PPID; fi");
         Directory.CreateDirectory(_b.P("calls"));
         Directory.CreateDirectory(_b.P("xdg"));
     }
@@ -256,6 +256,30 @@ public class KioskSessionTests : IDisposable
         Assert.DoesNotContain("--disable-gpu", calls[0]);
         Assert.DoesNotContain("--disable-gpu-compositing", calls[0]);
         Assert.DoesNotContain("--no-sandbox", calls[0]);
+    }
+
+    [Fact]
+    public void Chromium_gets_the_quiet_flags_and_a_profile_in_ram()
+    {
+        var (calls, _) = Session("0", 1);
+        foreach (var flag in new[]
+        {
+            "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-breakpad",
+            "--disable-domain-reliability", "--disable-client-side-phishing-detection", "--disable-default-apps", "--no-pings",
+        })
+        {
+            Assert.Contains(flag, calls[0]);
+        }
+
+        Assert.Contains("--user-data-dir=" + _b.P("run/chromium-profile"), calls[0]);
+        Assert.DoesNotContain(calls[0], a => a.Contains("/var/lib/couchbox/chromium"));
+        var xenv = File.ReadAllLines(_b.P("calls/xenv-1"));
+        Assert.Equal(_b.P("run/xdg-config"), xenv[0]);
+        Assert.Equal(_b.P("run/xdg-cache"), xenv[1]);
+        foreach (var d in new[] { "xdg-config", "xdg-cache", "chromium-profile" })
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_b.P("run/" + d)));
+        }
     }
 
     private const string SplashPage = "file:///usr/lib/couchbox/splash/index.html";
