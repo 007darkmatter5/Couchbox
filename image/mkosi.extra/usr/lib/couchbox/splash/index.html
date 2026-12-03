@@ -41,10 +41,19 @@ var BAR_TAU_SECONDS = 60;
 var LAUNCHER = "http://127.0.0.1:8080/";
 var HEALTH = "http://127.0.0.1:8080/health";
 
-var m = /[?&]t=(\d+)/.exec(location.search);
-var offset = m ? parseInt(m[1], 10) : 0;
+// s = epoch seconds when the native splash began (from kiosk-session). Chromium needs tens of
+// seconds to paint this page, so the clock is worked out from the wall clock on every tick.
+var m = /[?&]s=(\d+)/.exec(location.search);
+var splashEpoch = m ? parseInt(m[1], 10) : NaN;
 var begun = Date.now();
-function elapsed() { return offset + (Date.now() - begun) / 1000; }
+function elapsed() {
+  var t = Date.now() / 1000 - splashEpoch;
+  // Nonsense (no s, clock jumped by a time sync): count from the page load instead.
+  if (typeof t !== "number" || !isFinite(t) || t < 0 || t > 3600) {
+    t = (Date.now() - begun) / 1000;
+  }
+  return t;
+}
 
 var msg = document.getElementById("msg");
 var fill = document.getElementById("fill");

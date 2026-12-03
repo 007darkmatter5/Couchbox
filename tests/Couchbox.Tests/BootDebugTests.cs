@@ -260,6 +260,13 @@ public class KioskSessionTests : IDisposable
 
     private const string SplashPage = "file:///usr/lib/couchbox/splash/index.html";
 
+    private static void AssertEpochUrl(string url)
+    {
+        Assert.StartsWith(SplashPage + "?s=", url, StringComparison.Ordinal);
+        var epoch = long.Parse(url[(SplashPage.Length + 3)..]);
+        Assert.InRange(epoch, DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 120, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 5);
+    }
+
     [Fact]
     public void Foot_starts_before_chromium_and_chromium_gets_the_splash_page_last()
     {
@@ -272,7 +279,7 @@ public class KioskSessionTests : IDisposable
         Assert.Contains("font=DejaVu Sans Mono:pixelsize=49", foot);
         Assert.EndsWith("couchbox-splash", foot[^1]);
         Assert.Equal("100", File.ReadAllText(_b.P("calls/foot-start")).Trim());
-        Assert.Equal(SplashPage + "?t=0", calls[0][^1]);
+        AssertEpochUrl(calls[0][^1]);
         Assert.Contains("couchbox-session: starting the splash", err);
     }
 
@@ -290,7 +297,7 @@ public class KioskSessionTests : IDisposable
     {
         var (calls, err) = Session("0", 1, _b.P("bin/no-such-foot"));
         Assert.Single(calls);
-        Assert.Equal(SplashPage + "?t=0", calls[0][^1]);
+        AssertEpochUrl(calls[0][^1]);
         Assert.Contains("no splash", err);
     }
 
@@ -1215,7 +1222,11 @@ public class SplashPageTests
         Assert.Contains("location.replace(LAUNCHER)", page);
         Assert.Contains("LAUNCHER = \"http://127.0.0.1:8080/\"", page);
         Assert.Contains(".catch(", page);
-        Assert.Matches(@"\[\?&\]t=", page);
+        Assert.Matches(@"\[\?&\]s=", page);
+        Assert.DoesNotContain("[?&]t=", page);
+        Assert.Contains("Date.now() / 1000 - splashEpoch", page);
+        Assert.Contains("t > 3600", page);
+        Assert.Contains("!isFinite(t)", page);
     }
 
     [Fact]
