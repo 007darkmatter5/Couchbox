@@ -32,6 +32,7 @@ max_bytes=${COUCHBOX_BOOTLOG_MAX:-30000}
 # file) or the uptime reaches page_cap, so the writes do not compete with Chromium for the stick.
 page_file=${COUCHBOX_BOOTLOG_PAGE_SHOWN:-/run/couchbox/page-shown}
 page_cap=${COUCHBOX_BOOTLOG_PAGE_CAP:-240}
+prefetch_status=${COUCHBOX_BOOTLOG_PREFETCH_STATUS:-/run/couchbox-prefetch/status}
 
 # t SECONDS COMMAND...: run with a time limit.
 t() {
@@ -160,6 +161,51 @@ s_processes() {
     | cut -c1-180 | head -n 15
 }
 
+s_storage() {
+  local src dev name disk realsys path transport d i speed ver
+  src=$(t 5 findmnt -no SOURCE / 2>/dev/null | head -n1)
+  dev=$(readlink -f "$src" 2>/dev/null) || dev=$src
+  name=${dev##*/}
+  disk=$name
+  if [[ -e $ROOT/sys/class/block/$name/partition ]]; then
+    disk=$(basename "$(readlink -f "$ROOT/sys/class/block/$name/.." 2>/dev/null)")
+  fi
+  realsys=$(readlink -f "$ROOT/sys" 2>/dev/null)
+  path=$(readlink -f "$ROOT/sys/block/$disk" 2>/dev/null)
+  path=${path#"$realsys"}
+  case $path in
+    */usb*) transport=usb ;;
+    */nvme*) transport=nvme ;;
+    */mmc*) transport=mmc ;;
+    */virtio*) transport=virtio ;;
+    */ata[0-9]*) transport=sata ;;
+    "") transport=unknown ;;
+    *) transport=other ;;
+  esac
+  echo "root: ${src:-?} disk=${disk:-?} transport=$transport removable=$(head -c 8 "$ROOT/sys/block/$disk/removable" 2>/dev/null | tr -d '\n')"
+  if [[ $transport == usb ]]; then
+    d=$(readlink -f "$ROOT/sys/block/$disk/device" 2>/dev/null)
+    for ((i = 0; i < 12 && ${#d} > 1; i++)); do
+      if [[ -r $d/speed ]]; then
+        speed=$(head -n1 "$d/speed"); ver=$(head -n1 "$d/version" 2>/dev/null | tr -d ' ')
+        echo "usb device ${d##*/}: speed=${speed}Mb/s version=${ver:-?}"
+        break
+      fi
+      d=$(dirname "$d")
+    done
+  fi
+  echo "read_ahead_kb: $(head -n1 "$ROOT/sys/block/$disk/queue/read_ahead_kb" 2>/dev/null)"
+  echo "scheduler: $(head -n1 "$ROOT/sys/block/$disk/queue/scheduler" 2>/dev/null)"
+  echo "-- pressure/io"
+  head -n 2 "$ROOT/proc/pressure/io" 2>/dev/null || echo missing
+  echo "-- prefetch"
+  head -n1 "$prefetch_status" 2>/dev/null || echo missing
+  echo "-- page shown"
+  if [[ -r $page_file ]]; then echo "at uptime $(head -c 20 "$page_file" | tr -d '\n')s"; else echo "not yet"; fi
+  echo "-- tasks in D state"
+  t 5 ps -eo pid,stat,wchan:32,comm 2>&1 | awk 'NR > 1 && $2 ~ /^D/' | head -n 15
+}
+
 s_report() {
   if [[ -r $ROOT/var/lib/couchbox/diagnostics/latest.txt ]]; then
     head -n 40 "$ROOT/var/lib/couchbox/diagnostics/latest.txt"
@@ -191,6 +237,7 @@ sections=(
   "kiosk journal:s_kiosk_journal:8000"
   "launcher journal:s_launcher_journal:4500"
   "processes:s_processes:2500"
+  "storage:s_storage:1500"
   "latest hardware report:s_report:3000"
 )
 
