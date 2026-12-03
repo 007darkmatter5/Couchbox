@@ -8,11 +8,15 @@ RequiresMountsFor=/var/lib/couchbox
 
 [Service]
 Type=oneshot
-# Give USB and HDMI devices a few seconds to show up.
-ExecStartPre=/bin/sleep 8
+# 0.4.9: wait until the launcher has shown its page (or uptime 240 s, so a white screen still
+# gets a report), so the report's disk writes do not compete with Chromium for a slow stick.
+# Then give USB and HDMI devices a few seconds to settle.
+ExecStartPre=/usr/lib/couchbox/couchbox-wait-page
+ExecStartPre=/bin/sleep 5
 ExecStart=/usr/lib/couchbox/couchbox-diag
-# Every command inside has its own limit; this is the last line of defence.
-TimeoutStartSec=120
+# Every command inside has its own limit; this is the last line of defence. It has to cover the
+# wait for the page (at most until uptime 240 s), the 5 s sleep and the report itself (up to 120 s).
+TimeoutStartSec=420
 StandardOutput=journal
 StandardError=journal
 

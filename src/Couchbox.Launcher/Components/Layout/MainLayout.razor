@@ -51,6 +51,8 @@
         }
 
         _started = true;
+        // The page is on screen: let the boot log and the boot-time report write to the disk now.
+        Couchbox.Launcher.Diagnostics.PageShownMarker.Shared.Mark();
         _self = DotNetObjectReference.Create(this);
         _input = await JS.InvokeAsync<IJSObjectReference>("couchboxInput.start", _self);
     }
