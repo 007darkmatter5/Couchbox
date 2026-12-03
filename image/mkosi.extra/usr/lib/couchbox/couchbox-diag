@@ -397,7 +397,12 @@ final=$(mktemp) || exit 1
 chmod 644 "$final"
 if [[ -n $boot_target ]]; then
   { cat "$body"; footer "$boot_target"; } >"$final"
-  if t 20 cp "$final" "$boot_target.tmp" 2>/dev/null && mv -f "$boot_target.tmp" "$boot_target" 2>/dev/null; then
+  # The data must be on the device before the rename, and the rename itself must
+  # reach it too: this file is read after a hard power-off.
+  if t 20 cp "$final" "$boot_target.tmp" 2>/dev/null \
+    && t 20 sync -f "$boot_target.tmp" 2>/dev/null \
+    && mv -f "$boot_target.tmp" "$boot_target" 2>/dev/null; then
+    t 20 sync -f "$(dirname "$boot_target")" 2>/dev/null
     boot_note="$boot_target"
   else
     rm -f "$boot_target.tmp" 2>/dev/null
