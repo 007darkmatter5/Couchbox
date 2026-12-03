@@ -10,7 +10,7 @@
 # Test hooks (systemd never sets these): COUCHBOX_SPLASH_NOW (seconds since the
 # splash started, instead of the real clock), COUCHBOX_SPLASH_ONCE=1 (draw one
 # frame and stop), COUCHBOX_SPLASH_COLS / COUCHBOX_SPLASH_ROWS (terminal size),
-# COUCHBOX_DRM_MODES (glob for the drm "modes" files).
+# COUCHBOX_DRM_DIR (instead of /sys/class/drm).
 set -u
 export LC_ALL=C.UTF-8
 
@@ -28,7 +28,7 @@ COL_ACCENT="124;156;255"
 COL_DIM="52;56;74"
 
 screen_height() {
-  local glob=${COUCHBOX_DRM_MODES:-/sys/class/drm/card*-*/modes} f line h
+  local glob="${COUCHBOX_DRM_DIR:-/sys/class/drm}"/card*-*/modes f line h
   for f in $glob; do
     [[ -r $f ]] || continue
     # Only connected outputs (a modes file with no status file next to it counts).

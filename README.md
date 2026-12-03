@@ -103,7 +103,7 @@ Chromium starts slowly from the USB stick, and on software graphics the TV used 
 - **Two layers.** First a native splash: `kiosk-session` starts `foot` (a tiny Wayland terminal, software renderer) fullscreen, running `/usr/lib/couchbox/couchbox-splash`, which draws the logo, text and bar with terminal text. The font size comes from the screen height (height / 22 pixels, 1080 when unknown), so it is large on 1080p and 4K. Then Chromium starts at once on `/usr/lib/couchbox/splash/index.html`, which looks the same, polls `http://127.0.0.1:8080/health` every second and switches to the launcher when it answers. Its clock continues from the native splash (`?t=` in the URL). foot stays alive behind Chromium, so the splash shows again if Chromium crashes.
 - **No GPU, no disk.** Both layers need no GPU and write nothing to disk, so pulling the power during the splash is harmless. If foot is missing or dies, the kiosk carries on without it.
 - **Where the texts live.** The constants at the top of `image/mkosi.extra/usr/lib/couchbox/couchbox-splash` (native) and the top of the script in `splash/index.html` (page): the two messages, the 240 s limit and the bar timing. Change both together.
-- **Test hooks.** `COUCHBOX_SPLASH_NOW`, `COUCHBOX_SPLASH_ONCE`, `COUCHBOX_SPLASH_COLS`, `COUCHBOX_SPLASH_ROWS`, `COUCHBOX_DRM_MODES`, `COUCHBOX_FOOT`, `COUCHBOX_SPLASH` and `COUCHBOX_UPTIME_FILE` are for the tests only.
+- **Test hooks.** `COUCHBOX_SPLASH_NOW`, `COUCHBOX_SPLASH_ONCE`, `COUCHBOX_SPLASH_COLS`, `COUCHBOX_SPLASH_ROWS`, `COUCHBOX_DRM_DIR`, `COUCHBOX_FOOT`, `COUCHBOX_SPLASH` and `COUCHBOX_UPTIME_FILE` are for the tests only.
 
 ## Stack
 

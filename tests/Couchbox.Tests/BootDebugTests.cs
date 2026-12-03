@@ -221,6 +221,7 @@ public class KioskSessionTests : IDisposable
             ["COUCHBOX_FOOT"] = foot ?? _b.P("bin/foot"),
             ["COUCHBOX_SPLASH"] = ScriptBox.Lib("couchbox-splash"),
             ["COUCHBOX_UPTIME_FILE"] = _b.P("uptime"),
+            ["COUCHBOX_DRM_DIR"] = _b.P("no-drm"),
             ["COUCHBOX_RUN_DIR"] = _b.P("run"),
             ["XDG_RUNTIME_DIR"] = _b.P("xdg"),
         };
@@ -1143,22 +1144,22 @@ public class SplashScriptTests : IDisposable
     public void Font_size_follows_the_screen_height()
     {
         Output("card0-HDMI-A-1", "connected", "1920x1080\n1280x720\n");
-        var hd = int.Parse(Run("--pixelsize", "drm/*/modes"));
+        var hd = int.Parse(Run("--pixelsize", "drm"));
         Assert.InRange(hd, 35, 70);
 
         _b.Put("drm/card0-HDMI-A-1/modes", "3840x2160\n1920x1080\n");
-        var uhd = int.Parse(Run("--pixelsize", "drm/*/modes"));
+        var uhd = int.Parse(Run("--pixelsize", "drm"));
         Assert.InRange(uhd, hd * 2 - 2, hd * 2 + 2);
     }
 
     [Fact]
     public void Font_size_defaults_to_1080_without_drm_information()
     {
-        var def = Run("--pixelsize", "drm/*/modes");
+        var def = Run("--pixelsize", "drm");
         Assert.Equal((1080 / 22).ToString(), def);
         Output("card0-DP-1", "disconnected", "3840x2160\n");
-        Assert.Equal(def, Run("--pixelsize", "drm/*/modes"));
-        Assert.Equal(def, Run("--pixelsize", null));
+        Assert.Equal(def, Run("--pixelsize", "drm"));
+        Assert.Equal(def, Run("--pixelsize", "no-such-dir"));
     }
 
     [Fact]
@@ -1166,16 +1167,13 @@ public class SplashScriptTests : IDisposable
     {
         Output("card0-DP-1", "disconnected", "1280x720\n");
         Output("card0-HDMI-A-1", "connected", "3840x2160\n");
-        Assert.Equal((2160 / 22).ToString(), Run("--pixelsize", "drm/*/modes"));
+        Assert.Equal((2160 / 22).ToString(), Run("--pixelsize", "drm"));
     }
 
-    private string Run(string arg, string? glob)
+    private string Run(string arg, string dir)
     {
-        var env = new Dictionary<string, string>();
-        if (glob is not null)
-        {
-            env["COUCHBOX_DRM_MODES"] = _b.P(glob);
-        }
+        // Always point at a scratch dir, never the real /sys.
+        var env = new Dictionary<string, string> { ["COUCHBOX_DRM_DIR"] = _b.P(dir) };
 
         var info = _b.Run(ScriptBox.Lib("couchbox-splash"), env, arg: arg);
         return info.Out.Trim();
