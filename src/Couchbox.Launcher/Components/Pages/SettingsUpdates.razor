@@ -11,6 +11,15 @@
     <h2 class="settings-heading">Updates</h2>
     <p class="settings-version">Version @Updates.CurrentVersion</p>
     <p class="settings-status" aria-live="polite">@Updates.Message</p>
+    @if (Updates.Status.HasPercent)
+    {
+        var percent = Updates.Status.ClampedPercent;
+        <div class="update-progress" role="progressbar" aria-label="Update progress"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent">
+            <div class="update-progress-bar" style="width: @(percent)%"></div>
+            <span class="update-progress-label">@(percent)%</span>
+        </div>
+    }
 
     <div class="settings-buttons">
         <button type="button" @ref="_check"

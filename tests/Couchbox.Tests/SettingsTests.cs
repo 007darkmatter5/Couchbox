@@ -87,6 +87,40 @@ public class SettingsTests : TestContext
     }
 
     [Fact]
+    public async Task A_progress_bar_shows_only_while_a_download_or_save_percent_is_known()
+    {
+        var (layout, _, _) = RenderSettings();
+        Assert.Empty(layout.FindAll(".update-progress"));
+
+        void Publish(string state, int percent)
+        {
+            Directory.CreateDirectory(_paths.StatusDir);
+            File.WriteAllText(
+                _paths.StatusFile,
+                $$"""{"state":"{{state}}","version":"0.2.1","percent":{{percent}},"updatedAt":{{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}}}""");
+        }
+
+        Publish("saving", 42);
+        var updates = Services.GetRequiredService<UpdateService>();
+        await layout.InvokeAsync(updates.Refresh);
+        layout.WaitForAssertion(() =>
+        {
+            var bar = layout.Find(".update-progress[role=progressbar]");
+            Assert.Equal("42", bar.GetAttribute("aria-valuenow"));
+            Assert.StartsWith("Saving the update", layout.Find(".settings-status").TextContent.Trim());
+        });
+
+        Publish("saving", -1);
+        await layout.InvokeAsync(updates.Refresh);
+        layout.WaitForAssertion(() => Assert.Empty(layout.FindAll(".update-progress")));
+
+        Publish("verifying", 0);
+        await layout.InvokeAsync(updates.Refresh);
+        layout.WaitForAssertion(() => Assert.Equal("Verifying…", layout.Find(".settings-status").TextContent.Trim()));
+        Assert.Empty(layout.FindAll(".update-progress"));
+    }
+
+    [Fact]
     public async Task Arrows_move_the_highlight_between_the_two_buttons()
     {
         var (layout, _, _) = RenderSettings();

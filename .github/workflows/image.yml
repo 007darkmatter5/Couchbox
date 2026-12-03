@@ -113,16 +113,26 @@ jobs:
           pattern: couchbox-*
           merge-multiple: false
       - name: Combined SHA256SUMS.txt
-        # Bare file names, one line per image and update payload. This is the
-        # file a release carries and the updater verifies against.
+        # Bare file names, one hash line per image and update payload. This is the
+        # file a release carries and the updater verifies against. Each update
+        # payload also gets a "# uncompressed-size <name> <bytes>" comment line
+        # (from xz itself) so the launcher can show a real write percent. Old
+        # updaters and "sha256sum -c" ignore comment lines.
         run: |
           find images -type f \( -name '*.img.xz' -o -name '*-update.ext4.xz' \) -print
           find images -type f \( -name '*.img.xz' -o -name '*-update.ext4.xz' \) -print | sort |
             while read -r file; do
               (cd "$(dirname "$file")" && sha256sum "$(basename "$file")")
             done > SHA256SUMS.txt
+          find images -type f -name '*-update.ext4.xz' -print | sort |
+            while read -r file; do
+              size="$(xz --robot --list "$file" | awk -F'\t' '$1 == "totals" { print $5 }')"
+              [ "${size:-0}" -gt 0 ] || { echo "no uncompressed size for $file" >&2; exit 1; }
+              echo "# uncompressed-size $(basename "$file") $size"
+            done >> SHA256SUMS.txt
           cat SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 6
+          test "$(grep -cE '^[0-9a-f]{64}  ' SHA256SUMS.txt)" -eq 6
+          test "$(grep -c '^# uncompressed-size ' SHA256SUMS.txt)" -eq 3
       - uses: actions/upload-artifact@v4
         with:
           name: SHA256SUMS

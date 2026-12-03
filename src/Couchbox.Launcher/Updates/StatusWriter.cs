@@ -3,17 +3,27 @@ using System.Text.Json;
 namespace Couchbox.Launcher.Updates;
 
 /// <summary>Publishes progress as status.json (root-owned, world-readable) for the Settings screen.</summary>
-public sealed class StatusWriter(string path, TimeProvider? time = null)
+public sealed class StatusWriter(string path, TimeProvider? time = null, Action<StatusFile>? onWrite = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    /// <summary>Well under <see cref="StatusFile.StaleAfter"/>.</summary>
+    public static readonly TimeSpan HeartbeatEvery = TimeSpan.FromSeconds(3);
+
     private readonly object _gate = new();
     private StatusFile _current = new();
 
-    public void Set(string state, string? version = null, int percent = 0)
+    public void Set(string state, string? version = null, int percent = 0, int elapsedSeconds = 0, int stalledSeconds = 0)
     {
         lock (_gate)
         {
-            _current = new StatusFile { State = state, Version = version, Percent = percent };
+            _current = new StatusFile
+            {
+                State = state,
+                Version = version,
+                Percent = percent,
+                ElapsedSeconds = elapsedSeconds,
+                StalledSeconds = stalledSeconds,
+            };
             Write();
         }
     }
@@ -21,6 +31,7 @@ public sealed class StatusWriter(string path, TimeProvider? time = null)
     private void Write()
     {
         _current.UpdatedAt = _time.GetUtcNow().ToUnixTimeSeconds();
+        onWrite?.Invoke(_current);
         try
         {
             AtomicFile.Write(path, JsonSerializer.Serialize(_current));
@@ -32,15 +43,16 @@ public sealed class StatusWriter(string path, TimeProvider? time = null)
     }
 
     /// <summary>
-    /// Long steps (the filesystem check and resize on a slow card) have no
-    /// percent. Re-stamp the status so the screen can tell it is still alive.
+    /// Long steps (the slow write, the filesystem check on a card) can go quiet.
+    /// Re-stamp the status so the screen can tell it is still alive. The updater
+    /// keeps this running for the whole install.
     /// </summary>
-    public IDisposable Heartbeat()
+    public IDisposable Heartbeat(TimeSpan? every = null)
     {
         var cts = new CancellationTokenSource();
         var task = Task.Run(async () =>
         {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+            using var timer = new PeriodicTimer(every ?? HeartbeatEvery, _time);
             try
             {
                 while (await timer.WaitForNextTickAsync(cts.Token))

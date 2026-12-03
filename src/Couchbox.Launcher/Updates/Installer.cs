@@ -58,8 +58,17 @@ public sealed class SlotHelper(UpdatePaths paths)
 /// payload never touches the disk as a file: bytes go from HTTPS through a
 /// SHA-256 and into <c>xz -dc</c>, which writes the partition.
 /// </summary>
-public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessageHandler? handler = null)
+public sealed class Installer(
+    SlotHelper helper,
+    StatusWriter status,
+    HttpMessageHandler? handler = null,
+    string sysfsBlockDir = "/sys/class/block",
+    TimeProvider? time = null,
+    TimeSpan? pollEvery = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly TimeSpan _pollEvery = pollEvery ?? TimeSpan.FromSeconds(1);
+
     private readonly HttpClient _http = FeedClient.CreateHttp(handler);
 
     public static readonly TimeSpan Stall = TimeSpan.FromSeconds(60);
@@ -81,6 +90,8 @@ public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessag
             throw new UpdateException("refusing a download that is not HTTPS");
         }
 
+        // The screen must never see a quiet status: keep it fresh until Restarting or a failure.
+        using var beat = status.Heartbeat();
         status.Set(StatusFile.Downloading, version, 0);
 
         var sumsText = await GetTextAsync(offer.SumsUrl, cancellation);
@@ -90,24 +101,24 @@ public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessag
             throw new UpdateException($"{ReleaseFeed.SumsName} has no entry for {offer.PayloadName}");
         }
 
+        var uncompressed = Sha256Sums.ParseUncompressedSizes(sumsText).GetValueOrDefault(offer.PayloadName);
+
         var slot = await helper.InactiveAsync();
         var device = await helper.DeviceAsync(slot);
         // Takes the slot's old boot entry away first, so a half-written slot can never be picked.
         await helper.PrepareAsync(slot);
 
-        var actual = await StreamToDeviceAsync(offer.PayloadUrl, device, version, cancellation);
+        var actual = await StreamToDeviceAsync(offer.PayloadUrl, device, version, uncompressed, cancellation);
+        status.Set(StatusFile.Verifying, version);
         if (!Sha256Sums.Matches(expected, actual))
         {
             throw new UpdateException("the download did not match its checksum");
         }
 
-        status.Set(StatusFile.Installing, version, 100);
-        using (status.Heartbeat())
-        {
-            // Only now, with the hash verified, does the slot become bootable.
-            beforeActivate(slot);
-            await helper.ActivateAsync(slot, version);
-        }
+        status.Set(StatusFile.Finishing, version);
+        // Only now, with the hash verified, does the slot become bootable.
+        beforeActivate(slot);
+        await helper.ActivateAsync(slot, version);
 
         return slot;
     }
@@ -121,7 +132,7 @@ public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessag
         return await response.Content.ReadAsStringAsync(limit.Token);
     }
 
-    private async Task<string> StreamToDeviceAsync(string url, string device, string version, CancellationToken cancellation)
+    private async Task<string> StreamToDeviceAsync(string url, string device, string version, long uncompressed, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Clear();
@@ -141,6 +152,8 @@ public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessag
         psi.ArgumentList.Add("couchbox-write");
         psi.ArgumentList.Add(device);
 
+        // The slot is unmounted and only this process writes to it, so the counter now is the baseline.
+        var progress = new WriteProgress(device, sysfsBlockDir, uncompressed, _time);
         using var process = Process.Start(psi) ?? throw new UpdateException("could not start xz");
         var errorText = process.StandardError.ReadToEndAsync();
         string actual;
@@ -153,7 +166,8 @@ public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessag
                 process.StandardInput.BaseStream,
                 total =>
                 {
-                    var percent = length > 0 ? (int)Math.Min(99, total * 100 / length) : 0;
+                    // 100 only when the last byte has been read; the next phase is published at once.
+                    var percent = length > 0 ? (int)Math.Min(100, total * 100 / length) : 0;
                     if (percent != lastPercent)
                     {
                         lastPercent = percent;
@@ -162,6 +176,11 @@ public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessag
                 },
                 Stall,
                 cancellation);
+            if (lastPercent != 100)
+            {
+                status.Set(StatusFile.Downloading, version, 100);
+            }
+
             process.StandardInput.Close();
         }
         catch
@@ -170,14 +189,66 @@ public sealed class Installer(SlotHelper helper, StatusWriter status, HttpMessag
             throw;
         }
 
-        await process.WaitForExitAsync(cancellation);
+        progress.BeginSaving();
+        PublishSaving(version, progress);
+        using (var poll = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+        {
+            var poller = PollSavingAsync(version, progress, poll.Token);
+            try
+            {
+                // xz drains, then dd's final fsync of the whole slot: minutes on a slow stick.
+                await process.WaitForExitAsync(cancellation);
+            }
+            finally
+            {
+                await poll.CancelAsync();
+                await poller;
+            }
+        }
+
         if (process.ExitCode != 0)
         {
             Console.Error.WriteLine(await errorText);
             throw new UpdateException($"writing the new system failed ({process.ExitCode})");
         }
 
+        status.Set(StatusFile.Saving, version, progress.HasPercent ? 100 : -1, Elapsed(progress));
+
         return actual;
+    }
+
+    private static int Elapsed(WriteProgress progress) => progress.Sample().ElapsedSeconds;
+
+    private void PublishSaving(string version, WriteProgress progress)
+    {
+        var (percent, elapsed, stalled) = progress.Sample();
+        status.Set(StatusFile.Saving, version, percent, elapsed, stalled);
+    }
+
+    /// <summary>Samples the write counter every poll; publishes on change and at least every 2 s.</summary>
+    private async Task PollSavingAsync(string version, WriteProgress progress, CancellationToken token)
+    {
+        var lastKey = (-2, -1, false);
+        var lastPublished = _time.GetUtcNow();
+        using var timer = new PeriodicTimer(_pollEvery, _time);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                var (percent, elapsed, stalled) = progress.Sample();
+                var key = (percent, elapsed / 60, stalled > 0);
+                var now = _time.GetUtcNow();
+                if (key != lastKey || now - lastPublished >= TimeSpan.FromSeconds(2))
+                {
+                    lastKey = key;
+                    lastPublished = now;
+                    status.Set(StatusFile.Saving, version, percent, elapsed, stalled);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private static void TryKill(Process process)

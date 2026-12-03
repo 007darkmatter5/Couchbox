@@ -105,6 +105,23 @@ Chromium starts slowly from the USB stick, and on software graphics the TV used 
 - **Where the texts live.** The constants at the top of `image/mkosi.extra/usr/lib/couchbox/couchbox-splash` (native) and the top of the script in `splash/index.html` (page): the two messages, the 240 s limit and the bar timing. Change both together.
 - **Test hooks.** `COUCHBOX_SPLASH_NOW`, `COUCHBOX_SPLASH_ONCE`, `COUCHBOX_SPLASH_COLS`, `COUCHBOX_SPLASH_ROWS`, `COUCHBOX_DRM_DIR`, `COUCHBOX_FOOT`, `COUCHBOX_SPLASH` and `COUCHBOX_UPTIME_FILE` are for the tests only.
 
+## Update progress (0.4.7)
+
+On a slow USB stick, Settings > Updates > Update now used to sit at "Downloading… 99%" for minutes, then fall back to "Checking…". The update now shows each phase, in order:
+
+| Phase | Text |
+| --- | --- |
+| Downloading | `Downloading… N%` (real share of the compressed download; 100 once the last byte is read) |
+| Saving | `Saving the update… this can take several minutes. Please don't unplug.` (plus `(N min)` after the first minute) |
+| Verifying | `Verifying…` |
+| Finishing | `Finishing the install… please don't unplug.` |
+| Restarting | `Restarting to finish` |
+
+- **Saving percent.** CI adds one comment line per update payload to `SHA256SUMS.txt`, from `xz --robot --list`: `# uncompressed-size couchbox-0.4.7-pc-update.ext4.xz 1234567890`. The updater polls the written-sectors counter of the slot's partition (`/sys/class/block/<name>/stat`, field 7) every second, takes a baseline when the install starts, and shows `(sectors now - baseline) * 512 / size` as 0 to 99 until the write and its final sync are done, then 100. This follows the real device writes, whatever the page cache does. A bar under the message shows Downloading and Saving percents. If the line is missing (older releases, hand-made feeds) the size is unknown: no percent and no bar, only the text with elapsed minutes. Old updaters and `sha256sum -c` ignore the comment lines.
+- **Stalled.** If the write counter has not moved for 60 s, status.json carries `stalledSeconds` and the text becomes `Still saving… the USB stick is slow. Please don't unplug.` (plus `(N min)`).
+- **Always fresh.** The updater re-stamps status.json every 3 s from the start of the download until Restarting or a failure, so the screen never falls back to "Checking…" (it does so after 90 s without a stamp).
+- **Compatibility.** New states are `saving`, `verifying` and `finishing` and the new fields are `elapsedSeconds` and `stalledSeconds`. `installing` still reads as before. A 0.4.6 launcher that reads a new state shows nothing (idle) instead of a message.
+
 ## Stack
 
 Debian 13 (trixie), built with mkosi. The launcher is ASP.NET Core, Blazor, and MudBlazor. It runs in Chromium, which cage shows full screen. There is no desktop, login, or console on the display.
@@ -160,7 +177,7 @@ GitHub releases of `007darkmatter5/Couchbox`, read unauthenticated from `https:/
 A release must carry, for the target it updates:
 
 - `couchbox-<ver>-<target>-update.ext4.xz`
-- `SHA256SUMS.txt`, lines `<sha256>  <file name>` covering every image and payload
+- `SHA256SUMS.txt`, lines `<sha256>  <file name>` covering every image and payload, plus one `# uncompressed-size <payload> <bytes>` comment line per update payload (see Update progress)
 
 The device downloads `SHA256SUMS.txt` over HTTPS from the same release and checks the payload against it before the new slot can be booted. The payload is streamed through SHA-256 straight into `xz -dc` and the slot's partition; it is never stored as a file.
 
