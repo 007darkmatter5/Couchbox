@@ -1,6 +1,7 @@
 @page "/"
 @inject LauncherNavigation Nav
 @inject NavigationManager Navigation
+@inject IServiceProvider Services
 @implements IDisposable
 
 <PageTitle>Couchbox</PageTitle>
@@ -10,24 +11,37 @@
 </header>
 
 <div class="tiles" role="list">
-    <button type="button" @ref="_status"
-            class="tile @(Nav.FocusId == LauncherNavigation.StatusId ? "focused" : null)"
-            @onclick="OpenStatus">
-        <MudText Typo="Typo.h3">Status</MudText>
-    </button>
-    <button type="button" @ref="_settings"
-            class="tile @(Nav.FocusId == LauncherNavigation.SettingsId ? "focused" : null)"
-            @onclick="OpenSettings">
-        <MudText Typo="Typo.h3">Settings</MudText>
-    </button>
+    @for (var i = 0; i < Nav.Tiles.Count; i++)
+    {
+        var index = i;
+        var id = Nav.Tiles[i];
+        <button type="button" @key="id" @ref="_refs[index]"
+                class="tile @(Nav.FocusId == id ? "focused" : null)"
+                @onclick="() => Open(index)">
+            <MudText Typo="Typo.h3">@Label(id)</MudText>
+        </button>
+    }
 </div>
 
 @code {
-    private ElementReference _status;
-    private ElementReference _settings;
+    private readonly ElementReference[] _refs = new ElementReference[8];
     private string? _focusedId;
 
-    protected override void OnInitialized() => Nav.Changed += OnNavChanged;
+    protected override void OnInitialized()
+    {
+        Nav.Changed += OnNavChanged;
+        // Games has a tile only once installed.json lists it. Read again on every visit to Home (a small file).
+        var installed = Services.GetService(typeof(AppsPaths)) is AppsPaths paths && InstalledStore.IsInstalled(paths, AppsCore.GamesId);
+        Nav.SetGamesInstalled(installed);
+    }
+
+    private static string Label(string id) => id switch
+    {
+        LauncherNavigation.SettingsId => "Settings",
+        LauncherNavigation.StoreId => "Store",
+        LauncherNavigation.GamesId => "Games",
+        _ => "Status",
+    };
 
     private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);
 
@@ -42,7 +56,7 @@
         }
 
         _focusedId = id;
-        await (id == LauncherNavigation.SettingsId ? _settings : _status).FocusAsync();
+        await _refs[Nav.Index].FocusAsync();
     }
 
     public void Dispose() => Nav.Changed -= OnNavChanged;
@@ -53,8 +67,4 @@
         Nav.Apply(NavCommand.Select);
         Navigation.NavigateTo(Nav.Path);
     }
-
-    private void OpenStatus() => Open(0);
-
-    private void OpenSettings() => Open(1);
 }

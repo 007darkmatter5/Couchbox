@@ -56,6 +56,9 @@ public sealed class PinFlowModel : INavPage
 
     public PinFlowMode Mode { get; }
 
+    /// <summary>What the pad says when it asks for the PIN (the Store asks before it installs or removes).</summary>
+    public string? EnterPrompt { get; init; }
+
     public PinStep Step { get; private set; }
 
     public int Row { get; private set; }
@@ -88,7 +91,7 @@ public sealed class PinFlowModel : INavPage
         PinStep.Confirm => "Enter it again",
         PinStep.Current => "Enter your current PIN",
         PinStep.Done => "PIN changed.",
-        _ => "Enter your PIN to open Settings",
+        _ => EnterPrompt ?? "Enter your PIN to open Settings",
     };
 
     /// <summary>A sentence under the prompt: on the first-time set-up screen, what the PIN is for.</summary>

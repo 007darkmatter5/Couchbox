@@ -1,0 +1,424 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Couchbox.Launcher.Network;
+using Couchbox.Launcher.Updates;
+
+namespace Couchbox.Launcher.Apps;
+
+/// <summary>One running game process.</summary>
+public interface IRunningGame
+{
+    /// <summary>Completes with the exit code when the game is over, however it ended.</summary>
+    Task<int> Exited { get; }
+
+    /// <summary>Asks the whole process tree to stop (TERM), waits a moment, then makes sure.</summary>
+    Task TerminateAsync();
+}
+
+public interface IGameRunner
+{
+    /// <summary>Null if it could not be started.</summary>
+    IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment);
+}
+
+public enum LaunchOutcome
+{
+    Started,
+    Offline,
+    Unavailable,
+    Busy,
+}
+
+/// <summary>
+/// Plays one game at a time. While one runs the launcher ignores every key and pad press (they are the game's),
+/// and Guide, Home, F12, Esc or Back ends it. When it is over, input stays ignored for a moment so the press
+/// that ended it is not also a Back.
+/// </summary>
+public sealed class GamePlayer : IDisposable
+{
+    public static readonly TimeSpan IgnoreAfter = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan FailedWithin = TimeSpan.FromSeconds(5);
+
+    private readonly IGameRunner _runner;
+    private readonly IGameInput _input;
+    private readonly GamesPaths _games;
+    private readonly AppsPaths _apps;
+    private readonly TimeProvider _time;
+    private readonly Action<string> _log;
+    private readonly TimeSpan _keepAlive;
+    private readonly object _gate = new();
+    private IRunningGame? _running;
+    private IDisposable? _watch;
+    private Timer? _stamp;
+    private bool _endRequested;
+    private DateTimeOffset _ignoreUntil;
+
+    public GamePlayer(
+        IGameRunner runner,
+        IGameInput input,
+        GamesPaths? games = null,
+        AppsPaths? apps = null,
+        TimeProvider? time = null,
+        Action<string>? log = null,
+        TimeSpan? keepAlive = null)
+    {
+        _runner = runner;
+        _input = input;
+        _games = games ?? GamesPaths.Default;
+        _apps = apps ?? AppsPaths.Default;
+        _time = time ?? TimeProvider.System;
+        _log = log ?? (line => Console.Error.WriteLine(line));
+        _keepAlive = keepAlive ?? TimeSpan.FromMinutes(1);
+    }
+
+    public event Action? Changed;
+
+    public GameEntry? Current { get; private set; }
+
+    public bool IsPlaying => Current is not null;
+
+    /// <summary>The game that was played last. The grid puts the highlight back on it.</summary>
+    public string? LastPath { get; private set; }
+
+    /// <summary>True after a game that stopped almost at once. The page says so, then clears it.</summary>
+    public bool DidNotStart { get; private set; }
+
+    /// <summary>The launcher ignores its keys and pad while a game runs and for a moment after.</summary>
+    public bool IgnoreInput
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return Current is not null || _time.GetUtcNow() < _ignoreUntil;
+            }
+        }
+    }
+
+    public void ClearNotice() => DidNotStart = false;
+
+    public async Task<LaunchOutcome> LaunchAsync(GameEntry game, CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            if (Current is not null)
+            {
+                return LaunchOutcome.Busy;
+            }
+
+            // Claimed now, so two presses in a row can't start two games.
+            Current = game;
+        }
+
+        DidNotStart = false;
+        try
+        {
+            // The folder has to answer before anything starts; a NAS that is off must not freeze the screen.
+            if (!await FolderProbe.AnswersAsync(game.Folder, TimeSpan.FromSeconds(3), ct))
+            {
+                Release();
+                return LaunchOutcome.Offline;
+            }
+
+            var core = Path.Combine(_apps.CoresDir, game.Core);
+            var runtime = _games.RuntimeDir
+                ?? (Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } fromEnv && Directory.Exists(fromEnv)
+                    ? fromEnv
+                    : $"/run/user/{getuid()}");
+            if (!File.Exists(core) || !File.Exists(Path.Combine(runtime, "wayland-0")))
+            {
+                Release();
+                return LaunchOutcome.Unavailable;
+            }
+
+            RetroArchConfig.Write(_games, _apps);
+            var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics());
+            var environment = new Dictionary<string, string>
+            {
+                ["XDG_RUNTIME_DIR"] = runtime,
+                ["WAYLAND_DISPLAY"] = "wayland-0",
+            };
+
+            var started = _time.GetUtcNow();
+            var process = _runner.Start(FlatpakBinary, args, environment);
+            if (process is null)
+            {
+                Release();
+                return LaunchOutcome.Unavailable;
+            }
+
+            lock (_gate)
+            {
+                _running = process;
+                _endRequested = false;
+                LastPath = game.Path;
+            }
+
+            _log("couchbox-games: a game started");
+            InputActivity.Touch();
+            _stamp = new Timer(_ => InputActivity.Touch(), null, _keepAlive, _keepAlive);
+            _watch = _input.Watch(() => _ = EndAsync());
+            _ = WaitAsync(process, started);
+            Changed?.Invoke();
+            return LaunchOutcome.Started;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-games: could not start a game: {e.GetType().Name}");
+            Release();
+            return LaunchOutcome.Unavailable;
+        }
+    }
+
+    /// <summary>Ends the game now (also what the Guide button does).</summary>
+    public async Task EndAsync()
+    {
+        IRunningGame? process;
+        lock (_gate)
+        {
+            process = _running;
+            if (process is null || _endRequested)
+            {
+                return;
+            }
+
+            _endRequested = true;
+        }
+
+        await process.TerminateAsync();
+    }
+
+    private async Task WaitAsync(IRunningGame process, DateTimeOffset started)
+    {
+        var code = await process.Exited;
+        _watch?.Dispose();
+        _watch = null;
+        _stamp?.Dispose();
+        _stamp = null;
+        var quick = _time.GetUtcNow() - started < FailedWithin;
+        lock (_gate)
+        {
+            DidNotStart = quick && code != 0 && !_endRequested;
+            _running = null;
+            _endRequested = false;
+            Current = null;
+            _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
+        }
+
+        _log($"couchbox-games: the game ended, exit={code}");
+        Changed?.Invoke();
+    }
+
+    private void Release()
+    {
+        lock (_gate)
+        {
+            Current = null;
+        }
+    }
+
+    private bool IsSoftwareGraphics()
+    {
+        try
+        {
+            return File.Exists(_games.GraphicsFile) && File.ReadAllText(_games.GraphicsFile).Contains("renderer=software", StringComparison.Ordinal);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public const string FlatpakBinary = "/usr/bin/flatpak";
+
+    public void Dispose()
+    {
+        _watch?.Dispose();
+        _stamp?.Dispose();
+    }
+
+    [DllImport("libc")]
+    private static extern uint getuid();
+}
+
+/// <summary>Starts the game with flatpak, and ends it by stopping every process under it.</summary>
+public sealed class FlatpakGameRunner : IGameRunner
+{
+    public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment)
+    {
+        // Whatever the emulator prints (it names the game file) is read and thrown away: it must never reach the journal,
+        // which crash reports are cut from.
+        var info = new ProcessStartInfo(file)
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var arg in args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        foreach (var pair in environment)
+        {
+            info.Environment[pair.Key] = pair.Value;
+        }
+
+        try
+        {
+            var process = Process.Start(info);
+            if (process is null)
+            {
+                return null;
+            }
+
+            process.OutputDataReceived += (_, _) => { };
+            process.ErrorDataReceived += (_, _) => { };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            return new RunningProcess(process);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class RunningProcess : IRunningGame
+    {
+        private readonly Process _process;
+        private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public RunningProcess(Process process)
+        {
+            _process = process;
+            process.StandardInput.Close();
+            process.EnableRaisingEvents = true;
+            process.Exited += (_, _) => _exited.TrySetResult(SafeExitCode());
+            if (process.HasExited)
+            {
+                _exited.TrySetResult(SafeExitCode());
+            }
+        }
+
+        public Task<int> Exited => _exited.Task;
+
+        private int SafeExitCode()
+        {
+            try
+            {
+                return _process.ExitCode;
+            }
+            catch (InvalidOperationException)
+            {
+                return -1;
+            }
+        }
+
+        public async Task TerminateAsync()
+        {
+            // flatpak run, bwrap and the emulator: ask them all to stop.
+            var tree = ProcessTree.Descendants(ProcessTree.ReadParents(), _process.Id);
+            foreach (var pid in tree)
+            {
+                kill(pid, 15);
+            }
+
+            if (await Task.WhenAny(_exited.Task, Task.Delay(TimeSpan.FromSeconds(3))) == _exited.Task)
+            {
+                return;
+            }
+
+            try
+            {
+                using var killer = Process.Start(new ProcessStartInfo(GamePlayer.FlatpakBinary) { ArgumentList = { "kill", RetroArchConfig.AppId }, UseShellExecute = false });
+                killer?.WaitForExit(3000);
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+            }
+
+            if (await Task.WhenAny(_exited.Task, Task.Delay(TimeSpan.FromSeconds(1))) == _exited.Task)
+            {
+                return;
+            }
+
+            foreach (var pid in ProcessTree.Descendants(ProcessTree.ReadParents(), _process.Id))
+            {
+                kill(pid, 9);
+            }
+        }
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int kill(int pid, int signal);
+    }
+}
+
+/// <summary>The processes under one process, from /proc.</summary>
+public static class ProcessTree
+{
+    /// <summary>The root and everything below it, children before their parents are not guaranteed.</summary>
+    public static List<int> Descendants(IReadOnlyDictionary<int, int> parentOf, int root)
+    {
+        var result = new List<int> { root };
+        for (var i = 0; i < result.Count; i++)
+        {
+            foreach (var (pid, parent) in parentOf)
+            {
+                if (parent == result[i] && !result.Contains(pid))
+                {
+                    result.Add(pid);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Process id to parent process id, for everything running.</summary>
+    public static Dictionary<int, int> ReadParents(string proc = "/proc")
+    {
+        var map = new Dictionary<int, int>();
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(proc))
+            {
+                if (!int.TryParse(Path.GetFileName(dir), out var pid))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var parent = ParentOf(File.ReadAllText(Path.Combine(dir, "stat")));
+                    if (parent is { } p)
+                    {
+                        map[pid] = p;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return map;
+    }
+
+    /// <summary>The parent id in one /proc/&lt;pid&gt;/stat line. The command name sits in brackets and may hold spaces.</summary>
+    public static int? ParentOf(string stat)
+    {
+        var close = stat.LastIndexOf(')');
+        if (close < 0)
+        {
+            return null;
+        }
+
+        var fields = stat[(close + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return fields.Length > 1 && int.TryParse(fields[1], out var parent) ? parent : null;
+    }
+}

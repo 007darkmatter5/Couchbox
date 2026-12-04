@@ -29,7 +29,13 @@ public sealed class LauncherNavigation
     public const string StatusId = "status";
     public const string SettingsId = "settings";
 
-    public static readonly string[] Tiles = [StatusId, SettingsId];
+    public const string StoreId = "store";
+    public const string GamesId = "games";
+
+    /// <summary>The tiles that are always there. Games follows them once it is installed.</summary>
+    public static readonly string[] BaseTiles = [StatusId, SettingsId, StoreId];
+
+    private bool _gamesInstalled;
 
     public const string UpdatesMenuId = "updates";
     public const string NetworkMenuId = "network";
@@ -70,6 +76,13 @@ public sealed class LauncherNavigation
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
+    /// <summary>Show a line on the screen the person lands on next, until the next key press ("Removed Games.").</summary>
+    public void SetNotice(string notice)
+    {
+        Notice = notice;
+        Changed?.Invoke();
+    }
+
     /// <summary>The PIN was changed: say so on the Settings list and put the highlight back there.</summary>
     public void PinChanged()
     {
@@ -85,7 +98,8 @@ public sealed class LauncherNavigation
     // The PIN is asked once per Settings visit: back on Home (or Status) means asking again next time.
     private void LockPinIfHome()
     {
-        if (Screen is LauncherScreen.Home or LauncherScreen.Status or LauncherScreen.CanRun)
+        if (Screen is LauncherScreen.Home or LauncherScreen.Status or LauncherScreen.CanRun
+            or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Games)
         {
             _pin?.Lock();
         }
@@ -108,6 +122,31 @@ public sealed class LauncherNavigation
     public static readonly string[] SettingsButtons = [CheckButtonId, UpdateButtonId];
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
+
+    /// <summary>The home tiles, left to right: Status, Settings, Store, and Games once it is installed.</summary>
+    public IReadOnlyList<string> Tiles => _gamesInstalled ? [.. BaseTiles, GamesId] : BaseTiles;
+
+    /// <summary>Set every time Home opens, from what is installed.</summary>
+    public void SetGamesInstalled(bool installed)
+    {
+        _gamesInstalled = installed;
+        Index = Math.Clamp(Index, 0, Tiles.Count - 1);
+    }
+
+    /// <summary>Which Store tile has the highlight, kept for when the person comes back from an app's page.</summary>
+    public int StoreIndex { get; set; }
+
+    /// <summary>Move to another screen from a page (the Store opening an app, Open starting the Games grid).</summary>
+    public void Go(LauncherScreen screen)
+    {
+        Screen = screen;
+        if (screen == LauncherScreen.Settings)
+        {
+            MenuIndex = FoldersMenuIndex;
+        }
+
+        Changed?.Invoke();
+    }
 
     public int Index { get; private set; }
 
@@ -136,7 +175,7 @@ public sealed class LauncherNavigation
     {
         if (Screen == LauncherScreen.Home)
         {
-            Index = Math.Clamp(index, 0, Tiles.Length - 1);
+            Index = Math.Clamp(index, 0, Tiles.Count - 1);
             Changed?.Invoke();
         }
     }
@@ -177,6 +216,9 @@ public sealed class LauncherNavigation
         LauncherScreen.Help => "/settings/help",
         LauncherScreen.Install => "/settings/install",
         LauncherScreen.Pin => "/settings/pin",
+        LauncherScreen.Store => "/store",
+        LauncherScreen.StoreApp => "/store/games",
+        LauncherScreen.Games => "/games",
         _ => "/",
     };
 
@@ -193,6 +235,9 @@ public sealed class LauncherNavigation
             "/settings/help" => LauncherScreen.Help,
             "/settings/install" => LauncherScreen.Install,
             "/settings/pin" => LauncherScreen.Pin,
+            "/store" => LauncherScreen.Store,
+            "/store/games" => LauncherScreen.StoreApp,
+            "/games" => LauncherScreen.Games,
             _ => LauncherScreen.Home,
         };
 
@@ -236,7 +281,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -314,6 +359,30 @@ public sealed class LauncherNavigation
                 }
 
                 break;
+            case LauncherScreen.Store:
+                // The grid moves and opens apps; Back is the launcher's, and goes Home with Store highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.StoreApp:
+                // The page owns the keys (PIN pad, confirm, progress); Back from its details returns to the grid.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Store;
+                }
+
+                break;
+            case LauncherScreen.Games:
+                // Back from the grid goes Home with Games highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
+                }
+
+                break;
             case LauncherScreen.Status:
                 // "What this box can run" has the highlight: Select opens its screen.
                 if (command == NavCommand.Select && Page is StatusReportModel { Focus: StatusButton.CanRun })
@@ -365,14 +434,20 @@ public sealed class LauncherNavigation
             case NavCommand.Down:
                 if (Screen == LauncherScreen.Home)
                 {
-                    Index = Math.Min(Tiles.Length - 1, Index + 1);
+                    Index = Math.Min(Tiles.Count - 1, Index + 1);
                 }
 
                 break;
             case NavCommand.Select:
                 if (Screen == LauncherScreen.Home)
                 {
-                    Screen = FocusId == SettingsId ? LauncherScreen.Settings : LauncherScreen.Status;
+                    Screen = FocusId switch
+                    {
+                        SettingsId => LauncherScreen.Settings,
+                        StoreId => LauncherScreen.Store,
+                        GamesId => LauncherScreen.Games,
+                        _ => LauncherScreen.Status,
+                    };
                     MenuIndex = 0;
                 }
 

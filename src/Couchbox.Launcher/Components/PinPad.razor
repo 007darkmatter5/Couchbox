@@ -38,6 +38,9 @@
 @code {
     [Parameter, EditorRequired] public PinFlowModel Model { get; set; } = null!;
 
+    /// <summary>False when the page around the pad passes the keys to it itself (the Store's Install and Remove).</summary>
+    [Parameter] public bool OwnsKeys { get; set; } = true;
+
     private PinFlowModel? _attached;
     private Timer? _tick;
 
@@ -52,7 +55,11 @@
         _attached = Model;
         Model.Changed += OnChanged;
         Nav.Changed += OnChanged;
-        Nav.Page = Model;
+        if (OwnsKeys)
+        {
+            Nav.Page = Model;
+        }
+
         // Counts the lockout down on screen, and notices when it ends.
         _tick = new Timer(_ =>
         {

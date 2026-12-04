@@ -1,8 +1,8 @@
 # Couchbox
 
-A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status shows the hardware report. Settings is a menu (Updates, Network, Help improve Couchbox, Parental PIN, and Install to this PC when it is offered) that asks for a parental PIN first. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
+A small restart. The box boots straight into a full-screen tile launcher. There are three tiles, **Status**, **Settings** and **Store**, plus **Games** once it has been installed from the Store (PCs only). Status shows the hardware report. Settings is a menu (Updates, Network, Help improve Couchbox, Parental PIN, and Install to this PC when it is offered) that asks for a parental PIN first. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
 
-Nothing else is in this image. No games, Plex, store, themes, or HDMI-CEC control (the hardware report only says whether a CEC adapter is present). (The only on-screen keyboard is the small one used by Settings > Network.)
+Nothing else is in this image. No Plex, themes, or HDMI-CEC control (the hardware report only says whether a CEC adapter is present). (The only on-screen keyboard is the small one used by Settings > Network.)
 
 ## What you can drive it with
 
@@ -153,6 +153,41 @@ Settings > Network folders lets the box use a folder on your NAS or another comp
 - **Passwords are never shown.** The password field shows dots and has no Show button. Passwords are kept in a file only the system can read (`/var/lib/couchbox/mounts/creds`), never put on a command line, never logged, and never in the Status report, the Help improve Couchbox report, crash excerpts or the boot log. Neither are server or folder names.
 - **Updates keep them.** The list lives on the data partition, so A/B updates and rollbacks keep it. **Install to this PC** copies the list and the passwords to the internal disk, so the first boot there already sees the NAS. (The folders themselves are not copied, only the list.)
 - **Under the hood.** Like Network, the page talks to a small root service (`Couchbox.Launcher --mountd serve`, socket `/run/couchbox-mounts/mounts.sock`, group `couch`) that checks everything again. At every boot `couchbox-mounts-apply.service` writes one `.mount` and one `.automount` unit per folder into `/run/systemd/system`, after the data partition and once the splash is up, and before nothing. SMB uses `vers=3.1.1` and then 3.0 (never SMB1); NFS tries version 4 and then 3 (3 with `nolock`, so no `rpcbind` runs at boot). Read-only folders are mounted `ro,soft`; changeable ones `rw,hard`. Files on SMB folders belong to the `couchshare` group.
+
+## Store and Games (0.6.0)
+
+The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now."
+
+### Installing and removing
+
+- Open Store, pick Games, press **Install**. It asks for the parental PIN every time (and again for Remove). Then one progress bar with one word on it (Downloading, Checking, Installing, Setting up). You can leave the screen: the install carries on, and coming back shows how far it has got. When it is done the page says "Games is ready." and Home gets a **Games** tile.
+- If anything goes wrong (the network drops, a download does not match what was tested, the disk is full), nothing is kept: the page says "Couldn't finish installing Games. Nothing on your box changed. Try again." The box also says so up front when there is no network ("Can't install right now. This needs a network connection.") or not enough room ("Not enough room. Games needs about 3 GB free.").
+- **Remove** asks "Remove Games from this box? Your game files are not touched." (Keep is highlighted), then the PIN. It takes the tile away and deletes what Games installed. It keeps your saved games, so installing it again finds them.
+- While it installs, the box counts as in use, so the overnight update does not restart it halfway.
+
+### What it downloads, and where it lives
+
+About 1 GB is downloaded and about 3 GB of room is needed. Two things come from the internet, both pinned to the exact versions that were tested and checked before they are used:
+
+- the emulator, RetroArch 1.22.2 from Flathub, at one tested commit (never a general update);
+- the NES and SNES emulator files (`fceumm` and `snes9x`) from libretro's 1.22.2 release, checked by size and SHA-256.
+
+Everything is on the data partition, so OS updates keep it. `/var/lib/couchbox/apps/` holds the Flatpak installation (`flatpak/`), `games/cores/` (the emulator files), `games/saves/` (saved games, owned by the launcher user, mode 0700) and `installed.json` (what is installed, written last, so the tile only shows once everything is in place). **Install to this PC does not copy any of it**; install Games again from the Store on the new disk. The list of what the Store can install is `/usr/lib/couchbox/store/catalog.json` in the image. There is no refresh from the internet and no signature in this release: it is as trusted as the image.
+
+### Putting games on the box
+
+- **Easiest:** Settings > Network folders > **Add a Games folder**, and point it at the folder on your NAS that holds your NES and SNES files. Any folder added with that shortcut is searched.
+- **Or** put the files in `/var/lib/couchbox/games` on the box itself.
+
+The Games page looks again every time it opens (down four folders, hidden files and folders skipped, at most 10,000 entries and 20 seconds per folder, never freezing the screen). `.nes` is NES; `.sfc` and `.smc` are SNES, in any letter case. Tiles show a cleaned-up title ("Super Mario World (USA).sfc" becomes "Super Mario World") and the system, sorted by title. If there is no Games folder, the page says "Add a Games folder in Settings, Network folders." with a button; if the folder is off, "Your Games folder is offline right now."; if it has no games, "No NES or SNES games in your Games folder yet."
+
+### Playing
+
+Pick a tile and the game fills the screen; the launcher shows "Playing <title>" behind it and ignores the keyboard and pad. **Home, Guide (the Xbox button), Esc or Back ends the game** and returns to the Games page with the same tile highlighted (a key press that ended the game is not also treated as Back). On a keyboard or TV remote: arrows are the D-pad, Enter is A, Backspace is B, `a` is Y, `s` is X, Space is Start, Tab is Select, `q` is L and `w` is R. Controllers work as they are. The emulator's own menus and hotkeys are switched off, so nothing on screen is about the emulator. Saved games (the in-game save) go to `/var/lib/couchbox/apps/games/saves`, never next to your game files, which the game can only read. Only one game runs at a time.
+
+### Under the hood
+
+Like Network folders, the Store talks to a small root service, `Couchbox.Launcher --appsd serve` (socket `/run/couchbox-apps/apps.sock`, group `couch`, started by `couchbox-appsd.socket` the first time the Store asks, so it never delays boot). It only knows `status`, `install` and `remove`, only accepts the id `games` from the built-in catalog, and runs one job at a time. All its scratch files are on the data partition (`/var/lib/couchbox/apps/.staging`), thrown away on failure and when the service starts. Its journal lines are step names and exit codes only. The launcher never logs a game name, path or folder, and the emulator's own output is discarded, because crash reports are cut from the journal. The game runs as the launcher user inside the kiosk session with `flatpak run --installation=couchbox --nofilesystem=host` and read-only access to just the game's folder and the emulator files, its settings file (`/run/couchbox/games/retroarch.cfg`, written fresh into RAM before each game) and a read-write saves folder.
 
 ## Boot speed on USB sticks (0.4.9)
 

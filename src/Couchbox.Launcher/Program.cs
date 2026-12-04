@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Apps;
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
@@ -33,6 +34,12 @@ if (args.Length >= 1 && args[0] == "--netd")
 if (args.Length >= 1 && args[0] == "--mountd")
 {
     return await MountdCli.RunAsync(args[1..]);
+}
+
+// The root half of the Store, also this binary: --appsd serve.
+if (args.Length >= 1 && args[0] == "--appsd")
+{
+    return await AppsdCli.RunAsync(args[1..]);
 }
 
 // The root half of Install to this PC, also this binary: --installer run|reboot.
@@ -93,6 +100,32 @@ else
 {
     builder.Services.AddSingleton<IFolderClient>(new SocketFolderClient());
 }
+
+// The Store and Games. COUCHBOX_APPS_MOCK=1 swaps the root helper for an in-process fake.
+builder.Services.AddSingleton(AppsPaths.Default);
+builder.Services.AddSingleton(GamesPaths.Default);
+builder.Services.AddSingleton(sp => Catalog.Load(Environment.GetEnvironmentVariable("COUCHBOX_CATALOG") is { Length: > 0 } custom
+    ? custom
+    : sp.GetRequiredService<AppsPaths>().CatalogFile));
+if (Environment.GetEnvironmentVariable("COUCHBOX_APPS_MOCK") is { Length: > 0 } appsMock && appsMock != "0")
+{
+    builder.Services.AddSingleton<IAppsClient>(new MockAppsClient());
+}
+else
+{
+    builder.Services.AddSingleton<IAppsClient>(new SocketAppsClient());
+}
+
+builder.Services.AddSingleton(sp => new GameLibrary(
+    sp.GetRequiredService<IFolderClient>(),
+    FolderPaths.Default,
+    sp.GetRequiredService<GamesPaths>(),
+    () => sp.GetRequiredService<Catalog>().Find(AppsCore.GamesId)?.GameSystems ?? []));
+builder.Services.AddSingleton(sp => new GamePlayer(
+    new FlatpakGameRunner(),
+    new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir),
+    sp.GetRequiredService<GamesPaths>(),
+    sp.GetRequiredService<AppsPaths>()));
 
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()

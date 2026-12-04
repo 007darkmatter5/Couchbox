@@ -1,0 +1,117 @@
+@page "/store"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject Catalog Catalog
+@inject IAppsClient Client
+@inject AppsPaths Paths
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Store</PageTitle>
+
+<h1 class="settings-title">Store</h1>
+
+@if (Nav.Notice is { } notice)
+{
+    <p class="settings-status" role="status" aria-live="polite">@notice</p>
+}
+
+<div class="net-scroll">
+    @if (_vm.Tiles.Count == 0)
+    {
+        <p class="net-empty">There is nothing in the Store yet.</p>
+    }
+
+    <div class="app-grid" style="--cols:3" role="list">
+        @for (var i = 0; i < _vm.Tiles.Count; i++)
+        {
+            var index = i;
+            var tile = _vm.Tiles[i];
+            <button type="button" @key="tile.Id"
+                    class="app-tile @(_vm.Index == index ? "focused" : null)"
+                    @onclick="() => _vm.Activate(index)">
+                <span class="app-tile-name">@tile.Name</span>
+                <span class="app-tile-line">@tile.Short</span>
+                @if (tile.State is { } state)
+                {
+                    <span class="app-tile-state @(tile.Supported ? null : "app-tile-off")">@state</span>
+                }
+                @if (tile.Note is { } note)
+                {
+                    <span class="app-tile-line">@note</span>
+                }
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    private StoreViewModel _vm = null!;
+    private CancellationTokenSource? _stop;
+    private int _revealed = -1;
+
+    protected override void OnInitialized()
+    {
+        _vm = new StoreViewModel(Catalog, Client, Paths, Catalog.CurrentArch(), Nav.StoreIndex);
+        _vm.Changed += OnChanged;
+        _vm.Opened += OnOpened;
+        Nav.Page = _vm;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged()
+    {
+        Nav.StoreIndex = _vm.Index;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    // Select on a tile: the app's page opens (MainLayout follows Nav.Path after the key).
+    private void OnOpened(string id) => Nav.Go(LauncherScreen.StoreApp);
+
+    private async Task Poll(CancellationToken token)
+    {
+        try
+        {
+            await _vm.RefreshAsync(token);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await _vm.RefreshAsync(token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_revealed == _vm.Index)
+        {
+            return;
+        }
+
+        _revealed = _vm.Index;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.Opened -= OnOpened;
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

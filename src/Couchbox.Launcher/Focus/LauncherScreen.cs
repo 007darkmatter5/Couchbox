@@ -28,4 +28,13 @@ public enum LauncherScreen
 
     /// <summary>Settings, Parental PIN (change the PIN).</summary>
     Pin,
+
+    /// <summary>The Store: a grid of things to install.</summary>
+    Store,
+
+    /// <summary>One app in the Store (Games): details, install, remove.</summary>
+    StoreApp,
+
+    /// <summary>The Games grid (only once Games is installed).</summary>
+    Games,
 }

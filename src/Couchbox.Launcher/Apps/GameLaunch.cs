@@ -1,0 +1,140 @@
+using System.Text;
+
+namespace Couchbox.Launcher.Apps;
+
+/// <summary>
+/// The settings file written fresh (into RAM) before every game. The emulator's own menus are never
+/// shown: there is no way to open them, and no hotkey (fast-forward, rewind, save state, screenshots,
+/// exit) can fire, because the key that has to be held with them is one that no keyboard or remote sends.
+/// </summary>
+public static class RetroArchConfig
+{
+    /// <summary>A key nobody has: it gates every hotkey.</summary>
+    public const string HotkeyGate = "f15";
+
+    public const string AppId = "org.libretro.RetroArch";
+
+    public static string Build(AppsPaths paths)
+    {
+        var lines = new List<(string Key, string Value)>
+        {
+            ("video_fullscreen", "true"),
+            ("video_windowed_fullscreen", "true"),
+            ("video_driver", "gl"),
+            ("video_smooth", "false"),
+            ("video_shader_enable", "false"),
+            ("video_aspect_ratio_auto", "true"),
+            ("aspect_ratio_index", "21"),
+            ("video_font_enable", "false"),
+            ("audio_driver", "alsa"),
+            ("input_driver", "wayland"),
+            ("input_joypad_driver", "udev"),
+            ("input_autodetect_enable", "true"),
+            ("joypad_autoconfig_dir", "/app/share/libretro/autoconfig"),
+            ("libretro_info_path", "/app/share/libretro/info"),
+            ("assets_directory", "/app/share/libretro/assets/"),
+            ("savefile_directory", paths.SavesDir),
+            ("savestate_directory", paths.SavesDir),
+            ("sort_savefiles_enable", "false"),
+            ("sort_savestates_enable", "false"),
+            ("sort_savefiles_by_content_enable", "false"),
+            ("sort_savestates_by_content_enable", "false"),
+            ("config_save_on_exit", "false"),
+            ("quit_press_twice", "false"),
+            ("pause_nonactive", "false"),
+            ("menu_enable_widgets", "false"),
+            ("menu_show_load_content_animation", "false"),
+            ("menu_show_core_updater", "false"),
+            ("menu_show_online_updater", "false"),
+            ("savestate_auto_load", "false"),
+            ("savestate_auto_save", "false"),
+            ("network_cmd_enable", "false"),
+            ("network_remote_enable", "false"),
+            ("cloud_sync_enable", "false"),
+            ("cheevos_enable", "false"),
+            ("discord_enable", "false"),
+            ("netplay_public_announce", "false"),
+            // No menu: not by keyboard, not by pad, not by pad combination.
+            ("input_menu_toggle_gamepad_combo", "0"),
+            ("input_menu_toggle", "nul"),
+            ("input_menu_toggle_btn", "nul"),
+            ("input_menu_toggle_axis", "nul"),
+            // Every hotkey needs this key held, and nothing sends it.
+            ("input_enable_hotkey", HotkeyGate),
+            ("input_enable_hotkey_btn", "nul"),
+            ("input_enable_hotkey_axis", "nul"),
+            ("input_enable_hotkey_mbtn", "nul"),
+            // Player 1 on a keyboard or a TV remote: arrows, Enter is A, Backspace is B.
+            ("input_player1_up", "up"),
+            ("input_player1_down", "down"),
+            ("input_player1_left", "left"),
+            ("input_player1_right", "right"),
+            ("input_player1_a", "enter"),
+            ("input_player1_b", "backspace"),
+            ("input_player1_y", "a"),
+            ("input_player1_x", "s"),
+            ("input_player1_start", "space"),
+            ("input_player1_select", "tab"),
+            ("input_player1_l", "q"),
+            ("input_player1_r", "w"),
+        };
+        foreach (var name in new[]
+        {
+            "autoconfig", "cheats_applied", "config_override_load", "fast_forward", "patch_applied", "refresh_rate",
+            "remap_load", "screenshot", "set_initial_disk", "when_menu_is_alive", "save_state",
+        })
+        {
+            lines.Add(("notification_show_" + name, "false"));
+        }
+
+        var text = new StringBuilder();
+        foreach (var (key, value) in lines)
+        {
+            text.Append(key).Append(" = \"").Append(value).Append("\"\n");
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>Writes the file fresh. It is in RAM and belongs to the launcher user.</summary>
+    public static void Write(GamesPaths games, AppsPaths paths)
+    {
+        Directory.CreateDirectory(games.RunDir);
+        File.WriteAllText(games.ConfigFile, Build(paths));
+    }
+}
+
+/// <summary>The command that plays one game.</summary>
+public static class GameLaunch
+{
+    public static string[] FlatpakArgs(GamesPaths games, AppsPaths paths, GameEntry game, bool softwareGraphics)
+    {
+        var args = new List<string>
+        {
+            "run",
+            "--installation=couchbox",
+            // The app asks for the whole box. Take that away, then give back exactly what a game needs.
+            "--nofilesystem=host",
+            $"--filesystem={game.Folder}:ro",
+            $"--filesystem={paths.CoresDir}:ro",
+            $"--filesystem={paths.SavesDir}",
+            $"--filesystem={games.RunDir}:ro",
+        };
+        if (softwareGraphics)
+        {
+            args.Add("--env=LIBGL_ALWAYS_SOFTWARE=1");
+        }
+
+        args.AddRange(
+        [
+            RetroArchConfig.AppId,
+            "-f",
+            "--config",
+            games.ConfigFile,
+            "-L",
+            Path.Combine(paths.CoresDir, game.Core),
+            game.Path,
+        ]);
+        return [.. args];
+    }
+}

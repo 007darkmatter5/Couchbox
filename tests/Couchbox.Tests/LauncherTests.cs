@@ -16,7 +16,7 @@ public class LauncherNavigationTests
     }
 
     [Fact]
-    public void Arrows_move_between_the_two_tiles()
+    public void Arrows_move_between_the_tiles()
     {
         var nav = new LauncherNavigation();
 
@@ -24,6 +24,13 @@ public class LauncherNavigationTests
         Assert.Equal(LauncherNavigation.SettingsId, nav.FocusId);
 
         nav.Apply(NavCommand.Right);
+        Assert.Equal(LauncherNavigation.StoreId, nav.FocusId);
+
+        // Games has no tile until it is installed.
+        nav.Apply(NavCommand.Right);
+        Assert.Equal(LauncherNavigation.StoreId, nav.FocusId);
+
+        nav.Apply(NavCommand.Left);
         Assert.Equal(LauncherNavigation.SettingsId, nav.FocusId);
 
         nav.Apply(NavCommand.Left);

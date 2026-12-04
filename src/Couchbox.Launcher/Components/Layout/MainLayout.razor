@@ -3,6 +3,7 @@
 @inject LauncherNavigation Nav
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject IServiceProvider Services
 
 <MudThemeProvider Theme="_theme" IsDarkMode="true" />
 <MudPopoverProvider />
@@ -68,6 +69,11 @@
     [JSInvokable]
     public Task OnKey(string key, bool repeat)
     {
+        if (GameIsUsingInput())
+        {
+            return Task.CompletedTask;
+        }
+
         Nav.NoteInput();
         InputActivity.Touch();
         if (repeat && key is "Enter" or "NumpadEnter")
@@ -83,6 +89,11 @@
     [JSInvokable]
     public Task OnText(string key)
     {
+        if (GameIsUsingInput())
+        {
+            return Task.CompletedTask;
+        }
+
         Nav.NoteInput();
         InputActivity.Touch();
         return InvokeAsync(() =>
@@ -97,6 +108,11 @@
     [JSInvokable]
     public Task OnPadButton(int index)
     {
+        if (GameIsUsingInput())
+        {
+            return Task.CompletedTask;
+        }
+
         Nav.NoteInput();
         InputActivity.Touch();
         var command = GamepadMap.FromButton(index);
@@ -106,11 +122,19 @@
     [JSInvokable]
     public Task OnPadStick(double x, double y)
     {
+        if (GameIsUsingInput())
+        {
+            return Task.CompletedTask;
+        }
+
         Nav.NoteInput();
         InputActivity.Touch();
         var command = GamepadMap.FromStick(x, y);
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }
+
+    // While a game runs (and for a moment after) every key and pad press is the game's, not the launcher's.
+    private bool GameIsUsingInput() => (Services.GetService(typeof(GamePlayer)) as GamePlayer)?.IgnoreInput == true;
 
     private Task Apply(NavCommand command)
     {
