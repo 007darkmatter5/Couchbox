@@ -1,0 +1,14 @@
+[Unit]
+Description=Collect a new Couchbox hardware report (Status, Refresh report)
+Documentation=https://github.com/007darkmatter5/Couchbox
+After=var-lib-couchbox.mount systemd-udev-trigger.service
+RequiresMountsFor=/var/lib/couchbox
+
+[Service]
+Type=oneshot
+# The request file belongs to the launcher user. Never act on its contents.
+ExecStartPre=-/bin/rm -f /run/couchbox/diag-request
+ExecStart=/usr/lib/couchbox/couchbox-diag
+TimeoutStartSec=120
+StandardOutput=journal
+StandardError=journal

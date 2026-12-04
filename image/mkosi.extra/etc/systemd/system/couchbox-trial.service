@@ -1,0 +1,16 @@
+[Unit]
+Description=Count the try of a new Couchbox version
+Documentation=https://github.com/007darkmatter5/Couchbox
+After=local-fs.target
+Before=couchbox-launcher.service couchbox-health.service
+ConditionPathExists=/boot/firmware/couchbox-trial
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/lib/couchbox/slot trial-boot
+RemainAfterExit=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,40 @@
+namespace Couchbox.Launcher.Focus;
+
+public enum LauncherScreen
+{
+    Home,
+    Status,
+
+    /// <summary>Status, What this box can run.</summary>
+    CanRun,
+
+    /// <summary>The Settings menu: Updates and Network.</summary>
+    Settings,
+
+    /// <summary>Settings, Updates (what Settings used to be).</summary>
+    Updates,
+
+    /// <summary>Settings, Network.</summary>
+    Network,
+
+    /// <summary>Settings, Network folders.</summary>
+    Folders,
+
+    /// <summary>Settings, Help improve Couchbox (also the first-boot ask).</summary>
+    Help,
+
+    /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
+    Install,
+
+    /// <summary>Settings, Parental PIN (change the PIN).</summary>
+    Pin,
+
+    /// <summary>The Store: a grid of things to install.</summary>
+    Store,
+
+    /// <summary>One app in the Store (Games): details, install, remove.</summary>
+    StoreApp,
+
+    /// <summary>The Games grid (only once Games is installed).</summary>
+    Games,
+}

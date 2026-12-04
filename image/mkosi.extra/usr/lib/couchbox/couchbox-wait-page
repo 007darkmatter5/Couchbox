@@ -1,0 +1,32 @@
+#!/bin/bash
+# couchbox-wait-page (0.4.9): wait until the launcher has shown its first page, then exit 0.
+#
+# The launcher writes /run/couchbox/page-shown (the uptime in seconds) when its interactive
+# layout first renders. Boot-time disk writes (boot log, hardware report) wait for that, so they
+# do not compete with Chromium for a slow USB stick. If the page never shows (a white screen), the
+# wait ends anyway at uptime 240 s, so the problem still gets logged. Always exits 0.
+#
+# COUCHBOX_WAITPAGE_MARKER, _UPTIME_FILE, _SLEEP_SCALE (multiplies the 1 s poll) and _CAP
+# (seconds of uptime) exist for the tests only.
+set -u
+marker=${COUCHBOX_WAITPAGE_MARKER:-/run/couchbox/page-shown}
+uptime_file=${COUCHBOX_WAITPAGE_UPTIME_FILE:-/proc/uptime}
+scale=${COUCHBOX_WAITPAGE_SLEEP_SCALE:-1}
+cap=${COUCHBOX_WAITPAGE_CAP:-240}
+[[ $cap =~ ^[0-9]+$ ]] || cap=240
+
+uptime_s() {
+  local u _
+  read -r u _ <"$uptime_file" 2>/dev/null || u=0
+  u=${u%%.*}
+  [[ $u =~ ^[0-9]+$ ]] || u=0
+  echo "$u"
+}
+
+# Bounded loop as well, so even a stuck uptime file cannot hold the caller for ever.
+for ((i = 0; i < 100000; i++)); do
+  [[ -e $marker ]] && break
+  (( $(uptime_s) >= cap )) && break
+  sleep "$scale" 2>/dev/null || true
+done
+exit 0

@@ -1,0 +1,21 @@
+[Unit]
+Description=Write the saved network settings before the network starts
+Documentation=https://github.com/007darkmatter5/Couchbox
+DefaultDependencies=no
+After=local-fs.target var-lib-couchbox.mount
+Before=network-pre.target systemd-networkd.service iwd.service shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Puts back a Manual change that was never confirmed, then writes the networkd
+# files for Manual connections into /run/systemd/network. Creates the data
+# directories on a first boot.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --netd apply
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

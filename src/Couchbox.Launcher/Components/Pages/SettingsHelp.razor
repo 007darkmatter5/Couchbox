@@ -1,0 +1,105 @@
+@page "/settings/help"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject ShareChoiceService Share
+@implements IDisposable
+
+<PageTitle>Help improve Couchbox</PageTitle>
+
+<h1 class="settings-title consent-title">Settings</h1>
+
+<section class="settings-panel consent-panel" aria-label="Help improve Couchbox">
+    <h2 class="settings-heading">Help improve Couchbox</h2>
+    <p class="settings-status" aria-live="polite">@_model.Status</p>
+
+    @foreach (var paragraph in ShareChoiceModel.Consent)
+    {
+        <p class="consent-text">@paragraph</p>
+    }
+    <p class="consent-text consent-quiet">@ShareChoiceModel.PinLine</p>
+
+    <div class="settings-buttons">
+        @if (_model.Buttons.Contains(ShareChoiceModel.NoId))
+        {
+            <button type="button" @key="ShareChoiceModel.NoId" @ref="_no"
+                    class="setting-button @Focused(ShareChoiceModel.NoId)"
+                    @onclick="() => Click(ShareChoiceModel.NoId)">
+                No thanks
+            </button>
+        }
+        @if (_model.Buttons.Contains(ShareChoiceModel.ShareId))
+        {
+            <button type="button" @key="ShareChoiceModel.ShareId" @ref="_shareButton"
+                    class="setting-button @Focused(ShareChoiceModel.ShareId)"
+                    @onclick="() => Click(ShareChoiceModel.ShareId)">
+                Share anonymously
+            </button>
+        }
+        @if (_model.Buttons.Contains(ShareChoiceModel.StopId))
+        {
+            <button type="button" @key="ShareChoiceModel.StopId" @ref="_stop"
+                    class="setting-button @Focused(ShareChoiceModel.StopId)"
+                    @onclick="() => Click(ShareChoiceModel.StopId)">
+                Stop sharing
+            </button>
+        }
+    </div>
+</section>
+
+@code {
+    private ShareChoiceModel _model = null!;
+    private ElementReference _no;
+    private ElementReference _shareButton;
+    private ElementReference _stop;
+    private string? _focusedId;
+
+    protected override void OnInitialized()
+    {
+        _model = new ShareChoiceModel(Share);
+        _model.Changed += OnChanged;
+        Nav.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private string? Focused(string id) => _model.FocusId == id ? "focused" : null;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void Click(string id)
+    {
+        _model.Click(id);
+        if (_model.LeaveRequested)
+        {
+            Nav.LeaveHelp();
+            Navigation.NavigateTo(Nav.Path);
+        }
+    }
+
+    // Keep DOM focus on the highlighted button, like the Updates screen.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var id = _model.FocusId;
+        if (id == _focusedId)
+        {
+            return;
+        }
+
+        _focusedId = id;
+        await (id switch
+        {
+            ShareChoiceModel.NoId => _no,
+            ShareChoiceModel.ShareId => _shareButton,
+            _ => _stop,
+        }).FocusAsync();
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Nav.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

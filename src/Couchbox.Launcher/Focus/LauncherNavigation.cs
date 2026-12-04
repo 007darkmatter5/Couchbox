@@ -1,0 +1,524 @@
+using Couchbox.Launcher.Diagnostics;
+using Couchbox.Launcher.Install;
+using Couchbox.Launcher.Share;
+
+namespace Couchbox.Launcher.Focus;
+
+/// <summary>
+/// A page that wants keys before the launcher's own navigation sees them (the Network page,
+/// which has sub-screens and an on-screen keyboard).
+/// </summary>
+public interface INavPage
+{
+    /// <summary>True if the page used the command, including Back that only closes something inside the page.</summary>
+    bool Handle(NavCommand command);
+
+    /// <summary>A key from a physical keyboard: one character, or "Backspace". True if used.</summary>
+    bool HandleText(string key);
+}
+
+/// <summary>
+/// Two tiles on the home screen, Status and Settings. Back returns to the tiles and leaves the
+/// highlight where it was. Settings is a menu of two entries, Updates and Network; Back from
+/// either returns to the menu with the same entry highlighted. On the Updates screen the arrows
+/// move a highlight between its two buttons and Select presses one. The Network screen has its
+/// own navigation (<see cref="INavPage"/>).
+/// </summary>
+public sealed class LauncherNavigation
+{
+    public const string StatusId = "status";
+    public const string SettingsId = "settings";
+
+    public const string StoreId = "store";
+    public const string GamesId = "games";
+
+    /// <summary>The tiles that are always there. Games follows them once it is installed.</summary>
+    public static readonly string[] BaseTiles = [StatusId, SettingsId, StoreId];
+
+    private bool _gamesInstalled;
+
+    public const string UpdatesMenuId = "updates";
+    public const string NetworkMenuId = "network";
+    public const string FoldersMenuId = "folders";
+    public const string HelpMenuId = "help";
+
+    public const string PinMenuId = "pin";
+    public const string InstallMenuId = "install";
+
+    /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId];
+
+    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, InstallMenuId];
+
+    /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
+    public const int FoldersMenuIndex = 2;
+    public const int HelpMenuIndex = 3;
+    public const int PinMenuIndex = 4;
+    public const int InstallMenuIndex = 5;
+
+    private bool _installOffered;
+    private readonly Pin.PinSession? _pin;
+
+    // A new circuit (a reload, a reconnect) is a new visit: it never inherits an open Settings.
+    public LauncherNavigation(Pin.PinSession? pin = null)
+    {
+        _pin = pin;
+        _pin?.Lock();
+    }
+
+    /// <summary>A line for the Settings list after something finished, such as "PIN changed."</summary>
+    public string? Notice { get; private set; }
+
+    /// <summary>True on every Settings screen when a PIN session exists: they show only once the PIN is entered.</summary>
+    public bool NeedsPin => _pin is not null
+        && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
+            or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin;
+
+    private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
+
+    /// <summary>Show a line on the screen the person lands on next, until the next key press ("Removed Games.").</summary>
+    public void SetNotice(string notice)
+    {
+        Notice = notice;
+        Changed?.Invoke();
+    }
+
+    /// <summary>The PIN was changed: say so on the Settings list and put the highlight back there.</summary>
+    public void PinChanged()
+    {
+        Screen = LauncherScreen.Settings;
+        MenuIndex = PinMenuIndex;
+        Notice = "PIN changed.";
+        Changed?.Invoke();
+    }
+
+    /// <summary>Any key or button press, for the PIN's 10-minute idle limit.</summary>
+    public void NoteInput() => _pin?.Touch();
+
+    // The PIN is asked once per Settings visit: back on Home (or Status) means asking again next time.
+    private void LockPinIfHome()
+    {
+        if (Screen is LauncherScreen.Home or LauncherScreen.Status or LauncherScreen.CanRun
+            or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Games)
+        {
+            _pin?.Lock();
+        }
+    }
+
+    /// <summary>The Settings menu as it is now: a fourth entry only when Install to this PC is offered.</summary>
+    public IReadOnlyList<string> Menu => _installOffered ? MenuWithInstall : MenuEntries;
+
+    /// <summary>Set when Settings opens (and once at startup) from the install detection.</summary>
+    public void SetInstallOffered(bool offered)
+    {
+        _installOffered = offered;
+        MenuIndex = Math.Clamp(MenuIndex, 0, Menu.Count - 1);
+    }
+
+    public const string CheckButtonId = "check";
+    public const string UpdateButtonId = "update";
+
+    /// <summary>The two buttons of the Updates screen, top to bottom.</summary>
+    public static readonly string[] SettingsButtons = [CheckButtonId, UpdateButtonId];
+
+    public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
+
+    /// <summary>The home tiles, left to right: Status, Settings, Store, and Games once it is installed.</summary>
+    public IReadOnlyList<string> Tiles => _gamesInstalled ? [.. BaseTiles, GamesId] : BaseTiles;
+
+    /// <summary>Set every time Home opens, from what is installed.</summary>
+    public void SetGamesInstalled(bool installed)
+    {
+        _gamesInstalled = installed;
+        Index = Math.Clamp(Index, 0, Tiles.Count - 1);
+    }
+
+    /// <summary>Which Store tile has the highlight, kept for when the person comes back from an app's page.</summary>
+    public int StoreIndex { get; set; }
+
+    /// <summary>Move to another screen from a page (the Store opening an app, Open starting the Games grid).</summary>
+    public void Go(LauncherScreen screen)
+    {
+        Screen = screen;
+        if (screen == LauncherScreen.Settings)
+        {
+            MenuIndex = FoldersMenuIndex;
+        }
+
+        Changed?.Invoke();
+    }
+
+    public int Index { get; private set; }
+
+    public string FocusId => Tiles[Index];
+
+    /// <summary>Which Settings menu entry has the highlight.</summary>
+    public int MenuIndex { get; private set; }
+
+    public string MenuFocusId => Menu[Math.Clamp(MenuIndex, 0, Menu.Count - 1)];
+
+    /// <summary>Which Updates button has the highlight. Only meaningful on the Updates screen.</summary>
+    public int SettingsIndex { get; private set; }
+
+    public string SettingsFocusId => SettingsButtons[SettingsIndex];
+
+    /// <summary>Set by the Network or Status page while it is showing.</summary>
+    public INavPage? Page { get; set; }
+
+    /// <summary>Raised when Select is pressed on the Updates screen, with the focused button's id.</summary>
+    public event Action<string>? SettingsActivated;
+
+    /// <summary>Raised after Apply or FocusTile so views that read the highlight can re-render.</summary>
+    public event Action? Changed;
+
+    public void FocusTile(int index)
+    {
+        if (Screen == LauncherScreen.Home)
+        {
+            Index = Math.Clamp(index, 0, Tiles.Count - 1);
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>A mouse click on "What this box can run".</summary>
+    public void OpenCanRun()
+    {
+        if (Screen == LauncherScreen.Status)
+        {
+            Screen = LauncherScreen.CanRun;
+            Changed?.Invoke();
+        }
+    }
+
+    public void FocusMenu(int index)
+    {
+        if (Screen == LauncherScreen.Settings)
+        {
+            MenuIndex = Math.Clamp(index, 0, Menu.Count - 1);
+            Changed?.Invoke();
+        }
+    }
+
+    public void FocusSettingsButton(int index)
+    {
+        SettingsIndex = Math.Clamp(index, 0, SettingsButtons.Length - 1);
+        Changed?.Invoke();
+    }
+
+    public string Path => Screen switch
+    {
+        LauncherScreen.Status => "/status",
+        LauncherScreen.CanRun => "/status/can-run",
+        LauncherScreen.Settings => "/settings",
+        LauncherScreen.Updates => "/settings/updates",
+        LauncherScreen.Network => "/settings/network",
+        LauncherScreen.Folders => "/settings/folders",
+        LauncherScreen.Help => "/settings/help",
+        LauncherScreen.Install => "/settings/install",
+        LauncherScreen.Pin => "/settings/pin",
+        LauncherScreen.Store => "/store",
+        LauncherScreen.StoreApp => "/store/games",
+        LauncherScreen.Games => "/games",
+        _ => "/",
+    };
+
+    public void SyncFromPath(string path)
+    {
+        Screen = path switch
+        {
+            "/status" => LauncherScreen.Status,
+            "/status/can-run" => LauncherScreen.CanRun,
+            "/settings" => LauncherScreen.Settings,
+            "/settings/updates" => LauncherScreen.Updates,
+            "/settings/network" => LauncherScreen.Network,
+            "/settings/folders" => LauncherScreen.Folders,
+            "/settings/help" => LauncherScreen.Help,
+            "/settings/install" => LauncherScreen.Install,
+            "/settings/pin" => LauncherScreen.Pin,
+            "/store" => LauncherScreen.Store,
+            "/store/games" => LauncherScreen.StoreApp,
+            "/games" => LauncherScreen.Games,
+            _ => LauncherScreen.Home,
+        };
+
+        LockPinIfHome();
+        if (Screen == LauncherScreen.Updates)
+        {
+            MenuIndex = 0;
+        }
+        else if (Screen == LauncherScreen.Network)
+        {
+            MenuIndex = 1;
+        }
+        else if (Screen == LauncherScreen.Folders)
+        {
+            MenuIndex = FoldersMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Help)
+        {
+            MenuIndex = HelpMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Install)
+        {
+            // The entry is only ever offered as the fourth one.
+            _installOffered = true;
+            MenuIndex = InstallMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Pin)
+        {
+            MenuIndex = PinMenuIndex;
+        }
+    }
+
+    /// <summary>Leave the Help screen: to the tiles after the first-boot ask, otherwise to the Settings menu.</summary>
+    public void LeaveHelp()
+    {
+        if (Screen == LauncherScreen.Help)
+        {
+            Screen = Page is ShareChoiceModel model && model.Leave() ? LauncherScreen.Home : LauncherScreen.Settings;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+
+    public void Apply(NavCommand command)
+    {
+        Notice = null;
+        if (PadShowing)
+        {
+            // The PIN pad is on screen instead of the page: the keys are the pad's, and Back leaves
+            // Settings altogether. Nothing here reaches the page behind it.
+            if (Page?.Handle(command) != true && command == NavCommand.Back)
+            {
+                Screen = LauncherScreen.Home;
+            }
+
+            LockPinIfHome();
+            Changed?.Invoke();
+            return;
+        }
+
+        switch (Screen)
+        {
+            case LauncherScreen.Updates:
+                if (command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+                else
+                {
+                    ApplyToUpdates(command);
+                }
+
+                break;
+            case LauncherScreen.Network:
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Folders:
+                // The add questions go back one at a time; Back from the list returns to Settings.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Help:
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+                else if (Page is ShareChoiceModel { LeaveRequested: true })
+                {
+                    LeaveHelp();
+                }
+
+                break;
+            case LauncherScreen.Pin:
+                // The change flow owns the keys; Back from it returns to the list.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Install:
+                // Every key belongs to the page: it cancels (back to the menu) or, mid-install, ignores them.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+                else if (Page is InstallModel { LeaveRequested: true })
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Store:
+                // The grid moves and opens apps; Back is the launcher's, and goes Home with Store highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.StoreApp:
+                // The page owns the keys (PIN pad, confirm, progress); Back from its details returns to the grid.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Store;
+                }
+
+                break;
+            case LauncherScreen.Games:
+                // Back from the grid goes Home with Games highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.Status:
+                // "What this box can run" has the highlight: Select opens its screen.
+                if (command == NavCommand.Select && Page is StatusReportModel { Focus: StatusButton.CanRun })
+                {
+                    Screen = LauncherScreen.CanRun;
+                    break;
+                }
+
+                // The Status page scrolls and presses Refresh; it leaves Back to the launcher.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.CanRun:
+                // The page only scrolls; Back returns to Status (a new Status page starts on Refresh report).
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Status;
+                }
+
+                break;
+            case LauncherScreen.Settings:
+                ApplyToMenu(command);
+                break;
+            default:
+                ApplyToTiles(command);
+                break;
+        }
+
+        LockPinIfHome();
+        Changed?.Invoke();
+    }
+
+    private void ApplyToTiles(NavCommand command)
+    {
+        switch (command)
+        {
+            case NavCommand.Left:
+            case NavCommand.Up:
+                if (Screen == LauncherScreen.Home)
+                {
+                    Index = Math.Max(0, Index - 1);
+                }
+
+                break;
+            case NavCommand.Right:
+            case NavCommand.Down:
+                if (Screen == LauncherScreen.Home)
+                {
+                    Index = Math.Min(Tiles.Count - 1, Index + 1);
+                }
+
+                break;
+            case NavCommand.Select:
+                if (Screen == LauncherScreen.Home)
+                {
+                    Screen = FocusId switch
+                    {
+                        SettingsId => LauncherScreen.Settings,
+                        StoreId => LauncherScreen.Store,
+                        GamesId => LauncherScreen.Games,
+                        _ => LauncherScreen.Status,
+                    };
+                    MenuIndex = 0;
+                }
+
+                break;
+            case NavCommand.Back:
+                Screen = LauncherScreen.Home;
+                break;
+        }
+    }
+
+    private void ApplyToMenu(NavCommand command)
+    {
+        switch (command)
+        {
+            case NavCommand.Left:
+            case NavCommand.Up:
+                MenuIndex = Math.Max(0, MenuIndex - 1);
+                break;
+            case NavCommand.Right:
+            case NavCommand.Down:
+                MenuIndex = Math.Min(Menu.Count - 1, MenuIndex + 1);
+                break;
+            case NavCommand.Select:
+                if (MenuFocusId == UpdatesMenuId)
+                {
+                    Screen = LauncherScreen.Updates;
+                    SettingsIndex = 0;
+                }
+                else if (MenuFocusId == NetworkMenuId)
+                {
+                    Screen = LauncherScreen.Network;
+                }
+                else if (MenuFocusId == FoldersMenuId)
+                {
+                    Screen = LauncherScreen.Folders;
+                }
+                else if (MenuFocusId == HelpMenuId)
+                {
+                    Screen = LauncherScreen.Help;
+                }
+                else if (MenuFocusId == PinMenuId)
+                {
+                    Screen = LauncherScreen.Pin;
+                }
+                else if (MenuFocusId == InstallMenuId)
+                {
+                    Screen = LauncherScreen.Install;
+                }
+
+                break;
+            case NavCommand.Back:
+                Screen = LauncherScreen.Home;
+                break;
+        }
+    }
+
+    private void ApplyToUpdates(NavCommand command)
+    {
+        switch (command)
+        {
+            case NavCommand.Left:
+            case NavCommand.Up:
+                SettingsIndex = Math.Max(0, SettingsIndex - 1);
+                break;
+            case NavCommand.Right:
+            case NavCommand.Down:
+                SettingsIndex = Math.Min(SettingsButtons.Length - 1, SettingsIndex + 1);
+                break;
+            case NavCommand.Select:
+                SettingsActivated?.Invoke(SettingsFocusId);
+                break;
+        }
+    }
+}

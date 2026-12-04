@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a Refresh report request from Status
+
+[Path]
+PathExists=/run/couchbox/diag-request
+Unit=couchbox-diag.service
+
+[Install]
+WantedBy=paths.target

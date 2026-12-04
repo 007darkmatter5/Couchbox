@@ -1,0 +1,169 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Couchbox.Launcher.Folders;
+
+public static class FolderTypes
+{
+    public const string Smb = "smb";
+    public const string Nfs = "nfs";
+
+    public static bool Valid(string? type) => type is Smb or Nfs;
+}
+
+public static class FolderAccess
+{
+    public const string ReadOnly = "readonly";
+    public const string ReadWrite = "readwrite";
+
+    public static bool Valid(string? access) => access is ReadOnly or ReadWrite;
+}
+
+public enum FolderState
+{
+    Online,
+    Offline,
+    Checking,
+    WrongPassword,
+}
+
+/// <summary>
+/// One saved folder, as it is written to mounts.json. Nothing secret lives here: the user name and
+/// password are in creds/&lt;id&gt;.cred, which only root can read.
+/// </summary>
+public sealed record FolderEntry(
+    string Id,
+    string Name,
+    string Type,
+    string Server,
+    string Folder,
+    string Access,
+    string? UsedFor,
+    DateTimeOffset CreatedAt,
+    string? Version = null);
+
+/// <summary>What the Settings page sees of a folder. No server name, no sign-in, never a secret.</summary>
+public sealed record FolderItem(
+    string Id,
+    string Name,
+    string Type,
+    string Access,
+    string? UsedFor,
+    FolderState State,
+    DateTimeOffset? CheckedAt,
+    bool HasSignIn);
+
+public static class FolderCodes
+{
+    public const string Ok = "ok";
+    public const string NotFound = "not-found";
+    public const string WrongPassword = "wrong-password";
+    public const string NoFolder = "no-folder";
+    public const string Timeout = "timeout";
+    public const string TooNew = "too-new";
+    public const string Invalid = "invalid";
+    public const string Failed = "failed";
+}
+
+/// <summary>One request line to the root helper. The password is only ever read for "test" and "add".</summary>
+public sealed record FolderRequest(
+    string Op,
+    string? Id = null,
+    string? Name = null,
+    string? Type = null,
+    string? Server = null,
+    string? Folder = null,
+    string? Access = null,
+    string? UsedFor = null,
+    string? User = null,
+    string? Password = null,
+    string? Version = null)
+{
+    // What an exception or a log line would print: the operation only, never the secrets.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("Op = ").Append(Op);
+        return true;
+    }
+}
+
+public sealed record FolderResult(
+    bool Ok,
+    string? Code = null,
+    string? Message = null,
+    int? Folders = null,
+    string? Id = null,
+    string? Version = null,
+    FolderItem[]? Items = null,
+    Dictionary<string, string>? Errors = null)
+{
+    public static FolderResult Success(string? message = null) => new(true, FolderCodes.Ok, message);
+
+    public static FolderResult Fail(string code, string message, Dictionary<string, string>? errors = null) =>
+        new(false, code, message, null, null, null, null, errors);
+}
+
+/// <summary>The words for each way a test can fail. These five sentences are the whole list.</summary>
+public static class FolderSentences
+{
+    public const string NotFound = "Can't find that server.";
+    public const string WrongPassword = "Wrong user name or password.";
+    public const string NoFolder = "That folder isn't shared by the server.";
+    public const string Timeout = "The server didn't answer in time.";
+    public const string TooNew = "This server needs a newer sign-in type than Couchbox supports.";
+
+    public static string For(string code) => code switch
+    {
+        FolderCodes.NotFound => NotFound,
+        FolderCodes.WrongPassword => WrongPassword,
+        FolderCodes.NoFolder => NoFolder,
+        FolderCodes.Timeout => Timeout,
+        FolderCodes.TooNew => TooNew,
+        _ => NotFound,
+    };
+
+    public static string Connected(int folders) =>
+        folders == 1 ? "Connected. I can see 1 folder." : $"Connected. I can see {folders} folders.";
+}
+
+public static class FolderJson
+{
+    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+}
+
+/// <summary>Where the folder helper reads and writes. Tests point these at a temp directory.</summary>
+public sealed record FolderPaths
+{
+    /// <summary>Root-only, on the data partition. Survives A/B updates.</summary>
+    public string MountsDir { get; init; } = "/var/lib/couchbox/mounts";
+
+    /// <summary>Where the folders appear: one empty directory per folder, on the data partition.</summary>
+    public string SharesDir { get; init; } = "/var/lib/couchbox/shares";
+
+    /// <summary>Generated systemd units for this boot.</summary>
+    public string UnitDir { get; init; } = "/run/systemd/system";
+
+    /// <summary>Socket, status.json and the scratch spots for Test connection.</summary>
+    public string RunDir { get; init; } = "/run/couchbox-mounts";
+
+    public string SocketPath => Path.Combine(RunDir, "mounts.sock");
+
+    public string MountsFile => Path.Combine(MountsDir, "mounts.json");
+
+    public string CredsDir => Path.Combine(MountsDir, "creds");
+
+    public string StatusFile => Path.Combine(RunDir, "status.json");
+
+    /// <summary>Private (0700) directory for test mount points and temporary sign-in files.</summary>
+    public string ScratchDir => Path.Combine(RunDir, "scratch");
+
+    public string CredFile(string id) => Path.Combine(CredsDir, id + ".cred");
+
+    public string MountPoint(string id) => Path.Combine(SharesDir, id);
+
+    public static FolderPaths Default { get; } = new();
+}
