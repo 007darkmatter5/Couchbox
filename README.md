@@ -1,8 +1,8 @@
 # Couchbox
 
-A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status shows the hardware report. Settings is a menu with two entries, **Updates** and **Network**. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
+A small restart. The box boots straight into a full-screen tile launcher. There are two tiles, **Status** and **Settings**. Status shows the hardware report. Settings is a menu (Updates, Network, Help improve Couchbox, Parental PIN, and Install to this PC when it is offered) that asks for a parental PIN first. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
 
-Nothing else is in this image. No games, Plex, store, PIN, themes, or HDMI-CEC control (the hardware report only says whether a CEC adapter is present). (The only on-screen keyboard is the small one used by Settings > Network.)
+Nothing else is in this image. No games, Plex, store, themes, or HDMI-CEC control (the hardware report only says whether a CEC adapter is present). (The only on-screen keyboard is the small one used by Settings > Network.)
 
 ## What you can drive it with
 
@@ -121,6 +121,25 @@ On a slow USB stick, Settings > Updates > Update now used to sit at "Downloading
 - **Stalled.** If the write counter has not moved for 60 s, status.json carries `stalledSeconds` and the text becomes `Still saving… the USB stick is slow. Please don't unplug.` (plus `(N min)`).
 - **Always fresh.** The updater re-stamps status.json every 3 s from the start of the download until Restarting or a failure, so the screen never falls back to "Checking…" (it does so after 90 s without a stamp).
 - **Compatibility.** New states are `saving`, `verifying` and `finishing` and the new fields are `elapsedSeconds` and `stalledSeconds`. `installing` still reads as before. A 0.4.6 launcher that reads a new state shows nothing (idle) instead of a message.
+
+## Parental PIN (0.5.0)
+
+All of Settings is behind a 4-digit PIN.
+
+- **Once per visit.** Opening Settings from the tiles asks for the PIN. After that the Settings menu and every page in it (Updates, Network, Help improve Couchbox, Parental PIN, Install to this PC) are open until you go back to the tiles (Back, Esc or B from the Settings menu, or Home, Status). Next visit asks again. Ten minutes with no key press also locks it. A reload of the launcher starts a new visit.
+- **First entry.** A box with no PIN shows "Set a parental PIN", then asks for it twice. Backing out of that screen goes to the tiles and sets nothing; Settings stays closed.
+- **Wrong tries.** 5 wrong tries lock the pad for 1 minute, and each further round of 5 doubles the wait.
+- **Change it.** Settings > Parental PIN: current PIN, new PIN, new PIN again. (Plex Home profile PINs are separate.)
+- **Updates keep running.** The PIN only guards the screens. Automatic overnight updates and the boot-time update check run whatever the PIN is.
+- **Where it lives.** The PIN is kept (as a salted hash, never the digits) in `/var/lib/couchbox/pin` on the data partition. It survives updates, and Install to this PC copies it to the internal disk.
+
+### Forgot the PIN?
+
+No keyboard and no Linux needed:
+
+1. Write a fresh Couchbox USB stick on a Windows PC, the same way as for the first install.
+2. Boot the box from that stick. It has no PIN, and asks you to set one when you open Settings.
+3. If the box runs from the stick, that is all. If the box is installed on its internal disk, open Settings > Install to this PC on that stick and install again. The internal disk is made from the stick, so it gets the stick's new PIN and the old one is gone. This also resets Wi-Fi and the other settings on the internal disk.
 
 ## Boot speed on USB sticks (0.4.9)
 
