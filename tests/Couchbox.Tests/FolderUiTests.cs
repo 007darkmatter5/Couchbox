@@ -481,6 +481,23 @@ public class FoldersFlowTests
     }
 
     [Fact]
+    public async Task The_remove_screen_keeps_the_folder_name_after_the_list_changes_underneath_it()
+    {
+        var client = new MockFolderClient(Item("a", "Alpha", FolderState.Online));
+        var vm = new FoldersViewModel(client);
+        await vm.RefreshAsync();
+        vm.Handle(NavCommand.Down);
+        vm.Handle(NavCommand.Select);
+        Assert.Equal(FoldersView.Remove, vm.View);
+
+        await client.RemoveAsync("a");
+        await vm.RefreshAsync();
+
+        Assert.Empty(vm.Folders!);
+        Assert.Equal("Alpha", vm.Removing?.Name);
+    }
+
+    [Fact]
     public async Task Back_from_the_remove_question_returns_to_the_list_without_removing()
     {
         var client = new MockFolderClient(Item("a", "Alpha", FolderState.Online));

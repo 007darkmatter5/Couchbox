@@ -73,8 +73,7 @@ public sealed class RealFolderSystem : IFolderSystem
             var full = Path.GetFullPath(path);
             foreach (var line in File.ReadLines("/proc/self/mountinfo"))
             {
-                var fields = line.Split(' ');
-                if (fields.Length > 4 && Unescape(fields[4]) == full)
+                if (MountInfo.IsRealMountAt(line, full))
                 {
                     return true;
                 }
@@ -118,6 +117,32 @@ public sealed class RealFolderSystem : IFolderSystem
         });
         var done = await Task.WhenAny(task, Task.Delay(timeout, ct));
         return done == task ? await task : null;
+    }
+
+}
+
+/// <summary>Reads one line of /proc/self/mountinfo.</summary>
+public static class MountInfo
+{
+    /// <summary>
+    /// True when the line is a mount at this path that is not the systemd automount (autofs) placeholder.
+    /// The file system type is the first field after the " - " separator.
+    /// </summary>
+    public static bool IsRealMountAt(string line, string fullPath)
+    {
+        var fields = line.Split(' ');
+        if (fields.Length < 5 || Unescape(fields[4]) != fullPath)
+        {
+            return false;
+        }
+
+        var dash = Array.IndexOf(fields, "-", 5);
+        if (dash < 0 || dash + 1 >= fields.Length)
+        {
+            return false;
+        }
+
+        return fields[dash + 1] != "autofs";
     }
 
     private static string Unescape(string field) => field.Replace("\\040", " ").Replace("\\011", "\t").Replace("\\134", "\\");

@@ -52,6 +52,7 @@ public sealed class FoldersViewModel : INavPage
     private readonly Stack<FoldersView> _history = new();
     private string? _focusId;
     private string? _removeId;
+    private FolderItem? _removing;
     private CancellationTokenSource? _testCts;
     private bool _refreshing;
 
@@ -89,7 +90,7 @@ public sealed class FoldersViewModel : INavPage
     /// <summary>The last background action. Tests await it.</summary>
     public Task Work { get; private set; } = Task.CompletedTask;
 
-    public FolderItem? Removing => Folders?.FirstOrDefault(f => f.Id == _removeId);
+    public FolderItem? Removing => _removing;
 
     public string? FocusId => Items.Any(i => i.Id == _focusId) ? _focusId : Items.FirstOrDefault()?.Id;
 
@@ -424,6 +425,7 @@ public sealed class FoldersViewModel : INavPage
         CancelTest();
         _history.Clear();
         _removeId = null;
+        _removing = null;
         Draft.Password = string.Empty;
         Draft = new FolderDraft();
         Template = null;
@@ -457,6 +459,7 @@ public sealed class FoldersViewModel : INavPage
         if (id.StartsWith("remove:", StringComparison.Ordinal))
         {
             _removeId = id["remove:".Length..];
+            _removing = Folders?.FirstOrDefault(f => f.Id == _removeId);
             Message = null;
             Go(FoldersView.Remove, remember: false);
             return;
@@ -728,7 +731,7 @@ public sealed class FoldersViewModel : INavPage
     private void RemoveNow()
     {
         var id = _removeId;
-        var name = Removing?.Name ?? "The folder";
+        var name = _removing?.Name ?? "The folder";
         if (id is null)
         {
             return;
