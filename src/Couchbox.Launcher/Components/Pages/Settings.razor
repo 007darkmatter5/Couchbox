@@ -8,6 +8,11 @@
 
 <h1 class="settings-title">Settings</h1>
 
+@if (Nav.Notice is { } notice)
+{
+    <p class="settings-status" role="status" aria-live="polite">@notice</p>
+}
+
 <div class="settings-buttons" role="list">
     <button type="button" @ref="_updates"
             class="setting-button @(Focused(LauncherNavigation.UpdatesMenuId))"
@@ -24,6 +29,11 @@
             @onclick="OpenHelp">
         Help improve Couchbox
     </button>
+    <button type="button" @ref="_pin"
+            class="setting-button @(Focused(LauncherNavigation.PinMenuId))"
+            @onclick="OpenPin">
+        Parental PIN
+    </button>
     @if (Nav.Menu.Contains(LauncherNavigation.InstallMenuId))
     {
         <button type="button" @ref="_install"
@@ -38,6 +48,7 @@
     private ElementReference _updates;
     private ElementReference _network;
     private ElementReference _help;
+    private ElementReference _pin;
     private ElementReference _install;
     private string? _focusedId;
 
@@ -67,6 +78,7 @@
         {
             LauncherNavigation.NetworkMenuId => _network,
             LauncherNavigation.HelpMenuId => _help,
+            LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.InstallMenuId => _install,
             _ => _updates,
         }).FocusAsync();
@@ -87,5 +99,7 @@
 
     private void OpenHelp() => Open(2);
 
-    private void OpenInstall() => Open(3);
+    private void OpenPin() => Open(LauncherNavigation.PinMenuIndex);
+
+    private void OpenInstall() => Open(LauncherNavigation.InstallMenuIndex);
 }

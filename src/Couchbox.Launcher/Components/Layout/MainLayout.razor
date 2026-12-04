@@ -10,7 +10,15 @@
 <MudSnackbarProvider />
 
 <div class="stage">
-    @Body
+    @if (Nav.NeedsPin)
+    {
+        // Every Settings screen, whichever way it was reached, shows only once the PIN is in.
+        <RequirePin>@Body</RequirePin>
+    }
+    else
+    {
+        @Body
+    }
 </div>
 
 @code {

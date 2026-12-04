@@ -35,17 +35,46 @@ public sealed class LauncherNavigation
     public const string NetworkMenuId = "network";
     public const string HelpMenuId = "help";
 
+    public const string PinMenuId = "pin";
     public const string InstallMenuId = "install";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, HelpMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, HelpMenuId, PinMenuId];
 
-    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, HelpMenuId, InstallMenuId];
+    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, HelpMenuId, PinMenuId, InstallMenuId];
+
+    /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
+    public const int PinMenuIndex = 3;
+    public const int InstallMenuIndex = 4;
 
     private bool _installOffered;
     private readonly Pin.PinSession? _pin;
 
-    public LauncherNavigation(Pin.PinSession? pin = null) => _pin = pin;
+    // A new circuit (a reload, a reconnect) is a new visit: it never inherits an open Settings.
+    public LauncherNavigation(Pin.PinSession? pin = null)
+    {
+        _pin = pin;
+        _pin?.Lock();
+    }
+
+    /// <summary>A line for the Settings list after something finished, such as "PIN changed."</summary>
+    public string? Notice { get; private set; }
+
+    /// <summary>True on every Settings screen when a PIN session exists: they show only once the PIN is entered.</summary>
+    public bool NeedsPin => _pin is not null
+        && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
+            or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin;
+
+    private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
+
+    /// <summary>The PIN was changed: say so on the Settings list and put the highlight back there.</summary>
+    public void PinChanged()
+    {
+        Screen = LauncherScreen.Settings;
+        MenuIndex = PinMenuIndex;
+        Notice = "PIN changed.";
+        Changed?.Invoke();
+    }
 
     /// <summary>Any key or button press, for the PIN's 10-minute idle limit.</summary>
     public void NoteInput() => _pin?.Touch();
@@ -143,6 +172,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Network => "/settings/network",
         LauncherScreen.Help => "/settings/help",
         LauncherScreen.Install => "/settings/install",
+        LauncherScreen.Pin => "/settings/pin",
         _ => "/",
     };
 
@@ -157,6 +187,7 @@ public sealed class LauncherNavigation
             "/settings/network" => LauncherScreen.Network,
             "/settings/help" => LauncherScreen.Help,
             "/settings/install" => LauncherScreen.Install,
+            "/settings/pin" => LauncherScreen.Pin,
             _ => LauncherScreen.Home,
         };
 
@@ -177,7 +208,11 @@ public sealed class LauncherNavigation
         {
             // The entry is only ever offered as the fourth one.
             _installOffered = true;
-            MenuIndex = 3;
+            MenuIndex = InstallMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Pin)
+        {
+            MenuIndex = PinMenuIndex;
         }
     }
 
@@ -196,6 +231,21 @@ public sealed class LauncherNavigation
 
     public void Apply(NavCommand command)
     {
+        Notice = null;
+        if (PadShowing)
+        {
+            // The PIN pad is on screen instead of the page: the keys are the pad's, and Back leaves
+            // Settings altogether. Nothing here reaches the page behind it.
+            if (Page?.Handle(command) != true && command == NavCommand.Back)
+            {
+                Screen = LauncherScreen.Home;
+            }
+
+            LockPinIfHome();
+            Changed?.Invoke();
+            return;
+        }
+
         switch (Screen)
         {
             case LauncherScreen.Updates:
@@ -224,6 +274,14 @@ public sealed class LauncherNavigation
                 else if (Page is ShareChoiceModel { LeaveRequested: true })
                 {
                     LeaveHelp();
+                }
+
+                break;
+            case LauncherScreen.Pin:
+                // The change flow owns the keys; Back from it returns to the list.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
                 }
 
                 break;
@@ -333,6 +391,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == HelpMenuId)
                 {
                     Screen = LauncherScreen.Help;
+                }
+                else if (MenuFocusId == PinMenuId)
+                {
+                    Screen = LauncherScreen.Pin;
                 }
                 else if (MenuFocusId == InstallMenuId)
                 {

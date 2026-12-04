@@ -79,14 +79,20 @@ public sealed class PinFlowModel : INavPage
     /// <summary>The pad takes digits only when it is not locked out or broken.</summary>
     public bool Usable => Status.State is PinState.Ready or PinState.NotSet;
 
+    public const string SetUpTitle = "Set a parental PIN";
+    public const string SetUpText = "Settings will ask for this PIN every time. Pick 4 numbers that grown-ups will remember.";
+
     public string Prompt => Step switch
     {
-        PinStep.Choose => "Choose a 4-digit PIN",
+        PinStep.Choose => Mode == PinFlowMode.Unlock ? SetUpTitle : "Choose a new 4-digit PIN",
         PinStep.Confirm => "Enter it again",
         PinStep.Current => "Enter your current PIN",
-        PinStep.Done => "Your PIN is changed",
-        _ => "Enter your PIN",
+        PinStep.Done => "PIN changed.",
+        _ => "Enter your PIN to open Settings",
     };
+
+    /// <summary>A sentence under the prompt: on the first-time set-up screen, what the PIN is for.</summary>
+    public string? Intro => Mode == PinFlowMode.Unlock && Step == PinStep.Choose ? SetUpText : null;
 
     /// <summary>The line to show under the prompt now, including a live lockout countdown.</summary>
     public string? Message
@@ -243,7 +249,7 @@ public sealed class PinFlowModel : INavPage
                 onCorrect();
                 break;
             case PinResult.Wrong:
-                Notice = "That's not the right PIN. Try again.";
+                Notice = "That's not the PIN.";
                 break;
             default:
                 // Locked or unreadable: Message shows why.

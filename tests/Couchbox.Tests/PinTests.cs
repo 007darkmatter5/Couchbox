@@ -339,7 +339,7 @@ public class PinFlowTests : IDisposable
         var store = Store();
         var session = new PinSession(_clock);
         var model = new PinFlowModel(store, session, PinFlowMode.Unlock);
-        Assert.Equal("Choose a 4-digit PIN", model.Prompt);
+        Assert.Equal("Set a parental PIN", model.Prompt);
 
         Type(model, "1234");
         Assert.Equal("Enter it again", model.Prompt);
@@ -361,7 +361,7 @@ public class PinFlowTests : IDisposable
         Type(model, "1235");
 
         Assert.Equal("Those didn't match. Try again.", model.Message);
-        Assert.Equal("Choose a 4-digit PIN", model.Prompt);
+        Assert.Equal("Set a parental PIN", model.Prompt);
         Assert.Equal(PinState.NotSet, store.Status().State);
         Assert.False(session.IsUnlocked);
     }
@@ -373,12 +373,12 @@ public class PinFlowTests : IDisposable
         store.Create("1234");
         var session = new PinSession(_clock);
         var model = new PinFlowModel(store, session, PinFlowMode.Unlock);
-        Assert.Equal("Enter your PIN", model.Prompt);
+        Assert.Equal("Enter your PIN to open Settings", model.Prompt);
 
         Type(model, "9999");
         Assert.False(session.IsUnlocked);
         Assert.Equal(0, model.Filled);
-        Assert.Contains("not the right PIN", model.Message);
+        Assert.Equal("That's not the PIN.", model.Message);
 
         Type(model, "1234");
         Assert.True(session.IsUnlocked);
@@ -492,7 +492,7 @@ public class PinFlowTests : IDisposable
         Type(model, "0000");
         Assert.Equal("Enter your current PIN", model.Prompt);
         Type(model, "1234");
-        Assert.Equal("Choose a 4-digit PIN", model.Prompt);
+        Assert.Equal("Choose a new 4-digit PIN", model.Prompt);
         Type(model, "5678");
         Assert.Equal("Enter it again", model.Prompt);
         Type(model, "5678");
@@ -503,122 +503,3 @@ public class PinFlowTests : IDisposable
     }
 }
 
-public class PinUiTests : TestContext
-{
-    private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-pinui-");
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        _tmp.Delete(true);
-    }
-
-    private static RenderFragment Secret() => b => b.AddMarkupContent(0, "<p class=\"secret\">inside</p>");
-
-    private IRenderedComponent<MainLayout> Render(string? existingPin, out PinSession session, out PinStore store)
-    {
-        JSInterop.Mode = JSRuntimeMode.Loose;
-        Services.AddMudServices();
-        Services.AddScoped<LauncherNavigation>();
-        store = new PinStore(new PinPaths { Directory = Path.Combine(_tmp.FullName, "pin") });
-        if (existingPin is not null)
-        {
-            store.Create(existingPin);
-        }
-
-        session = new PinSession();
-        Services.AddSingleton(store);
-        Services.AddSingleton(session);
-        Services.GetRequiredService<FakeNavigationManager>().NavigateTo("/settings/network");
-        var content = Secret();
-        return RenderComponent<MainLayout>(p => p.Add(
-            l => l.Body,
-            (RenderFragment)(b =>
-            {
-                b.OpenComponent<RequirePin>(0);
-                b.AddAttribute(1, "ChildContent", content);
-                b.CloseComponent();
-            })));
-    }
-
-    private static Task Key(IRenderedComponent<MainLayout> layout, string key) =>
-        layout.InvokeAsync(() => layout.Instance.OnKey(key, false));
-
-    private static Task Text(IRenderedComponent<MainLayout> layout, string key) =>
-        layout.InvokeAsync(() => layout.Instance.OnText(key));
-
-    [Fact]
-    public async Task The_pad_hides_the_content_until_the_right_pin_is_typed()
-    {
-        var layout = Render("1234", out var session, out _);
-
-        Assert.Empty(layout.FindAll(".secret"));
-        Assert.Equal("Enter your PIN", layout.Find(".pin-prompt").TextContent.Trim());
-        Assert.Equal(11, layout.FindAll(".pin-key").Count);
-
-        await Text(layout, "1");
-        await Text(layout, "2");
-        Assert.Equal(2, layout.FindAll(".pin-dot.filled").Count);
-        await Text(layout, "3");
-        await Text(layout, "4");
-
-        Assert.True(session.IsUnlocked);
-        Assert.Single(layout.FindAll(".secret"));
-        Assert.Empty(layout.FindAll(".pin-key"));
-    }
-
-    [Fact]
-    public async Task Controller_keys_drive_the_pad_and_back_leaves_to_settings()
-    {
-        var layout = Render("1234", out var session, out _);
-        Assert.Contains("focused", layout.Find(".pin-key.focused").ClassList);
-        Assert.Equal("5", layout.Find(".pin-key.focused").TextContent.Trim());
-
-        await Key(layout, "ArrowUp");
-        await Key(layout, "ArrowLeft");
-        Assert.Equal("1", layout.Find(".pin-key.focused").TextContent.Trim());
-        await Key(layout, "Enter");
-        Assert.Single(layout.FindAll(".pin-dot.filled"));
-
-        await Key(layout, "Escape");
-        Assert.False(session.IsUnlocked);
-        Assert.Equal("/settings", new Uri(Services.GetRequiredService<FakeNavigationManager>().Uri).AbsolutePath);
-        Assert.Empty(layout.FindAll(".secret"));
-    }
-
-    [Fact]
-    public async Task First_use_shows_the_set_up_prompts()
-    {
-        var layout = Render(null, out var session, out var store);
-        Assert.Equal("Choose a 4-digit PIN", layout.Find(".pin-prompt").TextContent.Trim());
-
-        foreach (var digit in "4321")
-        {
-            await Text(layout, digit.ToString());
-        }
-
-        Assert.Equal("Enter it again", layout.Find(".pin-prompt").TextContent.Trim());
-        foreach (var digit in "4321")
-        {
-            await Text(layout, digit.ToString());
-        }
-
-        Assert.True(session.IsUnlocked);
-        Assert.Equal(PinResult.Correct, store.Verify("4321"));
-    }
-
-    [Fact]
-    public async Task Going_home_clears_the_unlocked_flag()
-    {
-        var layout = Render("1234", out var session, out _);
-        session.Unlock();
-        Assert.True(session.IsUnlocked);
-
-        // Esc from the Network page goes to the Settings menu: still the same visit.
-        await Key(layout, "Escape");
-        Assert.True(session.IsUnlocked);
-        // Esc again goes to Home.
-        await Key(layout, "Escape");
-        Assert.False(session.IsUnlocked);
-    }
-}

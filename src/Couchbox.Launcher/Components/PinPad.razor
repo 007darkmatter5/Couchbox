@@ -3,6 +3,10 @@
 
 <section class="pin-pad" aria-label="PIN">
     <h2 class="settings-heading pin-prompt">@Model.Prompt</h2>
+    @if (Model.Intro is { } intro)
+    {
+        <p class="consent-text pin-intro">@intro</p>
+    }
     <div class="pin-dots" role="img" aria-label="@Model.Filled of 4 digits entered">
         @for (var i = 0; i < PinStore.Length; i++)
         {

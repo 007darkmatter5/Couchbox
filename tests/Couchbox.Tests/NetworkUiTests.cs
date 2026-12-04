@@ -145,6 +145,10 @@ public class SettingsMenuNavigationTests
         nav.Apply(NavCommand.Down);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Down);
+        Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Down);
+        Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.NetworkMenuId, nav.MenuFocusId);
@@ -551,7 +555,7 @@ public class NetworkPagesTests : TestContext
     {
         var (layout, nav, tiles) = Render<Settings>(new MockNetClient(), "/settings", ToMenu);
 
-        Assert.Equal(new[] { "Updates", "Network", "Help improve Couchbox" }, layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Equal(new[] { "Updates", "Network", "Help improve Couchbox", "Parental PIN" }, layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray());
         Assert.Equal("Updates", layout.Find(".setting-button.focused").TextContent.Trim());
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));

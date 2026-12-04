@@ -1,0 +1,21 @@
+@page "/settings/pin"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+
+<PageTitle>Parental PIN</PageTitle>
+
+<h1 class="settings-title consent-title">Settings</h1>
+
+<section class="settings-panel consent-panel" aria-label="Parental PIN">
+    <h2 class="settings-heading">Parental PIN</h2>
+    <p class="consent-text consent-quiet">Plex Home profile PINs are separate.</p>
+    <ChangePin OnChanged="Changed" />
+</section>
+
+@code {
+    private void Changed()
+    {
+        Nav.PinChanged();
+        Navigation.NavigateTo(Nav.Path);
+    }
+}
