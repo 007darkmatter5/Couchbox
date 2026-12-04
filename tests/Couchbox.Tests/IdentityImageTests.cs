@@ -14,6 +14,10 @@ public class IdentityImageTests
     {
         var lines = Lines("image/mkosi.extra/etc/sysusers.d/couchbox.conf");
         Assert.Contains(lines, l => l.StartsWith("u couch 988:988 "));
+        var gIdx = Array.FindIndex(lines, l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["g", "couch", "988"]);
+        var uIdx = Array.FindIndex(lines, l => l.StartsWith("u couch 988:988 "));
+        Assert.True(gIdx >= 0, "'g couch 988' is missing");
+        Assert.True(gIdx < uIdx, "'g couch 988' must appear before 'u couch 988:988'");
         Assert.Contains(lines, l => l.Split(' ', StringSplitOptions.RemoveEmptyEntries) is ["g", "couchshare", "989"]);
         Assert.DoesNotContain(lines, l => l.StartsWith("u couch - "));
     }
