@@ -1,0 +1,22 @@
+[Unit]
+Description=Couchbox Store service (installs and removes Games)
+Documentation=https://github.com/007darkmatter5/Couchbox
+Requires=couchbox-appsd.socket
+After=couchbox-appsd.socket var-lib-couchbox.mount
+# No ordering on the network and nothing waits for this service: it starts only when the Store
+# first talks to it, so it can never delay the boot or the splash.
+
+[Service]
+Type=simple
+# Root, because it installs. It only answers status, install and remove, and only for the one
+# app in the built-in catalog (/usr/lib/couchbox/store/catalog.json), from group couch on
+# /run/couchbox-apps/apps.sock. Everything it installs lives under /var/lib/couchbox/apps.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --appsd serve
+Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+StandardOutput=journal+console
+StandardError=journal+console

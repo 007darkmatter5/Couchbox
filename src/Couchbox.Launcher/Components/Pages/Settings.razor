@@ -1,0 +1,114 @@
+@page "/settings"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject IServiceProvider Services
+@implements IDisposable
+
+<PageTitle>Settings</PageTitle>
+
+<h1 class="settings-title">Settings</h1>
+
+@if (Nav.Notice is { } notice)
+{
+    <p class="settings-status" role="status" aria-live="polite">@notice</p>
+}
+
+<div class="settings-buttons" role="list">
+    <button type="button" @ref="_updates"
+            class="setting-button @(Focused(LauncherNavigation.UpdatesMenuId))"
+            @onclick="OpenUpdates">
+        Updates
+    </button>
+    <button type="button" @ref="_network"
+            class="setting-button @(Focused(LauncherNavigation.NetworkMenuId))"
+            @onclick="OpenNetwork">
+        Network
+    </button>
+    <button type="button" @ref="_folders"
+            class="setting-button @(Focused(LauncherNavigation.FoldersMenuId))"
+            @onclick="OpenFolders">
+        Network folders
+    </button>
+    <button type="button" @ref="_help"
+            class="setting-button @(Focused(LauncherNavigation.HelpMenuId))"
+            @onclick="OpenHelp">
+        Help improve Couchbox
+    </button>
+    <button type="button" @ref="_pin"
+            class="setting-button @(Focused(LauncherNavigation.PinMenuId))"
+            @onclick="OpenPin">
+        Parental PIN
+    </button>
+    @if (Nav.Menu.Contains(LauncherNavigation.InstallMenuId))
+    {
+        <button type="button" @ref="_install"
+                class="setting-button @(Focused(LauncherNavigation.InstallMenuId))"
+                @onclick="OpenInstall">
+            Install to this PC
+        </button>
+    }
+</div>
+
+@code {
+    private ElementReference _updates;
+    private ElementReference _network;
+    private ElementReference _folders;
+    private ElementReference _help;
+    private ElementReference _pin;
+    private ElementReference _install;
+    private string? _focusedId;
+
+    protected override void OnInitialized()
+    {
+        Nav.Changed += OnChanged;
+        // Install to this PC shows only when the box is running from a USB disk and an internal disk exists.
+        // Looked at again every time Settings opens. Without the service the menu is the usual three.
+        Nav.SetInstallOffered((Services.GetService(typeof(InstallService)) as InstallService)?.Detect().Offered ?? false);
+    }
+
+    private string? Focused(string id) => Nav.MenuFocusId == id ? "focused" : null;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Keep DOM focus on the highlighted entry, like the tiles do.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var id = Nav.MenuFocusId;
+        if (id == _focusedId)
+        {
+            return;
+        }
+
+        _focusedId = id;
+        await (id switch
+        {
+            LauncherNavigation.NetworkMenuId => _network,
+            LauncherNavigation.FoldersMenuId => _folders,
+            LauncherNavigation.HelpMenuId => _help,
+            LauncherNavigation.PinMenuId => _pin,
+            LauncherNavigation.InstallMenuId => _install,
+            _ => _updates,
+        }).FocusAsync();
+    }
+
+    public void Dispose() => Nav.Changed -= OnChanged;
+
+    private void Open(int index)
+    {
+        Nav.FocusMenu(index);
+        Nav.Apply(NavCommand.Select);
+        Navigation.NavigateTo(Nav.Path);
+    }
+
+    private void OpenUpdates() => Open(0);
+
+    private void OpenNetwork() => Open(1);
+
+    private void OpenFolders() => Open(LauncherNavigation.FoldersMenuIndex);
+
+    private void OpenHelp() => Open(LauncherNavigation.HelpMenuIndex);
+
+    private void OpenPin() => Open(LauncherNavigation.PinMenuIndex);
+
+    private void OpenInstall() => Open(LauncherNavigation.InstallMenuIndex);
+}

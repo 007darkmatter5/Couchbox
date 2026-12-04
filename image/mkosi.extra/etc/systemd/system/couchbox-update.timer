@@ -1,0 +1,12 @@
+[Unit]
+Description=Overnight Couchbox update (about 3 AM in Chicago)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 America/Chicago
+RandomizedDelaySec=45min
+# A box that was off at 3 AM is not updated the moment it is switched on.
+Persistent=false
+Unit=couchbox-update-auto.service
+
+[Install]
+WantedBy=timers.target

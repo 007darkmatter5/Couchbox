@@ -1,0 +1,10 @@
+# Present before the kernel package builds the initramfs.
+# PC USB/QEMU needs virtio. Pi SD needs the mmc host drivers.
+ext4
+virtio_pci
+virtio_blk
+virtio_scsi
+mmc_block
+sdhci-iproc
+dw_mmc
+dw_mmc-pltfm

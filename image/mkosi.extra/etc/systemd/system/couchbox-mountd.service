@@ -1,0 +1,24 @@
+[Unit]
+Description=Couchbox network folders service (Settings, Network folders)
+Documentation=https://github.com/007darkmatter5/Couchbox
+Requires=couchbox-mountd.socket
+After=couchbox-mountd.socket var-lib-couchbox.mount
+# No ordering on the network or on any mount: a NAS that is off must never matter here.
+
+[Service]
+Type=simple
+# Root, because it mounts. It only answers the few requests the Network folders page needs
+# (list, test, add, remove, status), from group couch on /run/couchbox-mounts/mounts.sock.
+# Sign-in files live in /var/lib/couchbox/mounts/creds, readable by root only.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --mountd serve
+Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
