@@ -24,6 +24,11 @@
             @onclick="OpenNetwork">
         Network
     </button>
+    <button type="button" @ref="_folders"
+            class="setting-button @(Focused(LauncherNavigation.FoldersMenuId))"
+            @onclick="OpenFolders">
+        Network folders
+    </button>
     <button type="button" @ref="_help"
             class="setting-button @(Focused(LauncherNavigation.HelpMenuId))"
             @onclick="OpenHelp">
@@ -47,6 +52,7 @@
 @code {
     private ElementReference _updates;
     private ElementReference _network;
+    private ElementReference _folders;
     private ElementReference _help;
     private ElementReference _pin;
     private ElementReference _install;
@@ -77,6 +83,7 @@
         await (id switch
         {
             LauncherNavigation.NetworkMenuId => _network,
+            LauncherNavigation.FoldersMenuId => _folders,
             LauncherNavigation.HelpMenuId => _help,
             LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.InstallMenuId => _install,
@@ -97,7 +104,9 @@
 
     private void OpenNetwork() => Open(1);
 
-    private void OpenHelp() => Open(2);
+    private void OpenFolders() => Open(LauncherNavigation.FoldersMenuIndex);
+
+    private void OpenHelp() => Open(LauncherNavigation.HelpMenuIndex);
 
     private void OpenPin() => Open(LauncherNavigation.PinMenuIndex);
 

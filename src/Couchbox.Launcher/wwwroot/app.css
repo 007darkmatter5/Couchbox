@@ -334,6 +334,30 @@ body {
     color: #ffd98e;
 }
 
+.net-state.fold-online {
+    color: #8fe3a4;
+}
+
+.net-state.fold-checking {
+    color: #ffd98e;
+}
+
+.net-state.fold-offline {
+    color: #9aa6ba;
+}
+
+.net-state.fold-wrongpassword {
+    color: #ff9e9e;
+}
+
+.fold-test.error {
+    color: #ff9e9e;
+}
+
+.fold-hint {
+    color: #cdd6e6;
+}
+
 .net-rows {
     display: grid;
     grid-template-columns: max-content 1fr;

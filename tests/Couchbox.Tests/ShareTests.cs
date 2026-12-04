@@ -427,7 +427,7 @@ public class ShareUiTests : TestContext
         await Key(layout, "Escape");
         Assert.EndsWith("/settings", _fake.Uri);
         Assert.True(_share.Sharing);
-        Assert.Equal(2, _nav.MenuIndex);
+        Assert.Equal(3, _nav.MenuIndex);
     }
 
     [Fact]
@@ -488,8 +488,9 @@ public class ShareUiTests : TestContext
     public async Task Settings_menu_has_three_entries_and_help_is_reachable_and_returns_highlighted()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(new[] { "Updates", "Network", "Help improve Couchbox", "Parental PIN" }, Buttons(layout));
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Help improve Couchbox", "Parental PIN" }, Buttons(layout));
 
+        await Key(layout, "ArrowDown");
         await Key(layout, "ArrowDown");
         await Key(layout, "ArrowDown");
         Assert.Equal("Help improve Couchbox", Focused(layout));
@@ -522,7 +523,7 @@ public class ShareUiTests : TestContext
 
         nav = new LauncherNavigation();
         nav.SyncFromPath("/settings/help");
-        Assert.Equal(2, nav.MenuIndex);
+        Assert.Equal(3, nav.MenuIndex);
         Assert.Equal("/settings/help", nav.Path);
     }
 }

@@ -70,6 +70,7 @@ public class PinUiTests : TestContext
     [InlineData("/settings")]
     [InlineData("/settings/updates")]
     [InlineData("/settings/network")]
+    [InlineData("/settings/folders")]
     [InlineData("/settings/help")]
     [InlineData("/settings/install")]
     [InlineData("/settings/pin")]
@@ -206,10 +207,10 @@ public class PinUiTests : TestContext
     [Fact]
     public void The_settings_list_has_the_pin_entry_between_help_and_install()
     {
-        Assert.Equal(["updates", "network", "help", "pin"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["updates", "network", "folders", "help", "pin"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation(new PinSession());
         nav.SetInstallOffered(true);
-        Assert.Equal(["updates", "network", "help", "pin", "install"], nav.Menu);
+        Assert.Equal(["updates", "network", "folders", "help", "pin", "install"], nav.Menu);
     }
 }
 

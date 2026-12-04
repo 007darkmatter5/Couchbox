@@ -447,6 +447,18 @@ public sealed class FolderCore
     /// <summary>The last thing started in the background (a first check, a refresh). Tests wait for it.</summary>
     public Task Background { get; private set; } = Task.CompletedTask;
 
+    /// <summary>Wait until nothing is running in the background, including what that work started.</summary>
+    public async Task SettleAsync()
+    {
+        Task seen;
+        do
+        {
+            seen = Background;
+            await seen;
+        }
+        while (!ReferenceEquals(seen, Background));
+    }
+
     private void Spawn(Func<Task> work)
     {
         var started = Task.Run(async () =>

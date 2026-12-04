@@ -1,6 +1,7 @@
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
+using Couchbox.Launcher.Folders;
 using Couchbox.Launcher.Install;
 using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Network;
@@ -26,6 +27,12 @@ if (args.Length >= 1 && args[0] == "--report-exit")
 if (args.Length >= 1 && args[0] == "--netd")
 {
     return await NetdCli.RunAsync(args[1..]);
+}
+
+// The root half of Settings > Network folders, also this binary: --mountd serve|apply.
+if (args.Length >= 1 && args[0] == "--mountd")
+{
+    return await MountdCli.RunAsync(args[1..]);
 }
 
 // The root half of Install to this PC, also this binary: --installer run|reboot.
@@ -73,6 +80,18 @@ if (!string.IsNullOrWhiteSpace(netMock) && netMock != "0")
 else
 {
     builder.Services.AddSingleton<INetClient>(new SocketNetClient());
+}
+
+// COUCHBOX_FOLDERS_MOCK=1 swaps the folder helper for an in-process fake with two sample folders.
+if (Environment.GetEnvironmentVariable("COUCHBOX_FOLDERS_MOCK") is { Length: > 0 } foldersMock && foldersMock != "0")
+{
+    builder.Services.AddSingleton<IFolderClient>(new MockFolderClient(
+        new FolderItem("unas-movies", "UNAS Movies", FolderTypes.Nfs, FolderAccess.ReadOnly, "Movies, shows and music", FolderState.Online, null, false),
+        new FolderItem("games", "Games", FolderTypes.Smb, FolderAccess.ReadOnly, "ROMs", FolderState.Offline, null, true)));
+}
+else
+{
+    builder.Services.AddSingleton<IFolderClient>(new SocketFolderClient());
 }
 
 builder.Services.AddMudServices();

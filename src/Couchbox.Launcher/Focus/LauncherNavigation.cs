@@ -33,19 +33,22 @@ public sealed class LauncherNavigation
 
     public const string UpdatesMenuId = "updates";
     public const string NetworkMenuId = "network";
+    public const string FoldersMenuId = "folders";
     public const string HelpMenuId = "help";
 
     public const string PinMenuId = "pin";
     public const string InstallMenuId = "install";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, HelpMenuId, PinMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId];
 
-    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, HelpMenuId, PinMenuId, InstallMenuId];
+    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, InstallMenuId];
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
-    public const int PinMenuIndex = 3;
-    public const int InstallMenuIndex = 4;
+    public const int FoldersMenuIndex = 2;
+    public const int HelpMenuIndex = 3;
+    public const int PinMenuIndex = 4;
+    public const int InstallMenuIndex = 5;
 
     private bool _installOffered;
     private readonly Pin.PinSession? _pin;
@@ -63,7 +66,7 @@ public sealed class LauncherNavigation
     /// <summary>True on every Settings screen when a PIN session exists: they show only once the PIN is entered.</summary>
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
-            or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin;
+            or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -170,6 +173,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Settings => "/settings",
         LauncherScreen.Updates => "/settings/updates",
         LauncherScreen.Network => "/settings/network",
+        LauncherScreen.Folders => "/settings/folders",
         LauncherScreen.Help => "/settings/help",
         LauncherScreen.Install => "/settings/install",
         LauncherScreen.Pin => "/settings/pin",
@@ -185,6 +189,7 @@ public sealed class LauncherNavigation
             "/settings" => LauncherScreen.Settings,
             "/settings/updates" => LauncherScreen.Updates,
             "/settings/network" => LauncherScreen.Network,
+            "/settings/folders" => LauncherScreen.Folders,
             "/settings/help" => LauncherScreen.Help,
             "/settings/install" => LauncherScreen.Install,
             "/settings/pin" => LauncherScreen.Pin,
@@ -200,9 +205,13 @@ public sealed class LauncherNavigation
         {
             MenuIndex = 1;
         }
+        else if (Screen == LauncherScreen.Folders)
+        {
+            MenuIndex = FoldersMenuIndex;
+        }
         else if (Screen == LauncherScreen.Help)
         {
-            MenuIndex = 2;
+            MenuIndex = HelpMenuIndex;
         }
         else if (Screen == LauncherScreen.Install)
         {
@@ -227,7 +236,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen == LauncherScreen.Network || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -260,6 +269,14 @@ public sealed class LauncherNavigation
 
                 break;
             case LauncherScreen.Network:
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Folders:
+                // The add questions go back one at a time; Back from the list returns to Settings.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Settings;
@@ -387,6 +404,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == NetworkMenuId)
                 {
                     Screen = LauncherScreen.Network;
+                }
+                else if (MenuFocusId == FoldersMenuId)
+                {
+                    Screen = LauncherScreen.Folders;
                 }
                 else if (MenuFocusId == HelpMenuId)
                 {

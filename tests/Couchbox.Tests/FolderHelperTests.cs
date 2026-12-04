@@ -391,7 +391,7 @@ public class FolderCoreStorageTests : FolderTestBase
     public async Task Adding_an_smb_folder_writes_the_cred_file_0600_and_a_secret_free_mounts_json()
     {
         var result = await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
 
         Assert.True(result.Ok);
         Assert.Equal("office-docs", result.Id);
@@ -416,7 +416,7 @@ public class FolderCoreStorageTests : FolderTestBase
     public async Task Nfs_has_no_cred_file_and_the_units_are_written_and_started()
     {
         var result = await Core.AddAsync(Nfs());
-        await Core.Background;
+        await Core.SettleAsync();
 
         Assert.True(result.Ok);
         Assert.False(File.Exists(Paths.CredFile("unas-movies")));
@@ -434,7 +434,7 @@ public class FolderCoreStorageTests : FolderTestBase
     {
         var first = await Core.AddAsync(Nfs("Media"));
         var second = await Core.AddAsync(Nfs("Media", folder: "/var/nfs/shared/TV"));
-        await Core.Background;
+        await Core.SettleAsync();
         Assert.Equal("media", first.Id);
         Assert.Equal("media-2", second.Id);
         Assert.Equal(["media", "media-2"], Core.List().Items!.Select(i => i.Id).ToArray());
@@ -468,7 +468,7 @@ public class FolderCoreStorageTests : FolderTestBase
     public async Task Listing_and_status_never_return_the_password_or_the_server()
     {
         await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
         var dispatcher = new FolderDispatcher(Core, line => Log.Add(line));
 
         foreach (var op in new[] { "list", "status" })
@@ -492,7 +492,7 @@ public class FolderCoreStorageTests : FolderTestBase
         await dispatcher.HandleAsync(json.Replace("\"nas.local\"", "\"bad host\""), CancellationToken.None);
         await dispatcher.HandleAsync(json.Replace("\"add\"", "\"test\""), CancellationToken.None);
         await dispatcher.HandleAsync("{ not json " + Secret, CancellationToken.None);
-        await Core.Background;
+        await Core.SettleAsync();
 
         Assert.DoesNotContain(Log, line => line.Contains(Secret));
         Assert.DoesNotContain(Log, line => line.Contains("hunter2"));
@@ -508,7 +508,7 @@ public class FolderCoreStorageTests : FolderTestBase
     {
         await Core.AddAsync(Smb());
         await Core.AddAsync(Nfs());
-        await Core.Background;
+        await Core.SettleAsync();
         Sys.Mounted.Add(Paths.MountPoint("office-docs"));
         // A file a person might have left in a mount point must never be walked into.
         File.WriteAllText(Path.Combine(Paths.MountPoint("office-docs"), "from-the-nas.txt"), "x");
@@ -531,7 +531,7 @@ public class FolderCoreStorageTests : FolderTestBase
     public async Task Remove_deletes_the_empty_mount_point_and_refuses_bad_ids()
     {
         await Core.AddAsync(Nfs());
-        await Core.Background;
+        await Core.SettleAsync();
         Assert.True((await Core.RemoveAsync("unas-movies")).Ok);
         Assert.False(Directory.Exists(Paths.MountPoint("unas-movies")));
         foreach (var bad in new[] { "../x", "a/b", "", null, "nope", "UPPER" })
@@ -545,7 +545,7 @@ public class FolderCoreStorageTests : FolderTestBase
     {
         await Core.AddAsync(Nfs());
         await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
         foreach (var file in Directory.GetFiles(Paths.UnitDir))
         {
             File.Delete(file);
@@ -707,14 +707,14 @@ public class FolderTestConnectionTests : FolderTestBase
     public async Task Testing_a_saved_folder_uses_its_cred_file_and_remembers_the_version_that_worked()
     {
         await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
         Sys.Mounts.Clear();
         Sys.MountResults.Clear();
         Sys.MountResults.Add(new CommandResult(32, string.Empty, "mount error(95): Operation not supported"));
         Sys.MountResults.Add(Ok);
 
         var result = await Core.TestAsync(new FolderRequest("test", Id: "office-docs"));
-        await Core.Background;
+        await Core.SettleAsync();
 
         Assert.True(result.Ok);
         Assert.Contains($"credentials={Paths.CredFile("office-docs")}", Sys.Mounts[0].Options);
@@ -749,7 +749,7 @@ public class FolderStatusTests : FolderTestBase
         await Core.AddAsync(Nfs());
         Assert.Equal(FolderState.Checking, Core.List().Items![0].State);
         gate.SetResult();
-        await Core.Background;
+        await Core.SettleAsync();
     }
 
     [Fact]
@@ -757,7 +757,7 @@ public class FolderStatusTests : FolderTestBase
     {
         await Core.AddAsync(Nfs());
         await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
 
         var states = await Check();
         Assert.Equal(FolderState.Online, states["unas-movies"].State);
@@ -774,7 +774,7 @@ public class FolderStatusTests : FolderTestBase
     public async Task A_mounted_folder_that_stops_answering_a_stat_is_offline()
     {
         await Core.AddAsync(Nfs());
-        await Core.Background;
+        await Core.SettleAsync();
         Sys.Mounted.Add(Paths.MountPoint("unas-movies"));
         Assert.Equal(FolderState.Online, (await Check())["unas-movies"].State);
         Sys.StatOk = false;
@@ -785,20 +785,20 @@ public class FolderStatusTests : FolderTestBase
     public async Task A_login_error_shows_as_wrong_password_until_a_test_works()
     {
         await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
 
         // The first check after saving ran a real test that was refused.
         Sys.MountResults.Clear();
         Sys.MountResults.Add(new CommandResult(32, string.Empty, "mount error(13): Permission denied"));
         await Core.TestAsync(new FolderRequest("test", Id: "office-docs"));
-        await Core.Background;
+        await Core.SettleAsync();
         Assert.Equal(FolderState.WrongPassword, (await Check())["office-docs"].State);
         Assert.Equal("Wrong password", FoldersViewModel.StateWord(Core.List().Items![0].State));
 
         Sys.MountResults.Clear();
         Sys.MountResults.Add(new CommandResult(0, string.Empty, string.Empty));
         await Core.TestAsync(new FolderRequest("test", Id: "office-docs"));
-        await Core.Background;
+        await Core.SettleAsync();
         Assert.Equal(FolderState.Online, (await Check())["office-docs"].State);
     }
 
@@ -806,7 +806,7 @@ public class FolderStatusTests : FolderTestBase
     public async Task A_failed_automount_with_a_login_error_in_its_log_is_wrong_password()
     {
         await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
         Sys.Failures[Unit("office-docs", "mount", Paths)] = "mount error(13): Permission denied";
         Assert.Equal(FolderState.WrongPassword, (await Check())["office-docs"].State);
     }
@@ -815,7 +815,7 @@ public class FolderStatusTests : FolderTestBase
     public async Task The_status_file_is_written_whole_and_holds_no_names_or_secrets()
     {
         await Core.AddAsync(Smb());
-        await Core.Background;
+        await Core.SettleAsync();
         await Check();
 
         var text = File.ReadAllText(Paths.StatusFile);
@@ -831,7 +831,7 @@ public class FolderStatusTests : FolderTestBase
     public async Task Listing_only_reads_the_status_file_and_never_touches_the_network_or_a_mount()
     {
         await Core.AddAsync(Nfs());
-        await Core.Background;
+        await Core.SettleAsync();
         Sys.Tcp.Clear();
         Sys.Mounts.Clear();
         Sys.Unmounts.Clear();
@@ -875,7 +875,7 @@ public class FolderProtocolTests : FolderTestBase
         var dispatcher = new FolderDispatcher(Core, line => Log.Add(line));
         var add = JsonSerializer.Serialize(Nfs(), FolderJson.Options);
         var reply = JsonSerializer.Deserialize<FolderResult>(await dispatcher.HandleAsync(add, CancellationToken.None), FolderJson.Options)!;
-        await Core.Background;
+        await Core.SettleAsync();
         Assert.True(reply.Ok);
 
         var list = JsonSerializer.Deserialize<FolderResult>(await dispatcher.HandleAsync("{\"op\":\"list\"}", CancellationToken.None), FolderJson.Options)!;
