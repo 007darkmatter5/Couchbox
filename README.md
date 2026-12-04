@@ -141,6 +141,19 @@ No keyboard and no Linux needed:
 2. Boot the box from that stick. It has no PIN, and asks you to set one when you open Settings.
 3. If the box runs from the stick, that is all. If the box is installed on its internal disk, open Settings > Install to this PC on that stick and install again. The internal disk is made from the stick, so it gets the stick's new PIN and the old one is gone. This also resets Wi-Fi and the other settings on the internal disk.
 
+## Network folders (0.5.1)
+
+Settings > Network folders lets the box use a folder on your NAS or another computer, such as a UNAS-Pro with Movies, TV Shows, Music and ROMs. Apps will pick from this list later; this release only adds, tests and removes the folders.
+
+- **Where.** It sits right after Network in Settings, so it is behind the parental PIN like the rest. The PIN is asked once per visit, not again here.
+- **Adding one.** One question per screen: the kind of folder (Windows or NAS folder, or Linux NAS folder), a name, the server, the folder on the server, a user name and password (Windows or NAS folders only), and whether apps may only read or may change files (Read only is the default; changing files asks a second time). Then Couchbox tries the folder and says "Connected. I can see N folders." or one plain sentence about what is wrong. If the NAS is simply off tonight, "Save it anyway, I'll check later" keeps it, and the card says Offline until it works. Back goes one question back.
+- **Starting points.** "Add a Games folder" (named Games, for ROMs) and "Add a Media folder" (named Media, for movies, shows and music) only fill in the name, a hint and Read only. You still choose the kind, server and folder, can change the name, and can use a starting point more than once.
+- **Each folder shows** its name, Online, Offline, Checking or Wrong password, and Read only or Can change files, with Test connection and Remove. Removing a folder here never touches anything on the NAS.
+- **A NAS that is off never slows the box.** Folders are only connected when something opens them, and let go again after 10 minutes unused. Nothing in the startup waits for the network or the NAS, and a program that opens a folder while the NAS is off gets an error after about 12 seconds. The Settings page only reads a small status file that is refreshed every 30 seconds; it never opens the folder itself.
+- **Passwords are never shown.** The password field shows dots and has no Show button. Passwords are kept in a file only the system can read (`/var/lib/couchbox/mounts/creds`), never put on a command line, never logged, and never in the Status report, the Help improve Couchbox report, crash excerpts or the boot log. Neither are server or folder names.
+- **Updates keep them.** The list lives on the data partition, so A/B updates and rollbacks keep it. **Install to this PC** copies the list and the passwords to the internal disk, so the first boot there already sees the NAS. (The folders themselves are not copied, only the list.)
+- **Under the hood.** Like Network, the page talks to a small root service (`Couchbox.Launcher --mountd serve`, socket `/run/couchbox-mounts/mounts.sock`, group `couch`) that checks everything again. At every boot `couchbox-mounts-apply.service` writes one `.mount` and one `.automount` unit per folder into `/run/systemd/system`, after the data partition and before nothing. SMB uses `vers=3.1.1` and then 3.0 (never SMB1); NFS tries version 4 and then 3 (3 with `nolock`, so no `rpcbind` runs at boot). Read-only folders are mounted `ro,soft`; changeable ones `rw,hard`. Files on SMB folders belong to the `couchshare` group.
+
 ## Boot speed on USB sticks (0.4.9)
 
 Booting from a slow USB stick was slow because Chromium and the system read about 500 MB from it while other things wrote to it at the same moment. Five small changes take that load off the stick:

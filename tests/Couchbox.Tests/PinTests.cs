@@ -281,7 +281,7 @@ public class PinStoreTests : IDisposable
         var script = File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/install-disk"));
         var line = script.Split('\n').Single(l => l.StartsWith("for dir in ", StringComparison.Ordinal) && l.Contains("keys"));
         var dirs = line["for dir in ".Length..].Replace("; do", "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(["keys", "share", "pin", "chromium", "network"], dirs);
+        Assert.Equal(["keys", "share", "pin", "chromium", "network", "mounts"], dirs);
     }
 }
 

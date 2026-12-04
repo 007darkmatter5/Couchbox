@@ -1,0 +1,23 @@
+[Unit]
+Description=Write the saved network folders as automount units
+Documentation=https://github.com/007darkmatter5/Couchbox
+DefaultDependencies=no
+Requires=var-lib-couchbox.mount
+After=var-lib-couchbox.mount
+Conflicts=shutdown.target
+Before=shutdown.target
+# Deliberately no network-online.target, no remote-fs.target, no local-fs.target: this only
+# writes small files and starts automounts, which do nothing until a folder is opened.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=30
+# Creates /var/lib/couchbox/mounts, writes one .mount and one .automount per folder into
+# /run/systemd/system, reloads systemd and starts the automounts. It never touches the network.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --mountd apply
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

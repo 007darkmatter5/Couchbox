@@ -9,6 +9,9 @@ enable couchbox-update.timer
 enable couchbox-net-apply.service
 enable couchbox-netd.socket
 enable couchbox-netd.service
+enable couchbox-mounts-apply.service
+enable couchbox-mountd.socket
+enable couchbox-mountd.service
 enable iwd.service
 enable couchbox-diag-boot.service
 enable couchbox-prefetch.service

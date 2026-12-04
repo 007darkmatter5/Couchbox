@@ -53,6 +53,14 @@ systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-tri
 # Settings > Network: connection files before networkd, the root service behind
 # its socket, and iwd for Wi-Fi sign-in.
 systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.service iwd.service
+# Settings > Network folders (0.5.1): the root service behind its socket, and the boot step that
+# writes the automount units. Neither waits for the network, so a NAS that is off never slows boot.
+systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-mountd.service
+# nfs-common brings rpcbind, rpc.statd and the nfs-client target, which the boot does not need:
+# NFSv4 needs no rpcbind, and NFSv3 folders are mounted with nolock. Masked so none of them
+# starts at boot and adds time (or a listening port).
+systemctl mask rpcbind.service rpcbind.socket rpcbind.target nfs-client.target \
+  rpc-statd.service rpc-statd-notify.service nfs-blkmap.service
 # Status > hardware report: one at boot, and one whenever Refresh report is pressed.
 systemctl enable couchbox-diag-boot.service couchbox-diag.path
 # 0.4.9: early page-cache prefetch, only does anything when booting from a USB stick.
@@ -75,6 +83,10 @@ for tool in ip busctl resolvectl networkctl; do
 done
 test -x /usr/libexec/iwd || test -x /usr/lib/iwd/iwd || test -n "$(find /usr -name iwd -type f -perm -u+x -print -quit)"
 test -f /usr/lib/systemd/system/iwd.service
+# Settings > Network folders needs the two mount helpers.
+for tool in mount.cifs mount.nfs; do
+  command -v "$tool" >/dev/null || test -x "/usr/sbin/$tool" || { echo "couchbox: missing $tool" >&2; exit 1; }
+done
 # The Network page and on-screen keyboard use ✓ ⇧ ⌫ ▮ ▯, which Liberation lacks.
 test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf || { echo "couchbox: DejaVu font missing" >&2; exit 1; }
 # Wi-Fi regulatory database (the kernel loads it from /lib/firmware).

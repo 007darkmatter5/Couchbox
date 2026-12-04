@@ -62,7 +62,7 @@ H4='[0-9A-Fa-f]{1,4}'
 scrub() {
   sed -E \
     -e '/ssid/Id' \
-    -e '/(pass(phrase|word)|presharedkey|psk|wpa|secret|shadow)/I c\(line hidden: it looked like a secret)' \
+    -e '/(pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox(\/|-)(shares|mounts)|cifs|nfs)/I c\(line hidden: it looked like a secret)' \
     -e 's/(^|[^0-9A-Za-z])([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}($|[^0-9A-Za-z])/\1[address]\3/g' \
     -e 's/(^|[^0-9A-Za-z])([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}($|[^0-9A-Za-z])/\1[address]\3/g' \
     -e "s/(^|[^0-9A-Za-z_:])(($H4:){7}$H4|($H4:){1,7}:($H4(:$H4){0,6})?|::($H4(:$H4){0,6})?)(\$|[^0-9A-Za-z_:])/\\1[address]\\9/g" \

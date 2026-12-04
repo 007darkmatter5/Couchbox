@@ -369,7 +369,10 @@ STEP="data copy"
 mnt "$p4" "$DATA"
 chown root:root "$DATA"
 chmod 0755 "$DATA"
-for dir in keys share pin chromium network; do
+# mounts = the network folder list and its sign-in files (cp -a keeps root ownership, 0700 and 0600).
+# Never "shares": those are the mount points of live network folders, and a copy would walk through
+# the NAS. The empty mount points are made again at the first boot by couchbox-mounts-apply.
+for dir in keys share pin chromium network mounts; do
   if [[ -d /var/lib/couchbox/$dir ]]; then
     cp -a "/var/lib/couchbox/$dir" "$DATA/"
   fi
