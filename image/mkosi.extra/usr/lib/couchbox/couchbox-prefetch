@@ -1,7 +1,9 @@
 #!/bin/bash
 # couchbox-prefetch (0.4.9): on a USB boot stick, read Chromium and its big libraries
-# sequentially into the page cache while the rest of the boot is still starting, with
-# a larger read-ahead, so Chromium does not have to page them in randomly from a slow stick.
+# sequentially into the page cache, with a larger read-ahead, so Chromium does not have to
+# page them in randomly from a slow stick. It runs right after the splash appears (the unit
+# is ordered After=couchbox-kiosk.service), overlapping Chromium's start and reading ahead
+# of it, so it can never delay the splash or the launcher.
 #
 # Only when the disk that holds / sits on a USB transport (the resolved /sys/block/<disk>
 # path contains "/usb"). Internal NVMe/SATA/virtio/mmc disks, an installed-to-disk Couchbox

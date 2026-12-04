@@ -1255,7 +1255,7 @@ public class BootDebugStaticTests
     }
 
     [Fact]
-    public void The_prefetch_service_is_enabled_early_and_nothing_waits_for_it()
+    public void The_prefetch_service_starts_after_the_kiosk_and_nothing_waits_for_it()
     {
         var preset = Read("mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset");
         var postinst = Read("mkosi.postinst.chroot");
@@ -1266,12 +1266,11 @@ public class BootDebugStaticTests
         Assert.True(File.GetUnixFileMode(ScriptBox.Lib("couchbox-prefetch")).HasFlag(UnixFileMode.UserExecute));
 
         var unit = Read("mkosi.extra/etc/systemd/system/couchbox-prefetch.service");
-        Assert.Matches(@"(?m)^DefaultDependencies=no\s*$", unit);
-        Assert.Matches(@"(?m)^After=systemd-remount-fs\.service\s*$", unit);
-        Assert.Matches(@"(?m)^WantedBy=sysinit\.target\s*$", unit);
+        Assert.DoesNotMatch(@"(?m)^DefaultDependencies=no", unit);
+        Assert.Matches(@"(?m)^After=couchbox-kiosk\.service\s*$", unit);
+        Assert.Matches(@"(?m)^WantedBy=multi-user\.target\s*$", unit);
         Assert.Matches(@"(?m)^Type=simple\s*$", unit);
-        Assert.Matches(@"(?m)^Conflicts=shutdown\.target\s*$", unit);
-        Assert.Matches(@"(?m)^Before=shutdown\.target\s*$", unit);
+        Assert.DoesNotMatch(@"(?m)^Before=", unit);
         Assert.Matches(@"(?m)^Nice=10\s*$", unit);
         Assert.Matches(@"(?m)^IOSchedulingClass=best-effort\s*$", unit);
         Assert.Matches(@"(?m)^IOSchedulingPriority=7\s*$", unit);
