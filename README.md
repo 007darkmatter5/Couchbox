@@ -189,6 +189,12 @@ Pick a tile and the game fills the screen; the launcher shows "Playing <title>" 
 
 Like Network folders, the Store talks to a small root service, `Couchbox.Launcher --appsd serve` (socket `/run/couchbox-apps/apps.sock`, group `couch`, started by `couchbox-appsd.socket` the first time the Store asks, so it never delays boot). It only knows `status`, `install` and `remove`, only accepts the id `games` from the built-in catalog, and runs one job at a time. All its scratch files are on the data partition (`/var/lib/couchbox/apps/.staging`), thrown away on failure and when the service starts. Its journal lines are step names and exit codes only. The launcher never logs a game name, path or folder, and the emulator's own output is discarded, because crash reports are cut from the journal. The game runs as the launcher user inside the kiosk session with `flatpak run --installation=couchbox --nofilesystem=host` and read-only access to just the game's folder and the emulator files, its settings file (`/run/couchbox/games/retroarch.cfg`, written fresh into RAM before each game) and a read-write saves folder.
 
+## Browser lock (0.6.1)
+
+The kiosk browser can only show the launcher (`http://127.0.0.1:8080/`, also `localhost:8080`) and the startup splash. A Chromium managed policy, `/etc/chromium/policies/managed/couchbox.json`, blocks every other address (the web, `chrome://`, `view-source:`, other `file://` paths), turns off DevTools, Incognito, guest mode, printing, downloads, search, sign-in and sync. The browser Home key (many remotes have one) goes to the launcher Home, never to a web page, and so does a new tab.
+
+A page cannot stop Ctrl+T or Ctrl+N, so `wwwroot/js/lock.js` lets only one launcher page hold the Web Lock `couchbox-main`; an extra tab or window that cannot get it within about 2 seconds hides itself and closes.
+
 ## Boot speed on USB sticks (0.4.9)
 
 Booting from a slow USB stick was slow because Chromium and the system read about 500 MB from it while other things wrote to it at the same moment. Five small changes take that load off the stick:
