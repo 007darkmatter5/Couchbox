@@ -1,0 +1,124 @@
+using System.Net.Sockets;
+using Couchbox.Launcher.Network;
+
+namespace Couchbox.Launcher.Folders;
+
+/// <summary>
+/// Everything the helper does to the machine: mount, unmount, systemctl, a TCP connect, a look at a
+/// folder. Tests replace it, so they never run a real command or touch a real mount.
+/// </summary>
+public interface IFolderSystem
+{
+    /// <summary>mount -t type -o options source target. The options may name a credentials file, never hold a password.</summary>
+    Task<CommandResult> MountAsync(string fsType, string source, string target, string options, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>A lazy unmount: it never waits for a NAS that has gone away.</summary>
+    Task<CommandResult> UnmountAsync(string target, CancellationToken ct);
+
+    Task<CommandResult> SystemctlAsync(IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct);
+
+    Task<bool> TcpConnectAsync(string host, int port, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>How many things are at the top of this folder, or null if it could not be read in time.</summary>
+    Task<int?> CountEntriesAsync(string path, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>A cheap stat of a mounted folder, in a task that cannot hang the caller.</summary>
+    Task<bool> StatAsync(string path, TimeSpan timeout, CancellationToken ct);
+
+    bool IsMounted(string path);
+
+    /// <summary>The last few log lines of a mount unit that failed; empty if it did not fail. Never holds a password.</summary>
+    Task<string> FailureTextAsync(string unit, CancellationToken ct);
+}
+
+public sealed class RealFolderSystem : IFolderSystem
+{
+    private readonly ICommandRunner _run = new ProcessRunner();
+
+    public Task<CommandResult> MountAsync(string fsType, string source, string target, string options, TimeSpan timeout, CancellationToken ct) =>
+        _run.RunAsync("/usr/bin/mount", ["-t", fsType, "-o", options, source, target], timeout, ct);
+
+    public Task<CommandResult> UnmountAsync(string target, CancellationToken ct) =>
+        _run.RunAsync("/usr/bin/umount", ["-l", target], TimeSpan.FromSeconds(10), ct);
+
+    public Task<CommandResult> SystemctlAsync(IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct) =>
+        _run.RunAsync("/usr/bin/systemctl", args, timeout, ct);
+
+    public async Task<bool> TcpConnectAsync(string host, int port, TimeSpan timeout, CancellationToken ct)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(timeout);
+            using var client = new TcpClient();
+            await client.ConnectAsync(host, port, cts.Token);
+            return true;
+        }
+        catch (Exception e) when (e is SocketException or OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    public Task<int?> CountEntriesAsync(string path, TimeSpan timeout, CancellationToken ct) =>
+        WithTimeout(() => (int?)Directory.EnumerateFileSystemEntries(path).Count(), timeout, ct);
+
+    public async Task<bool> StatAsync(string path, TimeSpan timeout, CancellationToken ct) =>
+        await WithTimeout(() => (bool?)Directory.Exists(path), timeout, ct) == true;
+
+    public bool IsMounted(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            foreach (var line in File.ReadLines("/proc/self/mountinfo"))
+            {
+                var fields = line.Split(' ');
+                if (fields.Length > 4 && Unescape(fields[4]) == full)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+
+        return false;
+    }
+
+    public async Task<string> FailureTextAsync(string unit, CancellationToken ct)
+    {
+        var show = await _run.RunAsync(
+            "/usr/bin/systemctl", ["show", "-p", "Result", unit], TimeSpan.FromSeconds(5), ct);
+        if (!show.Ok || show.Output.Trim() is "Result=success" or "")
+        {
+            return string.Empty;
+        }
+
+        var log = await _run.RunAsync(
+            "/usr/bin/journalctl", ["-u", unit, "-n", "8", "-o", "cat", "--no-pager"], TimeSpan.FromSeconds(5), ct);
+        return log.Ok ? log.Output : string.Empty;
+    }
+
+    /// <summary>Runs on a pool thread so that a file system that never answers only leaks that thread, not the helper.</summary>
+    private static async Task<T?> WithTimeout<T>(Func<T?> work, TimeSpan timeout, CancellationToken ct)
+        where T : struct
+    {
+        var task = Task.Run(() =>
+        {
+            try
+            {
+                return work();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        });
+        var done = await Task.WhenAny(task, Task.Delay(timeout, ct));
+        return done == task ? await task : null;
+    }
+
+    private static string Unescape(string field) => field.Replace("\\040", " ").Replace("\\011", "\t").Replace("\\134", "\\");
+}

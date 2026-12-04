@@ -39,15 +39,19 @@ public enum KeyboardOutcome
 /// </summary>
 public sealed class KeyboardModel
 {
-    private const int MaxLength = 64;
+    private const int DefaultMaxLength = 64;
 
     private KeyboardLayout _layout;
 
-    public KeyboardModel(string label, string initial, bool numeric, bool secret)
+    /// <param name="allowReveal">False for a password that must never be shown: no Show key at all.</param>
+    /// <param name="maxLength">How many characters the field takes.</param>
+    public KeyboardModel(string label, string initial, bool numeric, bool secret, bool allowReveal = true, int maxLength = DefaultMaxLength)
     {
         Label = label;
         Text = initial;
         Secret = secret;
+        AllowReveal = allowReveal;
+        MaxLength = maxLength;
         Numeric = numeric;
         _layout = numeric ? KeyboardLayout.Numeric : KeyboardLayout.Letters;
     }
@@ -60,6 +64,10 @@ public sealed class KeyboardModel
 
     /// <summary>A password: shown as dots unless Show is on.</summary>
     public bool Secret { get; }
+
+    public bool AllowReveal { get; }
+
+    public int MaxLength { get; }
 
     public bool Revealed { get; private set; }
 
@@ -164,7 +172,7 @@ public sealed class KeyboardModel
                 SwitchTo(KeyboardLayout.Letters);
                 break;
             case KeyAction.Reveal:
-                Revealed = !Revealed;
+                Revealed = AllowReveal && !Revealed;
                 break;
             case KeyAction.Done:
                 Outcome = KeyboardOutcome.Done;
@@ -227,7 +235,7 @@ public sealed class KeyboardModel
                 : new KeyboardKey("ABC", KeyAction.Letters),
             new KeyboardKey("Space", KeyAction.Space),
         };
-        if (Secret)
+        if (Secret && AllowReveal)
         {
             bottom.Add(new KeyboardKey(Revealed ? "Hide" : "Show", KeyAction.Reveal));
         }
