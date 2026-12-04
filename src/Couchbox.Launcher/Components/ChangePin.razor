@@ -1,0 +1,35 @@
+@implements IDisposable
+@inject PinStore Store
+@inject PinSession Session
+
+@if (_model.Step == PinStep.Done)
+{
+    <section class="settings-panel" aria-label="PIN changed">
+        <h2 class="settings-heading">Your PIN is changed</h2>
+    </section>
+}
+else
+{
+    <PinPad Model="_model" />
+}
+
+@code {
+    /// <summary>Raised once the new PIN is saved.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private PinFlowModel _model = null!;
+
+    protected override void OnInitialized()
+    {
+        _model = new PinFlowModel(Store, Session, PinFlowMode.Change);
+        _model.Finished += OnFinished;
+    }
+
+    private void OnFinished() => _ = InvokeAsync(async () =>
+    {
+        await OnChanged.InvokeAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => _model.Finished -= OnFinished;
+}

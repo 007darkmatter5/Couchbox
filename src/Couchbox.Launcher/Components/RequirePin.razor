@@ -1,0 +1,43 @@
+@implements IDisposable
+@inject PinStore Store
+@inject PinSession Session
+@inject LauncherNavigation Nav
+
+@if (Session.IsUnlocked)
+{
+    @ChildContent
+}
+else
+{
+    <PinPad Model="_model" />
+}
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private PinFlowModel _model = null!;
+
+    protected override void OnInitialized()
+    {
+        _model = new PinFlowModel(Store, Session, PinFlowMode.Unlock);
+        _model.Finished += Redraw;
+        // Re-checks the session after every key, so the idle limit shows the pad again.
+        Nav.Changed += Redraw;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!Session.IsUnlocked && _model.Step == PinStep.Done)
+        {
+            _model.Restart();
+        }
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        _model.Finished -= Redraw;
+        Nav.Changed -= Redraw;
+    }
+}

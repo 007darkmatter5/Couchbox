@@ -43,6 +43,21 @@ public sealed class LauncherNavigation
     private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, HelpMenuId, InstallMenuId];
 
     private bool _installOffered;
+    private readonly Pin.PinSession? _pin;
+
+    public LauncherNavigation(Pin.PinSession? pin = null) => _pin = pin;
+
+    /// <summary>Any key or button press, for the PIN's 10-minute idle limit.</summary>
+    public void NoteInput() => _pin?.Touch();
+
+    // The PIN is asked once per Settings visit: back on Home (or Status) means asking again next time.
+    private void LockPinIfHome()
+    {
+        if (Screen is LauncherScreen.Home or LauncherScreen.Status or LauncherScreen.CanRun)
+        {
+            _pin?.Lock();
+        }
+    }
 
     /// <summary>The Settings menu as it is now: a fourth entry only when Install to this PC is offered.</summary>
     public IReadOnlyList<string> Menu => _installOffered ? MenuWithInstall : MenuEntries;
@@ -145,6 +160,7 @@ public sealed class LauncherNavigation
             _ => LauncherScreen.Home,
         };
 
+        LockPinIfHome();
         if (Screen == LauncherScreen.Updates)
         {
             MenuIndex = 0;
@@ -176,7 +192,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => Screen == LauncherScreen.Network && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen == LauncherScreen.Network || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -254,6 +270,7 @@ public sealed class LauncherNavigation
                 break;
         }
 
+        LockPinIfHome();
         Changed?.Invoke();
     }
 
