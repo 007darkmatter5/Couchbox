@@ -369,7 +369,7 @@ STEP="data copy"
 mnt "$p4" "$DATA"
 chown root:root "$DATA"
 chmod 0755 "$DATA"
-for dir in keys share chromium network; do
+for dir in keys share pin chromium network; do
   if [[ -d /var/lib/couchbox/$dir ]]; then
     cp -a "/var/lib/couchbox/$dir" "$DATA/"
   fi
