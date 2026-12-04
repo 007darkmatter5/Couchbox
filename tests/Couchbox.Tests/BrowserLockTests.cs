@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>The browser lock (0.6.1): a Chromium managed policy that allows only the launcher and the splash
+/// <summary>The browser lock (0.6.2): a Chromium managed policy that allows only the launcher and the splash
 /// (browser Home goes to the launcher Home), and a single-window guard in the launcher page.</summary>
 public class BrowserLockTests
 {
@@ -144,7 +144,7 @@ public class BrowserLockTests
     public void The_readme_describes_the_lock()
     {
         var readme = Read("README.md");
-        Assert.Contains("## Browser lock (0.6.1)", readme);
+        Assert.Contains("## Browser lock (0.6.2)", readme);
         Assert.Contains("goes to the launcher Home", readme);
     }
 }
