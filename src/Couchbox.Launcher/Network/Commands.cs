@@ -15,6 +15,10 @@ public interface ICommandRunner
 
 public sealed class ProcessRunner : ICommandRunner
 {
+    private readonly IReadOnlyDictionary<string, string>? _environment;
+
+    public ProcessRunner(IReadOnlyDictionary<string, string>? environment = null) => _environment = environment;
+
     public async Task<CommandResult> RunAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken cancellation = default)
     {
         var info = new ProcessStartInfo(file)
@@ -27,6 +31,11 @@ public sealed class ProcessRunner : ICommandRunner
         foreach (var arg in args)
         {
             info.ArgumentList.Add(arg);
+        }
+
+        foreach (var pair in _environment ?? new Dictionary<string, string>())
+        {
+            info.Environment[pair.Key] = pair.Value;
         }
 
         try

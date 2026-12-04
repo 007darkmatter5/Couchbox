@@ -1,0 +1,549 @@
+namespace Couchbox.Launcher.Apps;
+
+/// <summary>How much room an install needs: after it, at least 2 GiB or a tenth of the partition must still be free.</summary>
+public static class AppsSpace
+{
+    public const long TwoGiB = 2L * 1024 * 1024 * 1024;
+
+    public static long Reserve(long total) => Math.Max(TwoGiB, total / 10);
+
+    public static bool EnoughRoom(long free, long total, long need) => free - need >= Reserve(total);
+}
+
+/// <summary>The exact flatpak command lines. Always the "couchbox" installation, never a general update.</summary>
+public static class FlatpakCommands
+{
+    public const string Binary = "/usr/bin/flatpak";
+    public const string Installation = "--installation=couchbox";
+
+    public static string[] RemoteAdd(string repoFile) =>
+        [Installation, "remote-add", "--if-not-exists", "flathub", repoFile];
+
+    public static string[] Install(string remote, string reference) =>
+        [Installation, "install", "-y", "--noninteractive", remote, reference];
+
+    public static string[] UpdateToCommit(string commit, string appId) =>
+        [Installation, "update", "-y", "--noninteractive", "--commit=" + commit, appId];
+
+    public static string[] Info(string appId) => [Installation, "info", appId];
+
+    public static string[] InfoCommit(string appId) => [Installation, "info", "--show-commit", appId];
+
+    public static string[] Uninstall(string appId) => [Installation, "uninstall", "-y", "--noninteractive", appId];
+
+    public static string[] UninstallUnused() => [Installation, "uninstall", "-y", "--noninteractive", "--unused"];
+}
+
+/// <summary>Timing knobs. Tests make them small.</summary>
+public sealed record AppsTimings
+{
+    public TimeSpan ProgressEvery { get; init; } = TimeSpan.FromSeconds(3);
+
+    public TimeSpan KeepAliveEvery { get; init; } = TimeSpan.FromSeconds(60);
+
+    public TimeSpan FlatpakTimeout { get; init; } = TimeSpan.FromHours(3);
+}
+
+/// <summary>
+/// The Store helper's brain: validates a request, runs one install or remove at a time in the background,
+/// and says what it is doing. It never logs a path, a URL or a game name, only step names and exit codes.
+/// </summary>
+public sealed class AppsCore
+{
+    /// <summary>The only thing this version installs.</summary>
+    public const string GamesId = "games";
+
+    private const int DownloadEnd = 18;
+    private const int CheckEnd = 20;
+    private const int InstallEnd = 94;
+    private const long ExpectedInstalledBytes = 2_400_000_000;
+
+    private readonly IAppsSystem _system;
+    private readonly AppsPaths _paths;
+    private readonly Catalog _catalog;
+    private readonly AppsTimings _timings;
+    private readonly Action<string> _log;
+    private readonly TimeProvider _time;
+    private readonly object _gate = new();
+    private AppsJobStatus _status = AppsJobStatus.Idle;
+    private bool _busy;
+    private FileStream? _lock;
+
+    public AppsCore(IAppsSystem system, AppsPaths paths, Catalog? catalog = null, AppsTimings? timings = null, Action<string>? log = null, TimeProvider? time = null)
+    {
+        _system = system;
+        _paths = paths;
+        _catalog = catalog ?? Catalog.Load(paths.CatalogFile);
+        _timings = timings ?? new AppsTimings();
+        _log = log ?? (line => Console.Error.WriteLine(line));
+        _time = time ?? TimeProvider.System;
+    }
+
+    /// <summary>The last background job. Tests await it.</summary>
+    public Task Work { get; private set; } = Task.CompletedTask;
+
+    public AppsJobStatus Status
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _status;
+            }
+        }
+    }
+
+    public AppsResult GetStatus() => AppsResult.Success(Status);
+
+    /// <summary>The id must be exactly "games" and be in the built-in catalog. Nothing else is accepted.</summary>
+    private CatalogApp? Resolve(string? id) => id == GamesId ? _catalog.Find(id) : null;
+
+    /// <summary>Throws away anything a job that was cut short left in staging. Run when the helper starts.</summary>
+    public void SweepStaging()
+    {
+        try
+        {
+            if (Directory.Exists(_paths.StagingDir))
+            {
+                Directory.Delete(_paths.StagingDir, recursive: true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"couchbox-apps: could not clear staging: {e.GetType().Name}");
+        }
+    }
+
+    // ---- install ------------------------------------------------------------------------
+
+    public async Task<AppsResult> StartInstallAsync(string? id, CancellationToken ct = default)
+    {
+        var app = Resolve(id);
+        if (app is null)
+        {
+            return AppsResult.Fail(AppsCodes.Invalid, "Unknown request.");
+        }
+
+        if (!TryBegin())
+        {
+            return AppsResult.Fail(AppsCodes.Busy, AppsSentences.Busy);
+        }
+
+        try
+        {
+            if (!app.SupportsArch(_system.Arch))
+            {
+                return Refuse(AppsCodes.Arch, AppsSentences.PcsOnly);
+            }
+
+            var (free, total) = _system.DiskSpace(_paths.DataDir);
+            if (!AppsSpace.EnoughRoom(free, total, app.NeedBytes))
+            {
+                return Refuse(AppsCodes.Space, AppsSentences.NotEnoughRoom);
+            }
+
+            var hosts = new List<string> { "dl.flathub.org" };
+            if (Uri.TryCreate(app.Cores!.Url, UriKind.Absolute, out var uri))
+            {
+                hosts.Insert(0, uri.Host);
+            }
+
+            if (!await _system.IsOnlineAsync(hosts, ct))
+            {
+                return Refuse(AppsCodes.Offline, AppsSentences.NoNetwork);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-apps: install preflight failed: {e.GetType().Name}");
+            return Refuse(AppsCodes.Failed, AppsSentences.CouldNotInstall);
+        }
+
+        SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, GamesId, AppsPhases.Downloading, 0));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, () => InstallAsync(app)));
+        return AppsResult.Success(Status);
+    }
+
+    private AppsResult Refuse(string code, string message)
+    {
+        End();
+        return AppsResult.Fail(code, message);
+    }
+
+    private async Task InstallAsync(CatalogApp app)
+    {
+        var flatpak = app.Flatpak!;
+        var cores = app.Cores!;
+        var ourFlatpak = false;
+        var coresPlaced = false;
+        try
+        {
+            // Phase 1: the emulator files.
+            ResetStaging();
+            var archive = Path.Combine(_paths.StagingDir, "cores.7z");
+            _log("couchbox-apps: step download cores");
+            await _system.DownloadAsync(
+                cores.Url!,
+                archive,
+                cores.Size,
+                bytes => Report(AppsPhases.Downloading, (int)(DownloadEnd * Math.Min(1.0, (double)bytes / cores.Size))),
+                Cancel);
+
+            Report(AppsPhases.Checking, DownloadEnd);
+            if (new FileInfo(archive).Length != cores.Size
+                || !Same(await _system.Sha256Async(archive, Cancel), cores.Sha256!))
+            {
+                throw new InvalidDataException("cores archive did not match");
+            }
+
+            var extracted = Path.Combine(_paths.StagingDir, "cores");
+            Directory.CreateDirectory(extracted);
+            var strip = cores.Prefix!.Split('/', StringSplitOptions.RemoveEmptyEntries).Length;
+            var names = cores.Files!.Select(f => cores.Prefix + f.Name).ToList();
+            var tar = await _system.RunAsync(
+                "/usr/bin/bsdtar",
+                ["-xf", archive, "-C", extracted, "--strip-components", strip.ToString(System.Globalization.CultureInfo.InvariantCulture), .. names],
+                TimeSpan.FromMinutes(10),
+                Cancel);
+            _log($"couchbox-apps: step extract exit={tar.ExitCode}");
+            if (!tar.Ok)
+            {
+                throw new InvalidDataException("could not unpack cores");
+            }
+
+            foreach (var file in cores.Files!)
+            {
+                var path = Path.Combine(extracted, file.Name!);
+                if (!File.Exists(path) || !Same(await _system.Sha256Async(path, Cancel), file.Sha256!))
+                {
+                    throw new InvalidDataException("a core did not match");
+                }
+            }
+
+            File.Delete(archive);
+            Report(AppsPhases.Checking, CheckEnd);
+
+            // Phase 2: the app itself, pinned to the tested commit.
+            var appId = flatpak.AppId!;
+            var alreadyThere = (await Flatpak(FlatpakCommands.Info(appId), "info", TimeSpan.FromMinutes(2))).Ok;
+            Report(AppsPhases.Installing, CheckEnd);
+            Require(await Flatpak(FlatpakCommands.RemoteAdd(_paths.RepoFile), "remote-add", TimeSpan.FromMinutes(2)));
+            if (!alreadyThere)
+            {
+                ourFlatpak = true;
+                var baseline = _system.TreeBytes(_paths.FlatpakDir);
+                using var watching = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+                var watcher = WatchFlatpakGrowthAsync(baseline, watching.Token);
+                try
+                {
+                    Require(await Flatpak(FlatpakCommands.Install(flatpak.Remote!, flatpak.Ref!), "install", _timings.FlatpakTimeout));
+                }
+                finally
+                {
+                    await watching.CancelAsync();
+                    await watcher;
+                }
+            }
+
+            Report(AppsPhases.Installing, InstallEnd);
+            Require(await Flatpak(FlatpakCommands.UpdateToCommit(flatpak.Commit!, appId), "update to the tested version", _timings.FlatpakTimeout));
+            var info = await Flatpak(FlatpakCommands.InfoCommit(appId), "info", TimeSpan.FromMinutes(2));
+            if (!info.Ok || !Same(info.Output.Trim(), flatpak.Commit!))
+            {
+                throw new InvalidDataException("installed version is not the tested one");
+            }
+
+            // Phase 3: put things where the launcher looks, and only then say it is installed.
+            Report(AppsPhases.SettingUp, InstallEnd + 1);
+            _log("couchbox-apps: step set up");
+            Directory.CreateDirectory(_paths.GamesDir);
+            Chmod(_paths.GamesDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            if (Directory.Exists(_paths.CoresDir))
+            {
+                Directory.Delete(_paths.CoresDir, recursive: true);
+            }
+
+            coresPlaced = true;
+            Directory.Move(extracted, _paths.CoresDir);
+            Chmod(_paths.CoresDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            foreach (var file in cores.Files!)
+            {
+                Chmod(Path.Combine(_paths.CoresDir, file.Name!), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+            }
+
+            Directory.CreateDirectory(_paths.SavesDir);
+            Chmod(_paths.SavesDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var owner = await _system.RunAsync("/usr/bin/chown", [_paths.PlayUser + ":" + _paths.PlayUser, _paths.SavesDir], TimeSpan.FromSeconds(10), Cancel);
+            if (!owner.Ok)
+            {
+                throw new IOException("could not give the saves folder to the player");
+            }
+
+            Report(AppsPhases.SettingUp, 98);
+            var apps = InstalledStore.Read(_paths).Where(a => a.Id != app.Id).ToList();
+            apps.Add(new InstalledApp(
+                app.Id!,
+                flatpak.Version ?? string.Empty,
+                app.Kind!,
+                flatpak.Ref!,
+                flatpak.Commit!,
+                cores.Files!.Select(f => new InstalledCore(f.Name!, f.Sha256!)).ToList(),
+                _time.GetUtcNow()));
+            InstalledStore.Write(_paths, apps);
+        }
+        catch
+        {
+            // Put the box back as it was: no new app, no new cores, installed.json untouched.
+            if (coresPlaced && !InstalledStore.IsInstalled(_paths, app.Id!))
+            {
+                TryDelete(_paths.CoresDir);
+            }
+
+            if (ourFlatpak)
+            {
+                await UndoFlatpakAsync(flatpak.AppId!);
+            }
+
+            throw;
+        }
+    }
+
+    private async Task UndoFlatpakAsync(string appId)
+    {
+        try
+        {
+            var gone = await _system.RunAsync(FlatpakCommands.Binary, FlatpakCommands.Uninstall(appId), TimeSpan.FromMinutes(10), CancellationToken.None);
+            var unused = await _system.RunAsync(FlatpakCommands.Binary, FlatpakCommands.UninstallUnused(), TimeSpan.FromMinutes(10), CancellationToken.None);
+            _log($"couchbox-apps: step undo exit={gone.ExitCode},{unused.ExitCode}");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-apps: step undo failed: {e.GetType().Name}");
+        }
+    }
+
+    // While flatpak runs, the bar follows how much has landed in the installation, against about 2.4 GB.
+    private async Task WatchFlatpakGrowthAsync(long baseline, CancellationToken stop)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(_timings.ProgressEvery);
+            while (await timer.WaitForNextTickAsync(stop))
+            {
+                var grown = await Task.Run(() => _system.TreeBytes(_paths.FlatpakDir), CancellationToken.None) - baseline;
+                var share = Math.Clamp((double)grown / ExpectedInstalledBytes, 0, 1);
+                Report(AppsPhases.Installing, CheckEnd + (int)((InstallEnd - CheckEnd - 1) * share));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    // ---- remove -------------------------------------------------------------------------
+
+    public AppsResult StartRemove(string? id)
+    {
+        var app = Resolve(id);
+        if (app is null)
+        {
+            return AppsResult.Fail(AppsCodes.Invalid, "Unknown request.");
+        }
+
+        if (!TryBegin())
+        {
+            return AppsResult.Fail(AppsCodes.Busy, AppsSentences.Busy);
+        }
+
+        SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Remove, GamesId, AppsPhases.Removing, 5));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Remove, () => RemoveAsync(app)));
+        return AppsResult.Success(Status);
+    }
+
+    private async Task RemoveAsync(CatalogApp app)
+    {
+        // The entry goes first: from here on the tile is gone, whatever happens next.
+        var apps = InstalledStore.Read(_paths);
+        if (apps.Any(a => a.Id == app.Id))
+        {
+            InstalledStore.Write(_paths, apps.Where(a => a.Id != app.Id).ToList());
+        }
+
+        var appId = app.Flatpak!.AppId!;
+        Report(AppsPhases.Removing, 10);
+        var there = (await Flatpak(FlatpakCommands.Info(appId), "info", TimeSpan.FromMinutes(2))).Ok;
+        if (there)
+        {
+            Require(await Flatpak(FlatpakCommands.Uninstall(appId), "uninstall", TimeSpan.FromMinutes(20)));
+        }
+
+        Report(AppsPhases.Removing, 70);
+        Require(await Flatpak(FlatpakCommands.UninstallUnused(), "uninstall unused", TimeSpan.FromMinutes(20)));
+        Report(AppsPhases.Removing, 90);
+        // The saves stay, so a reinstall finds them.
+        if (Directory.Exists(_paths.CoresDir))
+        {
+            Directory.Delete(_paths.CoresDir, recursive: true);
+        }
+    }
+
+    // ---- shared -------------------------------------------------------------------------
+
+    private CancellationToken Cancel => CancellationToken.None;
+
+    private async Task RunJobAsync(string kind, Func<Task> job)
+    {
+        using var keepAlive = new CancellationTokenSource();
+        var heartbeat = KeepAliveAsync(keepAlive.Token);
+        try
+        {
+            await job();
+            _log($"couchbox-apps: {kind} done");
+            SetStatus(new AppsJobStatus(AppsJobStates.Done, kind, GamesId, null, 100, null, _time.GetUtcNow()));
+        }
+        catch (Exception e)
+        {
+            // Only the kind of error, never its text: it could name a path.
+            _log($"couchbox-apps: {kind} failed: {e.GetType().Name}");
+            SetStatus(new AppsJobStatus(
+                AppsJobStates.Failed,
+                kind,
+                GamesId,
+                null,
+                0,
+                kind == AppsJobKinds.Install ? AppsSentences.CouldNotInstall : AppsSentences.CouldNotRemove,
+                _time.GetUtcNow()));
+        }
+        finally
+        {
+            await keepAlive.CancelAsync();
+            await heartbeat;
+            if (kind == AppsJobKinds.Install)
+            {
+                SweepStaging();
+            }
+
+            End();
+        }
+    }
+
+    // Once a minute while a job runs, so the overnight OS update never restarts the box in the middle.
+    private async Task KeepAliveAsync(CancellationToken stop)
+    {
+        try
+        {
+            _system.TouchLastInput();
+            using var timer = new PeriodicTimer(_timings.KeepAliveEvery);
+            while (await timer.WaitForNextTickAsync(stop))
+            {
+                _system.TouchLastInput();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task<Network.CommandResult> Flatpak(string[] args, string step, TimeSpan timeout)
+    {
+        var result = await _system.RunAsync(FlatpakCommands.Binary, args, timeout, Cancel);
+        _log($"couchbox-apps: step {step} exit={result.ExitCode}");
+        return result;
+    }
+
+    private static void Require(Network.CommandResult result)
+    {
+        if (!result.Ok)
+        {
+            throw new InvalidOperationException("a step failed");
+        }
+    }
+
+    private void ResetStaging()
+    {
+        SweepStaging();
+        Directory.CreateDirectory(_paths.StagingDir);
+        Chmod(_paths.StagingDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    private void TryDelete(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir))
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static void Chmod(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, mode);
+        }
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private void Report(string phase, int percent)
+    {
+        lock (_gate)
+        {
+            if (_status.Running)
+            {
+                // Never goes backwards while a job runs.
+                _status = _status with { Phase = phase, Percent = Math.Max(_status.Percent, Math.Clamp(percent, 0, 99)) };
+            }
+        }
+    }
+
+    private void SetStatus(AppsJobStatus status)
+    {
+        lock (_gate)
+        {
+            _status = status;
+        }
+    }
+
+    // One job at a time: a flag in this process and a lock file for anything else that might try.
+    private bool TryBegin()
+    {
+        lock (_gate)
+        {
+            if (_busy)
+            {
+                return false;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(_paths.RunDir);
+                _lock = new FileStream(_paths.LockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+
+            _busy = true;
+            return true;
+        }
+    }
+
+    private void End()
+    {
+        lock (_gate)
+        {
+            _lock?.Dispose();
+            _lock = null;
+            _busy = false;
+        }
+    }
+}
