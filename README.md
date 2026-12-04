@@ -189,6 +189,10 @@ Pick a tile and the game fills the screen; the launcher shows "Playing <title>" 
 
 Like Network folders, the Store talks to a small root service, `Couchbox.Launcher --appsd serve` (socket `/run/couchbox-apps/apps.sock`, group `couch`, started by `couchbox-appsd.socket` the first time the Store asks, so it never delays boot). It only knows `status`, `install` and `remove`, only accepts the id `games` from the built-in catalog, and runs one job at a time. All its scratch files are on the data partition (`/var/lib/couchbox/apps/.staging`), thrown away on failure and when the service starts. Its journal lines are step names and exit codes only. The launcher never logs a game name, path or folder, and the emulator's own output is discarded, because crash reports are cut from the journal. The game runs as the launcher user inside the kiosk session with `flatpak run --installation=couchbox --nofilesystem=host` and read-only access to just the game's folder and the emulator files, its settings file (`/run/couchbox/games/retroarch.cfg`, written fresh into RAM before each game) and a read-write saves folder.
 
+## Update fix (0.6.1)
+
+The `couch` and `couchshare` user and group IDs are now pinned (988 and 989) and the launcher's folders on the data partition get their ownership repaired at every boot. This fixes boxes updated from 0.5.0, where old files kept the previous `couch` ID and the kiosk showed `ERR_EMPTY_RESPONSE` forever.
+
 ## Boot speed on USB sticks (0.4.9)
 
 Booting from a slow USB stick was slow because Chromium and the system read about 500 MB from it while other things wrote to it at the same moment. Five small changes take that load off the stick:

@@ -50,14 +50,14 @@ public class FolderImageTests
         Assert.Contains("d /var/lib/couchbox/mounts 0700 root root -", tmpfiles);
         Assert.Contains("d /var/lib/couchbox/mounts/creds 0700 root root -", tmpfiles);
         Assert.Contains("d /var/lib/couchbox/shares 0755 root root -", tmpfiles);
-        Assert.Contains("g couchshare -", Read("image/mkosi.extra/etc/sysusers.d/couchbox.conf"));
+        Assert.Contains("g couchshare 989", Read("image/mkosi.extra/etc/sysusers.d/couchbox.conf"));
         Assert.Contains("m couch couchshare", Read("image/mkosi.extra/etc/sysusers.d/couchbox.conf"));
 
         // The base package list covers pc, pi4 and pi5 (the per-platform files only add to it).
         var conf = Read("image/mkosi.conf");
         Assert.Contains("        cifs-utils\n", conf);
         Assert.Contains("        nfs-common\n", conf);
-        Assert.Contains("ImageVersion=0.6.0", conf);
+        Assert.Contains("ImageVersion=0.6.1", conf);
 
         var postinst = Read("image/mkosi.postinst.chroot");
         Assert.Contains("systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-mountd.service", postinst);
