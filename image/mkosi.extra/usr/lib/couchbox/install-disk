@@ -372,6 +372,8 @@ chmod 0755 "$DATA"
 # mounts = the network folder list and its sign-in files (cp -a keeps root ownership, 0700 and 0600).
 # Never "shares": those are the mount points of live network folders, and a copy would walk through
 # the NAS. The empty mount points are made again at the first boot by couchbox-mounts-apply.
+# Never "apps" (0.6.0): what the Store installed (Games and its saves) is big, belongs to the stick's data
+# partition, and is installed again from the Store on the new disk.
 for dir in keys share pin chromium network mounts; do
   if [[ -d /var/lib/couchbox/$dir ]]; then
     cp -a "/var/lib/couchbox/$dir" "$DATA/"

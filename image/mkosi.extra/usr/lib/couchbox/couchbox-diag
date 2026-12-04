@@ -369,7 +369,7 @@ build_body() {
 
 # Belt and braces: hide any line that looks like a secret, even though nothing above reads one.
 scrub() {
-  sed -E '/(pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox(\/|-)(shares|mounts)|cifs|nfs)/I c\(line hidden: it looked like a secret)'
+  sed -E '/(pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox(\/|-)(shares|mounts)|couchbox\/(games|apps)|retroarch|libretro|cifs|nfs)/I c\(line hidden: it looked like a secret)'
 }
 
 footer() {

@@ -14,8 +14,9 @@ public static class ExcerptStripper
     // The same pattern couchbox-diag uses.
     // Network folders (0.5.1): sign-in files and options, folder mount points, and what cifs/nfs print
     // all name servers, folders or credential paths, so those lines never leave the box either.
+    // Games (0.6.0): the emulator and its game files, by folder or by file extension, are hidden the same way.
     private static readonly Regex Secret = new(
-        "pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox[/-](shares|mounts)|cifs|nfs", O);
+        "pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox[/-](shares|mounts)|couchbox/(games|apps)|retroarch|libretro|\\.(nes|sfc|smc)\\b|cifs|nfs", O);
     private static readonly Regex Ssid = new("ssid", O);
     private static readonly Regex Mac = new(@"(?<![0-9A-Za-z])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Za-z])", O);
     private static readonly Regex Ipv4 = new(@"(?<![0-9A-Za-z.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9A-Za-z])", O);
