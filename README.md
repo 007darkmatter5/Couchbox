@@ -193,6 +193,12 @@ Like Network folders, the Store talks to a small root service, `Couchbox.Launche
 
 The `couch` and `couchshare` user and group IDs are now pinned (988 and 989) and the launcher's folders on the data partition get their ownership repaired at every boot. This fixes boxes updated from 0.5.0, where old files kept the previous `couch` ID and the kiosk showed `ERR_EMPTY_RESPONSE` forever.
 
+## Browser lock (0.6.2)
+
+The kiosk browser can only show the launcher (`http://127.0.0.1:8080/`, also `localhost:8080`) and the startup splash. A Chromium managed policy, `/etc/chromium/policies/managed/couchbox.json`, blocks every other address (the web, `chrome://`, `view-source:`, other `file://` paths), turns off DevTools, Incognito, guest mode, printing, downloads, search, sign-in and sync. The browser Home key (many remotes have one) goes to the launcher Home, never to a web page, and so does a new tab.
+
+A page cannot stop Ctrl+T or Ctrl+N, so `wwwroot/js/lock.js` lets only one launcher page hold the Web Lock `couchbox-main`; an extra tab or window that cannot get it within about 2 seconds hides itself and closes.
+
 ## Boot speed on USB sticks (0.4.9)
 
 Booting from a slow USB stick was slow because Chromium and the system read about 500 MB from it while other things wrote to it at the same moment. Five small changes take that load off the stick:
