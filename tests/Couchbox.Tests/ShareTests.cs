@@ -467,7 +467,7 @@ public class ShareUiTests : TestContext
                 "What is sent: the random ID; the Couchbox version; whether this is a PC or a Pi, and which model; whether video is Intel Quick Sync or software only; the time it was sent; and crash details, with secrets and addresses removed.",
                 "Never sent: Wi-Fi names or passwords, IP addresses, Plex server names, ROM or game titles, or the full Status hardware report.",
                 "Stop sharing stops sending right away. Crash reports are kept 90 days, and a box's check-ins until it has not been seen for 180 days.",
-                "A parental PIN is not in Couchbox yet. When it is, this setting will sit behind it.",
+                "This setting is behind the parental PIN.",
             },
             paragraphs);
 

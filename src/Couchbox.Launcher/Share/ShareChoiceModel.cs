@@ -26,7 +26,7 @@ public sealed class ShareChoiceModel : INavPage
         "Stop sharing stops sending right away. Crash reports are kept 90 days, and a box's check-ins until it has not been seen for 180 days.",
     ];
 
-    public const string PinLine = "A parental PIN is not in Couchbox yet. When it is, this setting will sit behind it.";
+    public const string PinLine = "This setting is behind the parental PIN.";
 
     private readonly ShareChoiceService _share;
     private int _index;
