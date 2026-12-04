@@ -16,7 +16,8 @@ public class FolderImageTests
     {
         var unit = Read(Units + "couchbox-mounts-apply.service");
         Assert.Contains("Requires=var-lib-couchbox.mount", unit);
-        Assert.Contains("After=var-lib-couchbox.mount", unit);
+        Assert.Contains("After=var-lib-couchbox.mount couchbox-kiosk.service", unit);
+        Assert.Contains("TimeoutStartSec=120", unit);
         Assert.Contains("Type=oneshot", unit);
         Assert.Contains("ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --mountd apply", unit);
         Assert.Contains("WantedBy=multi-user.target", unit);
