@@ -64,6 +64,8 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public bool InstallFails { get; set; }
 
+    public bool DeltaInstallFails { get; set; }
+
     public bool TarFails { get; set; }
 
     public string ActiveCommit { get; set; } = TestCatalog.Commit;
@@ -123,7 +125,9 @@ public sealed class FakeAppsSystem : IAppsSystem
                 case "install":
                     StagingExistedAtInstall = Directory.Exists(StagingToWatch);
                     FlatpakInstalled = true;
-                    return Task.FromResult(new CommandResult(InstallFails ? 1 : 0, "", ""));
+                    return Task.FromResult(InstallFails || (DeltaInstallFails && !args.Contains("--no-static-deltas"))
+                        ? new CommandResult(1, "Server returned HTTP 503\n 50% done\r\n", "error: pull failed")
+                        : new CommandResult(0, "", ""));
                 case "uninstall":
                     if (!args.Contains("--unused"))
                     {
@@ -150,8 +154,6 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public async Task<string> Sha256Async(string path, CancellationToken ct) =>
         TestCatalog.Sha(await File.ReadAllBytesAsync(path, ct));
-
-    public long TreeBytes(string path) => 0;
 
     public void TouchLastInput() => Interlocked.Increment(ref Touches);
 }
@@ -551,6 +553,75 @@ public class AppsInstallTests : AppsTestBase
         Assert.Contains(System.Calls, c => c == "/usr/bin/flatpak --installation=couchbox uninstall -y --noninteractive org.libretro.RetroArch");
         Assert.Contains(System.Calls, c => c == "/usr/bin/flatpak --installation=couchbox uninstall -y --noninteractive --unused");
         Assert.False(System.FlatpakInstalled);
+    }
+
+    [Fact]
+    public async Task A_failed_delta_install_is_retried_once_without_static_deltas()
+    {
+        System.DeltaInstallFails = true;
+        var status = await RunInstall(NewCore());
+        Assert.Equal(AppsJobStates.Done, status.State);
+        var installs = System.Calls.Where(c => c.Contains(" install -y")).ToList();
+        Assert.Equal(2, installs.Count);
+        Assert.DoesNotContain("--no-static-deltas", installs[0]);
+        Assert.Contains("--no-static-deltas", installs[1]);
+        lock (Log)
+        {
+            Assert.Contains(Log, l => l.Contains("step install exit=1"));
+            Assert.Contains(Log, l => l.Contains("step install output: Server returned HTTP 503"));
+            Assert.DoesNotContain(Log, l => l.Contains('%') && l.Contains("output:"));
+        }
+    }
+
+    [Fact]
+    public async Task When_the_retry_fails_too_the_job_fails_and_is_undone()
+    {
+        System.InstallFails = true;
+        AssertNothingChanged(await RunInstall(NewCore()));
+        Assert.Equal(2, System.Calls.Count(c => c.Contains(" install -y")));
+    }
+
+    [Fact]
+    public async Task Progress_is_logged_when_the_phase_changes()
+    {
+        await RunInstall(NewCore());
+        lock (Log)
+        {
+            Assert.Contains(Log, l => l.StartsWith("couchbox-apps: progress Installing ", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void Failure_output_is_cut_to_five_short_lines_without_progress()
+    {
+        var text = string.Join('\n', Enumerable.Range(1, 9).Select(i => "line" + i)) + "\n 10% done\n" + new string('x', 500);
+        var lines = AppsCore.LastLines(text);
+        Assert.Equal(5, lines.Count);
+        Assert.Equal(200, lines[^1].Length);
+        Assert.DoesNotContain(lines, l => l.Contains('%'));
+    }
+
+    [Fact]
+    public async Task The_page_poll_survives_an_exception_and_keeps_going()
+    {
+        var calls = 0;
+        var logged = new List<string>();
+        using var stop = new CancellationTokenSource();
+        await PagePoll.RunAsync(
+            _ =>
+            {
+                if (++calls == 4)
+                {
+                    stop.Cancel();
+                }
+
+                throw new InvalidOperationException("x");
+            },
+            TimeSpan.FromMilliseconds(5),
+            stop.Token,
+            logged.Add);
+        Assert.Equal(4, calls);
+        Assert.Single(logged);
     }
 
     [Fact]

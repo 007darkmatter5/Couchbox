@@ -19,11 +19,15 @@ public static class FlatpakCommands
     public static string[] RemoteAdd(string repoFile) =>
         [Installation, "remote-add", "--if-not-exists", "flathub", repoFile];
 
-    public static string[] Install(string remote, string reference) =>
-        [Installation, "install", "-y", "--noninteractive", remote, reference];
+    public static string[] Install(string remote, string reference, bool noStaticDeltas = false) =>
+        noStaticDeltas
+            ? [Installation, "install", "-y", "--noninteractive", "--no-static-deltas", remote, reference]
+            : [Installation, "install", "-y", "--noninteractive", remote, reference];
 
-    public static string[] UpdateToCommit(string commit, string appId) =>
-        [Installation, "update", "-y", "--noninteractive", "--commit=" + commit, appId];
+    public static string[] UpdateToCommit(string commit, string appId, bool noStaticDeltas = false) =>
+        noStaticDeltas
+            ? [Installation, "update", "-y", "--noninteractive", "--no-static-deltas", "--commit=" + commit, appId]
+            : [Installation, "update", "-y", "--noninteractive", "--commit=" + commit, appId];
 
     public static string[] Info(string appId) => [Installation, "info", appId];
 
@@ -64,6 +68,8 @@ public sealed class AppsCore
     private readonly AppsTimings _timings;
     private readonly Action<string> _log;
     private readonly TimeProvider _time;
+    private string _loggedPhase = string.Empty;
+    private DateTimeOffset _loggedAt;
     private readonly object _gate = new();
     private AppsJobStatus _status = AppsJobStatus.Idle;
     private bool _busy;
@@ -225,18 +231,23 @@ public sealed class AppsCore
 
             // Phase 2: the app itself, pinned to the tested commit.
             var appId = flatpak.AppId!;
-            var alreadyThere = (await Flatpak(FlatpakCommands.Info(appId), "info", TimeSpan.FromMinutes(2))).Ok;
+            var alreadyThere = (await Flatpak(FlatpakCommands.Info(appId), "info", TimeSpan.FromMinutes(5))).Ok;
             Report(AppsPhases.Installing, CheckEnd);
-            Require(await Flatpak(FlatpakCommands.RemoteAdd(_paths.RepoFile), "remote-add", TimeSpan.FromMinutes(2)));
+            Require(await Flatpak(FlatpakCommands.RemoteAdd(_paths.RepoFile), "remote-add", TimeSpan.FromMinutes(20)));
             if (!alreadyThere)
             {
                 ourFlatpak = true;
-                var baseline = _system.TreeBytes(_paths.FlatpakDir);
+                var baseline = UsedBytes();
                 using var watching = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
                 var watcher = WatchFlatpakGrowthAsync(baseline, watching.Token);
                 try
                 {
-                    Require(await Flatpak(FlatpakCommands.Install(flatpak.Remote!, flatpak.Ref!), "install", _timings.FlatpakTimeout));
+                    // Flathub's static delta can be unavailable (HTTP 503): then fetch the plain objects.
+                    var first = await Flatpak(FlatpakCommands.Install(flatpak.Remote!, flatpak.Ref!), "install", _timings.FlatpakTimeout);
+                    if (!first.Ok)
+                    {
+                        Require(await Flatpak(FlatpakCommands.Install(flatpak.Remote!, flatpak.Ref!, noStaticDeltas: true), "install retry without deltas", _timings.FlatpakTimeout));
+                    }
                 }
                 finally
                 {
@@ -246,8 +257,14 @@ public sealed class AppsCore
             }
 
             Report(AppsPhases.Installing, InstallEnd);
-            Require(await Flatpak(FlatpakCommands.UpdateToCommit(flatpak.Commit!, appId), "update to the tested version", _timings.FlatpakTimeout));
-            var info = await Flatpak(FlatpakCommands.InfoCommit(appId), "info", TimeSpan.FromMinutes(2));
+            var update = await Flatpak(FlatpakCommands.UpdateToCommit(flatpak.Commit!, appId), "update to the tested version", _timings.FlatpakTimeout);
+            if (!update.Ok)
+            {
+                update = await Flatpak(FlatpakCommands.UpdateToCommit(flatpak.Commit!, appId, noStaticDeltas: true), "update retry without deltas", _timings.FlatpakTimeout);
+            }
+
+            Require(update);
+            var info = await Flatpak(FlatpakCommands.InfoCommit(appId), "info", TimeSpan.FromMinutes(5));
             if (!info.Ok || !Same(info.Output.Trim(), flatpak.Commit!))
             {
                 throw new InvalidDataException("installed version is not the tested one");
@@ -324,7 +341,21 @@ public sealed class AppsCore
         }
     }
 
-    // While flatpak runs, the bar follows how much has landed in the installation, against about 2.4 GB.
+    // Used bytes of the data partition: one cheap call, never a walk of the ostree repo.
+    private long UsedBytes()
+    {
+        try
+        {
+            var (free, total) = _system.DiskSpace(_paths.DataDir);
+            return total - free;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return 0;
+        }
+    }
+
+    // While flatpak runs, the bar follows how much has landed on the partition, against about 2.4 GB.
     private async Task WatchFlatpakGrowthAsync(long baseline, CancellationToken stop)
     {
         try
@@ -332,7 +363,7 @@ public sealed class AppsCore
             using var timer = new PeriodicTimer(_timings.ProgressEvery);
             while (await timer.WaitForNextTickAsync(stop))
             {
-                var grown = await Task.Run(() => _system.TreeBytes(_paths.FlatpakDir), CancellationToken.None) - baseline;
+                var grown = UsedBytes() - baseline;
                 var share = Math.Clamp((double)grown / ExpectedInstalledBytes, 0, 1);
                 Report(AppsPhases.Installing, CheckEnd + (int)((InstallEnd - CheckEnd - 1) * share));
             }
@@ -373,7 +404,7 @@ public sealed class AppsCore
 
         var appId = app.Flatpak!.AppId!;
         Report(AppsPhases.Removing, 10);
-        var there = (await Flatpak(FlatpakCommands.Info(appId), "info", TimeSpan.FromMinutes(2))).Ok;
+        var there = (await Flatpak(FlatpakCommands.Info(appId), "info", TimeSpan.FromMinutes(5))).Ok;
         if (there)
         {
             Require(await Flatpak(FlatpakCommands.Uninstall(appId), "uninstall", TimeSpan.FromMinutes(20)));
@@ -450,8 +481,26 @@ public sealed class AppsCore
     {
         var result = await _system.RunAsync(FlatpakCommands.Binary, args, timeout, Cancel);
         _log($"couchbox-apps: step {step} exit={result.ExitCode}");
+        if (!result.Ok)
+        {
+            foreach (var line in LastLines(result.Error + "\n" + result.Output))
+            {
+                _log($"couchbox-apps: step {step} output: {line}");
+            }
+        }
+
         return result;
     }
+
+    /// <summary>The last few lines of a failed step, without progress lines, each at most 200 characters.</summary>
+    public static IReadOnlyList<string> LastLines(string text) =>
+        text.Split('\n')
+            .Where(l => !l.Contains('\r') && !l.Contains('%'))
+            .Select(l => l.Trim())
+            .Where(l => l.Length > 0)
+            .Select(l => l.Length > 200 ? l[..200] : l)
+            .TakeLast(5)
+            .ToList();
 
     private static void Require(Network.CommandResult result)
     {
@@ -494,13 +543,26 @@ public sealed class AppsCore
 
     private void Report(string phase, int percent)
     {
+        string? line = null;
         lock (_gate)
         {
             if (_status.Running)
             {
                 // Never goes backwards while a job runs.
                 _status = _status with { Phase = phase, Percent = Math.Max(_status.Percent, Math.Clamp(percent, 0, 99)) };
+                var now = _time.GetUtcNow();
+                if (phase != _loggedPhase || now - _loggedAt >= TimeSpan.FromSeconds(60))
+                {
+                    _loggedPhase = phase;
+                    _loggedAt = now;
+                    line = $"couchbox-apps: progress {phase} {_status.Percent}%";
+                }
             }
+        }
+
+        if (line is not null)
+        {
+            _log(line);
         }
     }
 

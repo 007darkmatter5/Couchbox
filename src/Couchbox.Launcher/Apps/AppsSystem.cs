@@ -28,9 +28,6 @@ public interface IAppsSystem
 
     Task<string> Sha256Async(string path, CancellationToken ct);
 
-    /// <summary>Total size of the files under a directory (0 if it is not there).</summary>
-    long TreeBytes(string path);
-
     /// <summary>Marks the box as in use, so the overnight update leaves it alone. The file stays owned by the launcher user.</summary>
     void TouchLastInput();
 }
@@ -143,23 +140,6 @@ public sealed class RealAppsSystem : IAppsSystem
     {
         await using var stream = File.OpenRead(path);
         return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct)).ToLowerInvariant();
-    }
-
-    public long TreeBytes(string path)
-    {
-        long total = 0;
-        try
-        {
-            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true }))
-            {
-                total += file.Length;
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-        }
-
-        return total;
     }
 
     public void TouchLastInput()

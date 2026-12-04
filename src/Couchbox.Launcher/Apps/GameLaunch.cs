@@ -24,7 +24,6 @@ public static class RetroArchConfig
             ("video_smooth", "false"),
             ("video_shader_enable", "false"),
             ("video_aspect_ratio_auto", "true"),
-            ("aspect_ratio_index", "21"),
             ("video_font_enable", "false"),
             ("audio_driver", "alsa"),
             ("input_driver", "wayland"),

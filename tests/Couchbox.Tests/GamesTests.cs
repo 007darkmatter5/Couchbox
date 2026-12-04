@@ -180,6 +180,8 @@ public class RetroArchConfigTests
         }
 
         Assert.Equal("f15", RetroArchConfig.HotkeyGate);
+        Assert.DoesNotContain("aspect_ratio_index", cfg);
+        Assert.Contains("video_aspect_ratio_auto = \"true\"\n", cfg);
     }
 
     [Fact]

@@ -110,21 +110,8 @@ else
         Navigation.NavigateTo(Nav.Path);
     });
 
-    private async Task Poll(CancellationToken token)
-    {
-        try
-        {
-            await _vm!.RefreshAsync(token);
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-            while (await timer.WaitForNextTickAsync(token))
-            {
-                await _vm.RefreshAsync(token);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+    private Task Poll(CancellationToken token) =>
+        PagePoll.RunAsync(ct => _vm!.RefreshAsync(ct), TimeSpan.FromSeconds(1), token);
 
     public void Dispose()
     {

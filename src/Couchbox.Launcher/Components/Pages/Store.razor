@@ -69,21 +69,8 @@
     // Select on a tile: the app's page opens (MainLayout follows Nav.Path after the key).
     private void OnOpened(string id) => Nav.Go(LauncherScreen.StoreApp);
 
-    private async Task Poll(CancellationToken token)
-    {
-        try
-        {
-            await _vm.RefreshAsync(token);
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
-            while (await timer.WaitForNextTickAsync(token))
-            {
-                await _vm.RefreshAsync(token);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+    private Task Poll(CancellationToken token) =>
+        PagePoll.RunAsync(ct => _vm.RefreshAsync(ct), TimeSpan.FromSeconds(2), token);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
