@@ -156,7 +156,11 @@ public static class FolderValidator
         if (r.Type == FolderTypes.Smb)
         {
             Add(errors, UserKey, CheckUser(r.User));
-            Add(errors, PasswordKey, CheckPassword(r.Password));
+            // A guest sign-in (a share found on the network that needs none) has no password.
+            if (!(r.User == "guest" && string.IsNullOrEmpty(r.Password)))
+            {
+                Add(errors, PasswordKey, CheckPassword(r.Password));
+            }
         }
 
         if (!FolderAccess.Valid(r.Access ?? FolderAccess.ReadOnly))

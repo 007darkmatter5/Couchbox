@@ -50,8 +50,49 @@
         {
             <div class="net-buttons">
                 <FolderButton Vm="_vm" Id="add">Add a network folder</FolderButton>
+                <FolderButton Vm="_vm" Id="find">Find on my network</FolderButton>
             </div>
         }
+    }
+    else if (_vm.View is FoldersView.Servers or FoldersView.Shares)
+    {
+        <section class="net-card" aria-label="@(_vm.View == FoldersView.Servers ? "Find on my network" : "Folders on the server")">
+            <h2 class="net-card-title">@_vm.Question</h2>
+            @if (_vm.Help.Length > 0)
+            {
+                <p class="net-help">@_vm.Help</p>
+            }
+
+            @if (_vm.StatusLine.Length > 0)
+            {
+                <p class="net-help fold-looking @(_vm.Looking ? "busy" : null)" role="status" aria-live="polite">
+                    @if (_vm.Looking)
+                    {
+                        <span class="fold-spinner" aria-hidden="true"></span>
+                    }
+                    @_vm.StatusLine
+                </p>
+            }
+
+            <div class="net-list">
+                @foreach (var item in _vm.Items.Where(i => i.Id != FoldersViewModel.ManualId && i.Id != FoldersViewModel.SearchAgainId && i.Id != "back"))
+                {
+                    <FolderButton Vm="_vm" Id="@item.Id" Class="net-network">
+                        <span>@item.Label</span>
+                        @if (_vm.Detail(item.Id) is { } detail)
+                        {
+                            <span class="fold-detail">@detail</span>
+                        }
+                    </FolderButton>
+                }
+            </div>
+            <div class="net-buttons">
+                @foreach (var item in _vm.Items.Where(i => i.Id == FoldersViewModel.SearchAgainId || i.Id == FoldersViewModel.ManualId || i.Id == "back"))
+                {
+                    <FolderButton Vm="_vm" Id="@item.Id">@item.Label</FolderButton>
+                }
+            </div>
+        </section>
     }
     else if (_vm.View == FoldersView.Remove)
     {

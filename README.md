@@ -154,6 +154,10 @@ Settings > Network folders lets the box use a folder on your NAS or another comp
 - **Updates keep them.** The list lives on the data partition, so A/B updates and rollbacks keep it. **Install to this PC** copies the list and the passwords to the internal disk, so the first boot there already sees the NAS. (The folders themselves are not copied, only the list.)
 - **Under the hood.** Like Network, the page talks to a small root service (`Couchbox.Launcher --mountd serve`, socket `/run/couchbox-mounts/mounts.sock`, group `couch`) that checks everything again. At every boot `couchbox-mounts-apply.service` writes one `.mount` and one `.automount` unit per folder into `/run/systemd/system`, after the data partition and once the splash is up, and before nothing. SMB uses `vers=3.1.1` and then 3.0 (never SMB1); NFS tries version 4 and then 3 (3 with `nolock`, so no `rpcbind` runs at boot). Read-only folders are mounted `ro,soft`; changeable ones `rw,hard`. Files on SMB folders belong to the `couchshare` group.
 
+### Find on my network (0.6.3)
+
+On the Network folders page, "Find on my network" searches the local network for file servers (Bonjour/mDNS, WS-Discovery and NetBIOS, about four seconds, then only machines that answer on port 445 are shown), lists a server's folders with `smbclient` (asking for a user name and password only if the server wants one), and carries on with the usual questions from "what is this folder for" to Test. "Enter address instead" is the old way of typing an address. The password goes to the root service only, in a 0600 file for `smbclient -A`, never on a command line or in the journal.
+
 ## Store and Games (0.6.0)
 
 The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now."
