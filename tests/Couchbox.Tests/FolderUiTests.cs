@@ -97,7 +97,7 @@ public class FoldersFlowTests
     {
         await Open();
         Assert.Equal(FoldersView.List, _vm.View);
-        Assert.Equal(new[] { "add" }, _vm.Items.Select(i => i.Id).ToArray());
+        Assert.Equal(new[] { "add", "find" }, _vm.Items.Select(i => i.Id).ToArray());
         Assert.Equal("Add a network folder", _vm.Items[0].Label);
     }
 
@@ -107,7 +107,7 @@ public class FoldersFlowTests
         var client = new MockFolderClient(Item("a", "A", FolderState.Online), Item("b", "B", FolderState.Offline));
         var vm = new FoldersViewModel(client);
         await vm.RefreshAsync();
-        Assert.Equal(new[] { "test:a", "remove:a", "test:b", "remove:b", "add" }, vm.Items.Select(i => i.Id).ToArray());
+        Assert.Equal(new[] { "test:a", "remove:a", "test:b", "remove:b", "add", "find" }, vm.Items.Select(i => i.Id).ToArray());
     }
 
     [Fact]

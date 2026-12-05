@@ -97,6 +97,8 @@ test -f /usr/lib/couchbox/store/flathub.flatpakrepo
 for tool in mount.cifs mount.nfs; do
   command -v "$tool" >/dev/null || test -x "/usr/sbin/$tool" || { echo "couchbox: missing $tool" >&2; exit 1; }
 done
+# "Find on my network" lists a server's shares with smbclient (client only: no smbd, nmbd or winbind).
+command -v smbclient >/dev/null || test -x /usr/bin/smbclient || { echo "couchbox: missing smbclient" >&2; exit 1; }
 # The Network page and on-screen keyboard use ✓ ⇧ ⌫ ▮ ▯, which Liberation lacks.
 test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf || { echo "couchbox: DejaVu font missing" >&2; exit 1; }
 # Wi-Fi regulatory database (the kernel loads it from /lib/firmware).
