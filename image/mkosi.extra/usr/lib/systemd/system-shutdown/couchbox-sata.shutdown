@@ -1,0 +1,7 @@
+#!/bin/sh
+# systemd-shutdown runs this after unmounting and remounting read-only, with the verb in $1.
+# On a warm reboot the kernel flushes SATA disks but never stops them, and some UEFI firmware then
+# cannot find the SSD. Poweroff, halt and kexec are left alone (the kernel stops disks on poweroff).
+[ "$1" = reboot ] || exit 0
+timeout -k 2 20 /usr/lib/couchbox/sata-quiesce >/dev/null 2>&1 </dev/null || true
+exit 0
