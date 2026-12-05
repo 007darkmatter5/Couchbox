@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>Diagnostic mode (0.6.4), launcher side: status reading, formatting, the request file and the page model.</summary>
+/// <summary>Diagnostic mode (0.6.6), launcher side: status reading, formatting, the request file and the page model.</summary>
 public sealed class RemoteModeTests : IDisposable
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);

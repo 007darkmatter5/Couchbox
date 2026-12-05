@@ -1,5 +1,5 @@
 #!/bin/bash
-# Diagnostic mode (0.6.4): key-only SSH for the Couchbox maintainer, only while the owner has turned it
+# Diagnostic mode (0.6.6): key-only SSH for the Couchbox maintainer, only while the owner has turned it
 # on in Settings (behind the parental PIN) and only for a limited time. Runs as root from systemd:
 #   couchbox-remote request   couchbox-remote.service, when the launcher drops /run/couchbox/remote-request
 #   couchbox-remote check     couchbox-remote-check.service, at boot, and every 15 s while the mode is on (couchbox-remote-tick.timer)

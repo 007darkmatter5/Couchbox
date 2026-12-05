@@ -650,7 +650,7 @@ body {
     text-align: center;
 }
 
-/* Diagnostic mode (0.6.4): a slim bar above every screen while remote help is on. It takes its own
+/* Diagnostic mode (0.6.6): a slim bar above every screen while remote help is on. It takes its own
    height out of the stage, so nothing is covered, and it is never focusable. */
 :root {
     --remote-banner-h: clamp(40px, 5vh, 110px);

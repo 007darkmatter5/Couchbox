@@ -2,7 +2,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>Diagnostic mode (0.6.4), image side: key-only SSH, off by default, only while the helper says so.</summary>
+/// <summary>Diagnostic mode (0.6.6), image side: key-only SSH, off by default, only while the helper says so.</summary>
 public class RemoteImageTests
 {
     private static string Read(string relative) =>
