@@ -20,7 +20,9 @@ public sealed class FeedRateLimitedException(int retryMinutes)
 /// <summary>
 /// Reads the release feed. Used by the launcher (no root) and by the root updater.
 /// <paramref name="cachePath"/> keeps the last good 200 answer and its ETag, so later requests are
-/// conditional and a 304 (which GitHub does not count against its 60 requests an hour) reuses the body.
+/// conditional and a 304 reuses the cached body (less to download). For unauthenticated callers GitHub still
+/// counts every request, 304 included, against its 60 an hour, so the cache does not save budget; its value is
+/// that the cached copy keeps Settings working when GitHub rate-limits us.
 /// The root updater must pass a path in its own root-owned directory, never one the launcher can write.
 /// </summary>
 public sealed class FeedClient(
