@@ -37,6 +37,8 @@ chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
   /usr/lib/couchbox/couchbox-prefetch /usr/lib/couchbox/couchbox-wait-page \
   /usr/lib/systemd/system-generators/couchbox-disk-generator /usr/lib/couchbox/install-disk \
   /usr/lib/couchbox/install-bootentry
+chmod 755 /usr/lib/couchbox/couchbox-remote
+bash -n /usr/lib/couchbox/couchbox-remote
 bash -n /usr/lib/couchbox/couchbox-diag
 bash -n /usr/lib/couchbox/couchbox-bootlog
 bash -n /usr/lib/couchbox/couchbox-debug-upload
@@ -74,8 +76,28 @@ systemctl enable couchbox-debug-upload.service
 # Settings > Install to this PC: the request and the restart after it.
 systemctl enable couchbox-install.path
 
+# Diagnostic mode (0.6.4): remote help over SSH, off by default. sshd never starts at boot and is never
+# enabled; only the request watcher and the minute check are. The helper starts and stops ssh.service.
+systemctl disable ssh.service || true
+systemctl mask ssh.socket
+for unit in sshd.service sshd.socket ssh@.service sshd-keygen.service; do
+  if [[ -e /usr/lib/systemd/system/$unit || -e /etc/systemd/system/$unit ]]; then
+    systemctl disable "$unit" || true
+    systemctl mask "$unit" || true
+  fi
+done
+# systemd 257's ssh generator would add vsock/unix sshd sockets in VMs; mask it.
+mkdir -p /etc/systemd/system-generators
+ln -sf /dev/null /etc/systemd/system-generators/systemd-ssh-generator
+# The host keys made at install are the same on every box. Each box makes its own on first use.
+rm -f /etc/ssh/ssh_host_*
+chmod 644 /usr/lib/couchbox/remote/authorized_keys
+chmod 440 /etc/sudoers.d/cbxadmin
+if command -v visudo >/dev/null; then visudo -cf /etc/sudoers.d/cbxadmin; fi
+systemctl enable couchbox-remote.path couchbox-remote-check.timer
+
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
-for tool in xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do
+for tool in sshd ssh-keygen sudo loginctl xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do
   command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
 done
 command -v chromium >/dev/null

@@ -74,6 +74,7 @@ public class PinUiTests : TestContext
     [InlineData("/settings/help")]
     [InlineData("/settings/install")]
     [InlineData("/settings/pin")]
+    [InlineData("/settings/diagnostic")]
     public void Every_settings_route_shows_the_pad_until_the_pin_is_entered(string path)
     {
         var layout = Render(path);
@@ -207,10 +208,10 @@ public class PinUiTests : TestContext
     [Fact]
     public void The_settings_list_has_the_pin_entry_between_help_and_install()
     {
-        Assert.Equal(["updates", "network", "folders", "help", "pin"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["updates", "network", "folders", "help", "pin", "diagnostic"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation(new PinSession());
         nav.SetInstallOffered(true);
-        Assert.Equal(["updates", "network", "folders", "help", "pin", "install"], nav.Menu);
+        Assert.Equal(["updates", "network", "folders", "help", "pin", "diagnostic", "install"], nav.Menu);
     }
 }
 
@@ -233,7 +234,7 @@ public class PinNavigationTests
         Assert.False(session.IsUnlocked);
 
         session.Unlock();
-        foreach (var path in new[] { "/settings/updates", "/settings/network", "/settings/help", "/settings/pin", "/settings" })
+        foreach (var path in new[] { "/settings/updates", "/settings/network", "/settings/help", "/settings/pin", "/settings/diagnostic", "/settings" })
         {
             nav.SyncFromPath(path);
             Assert.True(session.IsUnlocked, path);

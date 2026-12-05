@@ -7,6 +7,7 @@ using Couchbox.Launcher.Install;
 using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Network;
 using Couchbox.Launcher.Pin;
+using Couchbox.Launcher.Remote;
 using Couchbox.Launcher.Share;
 using Couchbox.Launcher.Updates;
 using MudBlazor.Services;
@@ -76,6 +77,8 @@ builder.Services.AddHostedService<ShareSendService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
 builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton(RemotePaths.Default);
+builder.Services.AddSingleton(sp => new RemoteMode(sp.GetRequiredService<RemotePaths>()));
 builder.Services.AddSingleton(InstallPaths.Default);
 builder.Services.AddSingleton(sp => new InstallService(sp.GetRequiredService<InstallPaths>()));
 // COUCHBOX_NET_MOCK=1 (or =nowifi) swaps the root service for an in-process fake.
