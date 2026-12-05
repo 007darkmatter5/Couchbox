@@ -11,6 +11,8 @@
   "URLAllowlist": [
     "http://127.0.0.1:8080/",
     "http://localhost:8080/",
+    "ws://127.0.0.1:8080/",
+    "ws://localhost:8080/",
     "file:///usr/lib/couchbox/splash/"
   ],
   "HomepageLocation": "http://127.0.0.1:8080/",

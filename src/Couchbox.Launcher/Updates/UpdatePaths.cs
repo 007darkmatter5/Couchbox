@@ -38,6 +38,12 @@ public sealed record UpdatePaths
 
     public string LastInputFile => Path.Combine(RunDir, "last-input");
 
+    /// <summary>The launcher's feed cache. Couch-writable, so only the launcher's own check may read it.</summary>
+    public string LauncherFeedCacheFile => Path.Combine(RunDir, "feed-cache.json");
+
+    /// <summary>The root updater's feed cache. Root-owned; the root updater never reads the one in RunDir.</summary>
+    public string RootFeedCacheFile => Path.Combine(StatusDir, "feed-cache.json");
+
     public static UpdatePaths Default { get; } = new();
 
     /// <summary>pc, pi4 or pi5. Null when the machine cannot be told.</summary>

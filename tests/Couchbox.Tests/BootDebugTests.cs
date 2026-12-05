@@ -1579,7 +1579,7 @@ public class SplashPageTests
     {
         var conf = File.ReadAllText(ScriptBox.Image("mkosi.conf"));
         Assert.Matches(@"(?m)^\s+foot$", conf);
-        Assert.Contains("ImageVersion=0.6.4", conf);
+        Assert.Contains("ImageVersion=0.6.5", conf);
         Assert.DoesNotContain("plymouth", conf);
         var postinst = File.ReadAllText(ScriptBox.Image("mkosi.postinst.chroot"));
         Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-splash", postinst.Replace("\\\n", " "));

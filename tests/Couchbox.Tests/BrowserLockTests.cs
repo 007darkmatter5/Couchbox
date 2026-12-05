@@ -43,14 +43,19 @@ public class BrowserLockTests
             Assert.Contains(scheme, block);
         var allow = Strings(p.GetProperty("URLAllowlist"));
         Assert.Equal(
-            new[] { "http://127.0.0.1:8080/", "http://localhost:8080/", "file:///usr/lib/couchbox/splash/" }.Order(),
+            new[]
+            {
+                "http://127.0.0.1:8080/", "http://localhost:8080/",
+                "ws://127.0.0.1:8080/", "ws://localhost:8080/",
+                "file:///usr/lib/couchbox/splash/",
+            }.Order(),
             allow.Order());
         foreach (var entry in allow)
         {
             Assert.DoesNotContain("chrome", entry);
             var uri = new Uri(entry);
             Assert.True(
-                uri.Scheme == "file" || (uri.Scheme == "http" && uri.Port == 8080 && uri.Host is "127.0.0.1" or "localhost"),
+                uri.Scheme == "file" || (uri.Scheme is "http" or "ws" && uri.Port == 8080 && uri.Host is "127.0.0.1" or "localhost"),
                 entry);
         }
     }

@@ -201,6 +201,8 @@ The `couch` and `couchshare` user and group IDs are now pinned (988 and 989) and
 
 The kiosk browser can only show the launcher (`http://127.0.0.1:8080/`, also `localhost:8080`) and the startup splash. A Chromium managed policy, `/etc/chromium/policies/managed/couchbox.json`, blocks every other address (the web, `chrome://`, `view-source:`, other `file://` paths), turns off DevTools, Incognito, guest mode, printing, downloads, search, sign-in and sync. The browser Home key (many remotes have one) goes to the launcher Home, never to a web page, and so does a new tab. Internal `chrome://` pages are blocked too (Ctrl+J, history, settings, and similar).
 
+The policy also allows `ws://127.0.0.1:8080/` and `ws://localhost:8080/` (0.6.5), so the launcher's WebSocket reconnects can never be blocked.
+
 A page cannot stop Ctrl+T or Ctrl+N, so `wwwroot/js/lock.js` lets only one launcher page hold the Web Lock `couchbox-main`; an extra tab or window that cannot get it within about 2 seconds hides itself and closes.
 
 ## SATA power and restarts (0.6.3)
@@ -268,6 +270,10 @@ Settings → Updates shows the version and two buttons that are always available
 - **Update now** looks, downloads ("Downloading… 42%"), installs ("Installing…") and restarts ("Restarting to finish").
 
 If an update did not work, Settings says so in plain words: "The last update didn't work, so Couchbox went back to version 0.2.0." If the box can't reach the internet it says "Couldn't check right now. Try again later."
+
+A check can never sit on "Checking…" for long (0.6.5): the launcher gives up after 50 seconds and says "Couldn't check right now", and a "Checking…" with no live updater behind it expires after 60 seconds. A failed check writes one `couchbox-update: check failed: …` line to the journal.
+
+The release list is fetched with an ETag cache (`feed-cache.json`; the launcher's in `/run/couchbox`, the root updater's own in `/run/couchbox-update`, never read from the launcher's folder). A "not modified" answer does not count against GitHub's 60 requests an hour per address. If GitHub still says it is busy, Settings says "GitHub is busy right now. Try again in N minutes." and the last good list is used when there is one.
 
 Every night at about 3 AM America/Chicago (plus a random delay of up to 45 minutes) the box checks and installs by itself. It restarts only if it installed something, and it skips the night if the keyboard or a controller was used in the last 30 minutes. A version that already failed is not retried by the overnight job (Update now may still try it).
 

@@ -74,7 +74,11 @@ builder.Services.AddSingleton<PinSession>();
 builder.Services.AddSingleton(ShareContext.Default);
 builder.Services.AddHostedService<ShareSendService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
-builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
+builder.Services.AddSingleton<IUpdateChecker>(sp =>
+{
+    var updatePaths = sp.GetRequiredService<UpdatePaths>();
+    return new FeedClient(updatePaths, cachePath: updatePaths.LauncherFeedCacheFile);
+});
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton(InstallPaths.Default);
 builder.Services.AddSingleton(sp => new InstallService(sp.GetRequiredService<InstallPaths>()));
