@@ -57,7 +57,7 @@ public class FolderImageTests
         var conf = Read("image/mkosi.conf");
         Assert.Contains("        cifs-utils\n", conf);
         Assert.Contains("        nfs-common\n", conf);
-        Assert.Contains("ImageVersion=0.6.5", conf);
+        Assert.Contains("ImageVersion=0.6.6", conf);
 
         var postinst = Read("image/mkosi.postinst.chroot");
         Assert.Contains("systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-mountd.service", postinst);

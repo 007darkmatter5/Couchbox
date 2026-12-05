@@ -832,7 +832,7 @@ public class FoldersSettingsWiringTests : TestContext
         layout.Render();
 
         var labels = layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Help improve Couchbox", "Parental PIN" }, labels);
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Help improve Couchbox", "Parental PIN", "Diagnostic mode" }, labels);
     }
 
     [Fact]
@@ -894,7 +894,7 @@ public class FoldersSettingsWiringTests : TestContext
     [Fact]
     public void Folders_is_the_third_entry_in_the_navigation_model()
     {
-        Assert.Equal(["updates", "network", "folders", "help", "pin"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["updates", "network", "folders", "help", "pin", "diagnostic"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation();
         nav.SyncFromPath("/settings/folders");
         Assert.Equal(LauncherScreen.Folders, nav.Screen);

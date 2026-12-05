@@ -1,0 +1,11 @@
+[Unit]
+Description=Check that Diagnostic mode still has time left
+After=var-lib-couchbox.mount
+RequiresMountsFor=/var/lib/couchbox
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/couchbox/couchbox-remote check
+TimeoutStartSec=60
+StandardOutput=journal
+StandardError=journal

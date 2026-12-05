@@ -1,0 +1,12 @@
+[Unit]
+Description=Every minute: turn Diagnostic mode off when its time has run out
+
+[Timer]
+OnBootSec=30s
+OnCalendar=minutely
+AccuracySec=5s
+Persistent=no
+Unit=couchbox-remote-check.service
+
+[Install]
+WantedBy=timers.target

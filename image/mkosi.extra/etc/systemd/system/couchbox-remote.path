@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a Diagnostic mode request from Settings
+
+[Path]
+PathExists=/run/couchbox/remote-request
+Unit=couchbox-remote.service
+
+[Install]
+WantedBy=paths.target

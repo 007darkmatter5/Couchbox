@@ -29,6 +29,9 @@ public enum LauncherScreen
     /// <summary>Settings, Parental PIN (change the PIN).</summary>
     Pin,
 
+    /// <summary>Settings, Diagnostic mode (remote help over SSH, time limited).</summary>
+    Diagnostic,
+
     /// <summary>The Store: a grid of things to install.</summary>
     Store,
 

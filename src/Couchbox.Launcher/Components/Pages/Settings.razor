@@ -39,6 +39,11 @@
             @onclick="OpenPin">
         Parental PIN
     </button>
+    <button type="button" @ref="_diagnostic"
+            class="setting-button @(Focused(LauncherNavigation.DiagnosticMenuId))"
+            @onclick="OpenDiagnostic">
+        Diagnostic mode
+    </button>
     @if (Nav.Menu.Contains(LauncherNavigation.InstallMenuId))
     {
         <button type="button" @ref="_install"
@@ -55,6 +60,7 @@
     private ElementReference _folders;
     private ElementReference _help;
     private ElementReference _pin;
+    private ElementReference _diagnostic;
     private ElementReference _install;
     private string? _focusedId;
 
@@ -86,6 +92,7 @@
             LauncherNavigation.FoldersMenuId => _folders,
             LauncherNavigation.HelpMenuId => _help,
             LauncherNavigation.PinMenuId => _pin,
+            LauncherNavigation.DiagnosticMenuId => _diagnostic,
             LauncherNavigation.InstallMenuId => _install,
             _ => _updates,
         }).FocusAsync();
@@ -109,6 +116,8 @@
     private void OpenHelp() => Open(LauncherNavigation.HelpMenuIndex);
 
     private void OpenPin() => Open(LauncherNavigation.PinMenuIndex);
+
+    private void OpenDiagnostic() => Open(LauncherNavigation.DiagnosticMenuIndex);
 
     private void OpenInstall() => Open(LauncherNavigation.InstallMenuIndex);
 }
