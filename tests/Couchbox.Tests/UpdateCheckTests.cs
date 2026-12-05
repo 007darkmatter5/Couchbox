@@ -174,6 +174,49 @@ public sealed class UpdateCheckTests : IDisposable
         Assert.Equal(before + 1, changes);
     }
 
+    [Theory]
+    [InlineData(StatusFile.UpToDate, UpdateState.UpToDate)]
+    [InlineData(StatusFile.CheckFailed, UpdateState.CheckFailed)]
+    [InlineData(StatusFile.RateLimited, UpdateState.RateLimited)]
+    public void A_fast_finished_root_status_beats_a_local_checking_stamped_later_in_the_same_second(string rootState, UpdateState expected)
+    {
+        var second = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var root = new StatusFile { State = rootState, UpdatedAt = second.ToUnixTimeSeconds() };
+
+        var shown = StatusFile.Resolve(new UpdateStatus(UpdateState.Checking), second.AddMilliseconds(700), root, second.AddSeconds(2));
+
+        Assert.Equal(expected, shown.State);
+    }
+
+    [Fact]
+    public void A_finished_root_status_older_than_the_local_checking_still_loses()
+    {
+        var now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        var root = new StatusFile { State = StatusFile.UpToDate, UpdatedAt = now.ToUnixTimeSeconds() - 5 };
+
+        var shown = StatusFile.Resolve(new UpdateStatus(UpdateState.Checking), now, root, now.AddSeconds(1));
+
+        Assert.Equal(UpdateState.Checking, shown.State);
+    }
+
+    [Fact]
+    public async Task Update_now_then_a_fast_root_result_in_the_same_second_shows_up_to_date()
+    {
+        var start = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000).AddMilliseconds(700);
+        var clock = new StepClock(start);
+        var service = new UpdateService(_paths, new FuncChecker(_ => Task.FromResult<UpdateOffer?>(null)), clock);
+
+        await service.UpdateNowAsync();
+        Assert.Equal(UpdateState.Checking, service.Status.State);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(_paths.StatusFile)!);
+        await File.WriteAllTextAsync(_paths.StatusFile, "{\"state\":\"up-to-date\",\"updatedAt\":1800000000}");
+        clock.Advance(TimeSpan.FromMilliseconds(300));
+        service.Refresh();
+
+        Assert.Equal(UpdateState.UpToDate, service.Status.State);
+    }
+
     // ---- 2c. timeouts ----
 
     [Fact]

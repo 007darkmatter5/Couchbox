@@ -170,7 +170,8 @@ public sealed class StatusFile
 
     /// <summary>
     /// Picks what to show. A live active status from the root service wins.
-    /// A finished one wins if it is newer than the last thing this process did.
+    /// A finished one wins if it is not older than the last thing this process did (compared to the
+    /// second, as root timestamps are truncated to whole seconds).
     /// Otherwise the launcher's own status stands.
     /// </summary>
     public static UpdateStatus Resolve(UpdateStatus local, DateTimeOffset localAt, StatusFile? root, DateTimeOffset now)
@@ -204,6 +205,9 @@ public sealed class StatusFile
             return now - rootAt <= StaleAfter ? root.ToStatus() : local;
         }
 
-        return rootAt >= localAt ? root.ToStatus() : local;
+        // root.UpdatedAt is whole unix seconds (truncated), localAt has sub-second precision. A root that
+        // finished within the same second as the local status (a 304 or local feed answers in ~0.2 s)
+        // would otherwise look older and lose to a stale "Checking". Compare at second granularity.
+        return rootAt.AddSeconds(1) > localAt ? root.ToStatus() : local;
     }
 }
