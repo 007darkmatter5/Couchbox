@@ -3,5 +3,12 @@
 # On a warm reboot the kernel flushes SATA disks but never stops them, and some UEFI firmware then
 # cannot find the SSD. Poweroff, halt and kexec are left alone (the kernel stops disks on poweroff).
 [ "$1" = reboot ] || exit 0
-timeout -k 2 20 /usr/lib/couchbox/sata-quiesce >/dev/null 2>&1 </dev/null || true
+# systemd-shutdown may hand us an empty environment.
+PATH=${PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+export PATH
+# The helper's few lines go to the kernel log (dmesg, and a serial console if loglevel allows); the
+# screen stays quiet.
+out=/dev/null
+[ -w /dev/kmsg ] && out=/dev/kmsg
+timeout -k 2 20 /usr/lib/couchbox/sata-quiesce >"$out" 2>&1 </dev/null || true
 exit 0

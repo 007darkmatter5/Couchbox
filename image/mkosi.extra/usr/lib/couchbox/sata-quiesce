@@ -2,6 +2,8 @@
 # Before a warm reboot: SATA links to max_performance, then flush and stop every ATA disk that is
 # not mounted read-write (STOP becomes STANDBY IMMEDIATE, what the kernel sends on poweroff).
 # Never fails. Test overrides: COUCHBOX_SYS, COUCHBOX_PROC, COUCHBOX_SG_START, COUCHBOX_SG_SYNC.
+PATH=${PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+export PATH
 sys=${COUCHBOX_SYS:-/sys}
 proc=${COUCHBOX_PROC:-/proc}
 sg_start=${COUCHBOX_SG_START:-sg_start}
