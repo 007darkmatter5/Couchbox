@@ -304,6 +304,8 @@ def assert_pc(image: Path) -> None:
     # By GPT partition UUID, never by name or label: after "Install to this PC"
     # two disks carry the same names. The UUID must be the one in this image.
     assert_cmdline(image, fields.get("options", ""), f"PARTUUID={parts[1]['uuid']}", None)
+    if "ahci.mobile_lpm_policy=1" not in fields.get("options", "").split():
+        raise SystemExit(f"{image}: couchbox-a.conf must carry ahci.mobile_lpm_policy=1")
     print(f"{image}: PC UEFI ESP ok")
 
 

@@ -134,6 +134,9 @@ public sealed class InstallRestart(
             _ = Directory.Exists("/sys/block/.prepare");
             DeleteQuietly(nothing);
             Thread.Sleep(1);
+            // Also loads and compiles the sysfs write path (harmless: it is the policy we want anyway).
+            RuntimeHelpers.PrepareMethod(typeof(SataPower).GetMethod(nameof(SataPower.SetMaxPerformance))!.MethodHandle);
+            SataPower.SetMaxPerformance();
         }
         catch (Exception e)
         {
@@ -174,6 +177,7 @@ public sealed class InstallRestart(
 
     private static bool SystemctlReboot()
     {
+        SataPower.SetMaxPerformance();
         using var process = Process.Start("systemctl", "reboot");
         if (process is null)
         {
@@ -186,6 +190,7 @@ public sealed class InstallRestart(
 
     private static void DirectReboot()
     {
+        SataPower.SetMaxPerformance();
         Native.sync();
         Native.reboot(LinuxRebootCmdRestart);
     }
