@@ -91,6 +91,7 @@ for tool in flatpak bsdtar; do
   command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
 done
 test -f /etc/flatpak/installations.d/couchbox.conf
+test -f /etc/chromium/policies/managed/couchbox.json
 test -f /usr/lib/couchbox/store/catalog.json
 test -f /usr/lib/couchbox/store/flathub.flatpakrepo
 # Settings > Network folders needs the two mount helpers.
