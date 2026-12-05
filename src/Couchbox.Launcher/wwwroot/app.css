@@ -405,9 +405,29 @@ body {
 }
 
 .net-field-label,
+.fold-detail,
 .net-signal,
 .net-lock {
     color: #9aa6ba;
+}
+
+/* Find on my network: a turning ring while it searches, so the page never looks frozen. */
+.fold-spinner {
+    display: inline-block;
+    width: 0.9em;
+    height: 0.9em;
+    margin-right: 0.6em;
+    vertical-align: -0.1em;
+    border: 0.15em solid #4a5670;
+    border-top-color: #d9e2f5;
+    border-radius: 50%;
+    animation: fold-spin 0.9s linear infinite;
+}
+
+@keyframes fold-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .net-field-error {

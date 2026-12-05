@@ -92,9 +92,16 @@ else
 // COUCHBOX_FOLDERS_MOCK=1 swaps the folder helper for an in-process fake with two sample folders.
 if (Environment.GetEnvironmentVariable("COUCHBOX_FOLDERS_MOCK") is { Length: > 0 } foldersMock && foldersMock != "0")
 {
-    builder.Services.AddSingleton<IFolderClient>(new MockFolderClient(
+    var mockFolders = new MockFolderClient(
         new FolderItem("unas-movies", "UNAS Movies", FolderTypes.Nfs, FolderAccess.ReadOnly, "Movies, shows and music", FolderState.Online, null, false),
-        new FolderItem("games", "Games", FolderTypes.Smb, FolderAccess.ReadOnly, "ROMs", FolderState.Offline, null, true)));
+        new FolderItem("games", "Games", FolderTypes.Smb, FolderAccess.ReadOnly, "ROMs", FolderState.Offline, null, true));
+
+    // "Find on my network" in the dev mode: a NAS that wants mark / secret, and a PC that lets guests look.
+    mockFolders.Servers = [new DiscoveredServer("192.168.1.20", "UNAS"), new DiscoveredServer("192.168.1.30", "DESKTOP-PC")];
+    mockFolders.DiscoverPolls = 3;
+    mockFolders.Shares["192.168.1.20"] = new MockFolderClient.MockShares(["Movies", "Shows", "Games"], "mark", "secret");
+    mockFolders.Shares["192.168.1.30"] = new MockFolderClient.MockShares(["Public", "Downloads"]);
+    builder.Services.AddSingleton<IFolderClient>(mockFolders);
 }
 else
 {

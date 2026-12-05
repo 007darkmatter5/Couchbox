@@ -18,7 +18,7 @@ public sealed class ScriptBox : IDisposable
         "bash", "cat", "head", "tail", "sed", "awk", "grep", "tr", "date", "mktemp", "cp", "mv", "rm",
         "ls", "chmod", "mkdir", "readlink", "basename", "dirname", "paste", "timeout", "uname",
         "id", "sleep", "cut", "sort", "wc", "mountpoint", "env", "touch", "seq", "iconv", "od",
-        "kill", "curl", "sync", "stat", "printf", "true", "false",
+        "kill", "curl", "sync", "stat", "printf", "true", "false", "sh",
     ];
 
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("couchbox-bootdbg-");
@@ -1579,7 +1579,7 @@ public class SplashPageTests
     {
         var conf = File.ReadAllText(ScriptBox.Image("mkosi.conf"));
         Assert.Matches(@"(?m)^\s+foot$", conf);
-        Assert.Contains("ImageVersion=0.6.1", conf);
+        Assert.Contains("ImageVersion=0.6.4", conf);
         Assert.DoesNotContain("plymouth", conf);
         var postinst = File.ReadAllText(ScriptBox.Image("mkosi.postinst.chroot"));
         Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-splash", postinst.Replace("\\\n", " "));

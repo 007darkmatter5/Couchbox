@@ -24,9 +24,22 @@ public sealed class FolderCore
     private readonly SemaphoreSlim _statusGate = new(1, 1);
     private readonly ConcurrentDictionary<string, bool> _login = new();
     private readonly ConcurrentDictionary<string, FolderStatusFile.Entry> _states = new();
+    private readonly ICommandRunner _runner;
+    private readonly ILanScanner _scanner;
+    private readonly SemaphoreSlim _sharesGate = new(1, 1);
+    private readonly object _scanLock = new();
+    private Scan? _scan;
 
-    public FolderCore(IFolderSystem sys, FolderPaths paths, TimeProvider? time = null, Action<string>? log = null)
+    public FolderCore(
+        IFolderSystem sys,
+        FolderPaths paths,
+        TimeProvider? time = null,
+        Action<string>? log = null,
+        ICommandRunner? runner = null,
+        ILanScanner? scanner = null)
     {
+        _runner = runner ?? new ProcessRunner();
+        _scanner = scanner ?? new LanScanner();
         _sys = sys;
         _paths = paths;
         _store = new FolderStore(paths);
@@ -542,6 +555,172 @@ public sealed class FolderCore
         finally
         {
             _gate.Release();
+        }
+    }
+
+    // ---- find on my network ---------------------------------------------------------------
+
+    /// <summary>How long the three kinds of search listen. Hosts are then checked for port 445 and named.</summary>
+    public static readonly TimeSpan ScanWindow = TimeSpan.FromSeconds(4);
+
+    private static readonly TimeSpan PortLimit = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan ScanCap = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan ShareLimit = TimeSpan.FromSeconds(15);
+
+    private sealed class Scan
+    {
+        public readonly object Gate = new();
+        public readonly Dictionary<string, DiscoveredServer> Hosts = [];
+        public volatile bool Done;
+        public Task Task = Task.CompletedTask;
+    }
+
+    /// <summary>The search that is running or ran last. Tests wait for it.</summary>
+    public Task DiscoverTask => _scan?.Task ?? Task.CompletedTask;
+
+    /// <summary>
+    /// Start a search and return at once; "discoverResult" answers with what it has so far. Asking again
+    /// while one is running joins it, so the 2-second polls of the page never wait for it.
+    /// </summary>
+    public FolderResult StartDiscover()
+    {
+        lock (_scanLock)
+        {
+            if (_scan is { Done: false })
+            {
+                return FolderResult.Success();
+            }
+
+            var scan = new Scan();
+            _scan = scan;
+            scan.Task = Task.Run(async () =>
+            {
+                try
+                {
+                    using var cap = new CancellationTokenSource(ScanCap);
+                    await _scanner.ScanAsync(
+                        ScanWindow,
+                        (host, port, token) => _sys.TcpConnectAsync(host, port, PortLimit, token),
+                        server =>
+                        {
+                            lock (scan.Gate)
+                            {
+                                scan.Hosts[server.Address] = server;
+                            }
+                        },
+                        cap.Token);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    _log($"couchbox-mounts: search failed: {e.GetType().Name}");
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                finally
+                {
+                    scan.Done = true;
+                }
+            });
+            return FolderResult.Success();
+        }
+    }
+
+    /// <summary>The servers found so far (sorted by name) and whether the search has finished.</summary>
+    public FolderResult DiscoverResult()
+    {
+        Scan? scan;
+        lock (_scanLock)
+        {
+            scan = _scan;
+        }
+
+        if (scan is null)
+        {
+            return new FolderResult(true, FolderCodes.Ok, Servers: [], Done: true);
+        }
+
+        var done = scan.Done;
+        DiscoveredServer[] hosts;
+        lock (scan.Gate)
+        {
+            hosts = scan.Hosts.Values
+                .OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(h => h.Address, StringComparer.Ordinal)
+                .ToArray();
+        }
+
+        return new FolderResult(true, FolderCodes.Ok, Servers: hosts, Done: done);
+    }
+
+    /// <summary>
+    /// The folders one server shares, from smbclient. Without a user name it asks as a guest. The
+    /// password goes into a 0600 file in the private scratch directory (smbclient -A), is never on a
+    /// command line or in the log, and the file is gone as soon as smbclient has finished.
+    /// </summary>
+    public async Task<FolderResult> SharesAsync(FolderRequest request, CancellationToken ct = default)
+    {
+        if (!SmbHost.Valid(request.Server))
+        {
+            return FolderResult.Fail(FolderCodes.Invalid, "That doesn't look like a server name or address.");
+        }
+
+        var host = request.Server!;
+        var user = request.User ?? string.Empty;
+        var password = request.Password ?? string.Empty;
+        var signedIn = user.Length > 0 && !(user == "guest" && password.Length == 0);
+        if (signedIn && (FolderValidator.CheckUser(user) ?? FolderValidator.CheckPassword(password)) is { } problem)
+        {
+            return FolderResult.Fail(FolderCodes.Invalid, problem);
+        }
+
+        await _sharesGate.WaitAsync(ct);
+        string? authFile = null;
+        try
+        {
+            if (signedIn)
+            {
+                Directory.CreateDirectory(_paths.RunDir);
+                PrivateDirectory(_paths.ScratchDir);
+                authFile = Path.Combine(_paths.ScratchDir, "s-" + Guid.NewGuid().ToString("N")[..12] + ".auth");
+                WriteSecretFile(authFile, SmbShares.AuthFileText(user, password));
+            }
+
+            var result = await _runner.RunAsync(SmbShares.SmbClient, SmbShares.Arguments(host, authFile), ShareLimit, ct);
+            switch (SmbShares.Classify(result, signedIn))
+            {
+                case ShareOutcome.Listed:
+                    var shares = SmbShares.Parse(result.Output);
+                    return shares.Length > 0
+                        ? new FolderResult(true, FolderCodes.Ok, Shares: shares)
+                        : FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares);
+                case ShareOutcome.SignInNeeded:
+                    return FolderResult.Fail(
+                        FolderCodes.WrongPassword,
+                        signedIn ? FolderSentences.SignInFailed : "This server needs a user name and password.");
+                default:
+                    return FolderResult.Fail(FolderCodes.NotFound, FolderSentences.NoShares);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"couchbox-mounts: shares could not start: {e.GetType().Name}");
+            return FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares);
+        }
+        finally
+        {
+            if (authFile is not null)
+            {
+                try
+                {
+                    File.Delete(authFile);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+
+            _sharesGate.Release();
         }
     }
 

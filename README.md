@@ -154,6 +154,10 @@ Settings > Network folders lets the box use a folder on your NAS or another comp
 - **Updates keep them.** The list lives on the data partition, so A/B updates and rollbacks keep it. **Install to this PC** copies the list and the passwords to the internal disk, so the first boot there already sees the NAS. (The folders themselves are not copied, only the list.)
 - **Under the hood.** Like Network, the page talks to a small root service (`Couchbox.Launcher --mountd serve`, socket `/run/couchbox-mounts/mounts.sock`, group `couch`) that checks everything again. At every boot `couchbox-mounts-apply.service` writes one `.mount` and one `.automount` unit per folder into `/run/systemd/system`, after the data partition and once the splash is up, and before nothing. SMB uses `vers=3.1.1` and then 3.0 (never SMB1); NFS tries version 4 and then 3 (3 with `nolock`, so no `rpcbind` runs at boot). Read-only folders are mounted `ro,soft`; changeable ones `rw,hard`. Files on SMB folders belong to the `couchshare` group.
 
+### Find on my network (0.6.4)
+
+On the Network folders page, "Find on my network" searches the local network for file servers (Bonjour/mDNS, WS-Discovery and NetBIOS, about four seconds, then only machines that answer on port 445 are shown), lists a server's folders with `smbclient` (asking for a user name and password only if the server wants one), and carries on with the usual questions from "what is this folder for" to Test. "Enter address instead" is the old way of typing an address. The password goes to the root service only, in a 0600 file for `smbclient -A`, never on a command line or in the journal.
+
 ## Store and Games (0.6.0)
 
 The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now."
@@ -192,6 +196,22 @@ Like Network folders, the Store talks to a small root service, `Couchbox.Launche
 ## Update fix (0.6.1)
 
 The `couch` and `couchshare` user and group IDs are now pinned (988 and 989) and the launcher's folders on the data partition get their ownership repaired at every boot. This fixes boxes updated from 0.5.0, where old files kept the previous `couch` ID and the kiosk showed `ERR_EMPTY_RESPONSE` forever.
+
+## Browser lock (0.6.2)
+
+The kiosk browser can only show the launcher (`http://127.0.0.1:8080/`, also `localhost:8080`) and the startup splash. A Chromium managed policy, `/etc/chromium/policies/managed/couchbox.json`, blocks every other address (the web, `chrome://`, `view-source:`, other `file://` paths), turns off DevTools, Incognito, guest mode, printing, downloads, search, sign-in and sync. The browser Home key (many remotes have one) goes to the launcher Home, never to a web page, and so does a new tab. Internal `chrome://` pages are blocked too (Ctrl+J, history, settings, and similar).
+
+A page cannot stop Ctrl+T or Ctrl+N, so `wwwroot/js/lock.js` lets only one launcher page hold the Web Lock `couchbox-main`; an extra tab or window that cannot get it within about 2 seconds hides itself and closes.
+
+## SATA power and restarts (0.6.3)
+
+Some UEFI firmware cannot find a SATA SSD after a warm reboot when Linux left the link in a low-power state (Debian's kernel defaults to `med_power_with_dipm`). The kernel flushes a SATA disk on reboot but only stops it on power off. Couchbox keeps SATA at full power, on every PC and without any per-model list:
+
+- Kernel command line `ahci.mobile_lpm_policy=1` (PC entries only; the Pi has no AHCI) and a udev rule, `60-couchbox-sata-lpm.rules`, that sets `max_performance` on every SCSI/SATA host, including hotplugged ones.
+- A systemd shutdown hook (`couchbox-sata.shutdown`, reboot only) runs `/usr/lib/couchbox/sata-quiesce`: it sets `max_performance` again, then flushes and stops (STANDBY IMMEDIATE, as on power off) every internal ATA disk that is not mounted read-write. USB, NVMe, SD and virtual disks are never touched. It is bounded to 20 seconds and never fails the reboot. It needs `sg3-utils`, now in the image.
+- Install to this PC sets `max_performance` with plain file writes just before it restarts, because the USB stick may already be pulled.
+
+Limits: the update that first installs 0.6.3 still restarts under the old system, so that one restart is not covered. A kernel panic (`panic=10`) or a watchdog reset cannot run the hook; they rely on the command line and udev rule alone.
 
 ## Boot speed on USB sticks (0.4.9)
 
