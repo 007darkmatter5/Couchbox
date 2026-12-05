@@ -1,5 +1,13 @@
 {
-  "URLBlocklist": ["*"],
+  "URLBlocklist": [
+    "*",
+    "chrome://*",
+    "chrome-untrusted://*",
+    "chrome-extension://*",
+    "devtools://*",
+    "about://*",
+    "javascript://*"
+  ],
   "URLAllowlist": [
     "http://127.0.0.1:8080/",
     "http://localhost:8080/",
@@ -18,6 +26,8 @@
   "PrintingEnabled": false,
   "AllowFileSelectionDialogs": false,
   "DownloadRestrictions": 3,
+  "SavingBrowserHistoryDisabled": true,
+  "AllowDeletingBrowserHistory": false,
   "DefaultSearchProviderEnabled": false,
   "SearchSuggestEnabled": false,
   "PasswordManagerEnabled": false,

@@ -195,7 +195,7 @@ The `couch` and `couchshare` user and group IDs are now pinned (988 and 989) and
 
 ## Browser lock (0.6.2)
 
-The kiosk browser can only show the launcher (`http://127.0.0.1:8080/`, also `localhost:8080`) and the startup splash. A Chromium managed policy, `/etc/chromium/policies/managed/couchbox.json`, blocks every other address (the web, `chrome://`, `view-source:`, other `file://` paths), turns off DevTools, Incognito, guest mode, printing, downloads, search, sign-in and sync. The browser Home key (many remotes have one) goes to the launcher Home, never to a web page, and so does a new tab.
+The kiosk browser can only show the launcher (`http://127.0.0.1:8080/`, also `localhost:8080`) and the startup splash. A Chromium managed policy, `/etc/chromium/policies/managed/couchbox.json`, blocks every other address (the web, `chrome://`, `view-source:`, other `file://` paths), turns off DevTools, Incognito, guest mode, printing, downloads, search, sign-in and sync. The browser Home key (many remotes have one) goes to the launcher Home, never to a web page, and so does a new tab. Internal `chrome://` pages are blocked too (Ctrl+J, history, settings, and similar).
 
 A page cannot stop Ctrl+T or Ctrl+N, so `wwwroot/js/lock.js` lets only one launcher page hold the Web Lock `couchbox-main`; an extra tab or window that cannot get it within about 2 seconds hides itself and closes.
 

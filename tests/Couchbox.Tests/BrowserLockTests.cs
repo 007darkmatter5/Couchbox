@@ -36,13 +36,18 @@ public class BrowserLockTests
     public void Everything_is_blocked_except_the_launcher_origins_and_the_splash()
     {
         var p = Policy();
-        Assert.Equal(new[] { "*" }, Strings(p.GetProperty("URLBlocklist")));
+        var block = Strings(p.GetProperty("URLBlocklist"));
+        Assert.Contains("*", block);
+        // Chromium 147+: a bare "*" no longer covers internal pages, so they must be listed.
+        foreach (var scheme in new[] { "chrome://*", "chrome-untrusted://*", "chrome-extension://*", "devtools://*", "about://*", "javascript://*" })
+            Assert.Contains(scheme, block);
         var allow = Strings(p.GetProperty("URLAllowlist"));
         Assert.Equal(
             new[] { "http://127.0.0.1:8080/", "http://localhost:8080/", "file:///usr/lib/couchbox/splash/" }.Order(),
             allow.Order());
         foreach (var entry in allow)
         {
+            Assert.DoesNotContain("chrome", entry);
             var uri = new Uri(entry);
             Assert.True(
                 uri.Scheme == "file" || (uri.Scheme == "http" && uri.Port == 8080 && uri.Host is "127.0.0.1" or "localhost"),
@@ -70,6 +75,12 @@ public class BrowserLockTests
         Assert.False(p.GetProperty("BrowserGuestModeEnabled").GetBoolean());
         Assert.False(p.GetProperty("DefaultSearchProviderEnabled").GetBoolean());
         Assert.Equal(0, p.GetProperty("BrowserSignin").GetInt32());
+        Assert.Equal(3, p.GetProperty("DownloadRestrictions").GetInt32());
+        Assert.False(p.GetProperty("PrintingEnabled").GetBoolean());
+        Assert.False(p.GetProperty("AllowFileSelectionDialogs").GetBoolean());
+        Assert.False(p.GetProperty("BookmarkBarEnabled").GetBoolean());
+        Assert.True(p.GetProperty("SavingBrowserHistoryDisabled").GetBoolean());
+        Assert.False(p.GetProperty("AllowDeletingBrowserHistory").GetBoolean());
     }
 
     [Fact]
@@ -146,5 +157,6 @@ public class BrowserLockTests
         var readme = Read("README.md");
         Assert.Contains("## Browser lock (0.6.2)", readme);
         Assert.Contains("goes to the launcher Home", readme);
+        Assert.Contains("Internal `chrome://` pages are blocked too", readme);
     }
 }
