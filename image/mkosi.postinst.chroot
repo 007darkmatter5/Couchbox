@@ -77,7 +77,7 @@ systemctl enable couchbox-debug-upload.service
 systemctl enable couchbox-install.path
 
 # Diagnostic mode (0.6.4): remote help over SSH, off by default. sshd never starts at boot and is never
-# enabled; only the request watcher and the minute check are. The helper starts and stops ssh.service.
+# enabled; only the request watcher and the boot check are (couchbox-remote-tick.timer is started by the helper). The helper starts and stops ssh.service.
 systemctl disable ssh.service || true
 systemctl mask ssh.socket
 for unit in sshd.service sshd.socket ssh@.service sshd-keygen.service; do

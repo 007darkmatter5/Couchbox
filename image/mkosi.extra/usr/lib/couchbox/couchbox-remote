@@ -2,7 +2,7 @@
 # Diagnostic mode (0.6.4): key-only SSH for the Couchbox maintainer, only while the owner has turned it
 # on in Settings (behind the parental PIN) and only for a limited time. Runs as root from systemd:
 #   couchbox-remote request   couchbox-remote.service, when the launcher drops /run/couchbox/remote-request
-#   couchbox-remote check     couchbox-remote-check.service, at boot and every minute
+#   couchbox-remote check     couchbox-remote-check.service, at boot, and every 15 s while the mode is on (couchbox-remote-tick.timer)
 #   couchbox-remote parse TXT print "on N" / "off" for an accepted request text, else exit 1 (for tests)
 # The request file belongs to the launcher user, so it is never trusted: it must be a plain file,
 # at most 32 bytes are read, and only "on 2", "on 12", "on 24" and "off" mean anything.
@@ -70,7 +70,13 @@ ensure_hostkey() {
   fi
 }
 
+# The tick timer runs the check every 15 s, but only while the mode is on. Stopping a timer does not stop
+# the service it started, so turn_off may run inside couchbox-remote-check.service and still finish.
+tick_start() { systemctl start couchbox-remote-tick.timer || true; }
+tick_stop() { systemctl stop couchbox-remote-tick.timer || true; }
+
 turn_off() {
+  tick_stop
   systemctl stop ssh.service || true
   # ssh.service has KillMode=process: sessions of the admin outlive the service. End them all.
   loginctl terminate-user cbxadmin 2>/dev/null || true
@@ -89,6 +95,7 @@ turn_on() {
   mv -f "$UNTIL.tmp" "$UNTIL"
   sync "$STATE" 2>/dev/null || sync
   systemctl start ssh.service || log "ssh.service did not start"
+  tick_start
   write_status
 }
 
@@ -120,6 +127,7 @@ do_check() {
   if u=$(valid_until "$now"); then
     ensure_hostkey
     systemctl start ssh.service || log "ssh.service did not start"
+    tick_start
     write_status
   else
     if [[ -e $UNTIL || -L $UNTIL ]]; then log "Diagnostic mode time is over or invalid; turning off"; fi

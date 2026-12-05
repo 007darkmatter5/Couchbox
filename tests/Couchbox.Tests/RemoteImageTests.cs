@@ -101,7 +101,7 @@ public class RemoteImageTests
     }
 
     [Fact]
-    public void The_units_run_the_helper_and_check_every_minute()
+    public void The_units_run_the_helper_and_check_at_boot_and_tick_only_while_on()
     {
         var path = Read(Units + "couchbox-remote.path");
         Assert.Contains("PathExists=/run/couchbox/remote-request", path);
@@ -114,9 +114,20 @@ public class RemoteImageTests
         Assert.Contains("ExecStart=/usr/lib/couchbox/couchbox-remote check", Read(Units + "couchbox-remote-check.service"));
         var timer = Read(Units + "couchbox-remote-check.timer");
         Assert.Contains("OnBootSec=30s", timer);
-        Assert.Contains("OnCalendar=minutely", timer);
+        Assert.DoesNotContain("OnCalendar", timer);
         Assert.Contains("AccuracySec=5s", timer);
         Assert.Contains("Persistent=no", timer);
+        var tick = Read(Units + "couchbox-remote-tick.timer");
+        Assert.Contains("OnCalendar=*:*:0/15", tick);
+        Assert.Contains("AccuracySec=1s", tick);
+        Assert.Contains("Unit=couchbox-remote-check.service", tick);
+        Assert.DoesNotContain("[Install]", tick);
+        var postinst = Read("image/mkosi.postinst.chroot");
+        Assert.DoesNotContain("enable couchbox-remote-tick", postinst);
+        Assert.DoesNotContain("couchbox-remote-tick", string.Join("\n", Lines("image/mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset")));
+        var helper = Read(Helper);
+        Assert.Contains("systemctl start couchbox-remote-tick.timer", helper);
+        Assert.Contains("systemctl stop couchbox-remote-tick.timer", helper);
     }
 
     [Fact]
