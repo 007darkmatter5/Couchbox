@@ -44,6 +44,9 @@ public sealed class FolderDispatcher
                 "status" => Serialize(await _core.StatusAsync(ct)),
                 "test" => Serialize(await _core.TestAsync(request, ct)),
                 "add" => Serialize(await _core.AddAsync(request, ct)),
+                "discover" => Serialize(_core.StartDiscover()),
+                "discoverResult" => Serialize(_core.DiscoverResult()),
+                "shares" => Serialize(await _core.SharesAsync(request, ct)),
                 "remove" => Serialize(await _core.RemoveAsync(request.Id, ct)),
                 _ => Serialize(FolderResult.Fail(FolderCodes.Invalid, "Unknown request.")),
             };

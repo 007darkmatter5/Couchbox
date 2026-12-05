@@ -1,0 +1,13 @@
+[Unit]
+Description=Turn Diagnostic mode (remote help over SSH) on or off
+After=var-lib-couchbox.mount
+RequiresMountsFor=/var/lib/couchbox
+
+[Service]
+Type=oneshot
+# The request file belongs to the launcher user. The helper reads at most 32 bytes of it and accepts
+# only "on 2", "on 12", "on 24" and "off".
+ExecStart=/usr/lib/couchbox/couchbox-remote request
+TimeoutStartSec=60
+StandardOutput=journal
+StandardError=journal

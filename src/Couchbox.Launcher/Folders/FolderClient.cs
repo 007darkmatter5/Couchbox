@@ -19,6 +19,15 @@ public interface IFolderClient
     Task<FolderResult> AddAsync(FolderDraft draft, CancellationToken ct = default);
 
     Task<FolderResult> RemoveAsync(string id, CancellationToken ct = default);
+
+    /// <summary>Start a search of the local network for file servers. Returns at once.</summary>
+    Task<FolderResult> DiscoverAsync(CancellationToken ct = default);
+
+    /// <summary>The servers found so far (<see cref="FolderResult.Servers"/>) and whether the search is finished (<see cref="FolderResult.Done"/>).</summary>
+    Task<FolderResult> DiscoverResultAsync(CancellationToken ct = default);
+
+    /// <summary>The folders a server shares. No user means a guest. The password goes to the helper and nowhere else.</summary>
+    Task<FolderResult> SharesAsync(string server, string? user, string? password, CancellationToken ct = default);
 }
 
 /// <summary>The answers to the add questions. The password is held in memory only until it is sent.</summary>
@@ -81,6 +90,15 @@ public sealed class SocketFolderClient : IFolderClient
 
     public Task<FolderResult> RemoveAsync(string id, CancellationToken ct = default) =>
         ResultAsync(new FolderRequest("remove", Id: id), TimeSpan.FromSeconds(60), ct);
+
+    public Task<FolderResult> DiscoverAsync(CancellationToken ct = default) =>
+        ResultAsync(new FolderRequest("discover"), TimeSpan.FromSeconds(8), ct);
+
+    public Task<FolderResult> DiscoverResultAsync(CancellationToken ct = default) =>
+        ResultAsync(new FolderRequest("discoverResult"), TimeSpan.FromSeconds(8), ct);
+
+    public Task<FolderResult> SharesAsync(string server, string? user, string? password, CancellationToken ct = default) =>
+        ResultAsync(new FolderRequest("shares", Server: server, User: user, Password: password), TimeSpan.FromSeconds(25), ct);
 
     private async Task<FolderResult> ResultAsync(FolderRequest request, TimeSpan timeout, CancellationToken ct) =>
         await CallAsync(request, timeout, ct) ?? FolderResult.Fail(FolderCodes.Failed, Unavailable);
@@ -188,6 +206,57 @@ public sealed class MockFolderClient : IFolderClient
         }
 
         return Task.FromResult(FolderResult.Success());
+    }
+
+    /// <summary>What a search finds. Tests and the dev mode set it.</summary>
+    public DiscoveredServer[] Servers { get; set; } = [];
+
+    /// <summary>How many "results so far" answers a search takes before it says it is done.</summary>
+    public int DiscoverPolls { get; set; } = 1;
+
+    public int DiscoverStarts { get; private set; }
+
+    private int _polls;
+
+    /// <summary>Per server address: what it shares, and the sign-in it wants (null user = guests may look).</summary>
+    public Dictionary<string, MockShares> Shares { get; } = [];
+
+    /// <summary>Every share request: server, user, password.</summary>
+    public List<(string Server, string? User, string? Password)> ShareCalls { get; } = [];
+
+    public sealed record MockShares(string[] Names, string? User = null, string? Password = null);
+
+    public Task<FolderResult> DiscoverAsync(CancellationToken ct = default)
+    {
+        DiscoverStarts++;
+        _polls = 0;
+        return Task.FromResult(FolderResult.Success());
+    }
+
+    public Task<FolderResult> DiscoverResultAsync(CancellationToken ct = default)
+    {
+        _polls++;
+        return Task.FromResult(new FolderResult(true, FolderCodes.Ok, Servers: Servers, Done: _polls >= DiscoverPolls));
+    }
+
+    public Task<FolderResult> SharesAsync(string server, string? user, string? password, CancellationToken ct = default)
+    {
+        ShareCalls.Add((server, user, password));
+        if (!Shares.TryGetValue(server, out var entry))
+        {
+            return Task.FromResult(FolderResult.Fail(FolderCodes.NotFound, FolderSentences.NoShares));
+        }
+
+        if (entry.User is not null && (user != entry.User || password != entry.Password))
+        {
+            return Task.FromResult(FolderResult.Fail(
+                FolderCodes.WrongPassword,
+                string.IsNullOrEmpty(user) ? "This server needs a user name and password." : FolderSentences.SignInFailed));
+        }
+
+        return Task.FromResult(entry.Names.Length == 0
+            ? FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares)
+            : new FolderResult(true, FolderCodes.Ok, Shares: entry.Names));
     }
 
     /// <summary>Change how a saved folder looks, as the 30-second check would.</summary>

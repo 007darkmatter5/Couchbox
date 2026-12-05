@@ -9,6 +9,9 @@ public sealed class UpdateService
 {
     private static readonly TimeSpan RequestGrace = TimeSpan.FromSeconds(30);
 
+    /// <summary>The whole check, even if the checker ignores its token. Under the 60 s "Checking…" expiry.</summary>
+    public static readonly TimeSpan DefaultCheckTimeout = TimeSpan.FromSeconds(50);
+
     private readonly UpdatePaths _paths;
     private readonly IUpdateChecker _checker;
     private readonly TimeProvider _time;
@@ -17,18 +20,30 @@ public sealed class UpdateService
     private DateTimeOffset _localAt = DateTimeOffset.MinValue;
     private DateTimeOffset? _requestedAt;
     private StatusFile? _root;
+    private readonly TimeSpan _checkTimeout;
+    private readonly Action<string> _log;
+    private int _generation;
+    private UpdateStatus _shown;
 
-    public UpdateService(UpdatePaths paths, IUpdateChecker checker, TimeProvider? time = null)
+    public UpdateService(
+        UpdatePaths paths,
+        IUpdateChecker checker,
+        TimeProvider? time = null,
+        TimeSpan? checkTimeout = null,
+        Action<string>? log = null)
     {
         _paths = paths;
         _checker = checker;
         _time = time ?? TimeProvider.System;
+        _checkTimeout = checkTimeout ?? DefaultCheckTimeout;
+        _log = log ?? Console.Error.WriteLine;
         CurrentVersion = VersionInfo.Read(paths);
 
         var last = UpdateRecord.Load(paths.StateFile).LastResult;
         _local = last is { Kind: LastResult.RolledBack }
             ? new UpdateStatus(UpdateState.RolledBack, last.BackTo ?? CurrentVersion.ToString())
             : UpdateStatus.Idle;
+        _shown = _local;
     }
 
     public SemVer CurrentVersion { get; }
@@ -57,20 +72,50 @@ public sealed class UpdateService
             return;
         }
 
-        SetLocal(new UpdateStatus(UpdateState.Checking));
+        var mine = SetLocal(new UpdateStatus(UpdateState.Checking));
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-            var offer = await _checker.CheckAsync(cts.Token);
-            SetLocal(offer is null
+            var offer = await RunCheckAsync();
+            SetLocalFor(mine, offer is null
                 ? new UpdateStatus(UpdateState.UpToDate)
                 : new UpdateStatus(UpdateState.Available, offer.Version.ToString()));
         }
-        catch (Exception)
+        catch (FeedRateLimitedException e)
+        {
+            _log($"couchbox-update: rate limited, retry in {e.RetryMinutes} min");
+            SetLocalFor(mine, new UpdateStatus(UpdateState.RateLimited, RetryMinutes: e.RetryMinutes));
+        }
+        catch (Exception e)
         {
             // Offline, a bad feed, a timeout: all of them are just "can't check right now".
-            SetLocal(new UpdateStatus(UpdateState.CheckFailed));
+            _log(FailureLine(e));
+            SetLocalFor(mine, new UpdateStatus(UpdateState.CheckFailed));
         }
+    }
+
+    /// <summary>Runs the checker but gives up after the check timeout, whether or not it listens to its token.</summary>
+    private async Task<UpdateOffer?> RunCheckAsync()
+    {
+        using var cts = new CancellationTokenSource();
+        using var delayCts = new CancellationTokenSource();
+        var work = _checker.CheckAsync(cts.Token);
+        var delay = Task.Delay(_checkTimeout, _time, delayCts.Token);
+        if (await Task.WhenAny(work, delay) != work)
+        {
+            cts.Cancel();
+            _ = work.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); // abandoned: ignore its end
+            throw new TimeoutException($"no answer after {(int)_checkTimeout.TotalSeconds}s");
+        }
+
+        delayCts.Cancel();
+        return await work;
+    }
+
+    private static string FailureLine(Exception e)
+    {
+        var code = e is HttpRequestException { StatusCode: { } status } ? $"HTTP {(int)status}: " : string.Empty;
+        var message = e.Message.ReplaceLineEndings(" ");
+        return $"couchbox-update: check failed: {e.GetType().Name}: {code}{message}";
     }
 
     /// <summary>Ask the root updater to look for a newer version and install it. Works even when nothing is known yet.</summary>
@@ -107,7 +152,6 @@ public sealed class UpdateService
         var changed = false;
         lock (_gate)
         {
-            var before = StatusFile.Resolve(_local, _localAt, _root, _time.GetUtcNow());
             _root = root;
             var now = _time.GetUtcNow();
             if (_requestedAt is { } requested)
@@ -122,10 +166,15 @@ public sealed class UpdateService
                     _requestedAt = null;
                     _local = new UpdateStatus(UpdateState.InstallFailed);
                     _localAt = now;
+                    _generation++;
                 }
             }
 
-            changed = before != StatusFile.Resolve(_local, _localAt, _root, now);
+            // Compared with what was last shown, not with a moment ago, so a status that merely
+            // expired with the clock (an old "Checking…") still repaints.
+            var after = StatusFile.Resolve(_local, _localAt, _root, now);
+            changed = _shown != after;
+            _shown = after;
         }
 
         if (changed)
@@ -134,12 +183,35 @@ public sealed class UpdateService
         }
     }
 
-    private void SetLocal(UpdateStatus status)
+    /// <summary>Sets the launcher's own status and returns its generation, so a late result can tell it is old.</summary>
+    private int SetLocal(UpdateStatus status)
     {
+        int generation;
         lock (_gate)
         {
             _local = status;
             _localAt = _time.GetUtcNow();
+            generation = ++_generation;
+            _shown = StatusFile.Resolve(_local, _localAt, _root, _localAt);
+        }
+
+        Changed?.Invoke();
+        return generation;
+    }
+
+    /// <summary>Sets the status only if nothing newer has been set since <paramref name="generation"/>.</summary>
+    private void SetLocalFor(int generation, UpdateStatus status)
+    {
+        lock (_gate)
+        {
+            if (_generation != generation)
+            {
+                return;
+            }
+
+            _local = status;
+            _localAt = _time.GetUtcNow();
+            _shown = StatusFile.Resolve(_local, _localAt, _root, _localAt);
         }
 
         Changed?.Invoke();

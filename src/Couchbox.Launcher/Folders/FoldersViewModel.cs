@@ -26,6 +26,19 @@ public enum FoldersView
 
     Test,
     Remove,
+
+    /// <summary>Find on my network: the file servers found (and still being looked for).</summary>
+    Servers,
+
+    /// <summary>Find on my network: the folders one server shares.</summary>
+    Shares,
+}
+
+public enum SharesState
+{
+    Loading,
+    Ready,
+    Failed,
 }
 
 /// <summary>An optional starting point: it only fills in the name, the hint, the "used for" label and Read only.</summary>
@@ -47,8 +60,19 @@ public sealed class FoldersViewModel : INavPage
     public const string FieldId = "field";
     public const string NextId = "next";
     public const string AddId = "add";
+    public const string FindId = "find";
+    public const string ManualId = "manual";
+    public const string SearchAgainId = "search";
 
     private readonly IFolderClient _client;
+    private CancellationTokenSource? _searchCts;
+    private CancellationTokenSource? _sharesCts;
+
+    // True while the User and Password questions are for looking at a server's folders (not for the folder itself).
+    private bool _signIn;
+
+    // True from picking a share on: the type, server, folder and sign-in are known, so those questions are skipped.
+    private bool _found;
     private readonly Stack<FoldersView> _history = new();
     private string? _focusId;
     private string? _removeId;
@@ -87,6 +111,24 @@ public sealed class FoldersViewModel : INavPage
     /// <summary>The Test screen: how it ended. Null while it runs.</summary>
     public FolderResult? TestOutcome { get; private set; }
 
+    /// <summary>Find on my network: the search is still going.</summary>
+    public bool Searching { get; private set; }
+
+    /// <summary>The servers found so far.</summary>
+    public DiscoveredServer[] FoundServers { get; private set; } = [];
+
+    /// <summary>How long to wait between asking the helper what it has found.</summary>
+    public TimeSpan SearchPollEvery { get; set; } = TimeSpan.FromMilliseconds(500);
+
+    public DiscoveredServer? SelectedServer { get; private set; }
+
+    public SharesState SharesState { get; private set; }
+
+    public string[] ShareNames { get; private set; } = [];
+
+    /// <summary>True from picking a share until the folder is saved or the flow is left.</summary>
+    public bool Found => _found;
+
     /// <summary>The last background action. Tests await it.</summary>
     public Task Work { get; private set; } = Task.CompletedTask;
 
@@ -103,6 +145,19 @@ public sealed class FoldersViewModel : INavPage
     public IReadOnlyList<NetItem> Items => View switch
     {
         FoldersView.List => ListItems(),
+        FoldersView.Start when _found =>
+        [
+            new NetItem("tpl:games", "Add a Games folder"),
+            new NetItem("tpl:media", "Add a Media folder"),
+            new NetItem("tpl:none", "Just add it"),
+        ],
+        FoldersView.Servers => ServerItems(),
+        FoldersView.Shares => SharesState switch
+        {
+            SharesState.Ready => ShareNames.Select((n, i) => new NetItem("share:" + i, n)).ToList(),
+            SharesState.Failed => [new NetItem("back", "Go back")],
+            _ => [],
+        },
         FoldersView.Start =>
         [
             new NetItem("tpl:games", "Add a Games folder"),
@@ -157,6 +212,9 @@ public sealed class FoldersViewModel : INavPage
     /// <summary>The question on the current screen.</summary>
     public string Question => View switch
     {
+        FoldersView.Start when _found => "What is this folder for?",
+        FoldersView.Servers => "Which server?",
+        FoldersView.Shares => SelectedServer is { } s ? $"Folders on {s.Name}" : "Which folder?",
         FoldersView.Start => "What kind of folder do you want to add?",
         FoldersView.Type => "What kind of folder is it?",
         FoldersView.Name => "What should it be called?",
@@ -174,6 +232,9 @@ public sealed class FoldersViewModel : INavPage
     /// <summary>A line of help under the question.</summary>
     public string Help => View switch
     {
+        FoldersView.Start when _found => "Pick what is in it, or just add it as it is.",
+        FoldersView.Servers when FoundServers.Length > 0 => "Pick your NAS or computer, or enter its address yourself.",
+        FoldersView.Shares when SharesState == SharesState.Ready => "Pick the folder you want to add.",
         FoldersView.Start => "Pick a starting point, or just choose the kind of folder.",
         FoldersView.Name => "A name you will recognise, such as UNAS Movies.",
         FoldersView.Server => "The name or address of your NAS or computer, such as 192.168.1.20.",
@@ -186,6 +247,24 @@ public sealed class FoldersViewModel : INavPage
         FoldersView.AccessConfirm => "Apps could change or delete files in this folder. Read only is safer.",
         _ => string.Empty,
     };
+
+    /// <summary>The line that says what is going on while looking for servers or folders, or why there is nothing to show.</summary>
+    public string StatusLine => View switch
+    {
+        FoldersView.Servers when Searching => "Searching your network…",
+        FoldersView.Servers when FoundServers.Length == 0 => FolderSentences.NothingFound,
+        FoldersView.Shares when SharesState == SharesState.Loading => "Looking at the folders on that server…",
+        FoldersView.Shares when SharesState == SharesState.Failed => FolderSentences.NoShares,
+        _ => string.Empty,
+    };
+
+    /// <summary>True while something is being looked for, so the page can show that it is busy.</summary>
+    public bool Looking => (View == FoldersView.Servers && Searching)
+        || (View == FoldersView.Shares && SharesState == SharesState.Loading);
+
+    /// <summary>The smaller text under a button: a server's address.</summary>
+    public string? Detail(string id) =>
+        id.StartsWith("srv:", StringComparison.Ordinal) ? id["srv:".Length..] : null;
 
     /// <summary>What was typed on the current screen. A password is only ever dots.</summary>
     public string FieldText => View switch
@@ -323,6 +402,8 @@ public sealed class FoldersViewModel : INavPage
     public void Forget()
     {
         _testCts?.Cancel();
+        CancelSearch();
+        CancelShares();
         Draft.Password = string.Empty;
         Keyboard = null;
     }
@@ -345,8 +426,21 @@ public sealed class FoldersViewModel : INavPage
         else if (Folders is not null)
         {
             items.Add(new NetItem(AddId, "Add a network folder"));
+            items.Add(new NetItem(FindId, "Find on my network"));
         }
 
+        return items;
+    }
+
+    private List<NetItem> ServerItems()
+    {
+        var items = FoundServers.Select(s => new NetItem("srv:" + s.Address, s.Name)).ToList();
+        if (!Searching)
+        {
+            items.Add(new NetItem(SearchAgainId, "Search again"));
+        }
+
+        items.Add(new NetItem(ManualId, "Enter address instead"));
         return items;
     }
 
@@ -407,6 +501,16 @@ public sealed class FoldersViewModel : INavPage
             CancelTest();
         }
 
+        if (View == FoldersView.Servers)
+        {
+            CancelSearch();
+        }
+
+        if (View == FoldersView.Shares || (_signIn && View is FoldersView.User or FoldersView.Password))
+        {
+            CancelShares();
+        }
+
         Message = null;
         if (View == FoldersView.Remove || _history.Count == 0)
         {
@@ -415,6 +519,17 @@ public sealed class FoldersViewModel : INavPage
         else
         {
             Show(_history.Pop());
+            if (View is FoldersView.Servers or FoldersView.Shares)
+            {
+                // Back above the sign-in or the shortcut question: what was typed there is dropped.
+                _found = false;
+                if (View == FoldersView.Servers)
+                {
+                    _signIn = false;
+                    Draft.User = string.Empty;
+                    Draft.Password = string.Empty;
+                }
+            }
         }
 
         return true;
@@ -423,6 +538,10 @@ public sealed class FoldersViewModel : INavPage
     private void LeaveToList()
     {
         CancelTest();
+        CancelSearch();
+        CancelShares();
+        _signIn = false;
+        _found = false;
         _history.Clear();
         _removeId = null;
         _removing = null;
@@ -434,6 +553,10 @@ public sealed class FoldersViewModel : INavPage
 
     private void StartAdd()
     {
+        CancelSearch();
+        CancelShares();
+        _signIn = false;
+        _found = false;
         _history.Clear();
         Draft = new FolderDraft();
         Template = null;
@@ -465,6 +588,22 @@ public sealed class FoldersViewModel : INavPage
             return;
         }
 
+        if (id.StartsWith("srv:", StringComparison.Ordinal))
+        {
+            PickServer(id["srv:".Length..]);
+            return;
+        }
+
+        if (id.StartsWith("share:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(id["share:".Length..], out var index) && index >= 0 && index < ShareNames.Length)
+            {
+                PickShare(ShareNames[index]);
+            }
+
+            return;
+        }
+
         switch (id)
         {
             case "retry":
@@ -473,11 +612,28 @@ public sealed class FoldersViewModel : INavPage
             case AddId:
                 StartAdd();
                 break;
+            case FindId:
+                StartFind();
+                break;
+            case SearchAgainId:
+                StartSearch();
+                break;
+            case ManualId:
+                // Exactly what "Add a network folder" does.
+                StartAdd();
+                break;
             case "tpl:games":
                 ChooseTemplate(FolderTemplate.Games);
                 break;
             case "tpl:media":
                 ChooseTemplate(FolderTemplate.Media);
+                break;
+            case "tpl:none":
+                Template = null;
+                Draft.UsedFor = null;
+                Draft.Name = Draft.Folder.Length > FolderValidator.MaxName ? Draft.Folder[..FolderValidator.MaxName] : Draft.Folder;
+                Draft.Access = FolderAccess.ReadOnly;
+                Go(FoldersView.Name);
                 break;
             case "type:smb":
             case "type:nfs":
@@ -529,8 +685,193 @@ public sealed class FoldersViewModel : INavPage
         Draft.Name = template.Name;
         Draft.UsedFor = template.UsedFor;
         Draft.Access = FolderAccess.ReadOnly;
-        // The shortcut only fills things in: the type is still asked.
-        Go(FoldersView.Type);
+        // The shortcut only fills things in: the type is still asked (unless a share was picked on the network).
+        Go(_found ? FoldersView.Name : FoldersView.Type);
+    }
+
+    // ---- find on my network -------------------------------------------------------------
+
+    private void StartFind()
+    {
+        CancelShares();
+        _signIn = false;
+        _found = false;
+        _history.Clear();
+        Draft = new FolderDraft();
+        Template = null;
+        Message = null;
+        SelectedServer = null;
+        Go(FoldersView.Servers);
+        StartSearch();
+    }
+
+    private void StartSearch()
+    {
+        CancelSearch();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        var token = cts.Token;
+        FoundServers = [];
+        Searching = true;
+        _focusId = null;
+        Work = Task.Run(async () =>
+        {
+            try
+            {
+                var started = await _client.DiscoverAsync(token);
+                while (started.Ok && !token.IsCancellationRequested)
+                {
+                    var result = await _client.DiscoverResultAsync(token);
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (!result.Ok)
+                    {
+                        break;
+                    }
+
+                    FoundServers = result.Servers ?? [];
+                    Changed?.Invoke();
+                    if (result.Done == true)
+                    {
+                        break;
+                    }
+
+                    await Task.Delay(SearchPollEvery, token);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (!token.IsCancellationRequested)
+            {
+                Searching = false;
+                Changed?.Invoke();
+            }
+        });
+    }
+
+    private void CancelSearch()
+    {
+        _searchCts?.Cancel();
+        _searchCts = null;
+        Searching = false;
+    }
+
+    private void CancelShares()
+    {
+        _sharesCts?.Cancel();
+        _sharesCts = null;
+    }
+
+    private void PickServer(string address)
+    {
+        var server = FoundServers.FirstOrDefault(s => s.Address == address);
+        if (server is null)
+        {
+            return;
+        }
+
+        CancelSearch();
+        SelectedServer = server;
+        _signIn = false;
+        Draft = new FolderDraft { Type = FolderTypes.Smb, Server = server.Address };
+        Go(FoldersView.Shares);
+        LoadShares(null, null);
+    }
+
+    /// <summary>Ask the helper for the server's folders: as a guest first, then with what was typed.</summary>
+    private void LoadShares(string? user, string? password)
+    {
+        CancelShares();
+        var cts = new CancellationTokenSource();
+        _sharesCts = cts;
+        var token = cts.Token;
+        var address = Draft.Server;
+        var signedIn = !string.IsNullOrEmpty(user);
+        SharesState = SharesState.Loading;
+        ShareNames = [];
+        Message = null;
+        Work = Task.Run(async () =>
+        {
+            FolderResult result;
+            try
+            {
+                result = await _client.SharesAsync(address, user, password, token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.Ok && result.Shares is { Length: > 0 } shares)
+            {
+                if (!signedIn)
+                {
+                    // Guests may look: the folder is added as the guest user, with no password.
+                    Draft.User = "guest";
+                    Draft.Password = string.Empty;
+                }
+
+                ShareNames = shares;
+                SharesState = SharesState.Ready;
+                _focusId = null;
+            }
+            else if (result.Code == FolderCodes.WrongPassword)
+            {
+                // Ask for the sign-in (again). Back from there goes to the list of servers.
+                _signIn = true;
+                Draft.Password = string.Empty;
+                if (!signedIn)
+                {
+                    Draft.User = string.Empty;
+                }
+
+                Show(FoldersView.User);
+                Message = signedIn ? result.Message ?? FolderSentences.SignInFailed : null;
+            }
+            else
+            {
+                SharesState = SharesState.Failed;
+                _focusId = null;
+            }
+
+            Changed?.Invoke();
+        });
+    }
+
+    private void PickShare(string share)
+    {
+        _signIn = false;
+        _found = true;
+        Template = null;
+        Draft.Type = FolderTypes.Smb;
+        Draft.Folder = share;
+        Draft.UsedFor = null;
+        Draft.Name = string.Empty;
+        Draft.Access = FolderAccess.ReadOnly;
+        Go(FoldersView.Start);
+    }
+
+    /// <summary>The password of the sign-in is typed: look at the folders again with it.</summary>
+    private void SubmitSignIn()
+    {
+        if (_history.Count > 0 && _history.Peek() == FoldersView.User)
+        {
+            _history.Pop();
+        }
+
+        Show(FoldersView.Shares);
+        LoadShares(Draft.User, Draft.Password);
     }
 
     private void ChooseType(string type)
@@ -566,7 +907,8 @@ public sealed class FoldersViewModel : INavPage
         switch (View)
         {
             case FoldersView.Name:
-                Go(FoldersView.Server);
+                // A folder found on the network already has its server, folder and sign-in.
+                Go(_found ? FoldersView.Access : FoldersView.Server);
                 break;
             case FoldersView.Server:
                 Go(FoldersView.Folder);
@@ -576,6 +918,9 @@ public sealed class FoldersViewModel : INavPage
                 break;
             case FoldersView.User:
                 Go(FoldersView.Password);
+                break;
+            case FoldersView.Password when _signIn:
+                SubmitSignIn();
                 break;
             case FoldersView.Password:
                 Go(FoldersView.Access);

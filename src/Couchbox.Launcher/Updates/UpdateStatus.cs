@@ -19,6 +19,8 @@ public enum UpdateState
     CheckFailed,
     InstallFailed,
     RolledBack,
+    /// <summary>GitHub's anonymous request limit was hit. Not busy: the person can try again.</summary>
+    RateLimited,
 }
 
 /// <summary>
@@ -31,7 +33,8 @@ public sealed record UpdateStatus(
     string? Version = null,
     int Percent = 0,
     int ElapsedSeconds = 0,
-    int StalledSeconds = 0)
+    int StalledSeconds = 0,
+    int RetryMinutes = 0)
 {
     public static UpdateStatus Idle { get; } = new(UpdateState.Idle);
 
@@ -62,6 +65,7 @@ public static class StatusText
         UpdateState.Restarting => "Restarting to finish",
         UpdateState.CheckFailed => "Couldn't check right now. Try again later.",
         UpdateState.InstallFailed => "Couldn't update right now. Try again later.",
+        UpdateState.RateLimited => RateLimited(status.RetryMinutes),
         UpdateState.RolledBack =>
             $"The last update didn't work, so Couchbox went back to version {status.Version}.",
         _ => string.Empty,
@@ -69,6 +73,12 @@ public static class StatusText
 
     /// <summary>How long a write must make no progress before the text says the stick is slow.</summary>
     public static readonly TimeSpan StalledAfter = TimeSpan.FromSeconds(60);
+
+    private static string RateLimited(int minutes)
+    {
+        var n = Math.Max(1, minutes);
+        return $"GitHub is busy right now. Try again in {n} {(n == 1 ? "minute" : "minutes")}.";
+    }
 
     private static string Saving(UpdateStatus status)
     {
@@ -94,6 +104,7 @@ public sealed class StatusFile
     public const string UpToDate = "up-to-date";
     public const string CheckFailed = "check-failed";
     public const string Failed = "failed";
+    public const string RateLimited = "rate-limited";
 
     /// <summary>Active states must be refreshed by the writer or they are treated as dead.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(90);
@@ -115,6 +126,13 @@ public sealed class StatusFile
     [JsonPropertyName("stalledSeconds")]
     public int StalledSeconds { get; set; }
 
+    /// <summary>Minutes until GitHub's limit resets, for "rate-limited". Absent (0) otherwise and in older files.</summary>
+    [JsonPropertyName("retryMinutes")]
+    public int RetryMinutes { get; set; }
+
+    /// <summary>A "Checking…" that nothing refreshes (no live root status behind it) expires after this.</summary>
+    public static readonly TimeSpan LocalCheckingExpiresAfter = TimeSpan.FromSeconds(60);
+
     /// <summary>Unix seconds.</summary>
     [JsonPropertyName("updatedAt")]
     public long UpdatedAt { get; set; }
@@ -134,6 +152,7 @@ public sealed class StatusFile
         UpToDate => new UpdateStatus(UpdateState.UpToDate),
         CheckFailed => new UpdateStatus(UpdateState.CheckFailed),
         Failed => new UpdateStatus(UpdateState.InstallFailed, Version),
+        RateLimited => new UpdateStatus(UpdateState.RateLimited, RetryMinutes: RetryMinutes),
         _ => UpdateStatus.Idle,
     };
 
@@ -151,10 +170,29 @@ public sealed class StatusFile
 
     /// <summary>
     /// Picks what to show. A live active status from the root service wins.
-    /// A finished one wins if it is newer than the last thing this process did.
+    /// A finished one wins if it is not older than the last thing this process did (compared to the
+    /// second, as root timestamps are truncated to whole seconds).
     /// Otherwise the launcher's own status stands.
     /// </summary>
     public static UpdateStatus Resolve(UpdateStatus local, DateTimeOffset localAt, StatusFile? root, DateTimeOffset now)
+    {
+        var picked = Pick(local, localAt, root, now);
+
+        // "Checking…" must never last long. If what we would show is this launcher's own Checking and
+        // it is older than LocalCheckingExpiresAfter, nothing live is behind it: the check hung, or the
+        // root updater (Update now) stamped "checking" and then died. That includes a root "checking"
+        // older than StaleAfter, which falls back to the local Checking above. Update now starts with a
+        // check, so it ends as CheckFailed (not InstallFailed): the request never got as far as an install.
+        if (ReferenceEquals(picked, local) && local.State == UpdateState.Checking
+            && now - localAt > LocalCheckingExpiresAfter)
+        {
+            return new UpdateStatus(UpdateState.CheckFailed);
+        }
+
+        return picked;
+    }
+
+    private static UpdateStatus Pick(UpdateStatus local, DateTimeOffset localAt, StatusFile? root, DateTimeOffset now)
     {
         if (root is null || string.IsNullOrEmpty(root.State))
         {
@@ -167,6 +205,9 @@ public sealed class StatusFile
             return now - rootAt <= StaleAfter ? root.ToStatus() : local;
         }
 
-        return rootAt >= localAt ? root.ToStatus() : local;
+        // root.UpdatedAt is whole unix seconds (truncated), localAt has sub-second precision. A root that
+        // finished within the same second as the local status (a 304 or local feed answers in ~0.2 s)
+        // would otherwise look older and lose to a stale "Checking". Compare at second granularity.
+        return rootAt.AddSeconds(1) > localAt ? root.ToStatus() : local;
     }
 }

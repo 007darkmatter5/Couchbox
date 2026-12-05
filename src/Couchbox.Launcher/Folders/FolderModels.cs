@@ -65,7 +65,11 @@ public static class FolderCodes
     public const string Failed = "failed";
 }
 
-/// <summary>One request line to the root helper. The password is only ever read for "test" and "add".</summary>
+/// <summary>
+/// One request line to the root helper. The password is only ever read for "test", "add" and "shares".
+/// The ops "discover" (start a search) and "discoverResult" (what it has found so far, and whether it is done)
+/// need no fields; "shares" uses Server, and User and Password when the server wants a sign-in.
+/// </summary>
 public sealed record FolderRequest(
     string Op,
     string? Id = null,
@@ -95,7 +99,10 @@ public sealed record FolderResult(
     string? Id = null,
     string? Version = null,
     FolderItem[]? Items = null,
-    Dictionary<string, string>? Errors = null)
+    Dictionary<string, string>? Errors = null,
+    DiscoveredServer[]? Servers = null,
+    string[]? Shares = null,
+    bool? Done = null)
 {
     public static FolderResult Success(string? message = null) => new(true, FolderCodes.Ok, message);
 
@@ -111,6 +118,9 @@ public static class FolderSentences
     public const string NoFolder = "That folder isn't shared by the server.";
     public const string Timeout = "The server didn't answer in time.";
     public const string TooNew = "This server needs a newer sign-in type than Couchbox supports.";
+    public const string NoShares = "Couldn't list that server's folders.";
+    public const string NothingFound = "I couldn't find any file servers. Check that your NAS is on and on the same network.";
+    public const string SignInFailed = "That user name or password didn't work. Try again.";
 
     public static string For(string code) => code switch
     {

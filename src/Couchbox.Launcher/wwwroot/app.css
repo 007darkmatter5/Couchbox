@@ -405,9 +405,29 @@ body {
 }
 
 .net-field-label,
+.fold-detail,
 .net-signal,
 .net-lock {
     color: #9aa6ba;
+}
+
+/* Find on my network: a turning ring while it searches, so the page never looks frozen. */
+.fold-spinner {
+    display: inline-block;
+    width: 0.9em;
+    height: 0.9em;
+    margin-right: 0.6em;
+    vertical-align: -0.1em;
+    border: 0.15em solid #4a5670;
+    border-top-color: #d9e2f5;
+    border-radius: 50%;
+    animation: fold-spin 0.9s linear infinite;
+}
+
+@keyframes fold-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .net-field-error {
@@ -628,4 +648,27 @@ body {
     font-size: clamp(1.6rem, 3vw, 4.4rem);
     margin: auto;
     text-align: center;
+}
+
+/* Diagnostic mode (0.6.6): a slim bar above every screen while remote help is on. It takes its own
+   height out of the stage, so nothing is covered, and it is never focusable. */
+:root {
+    --remote-banner-h: clamp(40px, 5vh, 110px);
+}
+
+.remote-banner {
+    box-sizing: border-box;
+    height: var(--remote-banner-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f2b84b;
+    color: #1a1305;
+    font-size: clamp(18px, 2.6vh, 56px);
+    font-weight: 700;
+    pointer-events: none;
+}
+
+.remote-banner ~ .stage {
+    min-height: calc(100vh - var(--remote-banner-h));
 }

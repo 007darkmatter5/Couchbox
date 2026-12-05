@@ -7,6 +7,7 @@ using Couchbox.Launcher.Install;
 using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Network;
 using Couchbox.Launcher.Pin;
+using Couchbox.Launcher.Remote;
 using Couchbox.Launcher.Share;
 using Couchbox.Launcher.Updates;
 using MudBlazor.Services;
@@ -74,8 +75,14 @@ builder.Services.AddSingleton<PinSession>();
 builder.Services.AddSingleton(ShareContext.Default);
 builder.Services.AddHostedService<ShareSendService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
-builder.Services.AddSingleton<IUpdateChecker>(sp => new FeedClient(sp.GetRequiredService<UpdatePaths>()));
+builder.Services.AddSingleton<IUpdateChecker>(sp =>
+{
+    var updatePaths = sp.GetRequiredService<UpdatePaths>();
+    return new FeedClient(updatePaths, cachePath: updatePaths.LauncherFeedCacheFile);
+});
 builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton(RemotePaths.Default);
+builder.Services.AddSingleton(sp => new RemoteMode(sp.GetRequiredService<RemotePaths>()));
 builder.Services.AddSingleton(InstallPaths.Default);
 builder.Services.AddSingleton(sp => new InstallService(sp.GetRequiredService<InstallPaths>()));
 // COUCHBOX_NET_MOCK=1 (or =nowifi) swaps the root service for an in-process fake.
@@ -92,9 +99,16 @@ else
 // COUCHBOX_FOLDERS_MOCK=1 swaps the folder helper for an in-process fake with two sample folders.
 if (Environment.GetEnvironmentVariable("COUCHBOX_FOLDERS_MOCK") is { Length: > 0 } foldersMock && foldersMock != "0")
 {
-    builder.Services.AddSingleton<IFolderClient>(new MockFolderClient(
+    var mockFolders = new MockFolderClient(
         new FolderItem("unas-movies", "UNAS Movies", FolderTypes.Nfs, FolderAccess.ReadOnly, "Movies, shows and music", FolderState.Online, null, false),
-        new FolderItem("games", "Games", FolderTypes.Smb, FolderAccess.ReadOnly, "ROMs", FolderState.Offline, null, true)));
+        new FolderItem("games", "Games", FolderTypes.Smb, FolderAccess.ReadOnly, "ROMs", FolderState.Offline, null, true));
+
+    // "Find on my network" in the dev mode: a NAS that wants mark / secret, and a PC that lets guests look.
+    mockFolders.Servers = [new DiscoveredServer("192.168.1.20", "UNAS"), new DiscoveredServer("192.168.1.30", "DESKTOP-PC")];
+    mockFolders.DiscoverPolls = 3;
+    mockFolders.Shares["192.168.1.20"] = new MockFolderClient.MockShares(["Movies", "Shows", "Games"], "mark", "secret");
+    mockFolders.Shares["192.168.1.30"] = new MockFolderClient.MockShares(["Public", "Downloads"]);
+    builder.Services.AddSingleton<IFolderClient>(mockFolders);
 }
 else
 {

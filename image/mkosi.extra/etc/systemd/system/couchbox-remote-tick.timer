@@ -1,0 +1,9 @@
+[Unit]
+Description=Every 15 s while Diagnostic mode is on: turn it off when its time has run out
+# Not enabled. The helper starts it when the mode turns on and stops it when the mode turns off.
+
+[Timer]
+OnCalendar=*:*:0/15
+AccuracySec=1s
+Persistent=no
+Unit=couchbox-remote-check.service

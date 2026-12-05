@@ -43,18 +43,20 @@ public sealed class LauncherNavigation
     public const string HelpMenuId = "help";
 
     public const string PinMenuId = "pin";
+    public const string DiagnosticMenuId = "diagnostic";
     public const string InstallMenuId = "install";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId];
 
-    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, InstallMenuId];
+    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, InstallMenuId];
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
     public const int FoldersMenuIndex = 2;
     public const int HelpMenuIndex = 3;
     public const int PinMenuIndex = 4;
-    public const int InstallMenuIndex = 5;
+    public const int DiagnosticMenuIndex = 5;
+    public const int InstallMenuIndex = 6;
 
     private bool _installOffered;
     private readonly Pin.PinSession? _pin;
@@ -72,7 +74,8 @@ public sealed class LauncherNavigation
     /// <summary>True on every Settings screen when a PIN session exists: they show only once the PIN is entered.</summary>
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
-            or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin;
+            or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
+            or LauncherScreen.Diagnostic;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -216,6 +219,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Help => "/settings/help",
         LauncherScreen.Install => "/settings/install",
         LauncherScreen.Pin => "/settings/pin",
+        LauncherScreen.Diagnostic => "/settings/diagnostic",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/games",
         LauncherScreen.Games => "/games",
@@ -235,6 +239,7 @@ public sealed class LauncherNavigation
             "/settings/help" => LauncherScreen.Help,
             "/settings/install" => LauncherScreen.Install,
             "/settings/pin" => LauncherScreen.Pin,
+            "/settings/diagnostic" => LauncherScreen.Diagnostic,
             "/store" => LauncherScreen.Store,
             "/store/games" => LauncherScreen.StoreApp,
             "/games" => LauncherScreen.Games,
@@ -260,13 +265,17 @@ public sealed class LauncherNavigation
         }
         else if (Screen == LauncherScreen.Install)
         {
-            // The entry is only ever offered as the fourth one.
+            // The entry is only ever offered as the last one.
             _installOffered = true;
             MenuIndex = InstallMenuIndex;
         }
         else if (Screen == LauncherScreen.Pin)
         {
             MenuIndex = PinMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Diagnostic)
+        {
+            MenuIndex = DiagnosticMenuIndex;
         }
     }
 
@@ -341,6 +350,14 @@ public sealed class LauncherNavigation
                 break;
             case LauncherScreen.Pin:
                 // The change flow owns the keys; Back from it returns to the list.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Diagnostic:
+                // The page moves between its buttons and presses them; Back returns to the list.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Settings;
@@ -491,6 +508,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == PinMenuId)
                 {
                     Screen = LauncherScreen.Pin;
+                }
+                else if (MenuFocusId == DiagnosticMenuId)
+                {
+                    Screen = LauncherScreen.Diagnostic;
                 }
                 else if (MenuFocusId == InstallMenuId)
                 {

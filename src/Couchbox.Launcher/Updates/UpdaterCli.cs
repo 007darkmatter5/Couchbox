@@ -43,6 +43,14 @@ public static class UpdaterCli
         }
     }
 
+    /// <summary>
+    /// The root updater's feed client. Its ETag cache lives in StatusDir (root-owned). It must NEVER read
+    /// a cache from RunDir or any other couch-writable folder: a compromised launcher could poison the
+    /// feed that this root process installs from.
+    /// </summary>
+    public static FeedClient CreateFeed(UpdatePaths paths, HttpMessageHandler? handler = null) =>
+        new(paths, handler, cachePath: paths.RootFeedCacheFile);
+
     private static int Usage()
     {
         Console.Error.WriteLine("usage: Couchbox.Launcher --updater now|auto|boot-check");
@@ -106,12 +114,19 @@ public static class UpdaterCli
         }
 
         status.Set(StatusFile.Checking);
-        var feed = new FeedClient(paths);
+        var feed = CreateFeed(paths);
         UpdateOffer? offer;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             offer = await feed.FindAsync(automatic ? state.FailedVersions() : null, cts.Token);
+        }
+        catch (FeedRateLimitedException e)
+        {
+            // Not a crash and not a failed update: GitHub asked us to wait. An overnight run just skips.
+            Console.Error.WriteLine($"couchbox-update: rate limited, retry in {e.RetryMinutes} min");
+            status.Set(StatusFile.RateLimited, retryMinutes: e.RetryMinutes);
+            return automatic ? 0 : 1;
         }
         catch (Exception e)
         {

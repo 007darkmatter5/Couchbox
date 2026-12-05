@@ -12,7 +12,7 @@ public sealed class StatusWriter(string path, TimeProvider? time = null, Action<
     private readonly object _gate = new();
     private StatusFile _current = new();
 
-    public void Set(string state, string? version = null, int percent = 0, int elapsedSeconds = 0, int stalledSeconds = 0)
+    public void Set(string state, string? version = null, int percent = 0, int elapsedSeconds = 0, int stalledSeconds = 0, int retryMinutes = 0)
     {
         lock (_gate)
         {
@@ -23,6 +23,7 @@ public sealed class StatusWriter(string path, TimeProvider? time = null, Action<
                 Percent = percent,
                 ElapsedSeconds = elapsedSeconds,
                 StalledSeconds = stalledSeconds,
+                RetryMinutes = retryMinutes,
             };
             Write();
         }

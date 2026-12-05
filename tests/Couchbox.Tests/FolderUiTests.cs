@@ -97,7 +97,7 @@ public class FoldersFlowTests
     {
         await Open();
         Assert.Equal(FoldersView.List, _vm.View);
-        Assert.Equal(new[] { "add" }, _vm.Items.Select(i => i.Id).ToArray());
+        Assert.Equal(new[] { "add", "find" }, _vm.Items.Select(i => i.Id).ToArray());
         Assert.Equal("Add a network folder", _vm.Items[0].Label);
     }
 
@@ -107,7 +107,7 @@ public class FoldersFlowTests
         var client = new MockFolderClient(Item("a", "A", FolderState.Online), Item("b", "B", FolderState.Offline));
         var vm = new FoldersViewModel(client);
         await vm.RefreshAsync();
-        Assert.Equal(new[] { "test:a", "remove:a", "test:b", "remove:b", "add" }, vm.Items.Select(i => i.Id).ToArray());
+        Assert.Equal(new[] { "test:a", "remove:a", "test:b", "remove:b", "add", "find" }, vm.Items.Select(i => i.Id).ToArray());
     }
 
     [Fact]
@@ -832,7 +832,7 @@ public class FoldersSettingsWiringTests : TestContext
         layout.Render();
 
         var labels = layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Help improve Couchbox", "Parental PIN" }, labels);
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Help improve Couchbox", "Parental PIN", "Diagnostic mode" }, labels);
     }
 
     [Fact]
@@ -894,7 +894,7 @@ public class FoldersSettingsWiringTests : TestContext
     [Fact]
     public void Folders_is_the_third_entry_in_the_navigation_model()
     {
-        Assert.Equal(["updates", "network", "folders", "help", "pin"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["updates", "network", "folders", "help", "pin", "diagnostic"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation();
         nav.SyncFromPath("/settings/folders");
         Assert.Equal(LauncherScreen.Folders, nav.Screen);
