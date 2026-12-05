@@ -1,0 +1,67 @@
+#!/bin/bash
+# Before a warm reboot: SATA links to max_performance, then flush and stop every ATA disk that is
+# not mounted read-write (STOP becomes STANDBY IMMEDIATE, what the kernel sends on poweroff).
+# Never fails. Test overrides: COUCHBOX_SYS, COUCHBOX_PROC, COUCHBOX_SG_START, COUCHBOX_SG_SYNC.
+PATH=${PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}
+export PATH
+sys=${COUCHBOX_SYS:-/sys}
+proc=${COUCHBOX_PROC:-/proc}
+sg_start=${COUCHBOX_SG_START:-sg_start}
+sg_sync=${COUCHBOX_SG_SYNC:-sg_sync}
+
+for f in "$sys"/class/scsi_host/host*/link_power_management_policy; do
+  [ -e "$f" ] || continue
+  host=${f%/link_power_management_policy}; host=${host##*/}
+  old=$(cat "$f" 2>/dev/null)
+  if timeout 3 sh -c 'echo max_performance >"$1"' sh "$f" 2>/dev/null; then
+    echo "couchbox-sata: $host policy ${old:-?} -> max_performance"
+  fi
+done
+
+# Device numbers (major:minor) of filesystems mounted read-write.
+rw_devs=" "
+if [ -r "$proc/self/mountinfo" ]; then
+  while read -r line; do
+    pre=${line%% - *}; post=${line#* - }
+    case ",$(set -- $post; echo "${3:-}")," in *,rw,*) ;; *) continue ;; esac
+    set -- $pre
+    rw_devs="$rw_devs$3 "
+  done <"$proc/self/mountinfo"
+fi
+
+disks=()
+for d in "$sys"/block/sd*; do
+  [ -e "$d" ] || continue
+  name=${d##*/}
+  case "$(readlink -f "$d/device" 2>/dev/null)" in */ata[0-9]*/*) ;; *) continue ;; esac
+  [ "$(cat "$d/device/type" 2>/dev/null)" = 0 ] || continue
+  busy=
+  for devfile in "$d/dev" "$d"/*/dev; do
+    [ -r "$devfile" ] || continue
+    case "$rw_devs" in *" $(cat "$devfile" 2>/dev/null) "*) busy=1 ;; esac
+  done
+  if [ -n "$busy" ] || [ -n "$(ls -A "$d/holders" 2>/dev/null)" ]; then
+    echo "couchbox-sata: $name still mounted rw, left alone"
+    continue
+  fi
+  disks+=("$name")
+done
+
+stop_one() {
+  local n=$1
+  if ! command -v "$sg_sync" >/dev/null 2>&1 || ! command -v "$sg_start" >/dev/null 2>&1; then
+    echo "couchbox-sata: $n sg3-utils missing, not stopped"
+    return
+  fi
+  timeout 5 "$sg_sync" "/dev/$n" >/dev/null 2>&1
+  if timeout 5 "$sg_start" --stop "/dev/$n" >/dev/null 2>&1; then
+    echo "couchbox-sata: $n stopped"
+  else
+    echo "couchbox-sata: $n stop failed"
+  fi
+}
+for n in "${disks[@]}"; do
+  stop_one "$n" &
+done
+wait
+exit 0

@@ -1,0 +1,6 @@
+# Keep every SATA link at full power. Some UEFI firmware cannot find a SATA SSD after a warm
+# reboot when the kernel left the link in a low-power state (med_power_with_dipm, DEVSLP).
+# Two layers on purpose: the kernel parameter ahci.mobile_lpm_policy=1 sets the policy before
+# anything runs, but only for AHCI and only if the parameter applies; this rule also covers other
+# hosts and ports that appear later (hotplug, driver reload).
+ACTION=="add|change", SUBSYSTEM=="scsi_host", KERNEL=="host*", TEST=="link_power_management_policy", ATTR{link_power_management_policy}="max_performance"

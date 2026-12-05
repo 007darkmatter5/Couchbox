@@ -61,10 +61,14 @@ BOOT_BYTES = 512 * MIB  # two slots' kernels and initramfs fit with room to spar
 SLOT_BYTES = 3 * 1024 * MIB
 DATA_BYTES = 128 * MIB
 
+# ahci.mobile_lpm_policy=1 keeps SATA links at max_performance (no ALPM/DIPM/DEVSLP); some UEFI
+# firmware loses the SATA SSD after a warm reboot otherwise. The Pi cmdline below has no such
+# option: the Pi has no AHCI controller.
 PC_CMDLINE = (
     "root=PARTLABEL=root-@SLOT@ rootfstype=ext4 rootwait rw quiet loglevel=3 "
     "vt.global_cursor_default=0 systemd.show_status=false "
-    "rd.systemd.show_status=false console=ttyS0,115200 panic=10"
+    "rd.systemd.show_status=false console=ttyS0,115200 panic=10 "
+    "ahci.mobile_lpm_policy=1"
 )
 # The updater fills in @SLOT@ and @VERSION@ when it installs a slot. The template
 # stays generic (root=PARTLABEL) so an older updater still writes a bootable entry;

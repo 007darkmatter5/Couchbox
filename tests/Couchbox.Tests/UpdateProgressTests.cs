@@ -89,7 +89,9 @@ public class UpdateProgressTextTests
 
         Assert.Equal(UpdateState.Saving, StatusFile.Resolve(local, now.AddMinutes(-9), root, now).State);
         root.UpdatedAt = now.ToUnixTimeSeconds() - 91;
-        Assert.Equal(UpdateState.Checking, StatusFile.Resolve(local, now.AddMinutes(-9), root, now).State);
+        // A dead root status falls back to the launcher's own Checking, which is 9 minutes old: it expires.
+        Assert.Equal(UpdateState.CheckFailed, StatusFile.Resolve(local, now.AddMinutes(-9), root, now).State);
+        Assert.Equal(UpdateState.Checking, StatusFile.Resolve(local, now.AddSeconds(-30), root, now).State);
     }
 }
 
