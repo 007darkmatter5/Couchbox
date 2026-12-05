@@ -9,21 +9,47 @@
 @code {
     private string? _text;
     private System.Threading.Timer? _timer;
+    private RemoteMode? _remote;
+    private volatile bool _disposed;
 
     protected override void OnInitialized()
     {
         Update();
         if (Services.GetService(typeof(RemoteMode)) is not null)
         {
-            _timer = new System.Threading.Timer(_ => _ = InvokeAsync(() =>
+            _remote = (RemoteMode)Services.GetService(typeof(RemoteMode))!;
+            _remote.StatusChanged += OnStatusChanged;
+            _timer = new System.Threading.Timer(_ => OnStatusChanged(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        }
+    }
+
+    private void OnStatusChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = InvokeAsync(() =>
             {
+                if (_disposed)
+                {
+                    return;
+                }
+
                 var before = _text;
                 Update();
                 if (before != _text)
                 {
                     StateHasChanged();
                 }
-            }), null, TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20));
+            });
+        }
+        catch (Exception)
+        {
+            // Circuit already gone.
         }
     }
 
@@ -40,5 +66,14 @@
         }
     }
 
-    public void Dispose() => _timer?.Dispose();
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_remote is not null)
+        {
+            _remote.StatusChanged -= OnStatusChanged;
+        }
+
+        _timer?.Dispose();
+    }
 }

@@ -1,9 +1,8 @@
 [Unit]
-Description=Every minute: turn Diagnostic mode off when its time has run out
+Description=At boot: keep Diagnostic mode on only while time is left, else clean up
 
 [Timer]
 OnBootSec=30s
-OnCalendar=minutely
 AccuracySec=5s
 Persistent=no
 Unit=couchbox-remote-check.service

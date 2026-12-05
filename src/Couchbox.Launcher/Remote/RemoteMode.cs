@@ -48,7 +48,35 @@ public sealed class RemoteMode
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
 
+    private readonly object _seenLock = new();
+    private RemoteStatus? _seen;
+
+    /// <summary>Raised when a request is written and whenever a read sees a status different from the last one seen.
+    /// May come from any thread; handlers must marshal themselves.</summary>
+    public event Action? StatusChanged;
+
     public DateTimeOffset Now => _clock();
+
+    private void RaiseStatusChanged()
+    {
+        Action? handlers = StatusChanged;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var h in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action)h)();
+            }
+            catch (Exception)
+            {
+                // A broken subscriber must never break reading or requesting.
+            }
+        }
+    }
 
     /// <summary>The text written to the request file, or null if the hours are not one of 2, 12, 24.</summary>
     public static string? RequestText(int? hours) => hours switch
@@ -60,6 +88,24 @@ public sealed class RemoteMode
 
     /// <summary>Missing, unreadable or garbage status means off.</summary>
     public RemoteStatus ReadStatus()
+    {
+        var status = ReadStatusCore();
+        bool changed;
+        lock (_seenLock)
+        {
+            changed = _seen is not null && _seen != status;
+            _seen = status;
+        }
+
+        if (changed)
+        {
+            RaiseStatusChanged();
+        }
+
+        return status;
+    }
+
+    private RemoteStatus ReadStatusCore()
     {
         try
         {
@@ -103,12 +149,14 @@ public sealed class RemoteMode
             var temp = Path.Combine(_paths.RunDir, ".remote-request.tmp");
             File.WriteAllText(temp, text);
             File.Move(temp, _paths.RequestFile, overwrite: true);
-            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             return false;
         }
+
+        RaiseStatusChanged();
+        return true;
     }
 
     /// <summary>"11 h 52 min", "35 min" or "less than 1 min". Time left, never a clock time.</summary>
