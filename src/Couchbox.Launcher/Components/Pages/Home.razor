@@ -1,0 +1,70 @@
+@page "/"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject IServiceProvider Services
+@implements IDisposable
+
+<PageTitle>Couchbox</PageTitle>
+
+<header class="wordmark">
+    <MudText Typo="Typo.h6">Couchbox</MudText>
+</header>
+
+<div class="tiles" role="list">
+    @for (var i = 0; i < Nav.Tiles.Count; i++)
+    {
+        var index = i;
+        var id = Nav.Tiles[i];
+        <button type="button" @key="id" @ref="_refs[index]"
+                class="tile @(Nav.FocusId == id ? "focused" : null)"
+                @onclick="() => Open(index)">
+            <MudText Typo="Typo.h3">@Label(id)</MudText>
+        </button>
+    }
+</div>
+
+@code {
+    private readonly ElementReference[] _refs = new ElementReference[8];
+    private string? _focusedId;
+
+    protected override void OnInitialized()
+    {
+        Nav.Changed += OnNavChanged;
+        // Games has a tile only once installed.json lists it. Read again on every visit to Home (a small file).
+        var installed = Services.GetService(typeof(AppsPaths)) is AppsPaths paths && InstalledStore.IsInstalled(paths, AppsCore.GamesId);
+        Nav.SetGamesInstalled(installed);
+    }
+
+    private static string Label(string id) => id switch
+    {
+        LauncherNavigation.SettingsId => "Settings",
+        LauncherNavigation.StoreId => "Store",
+        LauncherNavigation.GamesId => "Games",
+        _ => "Status",
+    };
+
+    private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Keep DOM focus on the highlighted tile so the browser's native Enter
+    // activation can never hit a different button than the highlight.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var id = Nav.FocusId;
+        if (id == _focusedId)
+        {
+            return;
+        }
+
+        _focusedId = id;
+        await _refs[Nav.Index].FocusAsync();
+    }
+
+    public void Dispose() => Nav.Changed -= OnNavChanged;
+
+    private void Open(int index)
+    {
+        Nav.FocusTile(index);
+        Nav.Apply(NavCommand.Select);
+        Navigation.NavigateTo(Nav.Path);
+    }
+}

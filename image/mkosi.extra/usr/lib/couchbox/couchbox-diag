@@ -1,0 +1,441 @@
+#!/bin/bash
+# Couchbox hardware readiness report.
+#
+# Runs as root from systemd (boot, and again when Status > Refresh report asks).
+# Writes latest.txt and a timestamped copy to the data partition, and one copy
+# on the boot partition. Never prints Wi-Fi passwords or saved network
+# profiles: it does not read those files at all.
+#
+# Every outside command goes through t() so it has a time limit and a stuck
+# one cannot hold the service. The COUCHBOX_DIAG_* variables exist so the tests
+# can point the script at a fixture tree; systemd never sets them.
+set -u
+PATH=${COUCHBOX_DIAG_PATH:-"/usr/sbin:/usr/bin:/sbin:/bin:$PATH"}
+umask 022
+
+ROOT=${COUCHBOX_DIAG_ROOT:-}
+out_dir=${COUCHBOX_DIAG_OUT:-/var/lib/couchbox/diagnostics}
+run_dir=${COUCHBOX_DIAG_RUN:-/run/couchbox-diag}
+boot_dirs=${COUCHBOX_DIAG_BOOT_DIRS:-"/boot/firmware /boot"}
+boot_check=${COUCHBOX_DIAG_BOOT_CHECK:-1}
+keep_copies=${COUCHBOX_DIAG_KEEP:-20}
+
+# t SECONDS COMMAND...: run with a time limit; 124/137 mean it was cut off.
+t() {
+  local secs=$1
+  shift
+  timeout --kill-after=2 "$secs" "$@"
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+
+status_file="$run_dir/status"
+write_status() {
+  mkdir -p "$run_dir" 2>/dev/null || return 0
+  printf 'state=%s\nat=%s\n' "$1" "$(date +%s)" 2>/dev/null >"$status_file.tmp" \
+    && mv -f "$status_file.tmp" "$status_file" 2>/dev/null
+  chmod 644 "$status_file" 2>/dev/null
+  return 0
+}
+
+finished=0
+body=""
+cleanup() {
+  [[ -n $body ]] && rm -f "$body"
+  if [[ $finished -eq 0 ]]; then write_status failed; fi
+}
+trap cleanup EXIT
+
+# One collection at a time: a Refresh pressed during the boot run waits for it.
+mkdir -p "$run_dir" 2>/dev/null
+if have flock && { exec 9>"$run_dir/lock"; } 2>/dev/null; then
+  if ! flock -w 100 9; then
+    echo "couchbox-diag: another report is still running" >&2
+    finished=1   # leave the other run's status alone
+    exit 1
+  fi
+fi
+write_status running
+
+body=$(mktemp) || exit 1
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+dest="$out_dir/couchbox-diag-$stamp.txt"
+latest="$out_dir/latest.txt"
+
+# Print a command and what it said, with a time limit.
+run() {
+  echo
+  echo "\$ $*"
+  t 10 "$@" 2>&1 || echo "(command failed or timed out, exit $?)"
+}
+
+# Show a file if it exists, with a heading line.
+show_file() {
+  echo
+  echo "\$ cat ${1#"$ROOT"}"
+  if [[ -r $1 ]]; then cat "$1" 2>&1 | head -n 400; else echo "(not available)"; fi
+}
+
+# ---- Collect ---------------------------------------------------------------
+
+# GPU drivers from the DRM cards, in the order they are worth reporting.
+declare -a drivers=()
+declare -a vendor_ids=()
+for card in "$ROOT"/sys/class/drm/card[0-9] "$ROOT"/sys/class/drm/card[0-9][0-9]; do
+  [[ -e $card/device/driver ]] || continue
+  name=$(basename "$(readlink -f "$card/device/driver")")
+  drivers+=("$name")
+  if [[ -r $card/device/vendor ]]; then vendor_ids+=("$(tr -d '[:space:]' <"$card/device/vendor")"); fi
+done
+
+pick_driver() {
+  local want d
+  for want in i915 xe amdgpu radeon nouveau nvidia v3d vc4 vc4-drm virtio_gpu virtio-pci bochs-drm bochs_drm bochs qxl vmwgfx cirrus simpledrm vkms; do
+    for d in "${drivers[@]}"; do
+      [[ $d == "$want" ]] && { echo "$d"; return; }
+    done
+  done
+  [[ ${#drivers[@]} -gt 0 ]] && echo "${drivers[0]}" || echo "not found"
+}
+driver=$(pick_driver)
+# All distinct drivers, main one first (a Pi shows v3d for rendering and vc4 for the display).
+driver_list="$driver"
+for d in "${drivers[@]}"; do
+  [[ $driver_list == *"$d"* ]] || driver_list="$driver_list, $d"
+done
+[[ $driver == "not found" ]] && driver_list="not found"
+
+case "$driver" in
+  i915|xe) vendor="Intel"; family=intel ;;
+  amdgpu|radeon) vendor="AMD"; family=amd ;;
+  nouveau|nvidia) vendor="NVIDIA"; family=nvidia ;;
+  v3d|vc4|vc4-drm) vendor="Raspberry Pi (Broadcom)"; family=pi ;;
+  virtio_gpu|virtio-pci|bochs-drm|bochs_drm|bochs|qxl|vmwgfx|cirrus|simpledrm|vkms) vendor="virtual"; family=virtual ;;
+  *) vendor="unknown"; family=unknown ;;
+esac
+# No known driver: the PCI vendor id (from sysfs, so no lspci needed) still tells us.
+if [[ $family == unknown ]]; then
+  for id in "${vendor_ids[@]}"; do
+    case "$id" in
+      0x8086) vendor="Intel"; family=intel ;;
+      0x1002) vendor="AMD"; family=amd ;;
+      0x10de) vendor="NVIDIA"; family=nvidia ;;
+      0x1af4|0x1234|0x1b36) vendor="virtual"; family=virtual ;;
+    esac
+    [[ $family != unknown ]] && break
+  done
+fi
+
+render_node=""
+for n in "$ROOT"/dev/dri/renderD*; do [[ -e $n ]] && { render_node=$n; break; }; done
+
+# VA-API. The PC image ships vainfo; a Pi image does not. If it is missing, say so plainly and look for driver files instead.
+declare -a va_files=()
+for f in "$ROOT"/usr/lib/*/dri/*_drv_video.so "$ROOT"/usr/lib/dri/*_drv_video.so; do
+  [[ -e $f ]] && va_files+=("$(basename "$f")")
+done
+vainfo_out=""
+has_profile=0
+has_enc=0
+va_tested=0
+if have vainfo && [[ -n $render_node ]]; then
+  va_tested=1
+  vainfo_out=$(t 15 vainfo --display drm --device "${render_node#"$ROOT"}" 2>&1 || true)
+  if grep -q 'VAProfile' <<<"$vainfo_out"; then has_profile=1; fi
+  if grep -Eq 'VAEntrypointEnc' <<<"$vainfo_out"; then has_enc=1; fi
+  if [[ $has_profile -eq 1 ]]; then vaapi="vainfo listed VA profiles"; else vaapi="vainfo did not list VA profiles (no working VA-API driver)"; fi
+elif ! have vainfo; then
+  if [[ ${#va_files[@]} -gt 0 ]]; then
+    vaapi="vainfo is not installed, so VA-API was not tested; driver files present: ${va_files[*]}"
+  else
+    vaapi="vainfo is not installed, and no VA-API driver files are installed"
+  fi
+else
+  vaapi="no render node, so VA-API was not tested"
+fi
+
+# Video path, honest for this machine.
+if [[ $family == pi ]]; then
+  video_path="Raspberry Pi graphics (${driver_list}); no VA-API on this hardware, so video is decoded in software unless the player uses V4L2"
+elif [[ $family == virtual ]]; then
+  video_path="virtual GPU; software only"
+elif [[ -z $render_node ]]; then
+  video_path="software only (no render node)"
+elif [[ $family == intel && $has_enc -eq 1 ]]; then
+  video_path="Intel Quick Sync decode and transcode (VA-API)"
+elif [[ $family == intel && $has_profile -eq 1 ]]; then
+  video_path="Intel Quick Sync decode; transcode would fall back to software"
+elif [[ $family == intel && $va_tested -eq 1 ]]; then
+  video_path="Intel graphics, but VA-API is not working here: software fallback"
+elif [[ $family == intel && ${#va_files[@]} -gt 0 ]]; then
+  video_path="Intel VA-API driver is installed but was not tested (vainfo is not installed)"
+elif [[ $family == intel ]]; then
+  video_path="Intel graphics, but no VA-API driver is installed in this image: software fallback"
+elif [[ $family == amd && $has_enc -eq 1 ]]; then
+  video_path="VA-API on AMD (decode and transcode)"
+elif [[ $family == amd && $has_profile -eq 1 ]]; then
+  video_path="VA-API on AMD (decode)"
+elif [[ $has_profile -eq 1 ]]; then
+  video_path="VA-API"
+else
+  video_path="software fallback"
+fi
+
+# HDMI audio. aplay is optional; /proc/asound is always there when sound is.
+aplay_out=""
+if have aplay; then aplay_out=$(t 10 aplay -l 2>&1 || true); fi
+asound_text="$(cat "$ROOT/proc/asound/cards" "$ROOT/proc/asound/pcm" 2>/dev/null || true)"
+if grep -Eiq 'hdmi|dp[0-9]|digital' <<<"${aplay_out}
+${asound_text}"; then
+  audio="an HDMI or DisplayPort audio device is listed"
+else
+  audio="no HDMI or DisplayPort audio device is listed"
+fi
+
+# Controllers (names only).
+controllers=$(awk '
+  BEGIN { RS=""; FS="\n" }
+  {
+    name=""
+    for (i = 1; i <= NF; i++) if ($i ~ /^N: Name=/) name=substr($i, 9)
+    gsub(/"/, "", name)
+    if (name ~ /[Xx]-?[Bb]ox|[Cc]ontroller|[Gg]amepad|[Jj]oypad|[Dd]ual[Ss]hock|[Dd]ual[Ss]ense|[Nn]intendo|8[Bb]it[Dd]o/) print name
+  }
+' "$ROOT/proc/bus/input/devices" 2>/dev/null || true)
+if [[ -n ${controllers//[[:space:]]/} ]]; then
+  controller_summary=$(sed '/^$/d' <<<"$controllers" | paste -sd ';' - | sed 's/;/; /g')
+else
+  controller_summary="none detected"
+fi
+
+# Network. ping is not in this image; fall back to a short HTTP request.
+if t 5 ip route show default 2>/dev/null | grep -q .; then
+  route="a default route is set"
+else
+  route="no default route"
+fi
+if have ping; then
+  if t 6 ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1; then reach="ping to 1.1.1.1 succeeded"; else reach="ping to 1.1.1.1 failed"; fi
+elif have curl; then
+  if t 8 curl -sS -o /dev/null --connect-timeout 3 --max-time 5 http://1.1.1.1/ >/dev/null 2>&1; then reach="1.1.1.1 answered over HTTP"; else reach="1.1.1.1 did not answer over HTTP"; fi
+else
+  reach="no ping or curl to test reachability"
+fi
+dns_lookup=$(t 8 getent hosts github.com 2>&1 | head -n 2 || true)
+if [[ -n ${dns_lookup//[[:space:]]/} ]] && grep -q '[0-9]' <<<"$dns_lookup"; then
+  dns="github.com resolves (${dns_lookup//$'\n'/; })"
+else
+  dns="github.com did not resolve"
+fi
+
+kernel=$(uname -r)
+
+# Mesa, only when the package is there.
+mesa=""
+for pkg in mesa-libgallium libgl1-mesa-dri; do
+  v=$(t 10 dpkg-query -W -f '${Version}' "$pkg" 2>/dev/null || true)
+  if [[ -n $v ]]; then mesa="$v ($pkg)"; break; fi
+done
+
+# CEC: a /dev/cec node, or a Pulse-Eight USB adapter (read from sysfs, so no lsusb needed).
+cec="not present"
+if compgen -G "$ROOT/dev/cec*" >/dev/null; then cec="present (/dev/cec*)"; fi
+for dev in "$ROOT"/sys/bus/usb/devices/*; do
+  [[ -r $dev/idVendor && -r $dev/idProduct ]] || continue
+  if [[ $(<"$dev/idVendor"):$(<"$dev/idProduct") =~ ^2548:100[12]$ ]]; then cec="present (Pulse-Eight USB adapter)"; fi
+done
+
+# What machine is this.
+machine=""
+if [[ -r $ROOT/proc/device-tree/model ]]; then machine=$(tr -d '\0' <"$ROOT/proc/device-tree/model"); fi
+if [[ -z $machine && -r $ROOT/sys/class/dmi/id/product_name ]]; then
+  machine="$(cat "$ROOT/sys/class/dmi/id/sys_vendor" 2>/dev/null) $(cat "$ROOT/sys/class/dmi/id/product_name" 2>/dev/null)"
+fi
+
+couchbox_version=""
+if [[ -r $ROOT/usr/lib/couchbox/version ]]; then couchbox_version=$(head -n1 "$ROOT/usr/lib/couchbox/version"); fi
+
+# Where the boot-partition copy goes: the first listed place that really is a mounted FAT filesystem.
+boot_target=""
+boot_reason="no boot partition is mounted"
+for d in $boot_dirs; do
+  if [[ $boot_check == 1 ]]; then
+    mountpoint -q "$d" 2>/dev/null || continue
+    fstype=$(t 5 findmnt -no FSTYPE "$d" 2>/dev/null | head -n1)
+    [[ $fstype == vfat ]] || { boot_reason="$d is not a FAT filesystem"; continue; }
+  else
+    [[ -d $d ]] || continue
+  fi
+  if [[ -w $d ]]; then boot_target="$d/couchbox-diagnostics.txt"; break; fi
+  boot_reason="$d is read-only"
+done
+
+# ---- Report body (everything but the footer) -------------------------------
+build_body() {
+  echo "Couchbox hardware readiness report"
+  echo "=================================="
+  echo "Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "Hostname: $(hostname 2>/dev/null)"
+  [[ -n $machine ]] && echo "Machine: $machine"
+  [[ -n $couchbox_version ]] && echo "Couchbox version: $couchbox_version"
+  if [[ -f $ROOT/etc/couchbox/image-build-info ]]; then
+    echo
+    echo "Image"
+    echo "-----"
+    cat "$ROOT/etc/couchbox/image-build-info"
+  fi
+  echo
+  echo "Summary"
+  echo "-------"
+  echo "GPU vendor: ${vendor}"
+  echo "GPU driver: ${driver_list}"
+  echo "Video path: ${video_path}"
+  echo "VA-API: ${vaapi}"
+  echo "HDMI audio: ${audio}"
+  echo "Controllers: ${controller_summary}"
+  echo "Network: ${route}; ${reach}"
+  echo "DNS: ${dns}"
+  echo "Kernel: ${kernel}"
+  [[ -n $mesa ]] && echo "Mesa: ${mesa}"
+  echo "CEC adapter: ${cec}"
+  echo
+  echo "Details"
+  echo "-------"
+
+  echo
+  echo "GPU and kernel command line"
+  for card in "$ROOT"/sys/class/drm/card[0-9] "$ROOT"/sys/class/drm/card[0-9][0-9]; do
+    [[ -e $card/device/driver ]] || continue
+    echo "$(basename "$card"): driver $(basename "$(readlink -f "$card/device/driver")"), vendor $(cat "$card/device/vendor" 2>/dev/null || echo '?'), device $(cat "$card/device/device" 2>/dev/null || echo '?')"
+  done
+  have lspci && run lspci -nn -k
+  show_file "$ROOT/proc/cmdline"
+  run ls -l "${ROOT:-}/dev/dri"
+  run lsmod
+
+  echo
+  echo "VA-API"
+  if [[ -n $vainfo_out ]]; then echo "$vainfo_out"; else echo "$vaapi"; fi
+  [[ ${#va_files[@]} -gt 0 ]] && echo "VA-API driver files: ${va_files[*]}"
+
+  echo
+  echo "Audio"
+  [[ -n $aplay_out ]] && echo "$aplay_out"
+  show_file "$ROOT/proc/asound/cards"
+  show_file "$ROOT/proc/asound/pcm"
+
+  echo
+  echo "Input devices"
+  show_file "$ROOT/proc/bus/input/devices"
+
+  echo
+  echo "Network"
+  run ip -br link
+  run ip -br addr
+  run ip route
+
+  echo
+  echo "DNS"
+  echo "${dns_lookup}"
+  t 8 resolvectl status 2>&1 | head -n 40 || true
+
+  echo
+  echo "Radios"
+  if have rfkill; then run rfkill list; else echo "rfkill is not installed"; fi
+
+  echo
+  echo "CEC and USB"
+  run ls -l "${ROOT:-}"/dev/cec0 "${ROOT:-}"/dev/cec1
+  if have lsusb; then
+    run lsusb
+  else
+    echo "lsusb is not installed; USB devices from sysfs:"
+    for dev in "$ROOT"/sys/bus/usb/devices/*; do
+      [[ -r $dev/idVendor && -r $dev/idProduct ]] || continue
+      echo "$(cat "$dev/idVendor"):$(cat "$dev/idProduct") $(cat "$dev/product" 2>/dev/null)"
+    done
+  fi
+
+  echo
+  echo "Versions"
+  run uname -a
+  show_file "$ROOT/usr/lib/os-release"
+  echo
+  echo "\$ dpkg-query (packages that are installed)"
+  t 10 dpkg-query -W -f '${Package} ${Version}\n' \
+    linux-image-amd64 linux-image-arm64 raspi-firmware systemd iwd cage chromium \
+    mesa-libgallium libgl1-mesa-dri firmware-intel-graphics firmware-amd-graphics \
+    firmware-iwlwifi firmware-brcm80211 vainfo intel-media-va-driver-non-free 2>/dev/null || true
+}
+
+# Belt and braces: hide any line that looks like a secret, even though nothing above reads one.
+scrub() {
+  sed -E '/(pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox(\/|-)(shares|mounts)|couchbox\/(games|apps)|retroarch|libretro|cifs|nfs)/I c\(line hidden: it looked like a secret)'
+}
+
+footer() {
+  echo
+  echo "Report files"
+  echo "------------"
+  echo "Latest: $latest"
+  echo "This copy: $dest"
+  echo "Boot partition copy: $1"
+}
+
+build_body 2>&1 | scrub >"$body"
+
+# ---- Write -----------------------------------------------------------------
+if ! mkdir -p "$out_dir" 2>/dev/null; then
+  echo "couchbox-diag: cannot create $out_dir" >&2
+  exit 1
+fi
+chmod 755 "$out_dir" 2>/dev/null
+
+# The boot-partition copy first, so the footer can say how it went. One file at the top of
+# that filesystem; never the slot folders, loader or kernels.
+boot_note="not written ($boot_reason)"
+final=$(mktemp) || exit 1
+chmod 644 "$final"
+if [[ -n $boot_target ]]; then
+  { cat "$body"; footer "$boot_target"; } >"$final"
+  # The data must be on the device before the rename, and the rename itself must
+  # reach it too: this file is read after a hard power-off.
+  if t 20 cp "$final" "$boot_target.tmp" 2>/dev/null \
+    && t 20 sync -f "$boot_target.tmp" 2>/dev/null \
+    && mv -f "$boot_target.tmp" "$boot_target" 2>/dev/null; then
+    t 20 sync -f "$(dirname "$boot_target")" 2>/dev/null
+    boot_note="$boot_target"
+  else
+    rm -f "$boot_target.tmp" 2>/dev/null
+    boot_note="not written ($(dirname "$boot_target") could not be written)"
+  fi
+fi
+{ cat "$body"; footer "$boot_note"; } >"$final"
+
+# Write beside the target and rename, so a reader never sees half a report.
+publish() {
+  cp "$final" "$1.tmp" && chmod 644 "$1.tmp" && mv -f "$1.tmp" "$1"
+}
+if ! publish "$dest" || ! publish "$latest"; then
+  echo "couchbox-diag: could not write the report to $out_dir" >&2
+  rm -f "$final" "$dest.tmp" "$latest.tmp"
+  exit 1
+fi
+rm -f "$final"
+
+# Keep the newest few timestamped copies; latest.txt is never touched.
+if [[ $keep_copies =~ ^[0-9]+$ && $keep_copies -gt 0 ]]; then
+  # shellcheck disable=SC2012
+  ls -1t "$out_dir"/couchbox-diag-*.txt 2>/dev/null | tail -n +"$((keep_copies + 1))" | while read -r old; do rm -f -- "$old"; done
+fi
+
+finished=1
+write_status done
+
+if [[ -t 1 ]]; then
+  echo "Report file: $latest"
+  echo "Timestamped copy: $dest"
+  echo "Boot partition copy: $boot_note"
+else
+  echo "couchbox-diag: wrote $latest (boot partition copy: $boot_note)"
+fi
+exit 0

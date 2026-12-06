@@ -1,0 +1,11 @@
+[Match]
+Type=wlan
+
+[Network]
+DHCP=yes
+IPv6AcceptRA=yes
+MulticastDNS=yes
+
+[DHCPv4]
+# Wired (100) wins when both are connected.
+RouteMetric=600

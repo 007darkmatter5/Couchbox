@@ -1,0 +1,134 @@
+@page "/store/games"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject Catalog Catalog
+@inject IAppsClient Client
+@inject AppsPaths Paths
+@inject PinStore Pins
+@implements IDisposable
+
+<PageTitle>Games</PageTitle>
+
+<h1 class="settings-title consent-title">Store</h1>
+
+@if (_vm is null)
+{
+    <p class="net-empty">That isn't in the Store.</p>
+}
+else if (_vm.View == AppView.Pin && _vm.Pin is { } pin)
+{
+    <PinPad Model="pin" OwnsKeys="false" />
+}
+else
+{
+    <section class="settings-panel consent-panel" aria-label="@_vm.Name">
+        <h2 class="settings-heading">@_vm.Title</h2>
+        @switch (_vm.View)
+        {
+            case AppView.Details:
+                <p class="consent-text">@_vm.Short</p>
+                @if (_vm.Supported)
+                {
+                    <p class="consent-text">@_vm.Needs</p>
+                    <p class="consent-text">@_vm.Download</p>
+                    @if (_vm.Note is { } note)
+                    {
+                        <p class="consent-text">@note</p>
+                    }
+                }
+                else
+                {
+                    <p class="consent-text">@AppsSentences.PcsOnly</p>
+                }
+
+                break;
+            case AppView.Confirm:
+                <p class="consent-text">Your game files are not touched.</p>
+                break;
+            case AppView.Progress:
+                <div class="app-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@_vm.Percent">
+                    <div class="app-bar-fill" style="width:@(_vm.Percent)%"></div>
+                </div>
+                <p class="settings-status" aria-live="polite">@_vm.Phase… @(_vm.Percent)%</p>
+                <p class="consent-text">@AppPageViewModel.KeepGoingLine</p>
+                break;
+            case AppView.Failed:
+                <p class="consent-text" role="alert">@_vm.FailureText</p>
+                break;
+        }
+
+        <div class="settings-buttons">
+            @foreach (var button in _vm.Buttons)
+            {
+                var id = button.Id;
+                <button type="button" @key="id"
+                        class="setting-button @(_vm.FocusId == id ? "focused" : null)"
+                        @onclick="() => _vm.Activate(id)">
+                    @button.Label
+                </button>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private AppPageViewModel? _vm;
+    private CancellationTokenSource? _stop;
+
+    protected override void OnInitialized()
+    {
+        var app = Catalog.Find(AppsCore.GamesId);
+        if (app is null)
+        {
+            return;
+        }
+
+        _vm = new AppPageViewModel(app, Client, Pins, Paths, Catalog.CurrentArch());
+        _vm.Changed += OnChanged;
+        _vm.Removed += OnRemoved;
+        _vm.OpenRequested += OnOpen;
+        Nav.Page = _vm;
+        Nav.Changed += OnChanged;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Removed: back to the Store grid, which says so.
+    private void OnRemoved() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.Store);
+        Nav.SetNotice("Removed Games.");
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // Open: the Games grid.
+    private void OnOpen() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.Games);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    private Task Poll(CancellationToken token) =>
+        PagePoll.RunAsync(ct => _vm!.RefreshAsync(ct), TimeSpan.FromSeconds(1), token);
+
+    public void Dispose()
+    {
+        Nav.Changed -= OnChanged;
+        if (_vm is not null)
+        {
+            if (ReferenceEquals(Nav.Page, _vm))
+            {
+                Nav.Page = null;
+            }
+
+            _vm.Changed -= OnChanged;
+            _vm.Removed -= OnRemoved;
+            _vm.OpenRequested -= OnOpen;
+        }
+
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

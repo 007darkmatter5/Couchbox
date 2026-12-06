@@ -1,0 +1,12 @@
+bin/
+obj/
+out/
+__pycache__/
+*.pyc
+TestResults/
+*.user
+*.img
+*.img.xz
+*.ppm
+*.raw
+.vs/

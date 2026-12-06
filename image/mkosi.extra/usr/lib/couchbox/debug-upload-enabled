@@ -1,0 +1,4 @@
+# TEMPORARY DEBUG UPLOAD (0.4.5). TODO: REMOVE after the GEEKOM IT15 white-screen is fixed.
+# Delete the 3 files (script, unit, flag), their lines in the preset and in mkosi.postinst.chroot,
+# the README section and the tests, in one commit.
+# While this file exists, couchbox-debug-upload.service uploads the boot logs. Its content is not read.

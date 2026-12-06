@@ -1,0 +1,17 @@
+[Unit]
+Description=Save durable Couchbox boot logs to the boot partition
+Documentation=https://github.com/007darkmatter5/Couchbox
+# Deliberately no hard dependency and no mount requirement, and nothing orders after this unit:
+# it can never delay or fail the boot. The script checks for the boot partition itself.
+After=local-fs.target systemd-udev-trigger.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/couchbox/couchbox-bootlog
+Nice=10
+TimeoutStopSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

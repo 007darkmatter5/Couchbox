@@ -1,0 +1,26 @@
+[Unit]
+Description=Write the saved network folders as automount units
+Documentation=https://github.com/007darkmatter5/Couchbox
+DefaultDependencies=no
+Requires=var-lib-couchbox.mount
+After=var-lib-couchbox.mount couchbox-kiosk.service
+Conflicts=shutdown.target
+Before=shutdown.target
+# Deliberately no network-online.target, no remote-fs.target, no local-fs.target: this only
+# writes small files and starts automounts, which do nothing until a folder is opened.
+# It runs once the splash is up (After=couchbox-kiosk.service), so it can never delay it.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=120
+# Creates /var/lib/couchbox/mounts, writes one .mount and one .automount per folder into
+# /run/systemd/system, reloads systemd and starts the automounts. It never touches the network.
+# It keeps the folder states the helper (couchbox-mountd) already wrote, and ends by asking the helper over its
+# socket to look at every folder again at once, so the TV shows the real state within seconds of the boot.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --mountd apply
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
