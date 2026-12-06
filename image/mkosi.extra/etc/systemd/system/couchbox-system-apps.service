@@ -1,0 +1,22 @@
+[Unit]
+Description=Start the installed Store system apps
+Documentation=https://github.com/007darkmatter5/Couchbox
+After=var-lib-couchbox.mount couchbox-appsd.socket
+RequiresMountsFor=/var/lib/couchbox
+ConditionPathExists=/var/lib/couchbox/apps/installed.json
+# Deliberately no network-online.target: a system app's own unit is ordered after network.target only,
+# and nothing waits for this step, so it can never hold up the boot or the splash.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=120
+# The units of system apps live in /run, which is empty after every boot. For each installed system app this
+# checks its files against the hashes recorded at install (an app whose files do not match is not started),
+# writes its unit again and starts it. It always exits 0: a problem with an app is a log line, not a failed boot.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --appsd boot
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

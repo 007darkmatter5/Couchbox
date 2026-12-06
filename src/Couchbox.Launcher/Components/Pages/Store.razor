@@ -1,7 +1,7 @@
 @page "/store"
 @inject LauncherNavigation Nav
 @inject NavigationManager Navigation
-@inject Catalog Catalog
+@inject ICatalogSource Source
 @inject IAppsClient Client
 @inject AppsPaths Paths
 @inject IJSRuntime JS
@@ -14,6 +14,11 @@
 @if (Nav.Notice is { } notice)
 {
     <p class="settings-status" role="status" aria-live="polite">@notice</p>
+}
+
+@if (_vm.FeedLine is { } feedLine)
+{
+    <p class="settings-status" role="status" aria-live="polite">@feedLine</p>
 }
 
 <div class="net-scroll">
@@ -52,10 +57,11 @@
 
     protected override void OnInitialized()
     {
-        _vm = new StoreViewModel(Catalog, Client, Paths, Catalog.CurrentArch(), Nav.StoreIndex);
+        _vm = new StoreViewModel(Source, Client, Paths, Catalog.CurrentArch(), Nav.StoreIndex);
         _vm.Changed += OnChanged;
         _vm.Opened += OnOpened;
         Nav.Page = _vm;
+        _vm.AskForFreshList();
         _stop = new CancellationTokenSource();
         _ = Poll(_stop.Token);
     }
@@ -67,7 +73,11 @@
     }
 
     // Select on a tile: the app's page opens (MainLayout follows Nav.Path after the key).
-    private void OnOpened(string id) => Nav.Go(LauncherScreen.StoreApp);
+    private void OnOpened(string id)
+    {
+        Nav.StoreAppId = id;
+        Nav.Go(LauncherScreen.StoreApp);
+    }
 
     private Task Poll(CancellationToken token) =>
         PagePoll.RunAsync(ct => _vm.RefreshAsync(ct), TimeSpan.FromSeconds(2), token);

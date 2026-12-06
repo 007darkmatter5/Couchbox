@@ -22,6 +22,25 @@ jobs:
           dotnet-version: 10.0.x
       - name: Launcher tests
         run: dotnet test tests/Couchbox.Tests/Couchbox.Tests.csproj -c Release
+      - name: Store feed tool tests and source catalog check
+        run: |
+          python3 scripts/test_store_feed.py
+          python3 scripts/store-feed.py check store/catalog.json
+      - name: Built-in Store feed (when present)
+        run: |
+          f=image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json
+          if [ -f "$f" ]; then
+            python3 scripts/store-feed.py verify "$f" --keys image/mkosi.extra/usr/lib/couchbox/store/keys --serial 1
+            python3 - "$f" <<'PY'
+          import base64, json, sys
+          decoded = base64.b64decode(json.load(open(sys.argv[1]))["catalog"])
+          if decoded != open("store/catalog.json", "rb").read():
+              sys.exit("builtin-feed.json does not carry store/catalog.json byte for byte")
+          print("builtin-feed.json matches store/catalog.json")
+          PY
+          else
+            echo "no builtin-feed.json committed yet (it must be before an image ships)"
+          fi
       - name: Partition table self-test
         run: |
           sudo apt-get update

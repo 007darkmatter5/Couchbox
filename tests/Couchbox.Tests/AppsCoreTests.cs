@@ -74,6 +74,19 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public int Touches;
 
+    /// <summary>Different bytes per URL (system apps).</summary>
+    public Func<string, byte[]>? DownloadFor { get; set; }
+
+    public bool DownloadFails { get; set; }
+
+    /// <summary>What "systemctl is-active" says: exit 0 when true.</summary>
+    public bool UnitActive { get; set; } = true;
+
+    /// <summary>systemctl verbs (start, restart, stop, daemon-reload) that exit 1.</summary>
+    public HashSet<string> SystemctlFails { get; } = [];
+
+    public IReadOnlyList<string> SystemctlCalls => Calls.Where(c => c.Contains("systemctl")).Select(c => c[(c.IndexOf("systemctl", StringComparison.Ordinal) + 10)..]).ToList();
+
     /// <summary>Run before each command, to look at the disk at that moment.</summary>
     public Action<string>? OnRun { get; set; }
 
@@ -101,6 +114,13 @@ public sealed class FakeAppsSystem : IAppsSystem
         }
 
         OnRun?.Invoke(line);
+        if (file.EndsWith("systemctl", StringComparison.Ordinal))
+        {
+            var verb = args[0];
+            var fails = verb == "is-active" ? !UnitActive : SystemctlFails.Contains(verb);
+            return Task.FromResult(new CommandResult(fails ? 1 : 0, verb == "is-active" ? "active\n" : "", ""));
+        }
+
         if (file.EndsWith("bsdtar", StringComparison.Ordinal))
         {
             if (TarFails)
@@ -147,8 +167,14 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public Task DownloadAsync(string url, string destination, long expectedSize, Action<long> progress, CancellationToken ct)
     {
-        File.WriteAllBytes(destination, Download);
-        progress(Download.Length);
+        if (DownloadFails)
+        {
+            throw new IOException("download did not finish");
+        }
+
+        var bytes = DownloadFor?.Invoke(url) ?? Download;
+        File.WriteAllBytes(destination, bytes);
+        progress(bytes.Length);
         return Task.CompletedTask;
     }
 
@@ -168,7 +194,10 @@ public abstract class AppsTestBase : IDisposable
     {
         Paths = new AppsPaths
         {
-            CatalogFile = Path.Combine(Tmp.FullName, "catalog.json"),
+            BuiltinFeedFile = Path.Combine(Tmp.FullName, "builtin-feed.json"),
+            KeysDir = Path.Combine(Tmp.FullName, "keys"),
+            StoreDir = Path.Combine(Tmp.FullName, "store"),
+            UnitDir = Path.Combine(Tmp.FullName, "units"),
             RepoFile = "/usr/lib/couchbox/store/flathub.flatpakrepo",
             DataDir = Tmp.FullName,
             AppsDir = Path.Combine(Tmp.FullName, "apps"),
@@ -185,7 +214,14 @@ public abstract class AppsTestBase : IDisposable
             System,
             Paths,
             catalog ?? TestCatalog.Build(),
-            new AppsTimings { ProgressEvery = TimeSpan.FromMilliseconds(30), KeepAliveEvery = TimeSpan.FromMilliseconds(30) },
+            new AppsTimings
+            {
+                ProgressEvery = TimeSpan.FromMilliseconds(30),
+                KeepAliveEvery = TimeSpan.FromMilliseconds(30),
+                SystemStartWindow = TimeSpan.FromMilliseconds(400),
+                SystemSettle = TimeSpan.FromMilliseconds(30),
+                SystemPoll = TimeSpan.FromMilliseconds(10),
+            },
             line =>
             {
                 lock (Log)
@@ -200,9 +236,9 @@ public abstract class AppsTestBase : IDisposable
 public class CatalogTests
 {
     [Fact]
-    public void The_catalog_in_the_image_parses_and_offers_exactly_games()
+    public void The_source_catalog_parses_and_offers_exactly_games()
     {
-        var path = Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/usr/lib/couchbox/store/catalog.json");
+        var path = Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json");
         var catalog = Catalog.Load(path);
         var games = Assert.Single(catalog.Apps);
         Assert.Equal("games", games.Id);

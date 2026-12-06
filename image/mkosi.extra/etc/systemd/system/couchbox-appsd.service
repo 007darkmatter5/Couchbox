@@ -1,5 +1,5 @@
 [Unit]
-Description=Couchbox Store service (installs and removes Games)
+Description=Couchbox Store service (installs and removes Store apps, refreshes the Store list)
 Documentation=https://github.com/007darkmatter5/Couchbox
 Requires=couchbox-appsd.socket
 After=couchbox-appsd.socket var-lib-couchbox.mount
@@ -8,9 +8,9 @@ After=couchbox-appsd.socket var-lib-couchbox.mount
 
 [Service]
 Type=simple
-# Root, because it installs. It only answers status, install and remove, and only for the one
-# app in the built-in catalog (/usr/lib/couchbox/store/catalog.json), from group couch on
-# /run/couchbox-apps/apps.sock. Everything it installs lives under /var/lib/couchbox/apps.
+# Root, because it installs. It answers status, install, remove, refresh and catalog, and installs only an id in
+# the Store list in use (the signed list in the image or a newer signed one from the online feed), from group couch on
+# /run/couchbox-apps/apps.sock. It is the only thing that fetches the feed. Everything it installs lives under /var/lib/couchbox/apps.
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --appsd serve
 Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 Restart=on-failure

@@ -8,17 +8,19 @@ using Microsoft.Win32.SafeHandles;
 namespace Couchbox.Launcher.Apps;
 
 /// <summary>
-/// Turns one request line into one response line. It knows three things: status, install and remove,
-/// and the only app it will touch is "games". No path, URL or command ever comes from the client.
+/// Turns one request line into one response line. It knows status, install and remove (only for an id in the
+/// list in use, never a path, URL or command from the client), and "refresh" and "catalog" for the Store list.
 /// </summary>
 public sealed class AppsDispatcher
 {
     private readonly AppsCore _core;
+    private readonly StoreFeedService? _feed;
     private readonly Action<string> _log;
 
-    public AppsDispatcher(AppsCore core, Action<string>? log = null)
+    public AppsDispatcher(AppsCore core, Action<string>? log = null, StoreFeedService? feed = null)
     {
         _core = core;
+        _feed = feed;
         _log = log ?? (line => Console.Error.WriteLine(line));
     }
 
@@ -46,6 +48,8 @@ public sealed class AppsDispatcher
                 "status" => Serialize(_core.GetStatus()),
                 "install" => Serialize(await _core.StartInstallAsync(request.Id, ct)),
                 "remove" => Serialize(_core.StartRemove(request.Id)),
+                "refresh" when _feed is not null => Serialize(AppsResult.WithFeed(_feed.Request())),
+                "catalog" when _feed is not null => Serialize(AppsResult.WithFeed(_feed.Info())),
                 _ => Serialize(AppsResult.Fail(AppsCodes.Invalid, "Unknown request.")),
             };
         }
@@ -76,9 +80,16 @@ public static class AppsdCli
         var mode = args.Length > 0 ? args[0] : "serve";
         try
         {
+            if (mode == "boot")
+            {
+                // Start the installed system apps again after a boot (see couchbox-system-apps.service). Never fails the boot.
+                await new AppsCore(system, paths).BootSystemAppsAsync();
+                return 0;
+            }
+
             if (mode != "serve")
             {
-                Console.Error.WriteLine("usage: Couchbox.Launcher --appsd serve");
+                Console.Error.WriteLine("usage: Couchbox.Launcher --appsd serve|boot");
                 return 2;
             }
 
@@ -116,13 +127,14 @@ public static class AppsdCli
         return socket;
     }
 
-    public static async Task ServeAsync(AppsPaths paths, IAppsSystem system, Socket? listener, CancellationToken stop, AppsCore? core = null)
+    public static async Task ServeAsync(AppsPaths paths, IAppsSystem system, Socket? listener, CancellationToken stop, AppsCore? core = null, StoreFeedService? feed = null)
     {
         core ??= new AppsCore(system, paths);
+        feed ??= new StoreFeedService(paths, new RealStoreFeedHttp());
         // Whatever a job that was cut short (a power cut, a crash) left behind in staging goes now.
         core.SweepStaging();
         listener ??= Listen(paths);
-        var dispatcher = new AppsDispatcher(core);
+        var dispatcher = new AppsDispatcher(core, null, feed);
         Console.WriteLine("couchbox-apps: ready");
 
         using var slots = new SemaphoreSlim(8);

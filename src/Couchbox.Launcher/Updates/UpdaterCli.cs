@@ -21,8 +21,16 @@ public static class UpdaterCli
     /// </summary>
     public const int UnhandledExit = 70;
 
-    public static async Task<int> RunAsync(string[] args, UpdatePaths? paths = null, ShareContext? share = null)
+    /// <summary>The longest the Store list refresh may take after an update check.</summary>
+    public static readonly TimeSpan StoreRefreshCap = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// <paramref name="storeRefresh"/> runs after the update check of "now" and "auto". Left out, a real one runs, but
+    /// only for the real <see cref="UpdatePaths.Default"/> (a test that passes its own paths never reaches the network).
+    /// </summary>
+    public static async Task<int> RunAsync(string[] args, UpdatePaths? paths = null, ShareContext? share = null, Func<CancellationToken, Task>? storeRefresh = null)
     {
+        storeRefresh ??= paths is null ? RefreshStoreAsync : null;
         paths ??= UpdatePaths.Default;
         share ??= new ShareContext { Update = paths };
         var mode = args.Length > 0 ? args[0] : string.Empty;
@@ -30,8 +38,8 @@ public static class UpdaterCli
         {
             return mode switch
             {
-                "now" => await UpdateAsync(paths, automatic: false, share),
-                "auto" => await UpdateAsync(paths, automatic: true, share),
+                "now" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: false, share), storeRefresh),
+                "auto" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: true, share), storeRefresh),
                 "boot-check" => await BootCheckAsync(paths, share),
                 _ => Usage(),
             };
@@ -41,6 +49,36 @@ public static class UpdaterCli
             Console.Error.WriteLine($"couchbox-update: {mode} failed: {e.Message}");
             return UnhandledExit;
         }
+    }
+
+    /// <summary>
+    /// After the normal check: one Store list refresh, at most 30 seconds, every error swallowed. It never changes the
+    /// update result: the exit code passes through, and it never touches the status file.
+    /// </summary>
+    public static async Task<int> WithStoreRefreshAsync(int exitCode, Func<CancellationToken, Task>? refresh)
+    {
+        if (refresh is null)
+        {
+            return exitCode;
+        }
+
+        try
+        {
+            using var cap = new CancellationTokenSource(StoreRefreshCap);
+            await refresh(cap.Token).WaitAsync(cap.Token);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"couchbox-update: store list not refreshed: {e.GetType().Name}");
+        }
+
+        return exitCode;
+    }
+
+    private static Task RefreshStoreAsync(CancellationToken ct)
+    {
+        var paths = Apps.AppsPaths.Default;
+        return new Apps.StoreFeedRefresher(paths, new Apps.RealStoreFeedHttp()).RefreshAsync(ct);
     }
 
     /// <summary>

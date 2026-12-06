@@ -23,7 +23,7 @@ public class StoreUiTests : PlayerTestBase
 
     private AppsPaths DataPaths => new() { AppsDir = Apps.AppsDir, DataDir = Tmp.FullName, RunDir = Path.Combine(Tmp.FullName, "run") };
 
-    private IRenderedComponent<MainLayout> Render<T>(string path, bool installed = false)
+    private IRenderedComponent<MainLayout> Render<T>(string path, bool installed = false, ICatalogSource? source = null, string? id = null)
         where T : IComponent
     {
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -42,7 +42,7 @@ public class StoreUiTests : PlayerTestBase
         _ctx.Services.AddSingleton(paths);
         _ctx.Services.AddSingleton(pins);
         _ctx.Services.AddSingleton(new PinSession());
-        _ctx.Services.AddSingleton(TestCatalog.Build());
+        _ctx.Services.AddSingleton(source ?? new FixedCatalogSource(TestCatalog.Build()));
         _ctx.Services.AddSingleton<IAppsClient>(new MockAppsClient());
         _ctx.Services.AddSingleton<IFolderClient>(folders);
         _ctx.Services.AddSingleton(Player);
@@ -53,6 +53,11 @@ public class StoreUiTests : PlayerTestBase
             (RenderFragment)(b =>
             {
                 b.OpenComponent<T>(0);
+                if (id is not null)
+                {
+                    b.AddAttribute(1, "Id", id);
+                }
+
                 b.CloseComponent();
             })));
     }
@@ -67,6 +72,65 @@ public class StoreUiTests : PlayerTestBase
     public void Home_shows_games_after_store_once_installed()
     {
         Assert.Equal(["Status", "Settings", "Store", "Games"], Render<Home>("/", installed: true).FindAll(".tile").Select(t => t.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void A_system_app_page_works_by_id_with_no_open_button_and_games_is_unchanged()
+    {
+        var (_, json) = SystemKit.Build();
+        var source = new FixedCatalogSource(Catalog.Parse(json));
+        var page = Render<StoreApp>("/store/tailnet", source: source, id: "tailnet");
+        Assert.Contains("Tail Thing", page.Markup);
+        Assert.Contains("Needs about 50 MB free.", page.Markup);
+        Assert.Equal(["Install"], page.FindAll(".setting-button").Select(b => b.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void The_games_page_is_unchanged_by_route_with_an_id()
+    {
+        var games = Render<StoreApp>("/store/games", id: "games");
+        Assert.Equal(["Install"], games.FindAll(".setting-button").Select(b => b.TextContent.Trim()));
+        Assert.Contains("Needs about 3 GB free.", games.Markup);
+        Assert.DoesNotContain("Installed", games.Markup);
+    }
+
+    [Fact]
+    public void An_installed_system_app_says_installed_and_offers_only_remove()
+    {
+        var (_, json) = SystemKit.Build();
+        var source = new FixedCatalogSource(Catalog.Parse(json));
+        var paths = DataPaths;
+        Directory.CreateDirectory(paths.AppsDir);
+        InstalledStore.Write(paths, [new InstalledApp("tailnet", "1.2.3", "system", "", "", [], DateTimeOffset.UtcNow)]);
+        var page = Render<StoreApp>("/store/tailnet", source: source, id: "tailnet");
+        Assert.Contains("Installed", page.Markup);
+        Assert.Equal(["Remove"], page.FindAll(".setting-button").Select(b => b.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void An_installed_system_app_gets_no_home_tile()
+    {
+        var paths = DataPaths;
+        Directory.CreateDirectory(paths.AppsDir);
+        InstalledStore.Write(paths, [new InstalledApp("tailnet", "1.2.3", "system", "", "", [], DateTimeOffset.UtcNow)]);
+        Assert.Equal(["Status", "Settings", "Store"], Render<Home>("/").FindAll(".tile").Select(t => t.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void The_store_grid_lists_a_system_app_and_shows_no_refresh_line_when_ok()
+    {
+        var (_, json) = SystemKit.Build();
+        var store = Render<Store>("/store", source: new FixedCatalogSource(Catalog.Parse(json), "ok"));
+        Assert.Contains("Tail Thing", store.Markup);
+        Assert.DoesNotContain("Couldn't refresh", store.Markup);
+    }
+
+    [Fact]
+    public void The_store_page_shows_one_plain_line_when_the_list_could_not_be_refreshed()
+    {
+        var store = Render<Store>("/store", source: new FixedCatalogSource(TestCatalog.Build(), "offline"));
+        Assert.Single(store.FindAll("p.settings-status"));
+        Assert.Contains("Couldn't refresh the Store list. Showing the last good one.", store.Markup);
     }
 
     [Fact]

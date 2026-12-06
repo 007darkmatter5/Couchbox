@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Tests for scripts/store-feed.py. Uses a throwaway key made with the openssl CLI in a temp dir."""
+import base64
+import copy
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("store_feed", os.path.join(HERE, "store-feed.py"))
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+ROOT = os.path.dirname(HERE)
+SOURCE = os.path.join(ROOT, "store", "catalog.json")
+
+
+def system_app():
+    sha = "a" * 64
+    return {
+        "id": "thing", "name": "Thing", "short": "s", "kind": "system", "architectures": ["x86_64", "aarch64"],
+        "size": "5 MB", "download": "2 MB", "needBytes": 5000000, "note": "n",
+        "system": {"version": "1.2.3", "payloads": [
+            {"arch": a, "url": "https://example.invalid/t-%s.tar.gz" % a, "size": 10, "sha256": sha, "prefix": "t/",
+             "files": [{"name": "bin/thing", "sha256": sha, "executable": True}]} for a in ("x86_64", "aarch64")],
+            "service": {"exec": "bin/thing", "args": ["--state={state}/s", "--socket={run}/s.sock"]}}}
+
+
+class ToolTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+        self.key = os.path.join(self.dir, "private.pem")
+        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", self.key], check=True, capture_output=True)
+        os.chmod(self.key, 0o600)
+        self.keys = os.path.join(self.dir, "keys")
+        os.mkdir(self.keys)
+        der = tool.pub_der(self.key, private=True)
+        self.key_id = tool.key_id_from_der(der)
+        pem = subprocess.run(["openssl", "pkey", "-in", self.key, "-pubout"], check=True, capture_output=True).stdout
+        with open(os.path.join(self.keys, self.key_id + ".pub.pem"), "wb") as fh:
+            fh.write(pem)
+        self.cat = json.load(open(SOURCE))
+        self.cat["serial"] = 3
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_catalog(self, cat=None):
+        path = os.path.join(self.dir, "catalog.json")
+        with open(path, "w") as fh:
+            json.dump(cat or self.cat, fh)
+        return path
+
+    def run_tool(self, *args):
+        return tool.main(list(args))
+
+    def test_the_source_catalog_passes_check(self):
+        self.assertEqual(0, self.run_tool("check", SOURCE))
+
+    def test_a_system_app_passes_and_each_rule_is_enforced(self):
+        self.cat["apps"].append(system_app())
+        self.assertEqual([], tool.check_catalog(self.cat))
+        edits = [
+            lambda a: a.update(kind="appimage"),
+            lambda a: a.update(id="Bad Id"),
+            lambda a: a["system"]["payloads"][0].update(url="http://example.invalid/t.tar.gz"),
+            lambda a: a["system"]["payloads"][0].update(url="https://example.invalid/t.zip"),
+            lambda a: a["system"]["payloads"][0].update(sha256="zz"),
+            lambda a: a["system"]["payloads"][0]["files"][0].update(name="../x"),
+            lambda a: a["system"]["payloads"][0]["files"][0].update(executable=False),
+            lambda a: a["system"]["service"].update(exec="bin/other"),
+            lambda a: a["system"]["service"].update(args=["--x={bad}"]),
+            lambda a: a["system"]["service"].update(args=["a"] * 17),
+            lambda a: a["system"]["payloads"].append(copy.deepcopy(a["system"]["payloads"][0])),
+            lambda a: a.update(architectures=["riscv"]),
+        ]
+        for edit in edits:
+            cat = copy.deepcopy(self.cat)
+            edit(cat["apps"][-1])
+            self.assertNotEqual([], tool.check_catalog(cat))
+
+    def test_serial_rules(self):
+        for bad in (0, -1, "3", 1.5, True, None):
+            cat = copy.deepcopy(self.cat)
+            cat["serial"] = bad
+            self.assertNotEqual([], tool.check_catalog(cat), bad)
+        del self.cat["serial"]
+        self.assertNotEqual([], tool.check_catalog(self.cat))
+
+    def test_sign_then_verify_round_trip_and_tamper_detection(self):
+        cat = self.write_catalog()
+        out = os.path.join(self.dir, "feed.json")
+        self.assertEqual(0, self.run_tool("sign", cat, "--key", self.key, "--out", out))
+        self.assertEqual(0, self.run_tool("verify", out, "--keys", self.keys, "--serial", "3"))
+        self.assertEqual(1, self.run_tool("verify", out, "--keys", self.keys, "--serial", "4"))
+        env = json.load(open(out))
+        self.assertEqual(self.key_id, env["keyId"])
+        raw = bytearray(base64.b64decode(env["catalog"]))
+        raw[10] ^= 1
+        env["catalog"] = base64.b64encode(bytes(raw)).decode()
+        bad = os.path.join(self.dir, "bad.json")
+        json.dump(env, open(bad, "w"))
+        self.assertEqual(1, self.run_tool("verify", bad, "--keys", self.keys))
+
+    def test_the_signed_message_has_the_domain_prefix(self):
+        cat = self.write_catalog()
+        out = os.path.join(self.dir, "feed.json")
+        self.run_tool("sign", cat, "--key", self.key, "--out", out)
+        env = json.load(open(out))
+        raw = base64.b64decode(env["catalog"])
+        sig = os.path.join(self.dir, "sig")
+        open(sig, "wb").write(base64.b64decode(env["signature"]))
+        pem = os.path.join(self.keys, self.key_id + ".pub.pem")
+        for body, expected in ((b"couchbox-store-feed/1\n" + raw, 0), (raw, 1)):
+            msg = os.path.join(self.dir, "msg")
+            open(msg, "wb").write(body)
+            r = subprocess.run(["openssl", "dgst", "-sha256", "-verify", pem, "-signature", sig, msg], capture_output=True)
+            self.assertEqual(expected, 0 if r.returncode == 0 else 1)
+
+    def test_an_unknown_key_and_a_misnamed_key_are_refused(self):
+        cat = self.write_catalog()
+        out = os.path.join(self.dir, "feed.json")
+        self.run_tool("sign", cat, "--key", self.key, "--out", out)
+        empty = os.path.join(self.dir, "empty")
+        os.mkdir(empty)
+        self.assertEqual(1, self.run_tool("verify", out, "--keys", empty))
+        wrong = os.path.join(self.dir, "wrong")
+        os.mkdir(wrong)
+        os.rename(os.path.join(self.keys, self.key_id + ".pub.pem"), os.path.join(wrong, self.key_id + ".pub.pem.x"))
+        pem = open(os.path.join(wrong, self.key_id + ".pub.pem.x"), "rb").read()
+        open(os.path.join(wrong, self.key_id + ".pub.pem"), "wb").write(pem)
+        os.remove(os.path.join(wrong, self.key_id + ".pub.pem.x"))
+        # Same file under another name's id: the id is checked against the key.
+        env = json.load(open(out))
+        env["keyId"] = "0123456789abcdef"
+        os.rename(os.path.join(wrong, self.key_id + ".pub.pem"), os.path.join(wrong, "0123456789abcdef.pub.pem"))
+        json.dump(env, open(out, "w"))
+        self.assertEqual(1, self.run_tool("verify", out, "--keys", wrong))
+
+    def test_a_key_file_readable_by_others_is_refused(self):
+        cat = self.write_catalog()
+        os.chmod(self.key, 0o644)
+        self.assertEqual(1, self.run_tool("sign", cat, "--key", self.key, "--out", os.path.join(self.dir, "o.json")))
+
+    def test_sign_refuses_a_bad_catalog(self):
+        del self.cat["serial"]
+        cat = self.write_catalog()
+        self.assertEqual(1, self.run_tool("sign", cat, "--key", self.key, "--out", os.path.join(self.dir, "o.json")))
+
+    def test_publish_live_needs_the_explicit_flag(self):
+        self.assertEqual(1, self.run_tool("publish-live", "x.json", "--repo", "o/r"))
+
+    def test_the_shipped_keys_are_named_by_their_ids(self):
+        keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")
+        for name in os.listdir(keys):
+            self.assertEqual(name[:-len(".pub.pem")], tool.key_id_from_der(tool.pub_der(os.path.join(keys, name), private=False)))
+
+
+if __name__ == "__main__":
+    sys.exit(unittest.main())

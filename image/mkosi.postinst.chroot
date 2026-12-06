@@ -64,6 +64,9 @@ systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-m
 # Store and Games (0.6.0): only the socket is enabled. The root service starts the first time the Store
 # talks to it and nothing waits for it, so it can never delay the boot or the splash.
 systemctl enable couchbox-appsd.socket
+# Store system apps (0.6.9): their units live in /run, so this one-shot writes them again and starts them at every
+# boot. It waits for nothing but the data partition and never fails the boot.
+systemctl enable couchbox-system-apps.service
 # nfs-common brings rpcbind, rpc.statd and the nfs-client target, which the boot does not need:
 # NFSv4 needs no rpcbind, and NFSv3 folders are mounted with nolock. Masked so none of them
 # starts at boot and adds time (or a listening port).
@@ -123,7 +126,10 @@ for tool in flatpak bsdtar; do
 done
 test -f /etc/flatpak/installations.d/couchbox.conf
 test -f /etc/chromium/policies/managed/couchbox.json
-test -f /usr/lib/couchbox/store/catalog.json
+# The Store list that ships in the image is a signed envelope, and the keys that check feeds. An image without
+# them must never ship: the build stops here.
+test -f /usr/lib/couchbox/store/builtin-feed.json || { echo "couchbox: /usr/lib/couchbox/store/builtin-feed.json is missing (sign store/catalog.json with scripts/store-feed.py and commit it)" >&2; exit 1; }
+test -f /usr/lib/couchbox/store/keys/5ce0ebedd579a560.pub.pem || { echo "couchbox: the Store feed public keys are missing" >&2; exit 1; }
 test -f /usr/lib/couchbox/store/flathub.flatpakrepo
 # Settings > Network folders needs the two mount helpers.
 for tool in mount.cifs mount.nfs; do

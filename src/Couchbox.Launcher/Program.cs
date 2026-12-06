@@ -119,9 +119,11 @@ else
 // The Store and Games. COUCHBOX_APPS_MOCK=1 swaps the root helper for an in-process fake.
 builder.Services.AddSingleton(AppsPaths.Default);
 builder.Services.AddSingleton(GamesPaths.Default);
-builder.Services.AddSingleton(sp => Catalog.Load(Environment.GetEnvironmentVariable("COUCHBOX_CATALOG") is { Length: > 0 } custom
-    ? custom
-    : sp.GetRequiredService<AppsPaths>().CatalogFile));
+// The list the Store shows: the one in the image or a newer one from the signed feed, read and verified here.
+// COUCHBOX_CATALOG=path (development) shows a plain catalog file instead.
+builder.Services.AddSingleton<ICatalogSource>(sp => Environment.GetEnvironmentVariable("COUCHBOX_CATALOG") is { Length: > 0 } custom
+    ? new FixedCatalogSource(Catalog.Load(custom))
+    : new CatalogProvider(sp.GetRequiredService<AppsPaths>()));
 if (Environment.GetEnvironmentVariable("COUCHBOX_APPS_MOCK") is { Length: > 0 } appsMock && appsMock != "0")
 {
     builder.Services.AddSingleton<IAppsClient>(new MockAppsClient());
@@ -135,7 +137,7 @@ builder.Services.AddSingleton(sp => new GameLibrary(
     sp.GetRequiredService<IFolderClient>(),
     FolderPaths.Default,
     sp.GetRequiredService<GamesPaths>(),
-    () => sp.GetRequiredService<Catalog>().Find(AppsCore.GamesId)?.GameSystems ?? []));
+    () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []));
 builder.Services.AddSingleton(sp => new GamePlayer(
     new FlatpakGameRunner(),
     new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir),

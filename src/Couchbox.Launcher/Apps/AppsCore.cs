@@ -46,15 +46,22 @@ public sealed record AppsTimings
     public TimeSpan KeepAliveEvery { get; init; } = TimeSpan.FromSeconds(60);
 
     public TimeSpan FlatpakTimeout { get; init; } = TimeSpan.FromHours(3);
+
+    /// <summary>A system app's unit has to be running, and stay running for <see cref="SystemSettle"/>, within this long.</summary>
+    public TimeSpan SystemStartWindow { get; init; } = TimeSpan.FromSeconds(10);
+
+    public TimeSpan SystemSettle { get; init; } = TimeSpan.FromSeconds(2);
+
+    public TimeSpan SystemPoll { get; init; } = TimeSpan.FromMilliseconds(500);
 }
 
 /// <summary>
 /// The Store helper's brain: validates a request, runs one install or remove at a time in the background,
 /// and says what it is doing. It never logs a path, a URL or a game name, only step names and exit codes.
 /// </summary>
-public sealed class AppsCore
+public sealed partial class AppsCore
 {
-    /// <summary>The only thing this version installs.</summary>
+    /// <summary>The one flatpak app this version installs. Every other app is a system app.</summary>
     public const string GamesId = "games";
 
     private const int DownloadEnd = 18;
@@ -64,7 +71,7 @@ public sealed class AppsCore
 
     private readonly IAppsSystem _system;
     private readonly AppsPaths _paths;
-    private readonly Catalog _catalog;
+    private readonly Func<Catalog> _catalog;
     private readonly AppsTimings _timings;
     private readonly Action<string> _log;
     private readonly TimeProvider _time;
@@ -79,7 +86,8 @@ public sealed class AppsCore
     {
         _system = system;
         _paths = paths;
-        _catalog = catalog ?? Catalog.Load(paths.CatalogFile);
+        // Without a fixed list, the list in use is looked at again for every request: the feed may have moved on.
+        _catalog = catalog is null ? () => StoreFeed.Load(paths, log).Catalog : () => catalog;
         _timings = timings ?? new AppsTimings();
         _log = log ?? (line => Console.Error.WriteLine(line));
         _time = time ?? TimeProvider.System;
@@ -101,8 +109,21 @@ public sealed class AppsCore
 
     public AppsResult GetStatus() => AppsResult.Success(Status);
 
-    /// <summary>The id must be exactly "games" and be in the built-in catalog. Nothing else is accepted.</summary>
-    private CatalogApp? Resolve(string? id) => id == GamesId ? _catalog.Find(id) : null;
+    /// <summary>
+    /// The id must be in the list in use (the built-in one or the verified feed) and of a kind this version can
+    /// install: "games" (flatpak, as ever) or a system app. No other flatpak is accepted.
+    /// </summary>
+    private CatalogApp? Resolve(string? id)
+    {
+        var app = _catalog().Find(id);
+        return app switch
+        {
+            null => null,
+            { Id: GamesId, Kind: Catalog.FlatpakKind } => app,
+            { Kind: Catalog.SystemKind } => app,
+            _ => null,
+        };
+    }
 
     /// <summary>Throws away anything a job that was cut short left in staging. Run when the helper starts.</summary>
     public void SweepStaging()
@@ -135,21 +156,28 @@ public sealed class AppsCore
             return AppsResult.Fail(AppsCodes.Busy, AppsSentences.Busy);
         }
 
+        var isGames = !app.IsSystem;
         try
         {
             if (!app.SupportsArch(_system.Arch))
             {
-                return Refuse(AppsCodes.Arch, AppsSentences.PcsOnly);
+                return Refuse(AppsCodes.Arch, isGames ? AppsSentences.PcsOnly : AppsSentences.NotForThisBox(app.Name!));
             }
 
             var (free, total) = _system.DiskSpace(_paths.DataDir);
             if (!AppsSpace.EnoughRoom(free, total, app.NeedBytes))
             {
-                return Refuse(AppsCodes.Space, AppsSentences.NotEnoughRoom);
+                return Refuse(AppsCodes.Space, isGames ? AppsSentences.NotEnoughRoom : AppsSentences.NotEnoughRoomFor(app.Name!, app.Size));
             }
 
-            var hosts = new List<string> { "dl.flathub.org" };
-            if (Uri.TryCreate(app.Cores!.Url, UriKind.Absolute, out var uri))
+            var hosts = new List<string>();
+            if (isGames)
+            {
+                hosts.Add("dl.flathub.org");
+            }
+
+            var url = isGames ? app.Cores!.Url : app.System!.PayloadFor(_system.Arch)!.Url;
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
                 hosts.Insert(0, uri.Host);
             }
@@ -162,11 +190,11 @@ public sealed class AppsCore
         catch (Exception e) when (e is not OperationCanceledException)
         {
             _log($"couchbox-apps: install preflight failed: {e.GetType().Name}");
-            return Refuse(AppsCodes.Failed, AppsSentences.CouldNotInstall);
+            return Refuse(AppsCodes.Failed, isGames ? AppsSentences.CouldNotInstall : AppsSentences.CouldNotInstallApp(app.Name!));
         }
 
-        SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, GamesId, AppsPhases.Downloading, 0));
-        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, () => InstallAsync(app)));
+        SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, () => isGames ? InstallAsync(app) : InstallSystemAsync(app)));
         return AppsResult.Success(Status);
     }
 
@@ -388,8 +416,8 @@ public sealed class AppsCore
             return AppsResult.Fail(AppsCodes.Busy, AppsSentences.Busy);
         }
 
-        SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Remove, GamesId, AppsPhases.Removing, 5));
-        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Remove, () => RemoveAsync(app)));
+        SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Remove, app.Id, AppsPhases.Removing, 5));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Remove, app, () => app.IsSystem ? RemoveSystemAsync(app) : RemoveAsync(app)));
         return AppsResult.Success(Status);
     }
 
@@ -424,7 +452,7 @@ public sealed class AppsCore
 
     private CancellationToken Cancel => CancellationToken.None;
 
-    private async Task RunJobAsync(string kind, Func<Task> job)
+    private async Task RunJobAsync(string kind, CatalogApp app, Func<Task> job)
     {
         using var keepAlive = new CancellationTokenSource();
         var heartbeat = KeepAliveAsync(keepAlive.Token);
@@ -432,7 +460,7 @@ public sealed class AppsCore
         {
             await job();
             _log($"couchbox-apps: {kind} done");
-            SetStatus(new AppsJobStatus(AppsJobStates.Done, kind, GamesId, null, 100, null, _time.GetUtcNow()));
+            SetStatus(new AppsJobStatus(AppsJobStates.Done, kind, app.Id, null, 100, null, _time.GetUtcNow()));
         }
         catch (Exception e)
         {
@@ -441,10 +469,12 @@ public sealed class AppsCore
             SetStatus(new AppsJobStatus(
                 AppsJobStates.Failed,
                 kind,
-                GamesId,
+                app.Id,
                 null,
                 0,
-                kind == AppsJobKinds.Install ? AppsSentences.CouldNotInstall : AppsSentences.CouldNotRemove,
+                kind == AppsJobKinds.Install
+                    ? (app.IsSystem ? AppsSentences.CouldNotInstallApp(app.Name!) : AppsSentences.CouldNotInstall)
+                    : (app.IsSystem ? AppsSentences.CouldNotRemoveApp(app.Name!) : AppsSentences.CouldNotRemove),
                 _time.GetUtcNow()));
         }
         finally

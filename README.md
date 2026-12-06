@@ -179,7 +179,30 @@ About 1 GB is downloaded and about 3 GB of room is needed. Two things come from 
 - the emulator, RetroArch 1.22.2 from Flathub, at one tested commit (never a general update);
 - the NES and SNES emulator files (`fceumm` and `snes9x`) from libretro's 1.22.2 release, checked by size and SHA-256.
 
-Everything is on the data partition, so OS updates keep it. `/var/lib/couchbox/apps/` holds the Flatpak installation (`flatpak/`), `games/cores/` (the emulator files), `games/saves/` (saved games, owned by the launcher user, mode 0700) and `installed.json` (what is installed, written last, so the tile only shows once everything is in place). **Install to this PC does not copy any of it**; install Games again from the Store on the new disk. The list of what the Store can install is `/usr/lib/couchbox/store/catalog.json` in the image. There is no refresh from the internet and no signature in this release: it is as trusted as the image.
+Everything is on the data partition, so OS updates keep it. `/var/lib/couchbox/apps/` holds the Flatpak installation (`flatpak/`), `games/cores/` (the emulator files), `games/saves/` (saved games, owned by the launcher user, mode 0700) and `installed.json` (what is installed, written last, so the tile only shows once everything is in place). **Install to this PC does not copy any of it**; install Games again from the Store on the new disk. The list of what the Store can install is a signed file in the image (`/usr/lib/couchbox/store/builtin-feed.json`), and a newer signed list can arrive from the internet (see Store feed, below).
+
+### Store feed (0.6.9)
+
+The Store list can grow without a new OS image. The catalog (`store/catalog.json`, schema `"version": 1` plus a `"serial"` counter) is wrapped in a signed envelope, `couchbox-store-feed.json`: `{"format":"couchbox-store-feed/1","keyId","catalog" (base64 of the exact catalog bytes),"signature" (base64 DER ECDSA P-256 / SHA-256)}`. The signed message is `couchbox-store-feed/1\n` followed by the catalog bytes. Public keys ship in the image (`/usr/lib/couchbox/store/keys/ID.pub.pem`, the file name is the key id: the first 16 hex of the sha256 of the DER public key; a primary and a spare for rotation). Only those keys are trusted.
+
+- **Two lists, the higher serial wins.** The image carries `builtin-feed.json` (serial 1 now). The last accepted online list is kept on the data partition (`/var/lib/couchbox/store/feed/last-good.json`, with `state.json` saying how the last try went). Every reader (the launcher and the root helper) checks that file's signature every time it loads it; one that does not verify is ignored. A tie goes to the image, so an OS update with a newer built-in list is never held back by an old feed.
+- **Finding it.** No GitHub API and no rate limit: with serial N in use, the box asks for `https://github.com/007darkmatter5/Couchbox/releases/download/store-feed-{N+1}/couchbox-store-feed.json`. A 404 means up to date; a 200 is taken only if the signature is valid and the inner serial is exactly N+1; then it tries N+2 (at most 10 steps). Only https, 15 s per request, 1 MiB at most. Only the root helper (`couchbox-appsd`) fetches, when the Store page opens (at most once a minute, in the background) and after each update check. The launcher never waits for the network.
+- **Fallback.** Offline, a bad signature, a wrong or old serial, or a damaged file all keep the list the box has; the Store page then shows one line, "Couldn't refresh the Store list. Showing the last good one."
+- **Unknown fields are ignored; unknown kinds are hidden.** Known kinds: `flatpak` (Games only) and `system`. A new kind needs an OS update; a new app of a known kind does not.
+- **The `system` kind** installs a background service from a pinned `.tar.gz` per CPU (size and sha256 checked, only the listed files unpacked, each hashed) under `/var/lib/couchbox/apps/system/ID/app`, with its own `state/` (kept across updates, deleted on Remove). The helper writes the systemd unit itself (never from the feed) into `/run/systemd/system/couchbox-app-ID.service`, and `couchbox-system-apps.service` writes and starts the units again at every boot after re-checking the files' hashes. A failed install or a unit that does not stay running puts everything back. No Home tile and no Open button.
+- **Test override:** a root-owned `/var/lib/couchbox/store/store.conf` with `FeedBase=http(s)://...` (an http base also allows http payload URLs).
+- **Later, not in this version:** per-app firewall rules (they come with the Tailscale work), and Tailscale itself.
+
+Publishing (the private key lives on the maintainer's machine, never in the repo; `scripts/store-feed.py` takes only a key *file* path and refuses one that group or others can read):
+
+1. Edit `store/catalog.json` and raise `"serial"`.
+2. `python3 scripts/store-feed.py check store/catalog.json` (and `pins` to download and verify every pinned file).
+3. `python3 scripts/store-feed.py sign store/catalog.json --key PATH --out couchbox-store-feed.json`, then `verify` it with the shipped keys.
+4. If it ships in an image, commit it as `image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json` (the image build stops without it; CI checks it matches `store/catalog.json`).
+5. `publish FILE --repo OWNER/NAME` creates a **draft** pre-release `store-feed-N` with the one asset and checks GitHub's sha256 of it. It refuses a serial that is not above every existing `store-feed-*` release and never edits or deletes a release.
+6. After Mark's OK: `publish-live FILE --repo OWNER/NAME --i-have-marks-ok` makes it public, downloads the public URL and checks the sha256 and the signature again.
+
+`store-feed-N` tags are not `vX.Y.Z`, so the OS updater never sees them.
 
 ### Putting games on the box
 

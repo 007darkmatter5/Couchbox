@@ -61,18 +61,23 @@ public sealed class TileGrid
 
 public sealed record StoreTile(string Id, string Name, string Short, string? State, string? Note, bool Supported);
 
-/// <summary>The Store page: a grid of big tiles from the built-in catalog.</summary>
+/// <summary>The Store page: a grid of big tiles from the list in use (the built-in one, or a newer one from the feed).</summary>
 public sealed class StoreViewModel : INavPage
 {
     public const string NotForThisBox = "Not for this box";
 
-    private readonly Catalog _catalog;
+    private readonly ICatalogSource _catalog;
     private readonly IAppsClient _client;
     private readonly AppsPaths _paths;
     private readonly string _arch;
     private readonly TileGrid _grid = new(3);
 
     public StoreViewModel(Catalog catalog, IAppsClient client, AppsPaths paths, string arch, int startIndex = 0)
+        : this(new FixedCatalogSource(catalog), client, paths, arch, startIndex)
+    {
+    }
+
+    public StoreViewModel(ICatalogSource catalog, IAppsClient client, AppsPaths paths, string arch, int startIndex = 0)
     {
         _catalog = catalog;
         _client = client;
@@ -90,6 +95,25 @@ public sealed class StoreViewModel : INavPage
     public IReadOnlyList<StoreTile> Tiles { get; private set; }
 
     public int Index => _grid.Index;
+
+    /// <summary>One plain line when the online list could not be refreshed; null otherwise.</summary>
+    public string? FeedLine => FeedResults.IsProblem(_catalog.LastRefreshResult) ? AppsSentences.FeedNotRefreshed : null;
+
+    /// <summary>Asks the helper for a newer list, without waiting for it. The next poll shows what arrived.</summary>
+    public void AskForFreshList()
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _client.RefreshFeedAsync();
+            }
+            catch (Exception)
+            {
+                // The Store keeps showing the list it has.
+            }
+        });
+    }
 
     public async Task RefreshAsync(CancellationToken ct = default)
     {
@@ -112,9 +136,15 @@ public sealed class StoreViewModel : INavPage
     {
         var installed = InstalledStore.Read(_paths).Select(a => a.Id).ToHashSet();
         var tiles = new List<StoreTile>();
-        foreach (var app in _catalog.Apps)
+        foreach (var app in _catalog.Catalog.Apps)
         {
             var supported = app.SupportsArch(_arch);
+            if (!supported && app.IsSystem)
+            {
+                // Only Games has a "Not for this box" tile; a system app that is not for this CPU is not shown.
+                continue;
+            }
+
             string? state = null;
             if (!supported)
             {
@@ -175,7 +205,7 @@ public enum AppView
 public sealed record AppButton(string Id, string Label);
 
 /// <summary>
-/// One app's page (Games): its details, then PIN, progress and the outcome of an install or remove.
+/// One app's page (Games, or a system app): its details, then PIN, progress and the outcome of an install or remove.
 /// Install and Remove each ask for the PIN, every time. Leaving the page never stops a job:
 /// it keeps going in the helper, and coming back shows where it has got to.
 /// </summary>
@@ -188,6 +218,7 @@ public sealed class AppPageViewModel : INavPage
     public const string ConfirmRemoveId = "confirm-remove";
     public const string TryAgainId = "try-again";
     public const string BackId = "back";
+    public const string DoneId = "done";
 
     /// <summary>A failure older than this is not shown again when the page opens.</summary>
     public static readonly TimeSpan FailureShownFor = TimeSpan.FromMinutes(10);
@@ -223,6 +254,17 @@ public sealed class AppPageViewModel : INavPage
     public event Action? OpenRequested;
 
     public string Name => _app.Name!;
+
+    /// <summary>A system app (a background service): no Home tile and no Open button.</summary>
+    public bool IsSystem => _app.IsSystem;
+
+    public string ConfirmText => IsSystem ? "Its saved settings on this box are deleted too." : "Your game files are not touched.";
+
+    public string UnsupportedText => IsSystem ? AppsSentences.NotForThisBox(Name) : AppsSentences.PcsOnly;
+
+    private string CouldNotInstall => IsSystem ? AppsSentences.CouldNotInstallApp(Name) : AppsSentences.CouldNotInstall;
+
+    private string CouldNotRemove => IsSystem ? AppsSentences.CouldNotRemoveApp(Name) : AppsSentences.CouldNotRemove;
 
     public string Short => _app.Short!;
 
@@ -263,9 +305,11 @@ public sealed class AppPageViewModel : INavPage
     public IReadOnlyList<AppButton> Buttons => View switch
     {
         AppView.Details when !Supported => [],
+        AppView.Details when Installed && IsSystem => [new(RemoveId, "Remove")],
         AppView.Details when Installed => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details => [new(InstallId, "Install")],
         AppView.Confirm => [new(KeepId, "Keep"), new(ConfirmRemoveId, "Remove")],
+        AppView.Done when IsSystem => [new(DoneId, "Done")],
         AppView.Done => [new(OpenId, "Open")],
         AppView.Failed => [new(TryAgainId, "Try again"), new(BackId, "Back")],
         _ => [],
@@ -287,7 +331,7 @@ public sealed class AppPageViewModel : INavPage
             // The helper didn't answer. A few misses in a row while a job is showing means we lost it.
             if (View == AppView.Progress && ++_lost >= LostContactLimit)
             {
-                Fail(Removing ? AppsSentences.CouldNotRemove : AppsSentences.CouldNotInstall);
+                Fail(Removing ? CouldNotRemove : CouldNotInstall);
             }
 
             return;
@@ -314,7 +358,7 @@ public sealed class AppPageViewModel : INavPage
                  && status.FinishedAt is { } at && _time.GetUtcNow() - at < FailureShownFor)
         {
             _action = status.Job ?? AppsJobKinds.Install;
-            Fail(status.Message ?? AppsSentences.CouldNotInstall);
+            Fail(status.Message ?? CouldNotInstall);
             return;
         }
 
@@ -329,7 +373,7 @@ public sealed class AppPageViewModel : INavPage
         var worked = status is { State: AppsJobStates.Done } || (forgotten && (Removing ? !Installed : Installed));
         if (!worked)
         {
-            Fail(status?.Message ?? (Removing ? AppsSentences.CouldNotRemove : AppsSentences.CouldNotInstall));
+            Fail(status?.Message ?? (Removing ? CouldNotRemove : CouldNotInstall));
         }
         else if (Removing)
         {
@@ -428,6 +472,7 @@ public sealed class AppPageViewModel : INavPage
                 break;
             case KeepId:
             case BackId:
+            case DoneId:
                 Leave(AppView.Details);
                 break;
             case OpenId:
@@ -482,7 +527,7 @@ public sealed class AppPageViewModel : INavPage
         var result = removing ? await _client.RemoveAsync(_app.Id!) : await _client.InstallAsync(_app.Id!);
         if (!result.Ok)
         {
-            Fail(result.Message ?? (removing ? AppsSentences.CouldNotRemove : AppsSentences.CouldNotInstall));
+            Fail(result.Message ?? (removing ? CouldNotRemove : CouldNotInstall));
             return;
         }
 

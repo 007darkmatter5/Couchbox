@@ -141,6 +141,11 @@ public sealed class LauncherNavigation
     /// <summary>Which Store tile has the highlight, kept for when the person comes back from an app's page.</summary>
     public int StoreIndex { get; set; }
 
+    /// <summary>Which app the Store's app page shows ("games" unless another tile was opened).</summary>
+    public string StoreAppId { get; set; } = GamesId;
+
+    private static readonly System.Text.RegularExpressions.Regex AppIdPattern = new("^[a-z0-9][a-z0-9-]{0,30}$");
+
     /// <summary>Move to another screen from a page (the Store opening an app, Open starting the Games grid).</summary>
     public void Go(LauncherScreen screen)
     {
@@ -224,7 +229,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Diagnostic => "/settings/diagnostic",
         LauncherScreen.WebSettings => "/settings/web",
         LauncherScreen.Store => "/store",
-        LauncherScreen.StoreApp => "/store/games",
+        LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
         _ => "/",
     };
@@ -245,10 +250,15 @@ public sealed class LauncherNavigation
             "/settings/diagnostic" => LauncherScreen.Diagnostic,
             "/settings/web" => LauncherScreen.WebSettings,
             "/store" => LauncherScreen.Store,
-            "/store/games" => LauncherScreen.StoreApp,
             "/games" => LauncherScreen.Games,
+            _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
             _ => LauncherScreen.Home,
         };
+
+        if (Screen == LauncherScreen.StoreApp)
+        {
+            StoreAppId = path["/store/".Length..];
+        }
 
         LockPinIfHome();
         if (Screen == LauncherScreen.Updates)

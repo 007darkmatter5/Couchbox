@@ -13,6 +13,9 @@ public interface IAppsClient
     Task<AppsResult> InstallAsync(string id, CancellationToken ct = default);
 
     Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default);
+
+    /// <summary>Asks the helper to look for a newer Store list. Returns at once; the helper does it in the background.</summary>
+    Task RefreshFeedAsync(CancellationToken ct = default);
 }
 
 public sealed class SocketAppsClient : IAppsClient
@@ -29,6 +32,9 @@ public sealed class SocketAppsClient : IAppsClient
 
     public async Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("remove", id), TimeSpan.FromSeconds(20), ct) ?? Unavailable();
+
+    public async Task RefreshFeedAsync(CancellationToken ct = default) =>
+        await CallAsync(new AppsRequest("refresh"), TimeSpan.FromSeconds(8), ct);
 
     private static AppsResult Unavailable() => AppsResult.Fail(AppsCodes.Failed, AppsSentences.Unavailable);
 
@@ -73,6 +79,18 @@ public sealed class MockAppsClient : IAppsClient
     public List<string> Installed { get; } = [];
 
     public List<string> Removed { get; } = [];
+
+    public int Refreshes { get; private set; }
+
+    public Task RefreshFeedAsync(CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            Refreshes++;
+        }
+
+        return Task.CompletedTask;
+    }
 
     public Task<AppsJobStatus?> StatusAsync(CancellationToken ct = default)
     {
