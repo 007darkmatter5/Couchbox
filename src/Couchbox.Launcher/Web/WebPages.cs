@@ -17,6 +17,26 @@ public static class WebPages
     public const string SessionCookie = "cbx-session";
     private const string TokenItem = "cbx.token";
     private const string SessionItem = "cbx.session";
+    private const string ExpiredFlag = "expired=1";
+    private const string ExpiredNotice = "That page had expired, so here is a fresh one. Please try again.";
+
+    private static bool IsExpired(HttpContext ctx) => ctx.Request.Query["expired"].ToString() == "1";
+
+    /// <summary>Adds the fixed expired flag to a local redirect target when this request carries it.</summary>
+    private static string Carry(HttpContext ctx, string target) =>
+        IsExpired(ctx) ? target + (target.Contains('?') ? "&" : "?") + ExpiredFlag : target;
+
+    private static string? KnownPage(string path) => path switch
+    {
+        "/signin" => "/signin",
+        "/account/new" => "/account/new",
+        "/folders/add" => "/folders/add",
+        "/folders/find/start" or "/folders/find/server" or "/folders/find/shares" or "/folders/browse/signin" => "/folders/find",
+        "/folders/remove" or "/folders/access" => "/folders",
+        "/updates/check" or "/updates/update" => "/updates",
+        "/pin" => "/pin",
+        _ => null,
+    };
 
     public static void Map(WebApplication app, WebSettingsService web, WebShared shared)
     {
@@ -42,6 +62,17 @@ public static class WebPages
             await next();
         });
 
+        string ExpiredTarget(HttpContext ctx)
+        {
+            if (KnownPage(ctx.Request.Path.Value ?? "") is { } page)
+            {
+                return page;
+            }
+
+            var info = web.IsOn ? web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) : null;
+            return info is { Setup: false } ? "/status" : "/signin";
+        }
+
         // 2. Every POST needs a valid antiforgery token, signed in or not.
         app.Use(async (ctx, next) =>
         {
@@ -53,9 +84,10 @@ public static class WebPages
                 }
                 catch (AntiforgeryValidationException)
                 {
-                    ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
-                    ctx.Response.ContentType = "text/plain; charset=utf-8";
-                    await ctx.Response.WriteAsync("That page was out of date. Go back, reload it and try again.");
+                    // A page from before a restart (the keys are ephemeral) or a stale tab: the POST does nothing and
+                    // the browser is sent to a fresh page. The target comes only from the POST's own path.
+                    ctx.Response.StatusCode = StatusCodes.Status303SeeOther;
+                    ctx.Response.Headers.Location = ExpiredTarget(ctx) + "?" + ExpiredFlag;
                     return;
                 }
             }
@@ -78,7 +110,7 @@ public static class WebPages
             var info = web.IsOn ? web.Sessions.Get(token) : null;
             if (info is null)
             {
-                ctx.Response.Redirect("/signin");
+                ctx.Response.Redirect(Carry(ctx, "/signin"));
                 return;
             }
 
@@ -89,19 +121,19 @@ public static class WebPages
                     // An account appeared meanwhile (made on the TV): the setup sign-in is over.
                     web.Sessions.End(token);
                     ctx.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
-                    ctx.Response.Redirect("/signin?m=account");
+                    ctx.Response.Redirect(Carry(ctx, "/signin?m=account"));
                     return;
                 }
 
                 if (path is not ("/account/new" or "/signout"))
                 {
-                    ctx.Response.Redirect("/account/new");
+                    ctx.Response.Redirect(Carry(ctx, "/account/new"));
                     return;
                 }
             }
             else if (path == "/account/new")
             {
-                ctx.Response.Redirect("/status");
+                ctx.Response.Redirect(Carry(ctx, "/status"));
                 return;
             }
 
@@ -151,6 +183,11 @@ public static class WebPages
             }
 
             page.Append("</header><main><h1>").Append(Enc(title)).Append("</h1>");
+            if (IsExpired(ctx))
+            {
+                page.Append("<p class=\"note\" role=\"status\">").Append(ExpiredNotice).Append("</p>");
+            }
+
             if (flash is { } f)
             {
                 page.Append("<p class=\"note").Append(f.IsError ? " bad" : "").Append("\" role=\"status\">").Append(Enc(f.Text)).Append("</p>");
@@ -244,7 +281,7 @@ public static class WebPages
         {
             if (web.IsOn && web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) is { } existing)
             {
-                ctx.Response.Redirect(existing.Setup ? "/account/new" : "/status");
+                ctx.Response.Redirect(Carry(ctx, existing.Setup ? "/account/new" : "/status"));
                 return;
             }
 
@@ -367,7 +404,7 @@ public static class WebPages
                     return;
                 case FirstAccountOutcome.AccountsExist:
                     ctx.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
-                    ctx.Response.Redirect("/signin?m=account");
+                    ctx.Response.Redirect(Carry(ctx, "/signin?m=account"));
                     return;
                 case FirstAccountOutcome.Failed:
                     await NewAccountPage(ctx, made.Message ?? "The account could not be saved.", username);

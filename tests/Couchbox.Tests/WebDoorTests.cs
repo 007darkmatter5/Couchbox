@@ -213,40 +213,167 @@ public sealed class WebDoorTests : IDisposable
         Assert.False(_web.IsOn);
     }
 
+    private static void AssertExpiredRedirect(Reply r, string expected)
+    {
+        Assert.Equal(HttpStatusCode.SeeOther, r.Status);
+        Assert.Equal(expected + "?expired=1", r.Location);
+        Assert.NotEqual("text/plain", r.Raw.Content.Headers.ContentType?.MediaType);
+        Assert.DoesNotContain(r.SetCookies, c => c.StartsWith("cbx-session="));
+        Assert.Empty(r.Body);
+    }
+
     [Fact]
-    public async Task A_post_without_a_valid_antiforgery_token_is_refused_everywhere()
+    public async Task A_post_without_a_valid_antiforgery_token_is_sent_to_a_fresh_page_and_does_nothing()
     {
         await _web.TurnOnAsync();
         var code = _web.Code.Current().Code;
 
         // No token at all.
         var none = await Send(HttpMethod.Post, "/signin", null, new Dictionary<string, string> { ["pin"] = "1234", ["code"] = code });
-        Assert.Equal(HttpStatusCode.BadRequest, none.Status);
+        AssertExpiredRedirect(none, "/signin");
 
         // A real cookie but no field, and a field but the wrong cookie.
         var page = await Send(HttpMethod.Get, "/signin");
         var af = CookieHeader(page.SetCookies);
         var noField = await Send(HttpMethod.Post, "/signin", af, new Dictionary<string, string> { ["pin"] = "1234", ["code"] = code });
-        Assert.Equal(HttpStatusCode.BadRequest, noField.Status);
+        AssertExpiredRedirect(noField, "/signin");
         var other = await Send(HttpMethod.Get, "/signin");
         var wrongCookie = await Send(HttpMethod.Post, "/signin", CookieHeader(other.SetCookies), new Dictionary<string, string>
         {
             ["__RequestVerificationToken"] = Token(page.Body), ["pin"] = "1234", ["code"] = code,
         });
-        Assert.Equal(HttpStatusCode.BadRequest, wrongCookie.Status);
+        AssertExpiredRedirect(wrongCookie, "/signin");
         Assert.Equal(0, _web.Sessions.Count);
 
-        // Signed in, the other forms are the same.
+        // Signed in, the other forms are the same, each to its own page.
         var cookie = await SignIn();
-        foreach (var path in new[] { "/folders/add", "/folders/remove", "/updates/update", "/updates/check", "/pin", "/folders/find/start" })
+        var sessions = _web.Sessions.Count;
+        var map = new Dictionary<string, string>
         {
-            var r = await Send(HttpMethod.Post, path, cookie, new Dictionary<string, string> { ["id"] = "games" });
-            Assert.Equal(HttpStatusCode.BadRequest, r.Status);
+            ["/folders/add"] = "/folders/add", ["/folders/remove"] = "/folders", ["/folders/access"] = "/folders",
+            ["/updates/update"] = "/updates", ["/updates/check"] = "/updates", ["/pin"] = "/pin",
+            ["/folders/find/start"] = "/folders/find", ["/folders/find/server"] = "/folders/find",
+            ["/folders/find/shares"] = "/folders/find", ["/folders/browse/signin"] = "/folders/find",
+            ["/signin"] = "/signin", ["/account/new"] = "/account/new",
+        };
+        foreach (var (path, target) in map)
+        {
+            var r = await Send(HttpMethod.Post, path, cookie, new Dictionary<string, string>
+            {
+                ["id"] = "games", ["pin"] = "0000", ["newpin"] = "9999", ["current"] = "1234",
+            });
+            AssertExpiredRedirect(r, target);
         }
 
+        Assert.Equal(sessions, _web.Sessions.Count);
+        Assert.Equal(PinResult.Correct, _pin.Verify("1234"));
         Assert.Empty(_folders.Removed);
         Assert.False(File.Exists(_paths.RequestFile));
         Assert.Empty(_folders.Added);
+    }
+
+    [Fact]
+    public async Task An_unknown_post_path_goes_to_status_when_signed_in_and_to_signin_when_not()
+    {
+        await _web.TurnOnAsync();
+        var fields = new Dictionary<string, string> { ["x"] = "y" };
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/nowhere", null, fields), "/signin");
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/status", null, fields), "/signin");
+        var cookie = await SignIn();
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/nowhere", cookie, fields), "/status");
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/signout", cookie, fields), "/status");
+    }
+
+    [Fact]
+    public async Task A_hostile_referer_or_absolute_urls_never_reach_the_location()
+    {
+        await _web.TurnOnAsync();
+        var cookie = await SignIn();
+        foreach (var path in new[] { "/signin", "/pin", "/folders/remove", "/nowhere", "/updates/check" })
+        {
+            foreach (var c in new[] { null, cookie })
+            {
+                var request = new HttpRequestMessage(HttpMethod.Post, path + "?next=http://evil.example/&r=//evil.example&expired=//evil.example")
+                {
+                    Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["next"] = "http://evil.example/", ["redirect"] = "//evil.example", ["returnUrl"] = "https://evil.example",
+                    }),
+                };
+                request.Headers.Add("Referer", "http://evil.example/steal");
+                request.Headers.Add("Origin", "http://evil.example");
+                if (c is not null)
+                {
+                    request.Headers.Add("Cookie", c);
+                }
+
+                var response = await _http.SendAsync(request);
+                Assert.Equal(HttpStatusCode.SeeOther, response.StatusCode);
+                var location = response.Headers.Location!.OriginalString;
+                Assert.Matches(@"^/[a-z/]*\?expired=1$", location);
+                Assert.DoesNotContain("evil", location);
+                Assert.False(location.StartsWith("//"));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_form_from_before_a_restart_lands_on_a_fresh_page_with_a_notice_and_then_signs_in()
+    {
+        await _web.TurnOnAsync();
+        var page = await Send(HttpMethod.Get, "/signin");
+        Assert.DoesNotContain("had expired", page.Body);
+        var af = CookieHeader(page.SetCookies);
+        var oldToken = Token(page.Body);
+
+        // The box restarts: a new door, new ephemeral keys.
+        await _web.TurnOffAsync();
+        await _web.TurnOnAsync();
+
+        var post = await Send(HttpMethod.Post, "/signin", af, new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = oldToken, ["pin"] = "1234", ["code"] = _web.Code.Current().Code,
+        });
+        AssertExpiredRedirect(post, "/signin");
+        Assert.Equal(0, _web.Sessions.Count);
+
+        var fresh = await Send(HttpMethod.Get, post.Location!);
+        Assert.Equal(HttpStatusCode.OK, fresh.Status);
+        Assert.StartsWith("text/html", fresh.Raw.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("That page had expired, so here is a fresh one. Please try again.", fresh.Body);
+        Assert.NotEqual(oldToken, Token(fresh.Body));
+
+        var ok = await Send(HttpMethod.Post, "/signin", CookieHeader(fresh.SetCookies), new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(fresh.Body), ["pin"] = "1234", ["code"] = _web.Code.Current().Code,
+        });
+        Assert.Equal(HttpStatusCode.Redirect, ok.Status);
+        Assert.Single(ok.SetCookies, c => c.StartsWith("cbx-session="));
+    }
+
+    [Fact]
+    public async Task The_notice_shows_only_for_exactly_expired_1_and_the_query_value_is_never_echoed()
+    {
+        await _web.TurnOnAsync();
+        const string notice = "That page had expired";
+        Assert.Contains(notice, (await Send(HttpMethod.Get, "/signin?expired=1")).Body);
+        foreach (var q in new[] { "/signin", "/signin?expired=0", "/signin?expired=yes", "/signin?expired=", "/signin?expired=11" })
+        {
+            Assert.DoesNotContain(notice, (await Send(HttpMethod.Get, q)).Body);
+        }
+
+        var hostile = await Send(HttpMethod.Get, "/signin?expired=%3Cb%3Ezzz%3C/b%3E&other=zzz");
+        Assert.DoesNotContain("zzz", hostile.Body);
+
+        // The flag survives the session redirects, and only the flag.
+        var toSignin = await Send(HttpMethod.Get, "/status?expired=1&next=//evil.example");
+        Assert.Equal("/signin?expired=1", toSignin.Location);
+        var setup = await SignInWithPinAndCode();
+        var toNew = await Send(HttpMethod.Get, "/status?expired=1&next=//evil.example", setup);
+        Assert.Equal("/account/new?expired=1", toNew.Location);
+        var newPage = await Send(HttpMethod.Get, toNew.Location!, setup);
+        Assert.Contains(notice, newPage.Body);
+        Assert.Contains("default-src 'none'", string.Join(" ", newPage.Raw.Headers.GetValues("Content-Security-Policy")));
     }
 
     [Fact]
@@ -777,20 +904,20 @@ public sealed class WebDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task Every_new_post_without_a_valid_antiforgery_token_is_a_400()
+    public async Task Every_new_post_without_a_valid_antiforgery_token_is_sent_to_a_fresh_page()
     {
         await _web.TurnOnAsync();
         var setup = await SignInWithPinAndCode();
         var fields = new Dictionary<string, string> { ["username"] = "mum", ["password"] = "longenough1", ["confirm"] = "longenough1" };
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/account/new", setup, fields)).Status);
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/account/new", null, fields)).Status);
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/account/new", setup, fields), "/account/new");
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/account/new", null, fields), "/account/new");
         Assert.Equal(AccountsState.None, _web.Accounts.State());
 
         Assert.True(_web.Accounts.Create("Owner", "correct horse battery").Ok);
         var signin = new Dictionary<string, string> { ["username"] = "Owner", ["password"] = "correct horse battery" };
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/signin", null, signin)).Status);
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/signin", null, signin), "/signin");
         var page = await Send(HttpMethod.Get, "/signin");
-        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/signin", CookieHeader(page.SetCookies), signin)).Status);
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/signin", CookieHeader(page.SetCookies), signin), "/signin");
     }
 
     [Fact]
