@@ -10,6 +10,7 @@ using Couchbox.Launcher.Pin;
 using Couchbox.Launcher.Remote;
 using Couchbox.Launcher.Share;
 using Couchbox.Launcher.Updates;
+using Couchbox.Launcher.Web;
 using MudBlazor.Services;
 
 // The root half of the updater runs from systemd as this same binary, before
@@ -141,6 +142,18 @@ builder.Services.AddSingleton(sp => new GamePlayer(
     sp.GetRequiredService<GamesPaths>(),
     sp.GetRequiredService<AppsPaths>()));
 
+// Web settings: a second, LAN-only web host that reuses the singletons above. Off until turned on from the TV.
+builder.Services.AddSingleton<FolderChangeNotifier>();
+builder.Services.AddSingleton(WebSettingsPaths.Default);
+builder.Services.AddSingleton(sp => new WebSettingsService(
+    sp.GetRequiredService<WebSettingsPaths>(),
+    sp.GetRequiredService<PinStore>(),
+    new WebDoor(new WebShared(
+        sp.GetRequiredService<PinStore>(),
+        sp.GetRequiredService<IFolderClient>(),
+        sp.GetRequiredService<UpdateService>(),
+        sp.GetRequiredService<FolderChangeNotifier>()))));
+
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -177,6 +190,36 @@ app.Lifetime.ApplicationStarted.Register(() =>
     catch (Exception e)
     {
         Console.Error.WriteLine($"couchbox-launcher: could not look at the disks: {e.Message}");
+    }
+});
+
+// Open the LAN door at startup if it was left on. In the background: it never slows the TV, and a failure
+// (port 80 busy or refused) is only logged and shown on the Web settings page.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var web = app.Services.GetRequiredService<WebSettingsService>();
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            await web.StartupAsync();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"couchbox-launcher: web settings did not start: {e.Message}");
+        }
+    });
+});
+
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    try
+    {
+        app.Services.GetRequiredService<WebSettingsService>().ShutdownAsync().Wait(TimeSpan.FromSeconds(5));
+    }
+    catch (Exception)
+    {
+        // Closing anyway.
     }
 });
 

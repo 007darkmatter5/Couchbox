@@ -1,0 +1,731 @@
+using System.Net;
+using System.Text;
+using Couchbox.Launcher.Folders;
+using Couchbox.Launcher.Pin;
+using Couchbox.Launcher.Remote;
+using Microsoft.AspNetCore.Antiforgery;
+
+namespace Couchbox.Launcher.Web;
+
+/// <summary>
+/// The computer pages: plain server-rendered HTML with plain forms, no scripts. Every request must come from a
+/// private address; every page but sign-in needs a session; every POST needs an antiforgery token.
+/// </summary>
+public static class WebPages
+{
+    public const string AntiforgeryField = "__RequestVerificationToken";
+    public const string SessionCookie = "cbx-session";
+    private const string TokenItem = "cbx.token";
+
+    public static void Map(WebApplication app, WebSettingsService web, WebShared shared)
+    {
+        var antiforgery = app.Services.GetRequiredService<IAntiforgery>();
+
+        // 1. Defense in depth: nothing but a home address gets any answer at all.
+        app.Use(async (ctx, next) =>
+        {
+            if (!PrivateAddress.IsPrivate(ctx.Connection.RemoteIpAddress))
+            {
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+
+            var h = ctx.Response.Headers;
+            h.CacheControl = "no-store";
+            h["X-Content-Type-Options"] = "nosniff";
+            h["X-Frame-Options"] = "DENY";
+            h["Referrer-Policy"] = "no-referrer";
+            h["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+            await next();
+        });
+
+        // 2. Every POST needs a valid antiforgery token, signed in or not.
+        app.Use(async (ctx, next) =>
+        {
+            if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
+            {
+                try
+                {
+                    await antiforgery.ValidateRequestAsync(ctx);
+                }
+                catch (AntiforgeryValidationException)
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    ctx.Response.ContentType = "text/plain; charset=utf-8";
+                    await ctx.Response.WriteAsync("That page was out of date. Go back, reload it and try again.");
+                    return;
+                }
+            }
+
+            await next();
+        });
+
+        // 3. A session for everything except the sign-in page and its style sheet.
+        app.Use(async (ctx, next) =>
+        {
+            var path = ctx.Request.Path.Value ?? "/";
+            if (path is "/signin" or "/couchbox.css")
+            {
+                await next();
+                return;
+            }
+
+            var token = ctx.Request.Cookies[SessionCookie];
+            if (!web.IsOn || !web.Sessions.Touch(token))
+            {
+                ctx.Response.Redirect("/signin");
+                return;
+            }
+
+            ctx.Items[TokenItem] = token;
+            await next();
+        });
+
+        string Csrf(HttpContext ctx) =>
+            $"<input type=\"hidden\" name=\"{AntiforgeryField}\" value=\"{Enc(antiforgery.GetAndStoreTokens(ctx).RequestToken)}\">";
+
+        string? Token(HttpContext ctx) => ctx.Items[TokenItem] as string;
+
+        void Flash(HttpContext ctx, string text, bool error = false) => web.Sessions.SetFlash(Token(ctx), text, error);
+
+        async Task Show(HttpContext ctx, string title, string active, string body, int status = 200, string? extraHead = null)
+        {
+            var flash = web.Sessions.TakeFlash(Token(ctx));
+            var page = new StringBuilder();
+            page.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
+                .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+                .Append("<title>").Append(Enc(title)).Append(" - Couchbox</title>")
+                .Append("<link rel=\"stylesheet\" href=\"/couchbox.css\">").Append(extraHead).Append("</head><body>")
+                .Append("<header><span class=\"brand\">Couchbox</span>");
+            if (active != "signin")
+            {
+                page.Append("<nav>");
+                foreach (var (id, href, label) in new[]
+                {
+                    ("status", "/status", "Status"), ("folders", "/folders", "Network folders"),
+                    ("updates", "/updates", "Updates"), ("pin", "/pin", "Parental PIN"),
+                })
+                {
+                    page.Append("<a href=\"").Append(href).Append('"').Append(id == active ? " class=\"here\"" : "").Append('>')
+                        .Append(label).Append("</a>");
+                }
+
+                page.Append("<a class=\"out\" href=\"/signout\">Sign out</a></nav>");
+            }
+
+            page.Append("</header><main><h1>").Append(Enc(title)).Append("</h1>");
+            if (flash is { } f)
+            {
+                page.Append("<p class=\"note").Append(f.IsError ? " bad" : "").Append("\" role=\"status\">").Append(Enc(f.Text)).Append("</p>");
+            }
+
+            page.Append(body).Append("</main></body></html>");
+            ctx.Response.StatusCode = status;
+            ctx.Response.ContentType = "text/html; charset=utf-8";
+            await ctx.Response.WriteAsync(page.ToString());
+        }
+
+        app.MapGet("/couchbox.css", async ctx =>
+        {
+            ctx.Response.ContentType = "text/css; charset=utf-8";
+            ctx.Response.Headers.CacheControl = "public, max-age=600";
+            await ctx.Response.WriteAsync(WebStyle.Css);
+        });
+
+        app.MapGet("/", ctx =>
+        {
+            ctx.Response.Redirect("/status");
+            return Task.CompletedTask;
+        });
+
+        // ---- sign in ---------------------------------------------------------------------------
+
+        async Task SignInPage(HttpContext ctx, string? message = null, bool bad = false)
+        {
+            var notice = message ?? (ctx.Request.Query["m"] == "pin" ? "Your PIN was changed. Sign in again." : null);
+            var body = new StringBuilder();
+            body.Append("<p>Type your parental PIN and the code shown on the TV (Settings, Web settings).</p>");
+            if (notice is not null)
+            {
+                body.Append("<p class=\"note").Append(bad ? " bad" : "").Append("\" role=\"status\">").Append(Enc(notice)).Append("</p>");
+            }
+
+            body.Append("<form method=\"post\" action=\"/signin\" autocomplete=\"off\">").Append(Csrf(ctx))
+                .Append("<label>Parental PIN<input type=\"password\" name=\"pin\" inputmode=\"numeric\" maxlength=\"4\" autocomplete=\"off\" required autofocus></label>")
+                .Append("<label>Code from the TV<input type=\"text\" name=\"code\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"off\" required></label>")
+                .Append("<button type=\"submit\">Sign in</button></form>");
+            await Show(ctx, "Sign in", "signin", body.ToString());
+        }
+
+        app.MapGet("/signin", async ctx =>
+        {
+            if (web.IsOn && web.Sessions.Touch(ctx.Request.Cookies[SessionCookie]))
+            {
+                ctx.Response.Redirect("/status");
+                return;
+            }
+
+            await SignInPage(ctx);
+        });
+
+        app.MapPost("/signin", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            var result = web.SignIn(form["pin"].ToString(), form["code"].ToString());
+            switch (result.Outcome)
+            {
+                case SignInOutcome.Ok:
+                    ctx.Response.Cookies.Append(SessionCookie, result.Token!, new CookieOptions
+                    {
+                        HttpOnly = true,
+                        SameSite = SameSiteMode.Strict,
+                        Secure = false, // plain HTTP on the home network
+                        Path = "/",
+                        IsEssential = true,
+                    });
+                    ctx.Response.Redirect("/status");
+                    return;
+                case SignInOutcome.PinLocked:
+                    await SignInPage(ctx, $"Too many tries. Try again in {PinFlowModel.Countdown(result.Wait)}.", true);
+                    return;
+                case SignInOutcome.PinNotSet:
+                    await SignInPage(ctx, "No PIN is set yet. Set the parental PIN on the TV first (Settings, Parental PIN).", true);
+                    return;
+                case SignInOutcome.PinUnreadable:
+                    await SignInPage(ctx, "The PIN can't be checked right now.", true);
+                    return;
+                case SignInOutcome.Off:
+                    await SignInPage(ctx, "Web settings are turned off on the TV.", true);
+                    return;
+                default:
+                    await SignInPage(ctx, "That PIN or code didn't work. The code on the TV changes after it is used.", true);
+                    return;
+            }
+        });
+
+        app.MapGet("/signout", ctx =>
+        {
+            web.Sessions.End(ctx.Request.Cookies[SessionCookie]);
+            ctx.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
+            ctx.Response.Redirect("/signin");
+            return Task.CompletedTask;
+        });
+
+        // ---- status ----------------------------------------------------------------------------
+
+        app.MapGet("/status", async ctx =>
+        {
+            var ip = web.Address();
+            var body = new StringBuilder();
+            body.Append("<section><h2>This box</h2><dl><dt>Couchbox version</dt><dd>").Append(Enc(shared.Updates.CurrentVersion.ToString())).Append("</dd>")
+                .Append("<dt>Address</dt><dd>http://couchbox.local");
+            if (ip is not null)
+            {
+                body.Append("<br>http://").Append(Enc(ip));
+            }
+
+            body.Append("</dd></dl></section><section><h2>Network folders</h2>");
+            var folders = await shared.Folders.ListAsync(ctx.RequestAborted);
+            if (folders is null)
+            {
+                body.Append("<p>Network folders aren't available right now.</p>");
+            }
+            else if (folders.Length == 0)
+            {
+                body.Append("<p>No network folders have been added yet.</p>");
+            }
+            else
+            {
+                body.Append("<table><thead><tr><th>Folder</th><th>Status</th></tr></thead><tbody>");
+                foreach (var f in folders)
+                {
+                    body.Append("<tr><td>").Append(Enc(f.Name)).Append("</td><td>").Append(StateText(f.State)).Append("</td></tr>");
+                }
+
+                body.Append("</tbody></table>");
+            }
+
+            body.Append("</section>");
+            await Show(ctx, "Status", "status", body.ToString());
+        });
+
+        // ---- network folders -------------------------------------------------------------------
+
+        app.MapGet("/folders", async ctx =>
+        {
+            var folders = await shared.Folders.ListAsync(ctx.RequestAborted);
+            var body = new StringBuilder();
+            if (folders is null)
+            {
+                body.Append("<p>Network folders aren't available right now.</p>");
+            }
+            else if (folders.Length == 0)
+            {
+                body.Append("<p>You haven't added a network folder yet.</p>");
+            }
+            else
+            {
+                body.Append("<table><thead><tr><th>Name</th><th>Type</th><th>Access</th><th>Used for</th><th>Status</th><th>Sign-in</th><th></th></tr></thead><tbody>");
+                foreach (var f in folders)
+                {
+                    body.Append("<tr><td>").Append(Enc(f.Name)).Append("</td><td>").Append(f.Type == FolderTypes.Nfs ? "NFS" : "Windows (SMB)")
+                        .Append("</td><td>").Append(f.Access == FolderAccess.ReadWrite ? "Can change files" : "Read only")
+                        .Append("</td><td>").Append(Enc(f.UsedFor ?? "")).Append("</td><td>").Append(StateText(f.State))
+                        .Append("</td><td>").Append(f.HasSignIn ? "A password is saved" : "None")
+                        .Append("</td><td><a href=\"/folders/remove?id=").Append(Uri.EscapeDataString(f.Id)).Append("\">Remove</a></td></tr>");
+                }
+
+                body.Append("</tbody></table>");
+            }
+
+            body.Append("<p><a class=\"button\" href=\"/folders/add\">Add a network folder</a></p>");
+            await Show(ctx, "Network folders", "folders", body.ToString());
+        });
+
+        app.MapGet("/folders/remove", async ctx =>
+        {
+            var id = ctx.Request.Query["id"].ToString();
+            var folders = await shared.Folders.ListAsync(ctx.RequestAborted);
+            var folder = FolderValidator.ValidId(id) ? folders?.FirstOrDefault(f => f.Id == id) : null;
+            if (folder is null)
+            {
+                Flash(ctx, "That folder isn't in the list any more.", true);
+                ctx.Response.Redirect("/folders");
+                return;
+            }
+
+            var body = $"<p>Remove <strong>{Enc(folder.Name)}</strong>? It disappears from the TV too. Nothing on the server is deleted.</p>"
+                + $"<form method=\"post\" action=\"/folders/remove\">{Csrf(ctx)}<input type=\"hidden\" name=\"id\" value=\"{Enc(folder.Id)}\">"
+                + "<button type=\"submit\" class=\"danger\">Remove</button> <a class=\"button plain\" href=\"/folders\">Cancel</a></form>";
+            await Show(ctx, "Remove a folder", "folders", body);
+        });
+
+        app.MapPost("/folders/remove", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            var id = form["id"].ToString();
+            if (!FolderValidator.ValidId(id))
+            {
+                Flash(ctx, "Couldn't remove that folder.", true);
+            }
+            else
+            {
+                var name = (await shared.Folders.ListAsync(ctx.RequestAborted))?.FirstOrDefault(f => f.Id == id)?.Name ?? "The folder";
+                var result = await shared.Folders.RemoveAsync(id, ctx.RequestAborted);
+                if (result.Ok)
+                {
+                    shared.Changes.Notify();
+                }
+
+                Flash(ctx, result.Ok ? $"Removed {name}." : result.Message ?? "Couldn't remove that folder.", !result.Ok);
+            }
+
+            ctx.Response.Redirect("/folders");
+        });
+
+        app.MapGet("/folders/add", async ctx =>
+        {
+            var q = ctx.Request.Query;
+            var draft = new FolderDraft
+            {
+                Type = q["type"] == FolderTypes.Nfs ? FolderTypes.Nfs : FolderTypes.Smb,
+                Server = Clip(q["server"], FolderValidator.MaxServer),
+                Folder = Clip(q["folder"], FolderValidator.MaxFolder),
+                User = Clip(q["user"], FolderValidator.MaxUser),
+            };
+            var hint = draft.Type == FolderTypes.Smb && draft.User.Length > 0 && draft.User != "guest"
+                ? "Type the password for this user again to save the folder."
+                : null;
+            await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), draft, NoErrors, null, hint));
+        });
+
+        app.MapPost("/folders/add", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            var draft = new FolderDraft
+            {
+                Type = form["type"].ToString(),
+                Name = form["name"].ToString(),
+                Server = form["server"].ToString(),
+                Folder = form["folder"].ToString(),
+                User = form["user"].ToString(),
+                Password = form["password"].ToString(),
+                Access = form["access"].ToString(),
+                UsedFor = UsedForValue(form["usedfor"].ToString()),
+                Version = null,
+            };
+            var version = form["version"].ToString();
+            if (version.Length > 0 && FolderValidator.ValidVersion(draft.Type, version))
+            {
+                draft.Version = version;
+            }
+
+            var testing = form["action"] == "test";
+            var errors = testing ? FolderValidator.CheckForTest(draft.ToRequest("test")) : FolderValidator.CheckAll(draft.ToRequest("add"));
+            if (errors.Count > 0)
+            {
+                await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), draft, errors, null, null));
+                return;
+            }
+
+            if (testing)
+            {
+                var result = await shared.Folders.TestAsync(draft, ctx.RequestAborted);
+                if (result.Ok && result.Version is not null)
+                {
+                    draft.Version = result.Version;
+                }
+
+                var note = result.Ok
+                    ? (result.Message ?? "Connected.") + (draft.Type == FolderTypes.Smb && draft.User != "guest" ? " Type the password again to save the folder." : "")
+                    : result.Message ?? FolderSentences.NotFound;
+                await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), draft, NoErrors, (note, !result.Ok), null));
+                return;
+            }
+
+            var added = await shared.Folders.AddAsync(draft, ctx.RequestAborted);
+            if (added.Ok)
+            {
+                shared.Changes.Notify();
+                Flash(ctx, $"Added {draft.Name.Trim()}.");
+                ctx.Response.Redirect("/folders");
+                return;
+            }
+
+            var problems = added.Errors ?? [];
+            await Show(ctx, "Add a network folder", "folders",
+                AddForm(Csrf(ctx), draft, problems, (added.Message ?? "Couldn't save that folder.", true), null), 200);
+        });
+
+        // Find on my network.
+        app.MapPost("/folders/find/start", async ctx =>
+        {
+            var result = await shared.Folders.DiscoverAsync(ctx.RequestAborted);
+            if (!result.Ok)
+            {
+                Flash(ctx, result.Message ?? "Couldn't look for servers right now.", true);
+                ctx.Response.Redirect("/folders/add");
+                return;
+            }
+
+            ctx.Response.Redirect("/folders/find");
+        });
+
+        app.MapGet("/folders/find", async ctx =>
+        {
+            var result = await shared.Folders.DiscoverResultAsync(ctx.RequestAborted);
+            var body = new StringBuilder();
+            string? head = null;
+            if (!result.Ok)
+            {
+                body.Append("<p class=\"note bad\">").Append(Enc(result.Message ?? "Couldn't look for servers right now.")).Append("</p>");
+            }
+            else
+            {
+                var servers = result.Servers ?? [];
+                var done = result.Done == true;
+                if (!done)
+                {
+                    head = "<meta http-equiv=\"refresh\" content=\"2\">";
+                    body.Append("<p>Looking for file servers on your network...</p>");
+                }
+
+                foreach (var s in servers)
+                {
+                    body.Append("<form method=\"post\" action=\"/folders/find/server\" class=\"row\">").Append(Csrf(ctx))
+                        .Append("<input type=\"hidden\" name=\"server\" value=\"").Append(Enc(s.Address)).Append("\">")
+                        .Append("<button type=\"submit\">").Append(Enc(s.Name)).Append(" (").Append(Enc(s.Address)).Append(")</button></form>");
+                }
+
+                if (done && servers.Length == 0)
+                {
+                    body.Append("<p>").Append(Enc(FolderSentences.NothingFound)).Append("</p>");
+                }
+
+                if (done)
+                {
+                    body.Append("<form method=\"post\" action=\"/folders/find/start\">").Append(Csrf(ctx))
+                        .Append("<button type=\"submit\" class=\"plain\">Search again</button></form>");
+                }
+            }
+
+            body.Append("<p><a href=\"/folders/add\">Type an address instead</a></p>");
+            await Show(ctx, "Find on my network", "folders", body.ToString(), extraHead: head);
+        });
+
+        async Task Shares(HttpContext ctx, string server, string? user, string? password, bool askedSignIn)
+        {
+            if (FolderValidator.CheckServer(server) is not null)
+            {
+                Flash(ctx, "That doesn't look like a server name or address.", true);
+                ctx.Response.Redirect("/folders/find");
+                return;
+            }
+
+            var result = await shared.Folders.SharesAsync(server, user, password, ctx.RequestAborted);
+            if (result.Ok && result.Shares is { Length: > 0 } names)
+            {
+                var asUser = string.IsNullOrEmpty(user) ? "guest" : user;
+                var body = new StringBuilder("<p>Choose the folder to add.</p><ul class=\"shares\">");
+                foreach (var name in names)
+                {
+                    body.Append("<li><a href=\"/folders/add?type=smb&amp;server=").Append(Enc(Uri.EscapeDataString(server)))
+                        .Append("&amp;folder=").Append(Enc(Uri.EscapeDataString(name)))
+                        .Append("&amp;user=").Append(Enc(Uri.EscapeDataString(asUser))).Append("\">").Append(Enc(name)).Append("</a></li>");
+                }
+
+                body.Append("</ul><p><a href=\"/folders/find\">Back to the servers</a></p>");
+                await Show(ctx, "Folders on " + server, "folders", body.ToString());
+                return;
+            }
+
+            if (result.Code == FolderCodes.WrongPassword)
+            {
+                var note = askedSignIn ? result.Message ?? FolderSentences.SignInFailed : null;
+                var body = new StringBuilder();
+                body.Append("<p>This server wants a user name and password.</p>");
+                if (note is not null)
+                {
+                    body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(note)).Append("</p>");
+                }
+
+                body.Append("<form method=\"post\" action=\"/folders/find/shares\" autocomplete=\"off\">").Append(Csrf(ctx))
+                    .Append("<input type=\"hidden\" name=\"server\" value=\"").Append(Enc(server)).Append("\">")
+                    .Append("<label>User name<input type=\"text\" name=\"user\" maxlength=\"").Append(FolderValidator.MaxUser).Append("\" value=\"").Append(Enc(user ?? "")).Append("\" required></label>")
+                    .Append("<label>Password<input type=\"password\" name=\"password\" maxlength=\"").Append(FolderValidator.MaxPassword).Append("\" autocomplete=\"off\" required></label>")
+                    .Append("<button type=\"submit\">Look at the folders</button></form>")
+                    .Append("<p><a href=\"/folders/find\">Back to the servers</a></p>");
+                await Show(ctx, "Sign in to " + server, "folders", body.ToString());
+                return;
+            }
+
+            Flash(ctx, result.Message ?? FolderSentences.NoShares, true);
+            ctx.Response.Redirect("/folders/find");
+        }
+
+        app.MapPost("/folders/find/server", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            await Shares(ctx, form["server"].ToString(), null, null, askedSignIn: false);
+        });
+
+        app.MapPost("/folders/find/shares", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            var user = form["user"].ToString();
+            var password = form["password"].ToString();
+            if (FolderValidator.CheckUser(user) is not null || FolderValidator.CheckPassword(password) is not null)
+            {
+                Flash(ctx, "Type the user name and password.", true);
+                ctx.Response.Redirect("/folders/find");
+                return;
+            }
+
+            await Shares(ctx, form["server"].ToString(), user, password, askedSignIn: true);
+        });
+
+        // ---- updates ---------------------------------------------------------------------------
+
+        app.MapGet("/updates", async ctx =>
+        {
+            var updates = shared.Updates;
+            updates.Refresh();
+            var body = new StringBuilder();
+            body.Append("<p>Version ").Append(Enc(updates.CurrentVersion.ToString())).Append("</p>")
+                .Append("<p class=\"note\" role=\"status\">").Append(Enc(updates.Message)).Append("</p>");
+            if (updates.Status.HasPercent)
+            {
+                body.Append("<p><progress max=\"100\" value=\"").Append(updates.Status.ClampedPercent).Append("\"></progress> ")
+                    .Append(updates.Status.ClampedPercent).Append("%</p>");
+            }
+
+            body.Append("<form method=\"post\" action=\"/updates/check\" class=\"inline\">").Append(Csrf(ctx))
+                .Append("<button type=\"submit\">Check for updates</button></form> ")
+                .Append("<a class=\"button\" href=\"/updates/update\">Update now</a>");
+            await Show(ctx, "Updates", "updates", body.ToString(), extraHead: updates.Busy ? "<meta http-equiv=\"refresh\" content=\"2\">" : null);
+        });
+
+        app.MapPost("/updates/check", ctx =>
+        {
+            // Same in-process check the TV runs; it takes a while, so the page watches it.
+            _ = shared.Updates.CheckAsync();
+            ctx.Response.Redirect("/updates");
+            return Task.CompletedTask;
+        });
+
+        app.MapGet("/updates/update", async ctx =>
+        {
+            var body = "<p><strong>This restarts the box.</strong> Whatever is playing on the TV stops.</p>"
+                + $"<form method=\"post\" action=\"/updates/update\">{Csrf(ctx)}<button type=\"submit\" class=\"danger\">Update now</button> "
+                + "<a class=\"button plain\" href=\"/updates\">Cancel</a></form>";
+            await Show(ctx, "Update now", "updates", body);
+        });
+
+        app.MapPost("/updates/update", async ctx =>
+        {
+            await shared.Updates.UpdateNowAsync();
+            ctx.Response.Redirect("/updates");
+        });
+
+        // ---- parental PIN ----------------------------------------------------------------------
+
+        async Task PinPage(HttpContext ctx, string? message = null)
+        {
+            var body = new StringBuilder();
+            if (message is not null)
+            {
+                body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(message)).Append("</p>");
+            }
+
+            body.Append("<p>Change the parental PIN. You will sign in again afterwards.</p>")
+                .Append("<form method=\"post\" action=\"/pin\" autocomplete=\"off\">").Append(Csrf(ctx))
+                .Append("<label>Current PIN<input type=\"password\" name=\"current\" inputmode=\"numeric\" maxlength=\"4\" autocomplete=\"off\" required></label>")
+                .Append("<label>New PIN (4 digits)<input type=\"password\" name=\"next\" inputmode=\"numeric\" maxlength=\"4\" autocomplete=\"off\" required></label>")
+                .Append("<label>New PIN again<input type=\"password\" name=\"again\" inputmode=\"numeric\" maxlength=\"4\" autocomplete=\"off\" required></label>")
+                .Append("<button type=\"submit\">Change PIN</button></form>");
+            await Show(ctx, "Parental PIN", "pin", body.ToString());
+        }
+
+        app.MapGet("/pin", ctx => PinPage(ctx));
+
+        app.MapPost("/pin", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            string current = form["current"].ToString(), next = form["next"].ToString(), again = form["again"].ToString();
+            if (!PinStore.IsValidPin(current) || !PinStore.IsValidPin(next))
+            {
+                await PinPage(ctx, "A PIN is exactly 4 digits.");
+                return;
+            }
+
+            if (next != again)
+            {
+                await PinPage(ctx, "The two new PINs are not the same.");
+                return;
+            }
+
+            switch (shared.Pin.Change(current, next))
+            {
+                case PinResult.Correct:
+                    // PinStore.PinChanged has already ended every sign-in, this one too.
+                    web.Sessions.EndAll();
+                    ctx.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
+                    ctx.Response.Redirect("/signin?m=pin");
+                    return;
+                case PinResult.Wrong:
+                    await PinPage(ctx, "The current PIN is not right.");
+                    return;
+                case PinResult.Locked:
+                    await PinPage(ctx, $"Too many tries. Try again in {PinFlowModel.Countdown(shared.Pin.Status().Remaining)}.");
+                    return;
+                default:
+                    await PinPage(ctx, "The PIN can't be changed right now.");
+                    return;
+            }
+        });
+    }
+
+    private static readonly Dictionary<string, string> NoErrors = [];
+
+    private static string Enc(string? text) => WebUtility.HtmlEncode(text ?? string.Empty);
+
+    private static string Clip(string? text, int max) => text is null ? string.Empty : text.Length <= max ? text : text[..max];
+
+    private static string StateText(FolderState state) => state switch
+    {
+        FolderState.Online => "Online",
+        FolderState.Checking => "Checking",
+        FolderState.WrongPassword => "Offline (wrong password)",
+        _ => "Offline",
+    };
+
+    private static string? UsedForValue(string key) => key switch
+    {
+        "games" => FolderTemplate.Games.UsedFor,
+        "media" => FolderTemplate.Media.UsedFor,
+        _ => null,
+    };
+
+    private static string AddForm(string csrf, FolderDraft d, IReadOnlyDictionary<string, string> errors, (string Text, bool Bad)? note, string? hint)
+    {
+        var b = new StringBuilder();
+        if (note is { } n)
+        {
+            b.Append("<p class=\"note").Append(n.Bad ? " bad" : "").Append("\" role=\"status\">").Append(Enc(n.Text)).Append("</p>");
+        }
+
+        if (hint is not null)
+        {
+            b.Append("<p class=\"note\">").Append(Enc(hint)).Append("</p>");
+        }
+
+        b.Append("<section><h2>Find it for me</h2><form method=\"post\" action=\"/folders/find/start\">").Append(csrf)
+            .Append("<button type=\"submit\">Find on my network</button></form></section>")
+            .Append("<section><h2>Or type the address</h2><form method=\"post\" action=\"/folders/add\" autocomplete=\"off\">").Append(csrf);
+
+        string Err(string key) => errors.TryGetValue(key, out var e) ? $"<span class=\"err\">{Enc(e)}</span>" : string.Empty;
+
+        b.Append("<label>Type<select name=\"type\">")
+            .Append(Option(FolderTypes.Smb, "Windows share (SMB)", d.Type != FolderTypes.Nfs))
+            .Append(Option(FolderTypes.Nfs, "NFS", d.Type == FolderTypes.Nfs)).Append("</select>").Append(Err("type")).Append("</label>")
+            .Append("<label>Name<input type=\"text\" name=\"name\" maxlength=\"").Append(FolderValidator.MaxName).Append("\" value=\"").Append(Enc(d.Name)).Append("\">").Append(Err(FolderValidator.NameKey)).Append("</label>")
+            .Append("<label>Server name or address<input type=\"text\" name=\"server\" maxlength=\"").Append(FolderValidator.MaxServer).Append("\" value=\"").Append(Enc(d.Server)).Append("\">").Append(Err(FolderValidator.ServerKey)).Append("</label>")
+            .Append("<label>Folder on the server<input type=\"text\" name=\"folder\" maxlength=\"").Append(FolderValidator.MaxFolder).Append("\" value=\"").Append(Enc(d.Folder)).Append("\">").Append(Err(FolderValidator.FolderKey)).Append("</label>")
+            .Append("<label>User name (Windows shares)<input type=\"text\" name=\"user\" maxlength=\"").Append(FolderValidator.MaxUser).Append("\" value=\"").Append(Enc(d.User)).Append("\">").Append(Err(FolderValidator.UserKey)).Append("</label>")
+            // The password is never put back into a page.
+            .Append("<label>Password (Windows shares)<input type=\"password\" name=\"password\" maxlength=\"").Append(FolderValidator.MaxPassword).Append("\" autocomplete=\"off\" value=\"\">").Append(Err(FolderValidator.PasswordKey)).Append("</label>")
+            .Append("<label>Access<select name=\"access\">")
+            .Append(Option(FolderAccess.ReadOnly, "Read only", d.Access != FolderAccess.ReadWrite))
+            .Append(Option(FolderAccess.ReadWrite, "Can change files", d.Access == FolderAccess.ReadWrite)).Append("</select>").Append(Err("access")).Append("</label>")
+            .Append("<label>Used for<select name=\"usedfor\">")
+            .Append(Option("", "Nothing in particular", d.UsedFor is null))
+            .Append(Option("games", "Games (ROMs)", d.UsedFor == FolderTemplate.Games.UsedFor))
+            .Append(Option("media", "Movies, shows and music", d.UsedFor == FolderTemplate.Media.UsedFor)).Append("</select>").Append(Err("usedFor")).Append("</label>");
+        if (d.Version is not null)
+        {
+            b.Append("<input type=\"hidden\" name=\"version\" value=\"").Append(Enc(d.Version)).Append("\">");
+        }
+
+        b.Append(Err("version"))
+            .Append("<button type=\"submit\" name=\"action\" value=\"test\" class=\"plain\">Test sign-in</button> ")
+            .Append("<button type=\"submit\" name=\"action\" value=\"save\">Save</button></form></section>")
+            .Append("<p><a href=\"/folders\">Back to the list</a></p>");
+        return b.ToString();
+    }
+
+    private static string Option(string value, string label, bool selected) =>
+        $"<option value=\"{Enc(value)}\"{(selected ? " selected" : "")}>{Enc(label)}</option>";
+}
+
+/// <summary>One small style sheet for the computer pages.</summary>
+public static class WebStyle
+{
+    public const string Css = """
+        body { margin: 0; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; background: #f4f5f7; color: #1b1f24; }
+        header { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: #1b2430; color: #fff; flex-wrap: wrap; }
+        .brand { font-weight: 700; font-size: 20px; }
+        nav { display: flex; gap: 16px; flex: 1; flex-wrap: wrap; }
+        nav a { color: #cfd8e3; text-decoration: none; padding: 4px 2px; border-bottom: 2px solid transparent; }
+        nav a.here { color: #fff; border-bottom-color: #5aa9ff; }
+        nav a.out { margin-left: auto; }
+        main { max-width: 960px; margin: 24px auto; padding: 0 24px 48px; }
+        h1 { font-size: 28px; margin: 0 0 16px; }
+        h2 { font-size: 20px; margin: 0 0 8px; }
+        section { background: #fff; border: 1px solid #dde1e6; border-radius: 8px; padding: 16px 20px; margin: 0 0 16px; }
+        table { border-collapse: collapse; width: 100%; background: #fff; }
+        th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e3e6ea; }
+        dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 24px; margin: 0; }
+        dt { color: #566; } dd { margin: 0; }
+        form.inline { display: inline; }
+        label { display: block; margin: 0 0 12px; font-weight: 600; }
+        input[type=text], input[type=password], select { display: block; width: 100%; max-width: 420px; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; font: inherit; border: 1px solid #9aa4b0; border-radius: 6px; background: #fff; }
+        button, a.button { display: inline-block; font: inherit; font-weight: 600; padding: 8px 18px; border: 0; border-radius: 6px; background: #2563c9; color: #fff; text-decoration: none; cursor: pointer; }
+        button.plain, a.button.plain { background: #e3e8ee; color: #1b1f24; }
+        button.danger { background: #b3261e; }
+        form.row { margin: 0 0 8px; }
+        .note { padding: 8px 12px; border-radius: 6px; background: #e6f0ff; margin: 0 0 12px; }
+        .note.bad { background: #fde8e6; }
+        .err { display: block; color: #b3261e; font-weight: 400; }
+        ul.shares { padding-left: 20px; }
+        """;
+}

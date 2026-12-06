@@ -1,0 +1,95 @@
+@page "/settings/web"
+@inject LauncherNavigation Nav
+@inject WebSettingsService Web
+@implements IDisposable
+
+<PageTitle>Web settings</PageTitle>
+
+<h1 class="settings-title consent-title">Settings</h1>
+
+<section class="settings-panel consent-panel" aria-label="Web settings">
+    <h2 class="settings-heading">Web settings</h2>
+    @if (_model.IsOn)
+    {
+        <p class="consent-text">Web settings are on</p>
+        <p class="consent-text">On a computer on your home network, open one of these:</p>
+        <p class="consent-text">@_model.AddressLine1</p>
+        @if (_model.AddressLine2 is { } second)
+        {
+            <p class="consent-text">@second</p>
+        }
+        @if (_model.Error is { } error)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@error</p>
+        }
+        else if (_model.ShowCode)
+        {
+            <p class="consent-text">Then type your PIN and this code:</p>
+            <p class="consent-text web-code" aria-label="One-time code">@_model.CodeLine</p>
+            <p class="consent-text">@_model.TimeLine</p>
+        }
+        else
+        {
+            <p class="settings-status" role="status" aria-live="polite">Starting...</p>
+        }
+    }
+    else
+    {
+        <p class="consent-text">Change settings from a computer on your home network, with a real keyboard. You sign in with your PIN and a code shown here. Turn it off when you are done.</p>
+    }
+
+    <div class="settings-buttons">
+        <button type="button" class="setting-button focused" disabled="@_model.Busy" @onclick="() => _model.Press()">
+            @_model.ButtonText
+        </button>
+    </div>
+</section>
+
+@code {
+    private WebSettingsPageModel _model = null!;
+    private CancellationTokenSource? _stop;
+
+    protected override void OnInitialized()
+    {
+        _model = new WebSettingsPageModel(Web);
+        _model.Changed += OnChanged;
+        Web.Changed += OnServiceChanged;
+        Nav.Changed += OnChanged;
+        Nav.Page = _model;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The code changes when it is used or runs out; the minutes count down.
+    private void OnServiceChanged() => _model.Refresh();
+
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                _model.Refresh();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Web.Changed -= OnServiceChanged;
+        Nav.Changed -= OnChanged;
+        _stop?.Cancel();
+        _stop?.Dispose();
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

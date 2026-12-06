@@ -99,6 +99,11 @@ chmod 440 /etc/sudoers.d/cbxadmin
 if command -v visudo >/dev/null; then visudo -cf /etc/sudoers.d/cbxadmin; fi
 systemctl enable couchbox-remote.path couchbox-remote-check.timer
 
+# Web settings (0.6.8): only our own firewall table is loaded at boot. Debian's nftables.service (which
+# loads /etc/nftables.conf and flushes the whole ruleset) is never enabled.
+systemctl disable nftables.service || true
+systemctl enable couchbox-web-firewall.service
+
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
 for tool in sshd ssh-keygen sudo loginctl xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do
   command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }

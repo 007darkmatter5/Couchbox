@@ -672,3 +672,10 @@ body {
 .remote-banner ~ .stage {
     min-height: calc(100vh - var(--remote-banner-h));
 }
+
+/* Web settings: the one-time code is the thing to read from across the room. */
+.consent-text.web-code {
+    font-size: 3.2rem;
+    font-weight: 700;
+    letter-spacing: 0.3em;
+}

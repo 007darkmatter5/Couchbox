@@ -6,6 +6,7 @@ Wants=couchbox-grow-root.service
 [Service]
 Type=simple
 User=couch
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 Group=couch
 WorkingDirectory=/usr/lib/couchbox/launcher
 Environment=ASPNETCORE_URLS=http://127.0.0.1:8080

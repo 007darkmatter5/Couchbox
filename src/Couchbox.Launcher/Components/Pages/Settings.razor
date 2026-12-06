@@ -44,6 +44,11 @@
             @onclick="OpenDiagnostic">
         Diagnostic mode
     </button>
+    <button type="button" @ref="_web"
+            class="setting-button @(Focused(LauncherNavigation.WebMenuId))"
+            @onclick="OpenWeb">
+        Web settings
+    </button>
     @if (Nav.Menu.Contains(LauncherNavigation.InstallMenuId))
     {
         <button type="button" @ref="_install"
@@ -61,6 +66,7 @@
     private ElementReference _help;
     private ElementReference _pin;
     private ElementReference _diagnostic;
+    private ElementReference _web;
     private ElementReference _install;
     private string? _focusedId;
 
@@ -93,6 +99,7 @@
             LauncherNavigation.HelpMenuId => _help,
             LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.DiagnosticMenuId => _diagnostic,
+            LauncherNavigation.WebMenuId => _web,
             LauncherNavigation.InstallMenuId => _install,
             _ => _updates,
         }).FocusAsync();
@@ -118,6 +125,8 @@
     private void OpenPin() => Open(LauncherNavigation.PinMenuIndex);
 
     private void OpenDiagnostic() => Open(LauncherNavigation.DiagnosticMenuIndex);
+
+    private void OpenWeb() => Open(LauncherNavigation.WebMenuIndex);
 
     private void OpenInstall() => Open(LauncherNavigation.InstallMenuIndex);
 }

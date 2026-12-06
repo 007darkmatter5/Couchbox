@@ -2,6 +2,7 @@
 @inject LauncherNavigation Nav
 @inject IFolderClient Client
 @inject IJSRuntime JS
+@inject IServiceProvider Services
 @implements IDisposable
 
 <PageTitle>Network folders</PageTitle>
@@ -176,7 +177,7 @@
 
     protected override void OnInitialized()
     {
-        _vm = new FoldersViewModel(Client);
+        _vm = new FoldersViewModel(Client, Services.GetService(typeof(FolderChangeNotifier)) as FolderChangeNotifier);
         _vm.Changed += OnChanged;
         Nav.Page = _vm;
         _stop = new CancellationTokenSource();

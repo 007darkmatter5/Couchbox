@@ -44,19 +44,21 @@ public sealed class LauncherNavigation
 
     public const string PinMenuId = "pin";
     public const string DiagnosticMenuId = "diagnostic";
+    public const string WebMenuId = "web";
     public const string InstallMenuId = "install";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
 
-    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, InstallMenuId];
+    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, InstallMenuId];
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
     public const int FoldersMenuIndex = 2;
     public const int HelpMenuIndex = 3;
     public const int PinMenuIndex = 4;
     public const int DiagnosticMenuIndex = 5;
-    public const int InstallMenuIndex = 6;
+    public const int WebMenuIndex = 6;
+    public const int InstallMenuIndex = 7;
 
     private bool _installOffered;
     private readonly Pin.PinSession? _pin;
@@ -75,7 +77,7 @@ public sealed class LauncherNavigation
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
-            or LauncherScreen.Diagnostic;
+            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -220,6 +222,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Install => "/settings/install",
         LauncherScreen.Pin => "/settings/pin",
         LauncherScreen.Diagnostic => "/settings/diagnostic",
+        LauncherScreen.WebSettings => "/settings/web",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/games",
         LauncherScreen.Games => "/games",
@@ -240,6 +243,7 @@ public sealed class LauncherNavigation
             "/settings/install" => LauncherScreen.Install,
             "/settings/pin" => LauncherScreen.Pin,
             "/settings/diagnostic" => LauncherScreen.Diagnostic,
+            "/settings/web" => LauncherScreen.WebSettings,
             "/store" => LauncherScreen.Store,
             "/store/games" => LauncherScreen.StoreApp,
             "/games" => LauncherScreen.Games,
@@ -276,6 +280,10 @@ public sealed class LauncherNavigation
         else if (Screen == LauncherScreen.Diagnostic)
         {
             MenuIndex = DiagnosticMenuIndex;
+        }
+        else if (Screen == LauncherScreen.WebSettings)
+        {
+            MenuIndex = WebMenuIndex;
         }
     }
 
@@ -357,6 +365,7 @@ public sealed class LauncherNavigation
 
                 break;
             case LauncherScreen.Diagnostic:
+            case LauncherScreen.WebSettings:
                 // The page moves between its buttons and presses them; Back returns to the list.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
@@ -512,6 +521,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == DiagnosticMenuId)
                 {
                     Screen = LauncherScreen.Diagnostic;
+                }
+                else if (MenuFocusId == WebMenuId)
+                {
+                    Screen = LauncherScreen.WebSettings;
                 }
                 else if (MenuFocusId == InstallMenuId)
                 {

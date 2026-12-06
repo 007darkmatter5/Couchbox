@@ -4,6 +4,7 @@ Name=en* eth* end*
 [Network]
 DHCP=yes
 IPv6AcceptRA=yes
+MulticastDNS=yes
 
 [DHCPv4]
 RouteMetric=100

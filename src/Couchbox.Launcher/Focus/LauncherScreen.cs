@@ -32,6 +32,9 @@ public enum LauncherScreen
     /// <summary>Settings, Diagnostic mode (remote help over SSH, time limited).</summary>
     Diagnostic,
 
+    /// <summary>Settings, Web settings (the page for a computer on the home network).</summary>
+    WebSettings,
+
     /// <summary>The Store: a grid of things to install.</summary>
     Store,
 

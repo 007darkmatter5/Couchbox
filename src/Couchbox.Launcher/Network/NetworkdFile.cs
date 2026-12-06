@@ -36,6 +36,7 @@ public static partial class NetworkdFile
         sb.Append("\n[Network]\n");
         sb.Append("DHCP=no\n");
         sb.Append("IPv6AcceptRA=yes\n");
+        sb.Append("MulticastDNS=yes\n");
         sb.Append("Address=").Append(config.Address).Append('/').Append(config.Prefix).Append('\n');
         sb.Append("Gateway=").Append(config.Gateway).Append('\n');
         foreach (var dns in config.DnsServers)

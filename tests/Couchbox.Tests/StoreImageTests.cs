@@ -20,7 +20,7 @@ public class StoreImageTests
         var conf = Read("image/mkosi.conf");
         Assert.Contains("        flatpak\n", conf);
         Assert.Contains("        libarchive-tools\n", conf);
-        Assert.Contains("ImageVersion=0.6.7", conf);
+        Assert.Contains("ImageVersion=0.6.8", conf);
         Assert.DoesNotContain("flatpak", Read("image/mkosi.conf.d/10-pc.conf"));
         Assert.DoesNotContain("flatpak", Read("image/mkosi.conf.d/10-pi.conf"));
     }
@@ -90,7 +90,8 @@ public class StoreImageTests
     {
         var before = Read(Units + "couchbox-launcher.service");
         Assert.DoesNotContain("NoNewPrivileges=no", before);
-        Assert.DoesNotContain("AmbientCapabilities", before);
+        // 0.6.8: the one exception, so the couch user can open port 80 for Web settings.
+        Assert.DoesNotContain("AmbientCapabilities", before.Replace("AmbientCapabilities=CAP_NET_BIND_SERVICE", ""));
         Assert.DoesNotContain("CapabilityBoundingSet", before);
     }
 

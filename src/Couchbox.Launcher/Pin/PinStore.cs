@@ -71,6 +71,9 @@ public sealed class PinStore
         _time = time ?? TimeProvider.System;
     }
 
+    /// <summary>Raised after the PIN is chosen or changed. Web sign-ins end on it. May come from any thread.</summary>
+    public event Action? PinChanged;
+
     public static bool IsValidPin(string? pin) => pin is { Length: Length } && pin.All(c => c is >= '0' and <= '9');
 
     public PinStatus Status()
@@ -104,7 +107,25 @@ public sealed class PinStore
                 return false;
             }
 
-            return Save(NewRecord(pin));
+            var saved = Save(NewRecord(pin));
+            if (saved)
+            {
+                RaisePinChanged();
+            }
+
+            return saved;
+        }
+    }
+
+    private void RaisePinChanged()
+    {
+        try
+        {
+            PinChanged?.Invoke();
+        }
+        catch (Exception)
+        {
+            // A broken subscriber must never undo a PIN change.
         }
     }
 
@@ -161,7 +182,13 @@ public sealed class PinStore
                 return result;
             }
 
-            return IsValidPin(next) && Save(NewRecord(next)) ? PinResult.Correct : PinResult.Unreadable;
+            if (IsValidPin(next) && Save(NewRecord(next)))
+            {
+                RaisePinChanged();
+                return PinResult.Correct;
+            }
+
+            return PinResult.Unreadable;
         }
     }
 

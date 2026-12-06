@@ -198,6 +198,18 @@ Like Network folders, the Store talks to a small root service, `Couchbox.Launche
 
 Remote help is off by default. In Settings (behind the parental PIN), **Diagnostic mode** can be turned on for 2, 12 or 24 hours; while it is on, the Couchbox maintainer can SSH into the box over your home network, with a key only (no passwords, one fixed public key in `/usr/lib/couchbox/remote/authorized_keys`, account `cbxadmin`). Every screen shows a bar with the time left, and the page shows the box's address. It turns itself off when the time runs out (or with Turn off now), which also ends any open session. A restart keeps it on only while time is left. Nothing about it is sent to the dashboard.
 
+## Web settings (0.6.8)
+
+A small settings page for a computer on your home network, so you can use a real keyboard and mouse (network folder sign-ins are the main reason). It is **off by default** and only runs while you want it.
+
+1. On the TV: Settings (behind the parental PIN), **Web settings**, **Turn on**. The screen shows the addresses and a six-digit one-time code.
+2. On your computer, open `http://couchbox.local` (or the number shown on the TV, such as `http://192.168.1.50`).
+3. Sign in with your parental PIN and the code from the TV. The code lasts 5 minutes, works once, and a new one appears on the TV after it is used.
+
+You can see the box's status (version and whether each network folder is online), add and remove network folders (Find on my network, or type an address), check for updates and Update now (it asks first, because it restarts the box), and change the parental PIN. A computer sign-in ends after 30 minutes with no activity, on a restart, when you turn the page off, and when the PIN is changed. Wrong PINs use the same lockout as the TV; the code has its own limit of five tries.
+
+It is for the home network only: the page answers only 127.x, 10.x, 172.16-31.x, 192.168.x and the matching home IPv6 addresses, both in the program and in a firewall table (`couchbox_web`, `/usr/lib/couchbox/websettings/web-firewall.nft`) that refuses everything else with a reset. It is plain HTTP (a trusted https certificate is not possible for `couchbox.local`), so **turn it off when you are done**, especially with guests on your Wi-Fi. Turning it off closes the port and ends every sign-in. The TV itself still uses only `http://127.0.0.1:8080`, and the kiosk browser lock is unchanged. The box answers to `couchbox.local` through systemd-resolved's mDNS; if a computer does not find the name, use the number. Two Couchboxes on one network both claim the same name.
+
 ## Update fix (0.6.1)
 
 The `couch` and `couchshare` user and group IDs are now pinned (988 and 989) and the launcher's folders on the data partition get their ownership repaired at every boot. This fixes boxes updated from 0.5.0, where old files kept the previous `couch` ID and the kiosk showed `ERR_EMPTY_RESPONSE` forever.

@@ -80,7 +80,21 @@ public sealed class FoldersViewModel : INavPage
     private CancellationTokenSource? _testCts;
     private bool _refreshing;
 
-    public FoldersViewModel(IFolderClient client) => _client = client;
+    private readonly Web.FolderChangeNotifier? _changes;
+    private bool _refreshAgain;
+
+    public FoldersViewModel(IFolderClient client, Web.FolderChangeNotifier? changes = null)
+    {
+        _client = client;
+        _changes = changes;
+        // A folder added or removed from a computer shows up here within a second or two.
+        if (_changes is not null)
+        {
+            _changes.Changed += OnFoldersChangedElsewhere;
+        }
+    }
+
+    private void OnFoldersChangedElsewhere() => _ = RefreshAsync();
 
     public event Action? Changed;
 
@@ -283,18 +297,25 @@ public sealed class FoldersViewModel : INavPage
     {
         if (_refreshing)
         {
+            // A change came in while the list was being read: read it once more when this one ends.
+            _refreshAgain = true;
             return;
         }
 
         _refreshing = true;
         try
         {
-            var folders = await _client.ListAsync(ct);
-            Unavailable = folders is null;
-            if (folders is not null)
+            do
             {
-                Folders = folders;
+                _refreshAgain = false;
+                var folders = await _client.ListAsync(ct);
+                Unavailable = folders is null;
+                if (folders is not null)
+                {
+                    Folders = folders;
+                }
             }
+            while (_refreshAgain && !ct.IsCancellationRequested);
         }
         finally
         {
@@ -401,6 +422,11 @@ public sealed class FoldersViewModel : INavPage
     /// <summary>Called when the page goes away: nothing typed is kept.</summary>
     public void Forget()
     {
+        if (_changes is not null)
+        {
+            _changes.Changed -= OnFoldersChangedElsewhere;
+        }
+
         _testCts?.Cancel();
         CancelSearch();
         CancelShares();
@@ -1055,6 +1081,7 @@ public sealed class FoldersViewModel : INavPage
                 var result = await _client.AddAsync(Draft);
                 if (result.Ok)
                 {
+                    _changes?.Notify();
                     var name = Draft.Name;
                     LeaveToList();
                     Say(anyway ? $"Saved {name}. It shows Offline until it works." : $"Added {name}.", false);
@@ -1089,6 +1116,11 @@ public sealed class FoldersViewModel : INavPage
             try
             {
                 var result = await _client.RemoveAsync(id);
+                if (result.Ok)
+                {
+                    _changes?.Notify();
+                }
+
                 LeaveToList();
                 Say(result.Ok ? $"Removed {name}." : result.Message ?? "Couldn't remove that folder.", !result.Ok);
             }
