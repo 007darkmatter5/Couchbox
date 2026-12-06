@@ -58,6 +58,8 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public bool Online { get; set; } = true;
 
+    public List<List<(string Host, int Port)>> OnlineChecks { get; } = [];
+
     public byte[] Download { get; set; } = TestCatalog.Archive;
 
     public bool FlatpakInstalled { get; set; }
@@ -163,7 +165,11 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public (long Free, long Total) DiskSpace(string path) => (Free, Total);
 
-    public Task<bool> IsOnlineAsync(IReadOnlyList<string> hosts, CancellationToken ct) => Task.FromResult(Online);
+    public Task<bool> IsOnlineAsync(IReadOnlyList<(string Host, int Port)> endpoints, CancellationToken ct)
+    {
+        OnlineChecks.Add(endpoints.ToList());
+        return Task.FromResult(Online);
+    }
 
     public Task DownloadAsync(string url, string destination, long expectedSize, Action<long> progress, CancellationToken ct)
     {
@@ -713,6 +719,16 @@ public class AppsInstallTests : AppsTestBase
         Assert.Equal("Can't install right now. This needs a network connection.", result.Message);
         Assert.Empty(System.Calls);
         Assert.False(Directory.Exists(Paths.StagingDir));
+    }
+
+    [Fact]
+    public async Task The_games_online_check_still_tries_the_cores_host_then_flathub_on_443()
+    {
+        await NewCore().StartInstallAsync("games");
+        var check = Assert.Single(System.OnlineChecks);
+        Assert.Equal(2, check.Count);
+        Assert.Equal(443, check[0].Port);
+        Assert.Equal(("dl.flathub.org", 443), check[1]);
     }
 
     [Fact]

@@ -375,6 +375,11 @@ public static class StoreFeed
     /// FeedBase is overridden in the same file and the dir and each key file are root-owned and not group/other-writable;
     /// otherwise it is skipped silently (one log line says so).
     /// </summary>
+    private static int _testKeysNoticed;
+
+    /// <summary>Tests only: let the once-per-process "TEST-ONLY extra keys" line be logged again.</summary>
+    internal static void ResetTestKeysNoticeForTests() => Volatile.Write(ref _testKeysNoticed, 0);
+
     public static TrustedKeys KeysFor(AppsPaths paths, StoreConf conf, Action<string>? log = null)
     {
         var keys = TrustedKeys.Load(paths.KeysDir);
@@ -393,7 +398,7 @@ public static class StoreFeed
             }
 
             var extra = TrustedKeys.Load(dir, file => paths.IsRootOwnedAndTight(file));
-            if (extra.Count > 0)
+            if (extra.Count > 0 && Interlocked.Exchange(ref _testKeysNoticed, 1) == 0)
             {
                 say($"couchbox-store: TEST-ONLY extra keys in use ({extra.Count})");
             }

@@ -170,19 +170,19 @@ public sealed partial class AppsCore
                 return Refuse(AppsCodes.Space, isGames ? AppsSentences.NotEnoughRoom : AppsSentences.NotEnoughRoomFor(app.Name!, app.Size));
             }
 
-            var hosts = new List<string>();
-            if (isGames)
-            {
-                hosts.Add("dl.flathub.org");
-            }
-
+            var endpoints = new List<(string Host, int Port)>();
             var url = isGames ? app.Cores!.Url : app.System!.PayloadFor(_system.Arch)!.Url;
             if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
-                hosts.Insert(0, uri.Host);
+                endpoints.Add((uri.Host, uri.Port));
             }
 
-            if (!await _system.IsOnlineAsync(hosts, ct))
+            if (isGames)
+            {
+                endpoints.Add(("dl.flathub.org", 443));
+            }
+
+            if (!await _system.IsOnlineAsync(endpoints, ct))
             {
                 return Refuse(AppsCodes.Offline, AppsSentences.NoNetwork);
             }

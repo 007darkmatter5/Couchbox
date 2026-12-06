@@ -20,8 +20,8 @@ public interface IAppsSystem
 
     (long Free, long Total) DiskSpace(string path);
 
-    /// <summary>True if any of the hosts answers on port 443.</summary>
-    Task<bool> IsOnlineAsync(IReadOnlyList<string> hosts, CancellationToken ct);
+    /// <summary>True if any of the host/port pairs accepts a connection.</summary>
+    Task<bool> IsOnlineAsync(IReadOnlyList<(string Host, int Port)> endpoints, CancellationToken ct);
 
     /// <summary>Downloads to a file, carrying on from what is already there if the connection drops. Reports bytes so far.</summary>
     Task DownloadAsync(string url, string destination, long expectedSize, Action<long> progress, CancellationToken ct);
@@ -58,16 +58,16 @@ public sealed class RealAppsSystem : IAppsSystem
         return (drive.AvailableFreeSpace, drive.TotalSize);
     }
 
-    public async Task<bool> IsOnlineAsync(IReadOnlyList<string> hosts, CancellationToken ct)
+    public async Task<bool> IsOnlineAsync(IReadOnlyList<(string Host, int Port)> endpoints, CancellationToken ct)
     {
-        foreach (var host in hosts)
+        foreach (var (host, port) in endpoints)
         {
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 cts.CancelAfter(TimeSpan.FromSeconds(6));
                 using var client = new TcpClient();
-                await client.ConnectAsync(host, 443, cts.Token);
+                await client.ConnectAsync(host, port, cts.Token);
                 return true;
             }
             catch (Exception e) when (e is SocketException or OperationCanceledException or IOException or ObjectDisposedException)

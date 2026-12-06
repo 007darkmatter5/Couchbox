@@ -813,6 +813,27 @@ public class SystemInstallTests : AppsTestBase
     }
 
     [Fact]
+    public async Task The_online_check_for_a_system_app_uses_the_payload_own_port()
+    {
+        var (tgz, json) = SystemKit.Build();
+        json = json.Replace("https://example.invalid/", "http://192.168.1.44:8099/payload/");
+        System.DownloadFor = _ => tgz;
+        System.Download = tgz;
+        var core = NewCore(Catalog.Parse(json, allowHttp: true));
+        Assert.True((await core.StartInstallAsync(Id)).Ok);
+        await core.Work;
+        Assert.Equal([("192.168.1.44", 8099)], Assert.Single(System.OnlineChecks));
+    }
+
+    [Fact]
+    public async Task The_online_check_for_an_https_system_app_uses_443()
+    {
+        var (core, _) = Setup();
+        await RunInstall(core);
+        Assert.Equal([("example.invalid", 443)], Assert.Single(System.OnlineChecks));
+    }
+
+    [Fact]
     public async Task An_install_puts_the_files_in_place_writes_the_exact_unit_and_records_it()
     {
         var (core, _) = Setup();
@@ -1117,6 +1138,7 @@ public class TestOnlyKeysTests : FeedTestBase
     public TestOnlyKeysTests()
     {
         _extra = Path.Combine(Tmp.FullName, "extra-keys");
+        StoreFeed.ResetTestKeysNoticeForTests();
         FeedKit.Trust(_extra, _testKey);
         Directory.CreateDirectory(Paths.StoreDir);
     }
@@ -1136,6 +1158,9 @@ public class TestOnlyKeysTests : FeedTestBase
         var keys = StoreFeed.KeysFor(paths, StoreConf.Load(paths.StoreConfFile), lines.Add);
         Assert.True(keys.TryGet(FeedKit.IdOf(_testKey), out _));
         Assert.True(keys.TryGet(FeedKit.IdOf(Key), out _));
+        Assert.Single(lines);
+        StoreFeed.KeysFor(paths, StoreConf.Load(paths.StoreConfFile), lines.Add);
+        StoreFeed.Load(paths, lines.Add);
         Assert.Single(lines);
         PutLastGood(TestEnvelope(2));
         Assert.Equal(("feed", 2), (StoreFeed.Load(paths).Source, StoreFeed.Load(paths).Serial));
