@@ -30,6 +30,7 @@
         {
             var testId = "test:" + folder.Id;
             var removeId = "remove:" + folder.Id;
+            var accessId = "chgaccess:" + folder.Id;
             <section class="net-card" aria-label="@folder.Name">
                 <h2 class="net-card-title">
                     @folder.Name
@@ -39,6 +40,7 @@
                 <div class="net-buttons">
                     <FolderButton Vm="_vm" Id="@testId">Test connection</FolderButton>
                     <FolderButton Vm="_vm" Id="@removeId">Remove</FolderButton>
+                    <FolderButton Vm="_vm" Id="@accessId">@FoldersViewModel.AccessChangeLabel(folder.Access)</FolderButton>
                 </div>
             </section>
         }
@@ -55,9 +57,9 @@
             </div>
         }
     }
-    else if (_vm.View is FoldersView.Servers or FoldersView.Shares)
+    else if (_vm.View is FoldersView.Servers or FoldersView.Shares or FoldersView.Browse)
     {
-        <section class="net-card" aria-label="@(_vm.View == FoldersView.Servers ? "Find on my network" : "Folders on the server")">
+        <section class="net-card" aria-label="@(_vm.View == FoldersView.Servers ? "Find on my network" : _vm.View == FoldersView.Browse ? "Folders inside " + _vm.BrowseTitle : "Folders on the server")">
             <h2 class="net-card-title">@_vm.Question</h2>
             @if (_vm.Help.Length > 0)
             {
@@ -89,6 +91,19 @@
             </div>
             <div class="net-buttons">
                 @foreach (var item in _vm.Items.Where(i => i.Id == FoldersViewModel.SearchAgainId || i.Id == FoldersViewModel.ManualId || i.Id == "back"))
+                {
+                    <FolderButton Vm="_vm" Id="@item.Id">@item.Label</FolderButton>
+                }
+            </div>
+        </section>
+    }
+    else if (_vm.View == FoldersView.ChangeAccess)
+    {
+        <section class="net-card" aria-label="Change access">
+            <h2 class="net-card-title">@_vm.Question</h2>
+            <p class="net-help">@_vm.Help</p>
+            <div class="net-buttons">
+                @foreach (var item in _vm.Items)
                 {
                     <FolderButton Vm="_vm" Id="@item.Id">@item.Label</FolderButton>
                 }

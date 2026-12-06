@@ -20,6 +20,8 @@ public static class WebPages
     public static void Map(WebApplication app, WebSettingsService web, WebShared shared)
     {
         var antiforgery = app.Services.GetRequiredService<IAntiforgery>();
+        // Sign-ins typed to look inside a server's folders; gone when the door closes (a new Map) or after 15 quiet minutes.
+        var browseLogins = new WebBrowseSignIns();
 
         // 1. Defense in depth: nothing but a home address gets any answer at all.
         app.Use(async (ctx, next) =>
@@ -188,6 +190,9 @@ public static class WebPages
                 case SignInOutcome.PinLocked:
                     await SignInPage(ctx, $"Too many tries. Try again in {PinFlowModel.Countdown(result.Wait)}.", true);
                     return;
+                case SignInOutcome.Throttled:
+                    await SignInPage(ctx, $"Too many wrong codes. Wait {WaitText(result.Wait)} before you try again.", true);
+                    return;
                 case SignInOutcome.PinNotSet:
                     await SignInPage(ctx, "No PIN is set yet. Set the parental PIN on the TV first (Settings, Parental PIN).", true);
                     return;
@@ -266,13 +271,17 @@ public static class WebPages
             else
             {
                 body.Append("<table><thead><tr><th>Name</th><th>Type</th><th>Access</th><th>Used for</th><th>Status</th><th>Sign-in</th><th></th></tr></thead><tbody>");
+                var csrf = Csrf(ctx);
                 foreach (var f in folders)
                 {
+                    var access = f.Access == FolderAccess.ReadWrite
+                        ? $"<form method=\"post\" action=\"/folders/access\" class=\"inline\">{csrf}<input type=\"hidden\" name=\"id\" value=\"{Enc(f.Id)}\"><input type=\"hidden\" name=\"access\" value=\"{FolderAccess.ReadOnly}\"><button type=\"submit\" class=\"plain\">Change to Read only</button></form> "
+                        : $"<a href=\"/folders/access?id={Uri.EscapeDataString(f.Id)}\">Change to Can change files</a> ";
                     body.Append("<tr><td>").Append(Enc(f.Name)).Append("</td><td>").Append(f.Type == FolderTypes.Nfs ? "NFS" : "Windows (SMB)")
                         .Append("</td><td>").Append(f.Access == FolderAccess.ReadWrite ? "Can change files" : "Read only")
                         .Append("</td><td>").Append(Enc(f.UsedFor ?? "")).Append("</td><td>").Append(StateText(f.State))
                         .Append("</td><td>").Append(f.HasSignIn ? "A password is saved" : "None")
-                        .Append("</td><td><a href=\"/folders/remove?id=").Append(Uri.EscapeDataString(f.Id)).Append("\">Remove</a></td></tr>");
+                        .Append("</td><td>").Append(access).Append("<a href=\"/folders/remove?id=").Append(Uri.EscapeDataString(f.Id)).Append("\">Remove</a></td></tr>");
                 }
 
                 body.Append("</tbody></table>");
@@ -333,6 +342,11 @@ public static class WebPages
                 Folder = Clip(q["folder"], FolderValidator.MaxFolder),
                 User = Clip(q["user"], FolderValidator.MaxUser),
             };
+            // "Use this folder for Games": what it is used for, and so what apps may do there, start filled in.
+            draft.UsedFor = UsedForValue(q["usedfor"].ToString());
+            draft.Access = DefaultAccess(draft.UsedFor);
+            var template = draft.UsedFor is null ? null : draft.UsedFor == FolderTemplate.Games.UsedFor ? FolderTemplate.Games : FolderTemplate.Media;
+            draft.Name = template?.Name ?? LastSegment(draft.Folder);
             var hint = draft.Type == FolderTypes.Smb && draft.User.Length > 0 && draft.User != "guest"
                 ? "Type the password for this user again to save the folder."
                 : null;
@@ -465,13 +479,12 @@ public static class WebPages
             var result = await shared.Folders.SharesAsync(server, user, password, ctx.RequestAborted);
             if (result.Ok && result.Shares is { Length: > 0 } names)
             {
-                var asUser = string.IsNullOrEmpty(user) ? "guest" : user;
-                var body = new StringBuilder("<p>Choose the folder to add.</p><ul class=\"shares\">");
+                // A typed sign-in is kept in memory for the next clicks; the links carry a ticket, never the password.
+                var ticket = string.IsNullOrEmpty(user) ? null : browseLogins.Add(Token(ctx), server, user, password ?? string.Empty);
+                var body = new StringBuilder("<p>Choose the folder to open.</p><ul class=\"shares\">");
                 foreach (var name in names)
                 {
-                    body.Append("<li><a href=\"/folders/add?type=smb&amp;server=").Append(Enc(Uri.EscapeDataString(server)))
-                        .Append("&amp;folder=").Append(Enc(Uri.EscapeDataString(name)))
-                        .Append("&amp;user=").Append(Enc(Uri.EscapeDataString(asUser))).Append("\">").Append(Enc(name)).Append("</a></li>");
+                    body.Append("<li><a href=\"").Append(Enc(BrowseUrl(server, name, string.Empty, ticket))).Append("\">").Append(Enc(name)).Append("</a></li>");
                 }
 
                 body.Append("</ul><p><a href=\"/folders/find\">Back to the servers</a></p>");
@@ -522,6 +535,187 @@ public static class WebPages
             }
 
             await Shares(ctx, form["server"].ToString(), user, password, askedSignIn: true);
+        });
+
+        // Inside a share: one level at a time, down to any folder, and "Use this folder" at every level.
+        async Task BrowsePage(HttpContext ctx, string server, string share, string path, string? ticket, string? signInNote)
+        {
+            if (FolderValidator.CheckServer(server) is not null || !SmbBrowse.TryParse(share, path, out var parts))
+            {
+                Flash(ctx, SmbBrowse.BadPathText, true);
+                ctx.Response.Redirect("/folders/find");
+                return;
+            }
+
+            var signedIn = browseLogins.TryGet(ticket, Token(ctx), server, out var user, out var password);
+            if (!signedIn)
+            {
+                ticket = null;
+                user = "guest";
+                password = string.Empty;
+            }
+
+            var result = await shared.Folders.BrowseAsync(server, share, path, user, password, ctx.RequestAborted);
+            var title = SmbBrowse.Title(share, parts);
+            var body = new StringBuilder();
+            if (!result.Ok && result.Code == FolderCodes.WrongPassword)
+            {
+                // The share list was open to guests, this folder is not (or the sign-in was refused): ask who is looking.
+                var note = signInNote ?? (signedIn ? "That user name or password didn't work, or it isn't allowed to open this folder." : null);
+                body.Append("<p>This folder wants a user name and password.</p>");
+                if (note is not null)
+                {
+                    body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(note)).Append("</p>");
+                }
+
+                body.Append("<form method=\"post\" action=\"/folders/browse/signin\" autocomplete=\"off\">").Append(Csrf(ctx))
+                    .Append("<input type=\"hidden\" name=\"server\" value=\"").Append(Enc(server)).Append("\">")
+                    .Append("<input type=\"hidden\" name=\"share\" value=\"").Append(Enc(share)).Append("\">")
+                    .Append("<input type=\"hidden\" name=\"path\" value=\"").Append(Enc(path)).Append("\">")
+                    .Append("<label>User name<input type=\"text\" name=\"user\" maxlength=\"").Append(FolderValidator.MaxUser).Append("\" value=\"").Append(Enc(signedIn ? user : "")).Append("\" required></label>")
+                    .Append("<label>Password<input type=\"password\" name=\"password\" maxlength=\"").Append(FolderValidator.MaxPassword).Append("\" autocomplete=\"off\" required></label>")
+                    .Append("<button type=\"submit\">Open the folder</button></form>")
+                    .Append("<p><a href=\"/folders/find\">Back to the servers</a></p>");
+                await Show(ctx, "Sign in to " + server, "folders", body.ToString());
+                return;
+            }
+
+            // Breadcrumb: the share, then each folder below it; every part but the last is a link.
+            body.Append("<p class=\"crumbs\"><a href=\"/folders/find\">Servers</a>");
+            for (var i = 0; i <= parts.Length; i++)
+            {
+                var label = i == 0 ? share : parts[i - 1];
+                body.Append(" &gt; ");
+                if (i == parts.Length)
+                {
+                    body.Append("<strong>").Append(Enc(label)).Append("</strong>");
+                }
+                else
+                {
+                    body.Append("<a href=\"").Append(Enc(BrowseUrl(server, share, string.Join('/', parts.Take(i)), ticket))).Append("\">").Append(Enc(label)).Append("</a>");
+                }
+            }
+
+            body.Append("</p>");
+            if (!result.Ok)
+            {
+                body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(result.Message ?? SmbBrowse.FailedText)).Append("</p>");
+                var up = parts.Length == 0 ? "/folders/find" : BrowseUrl(server, share, string.Join('/', parts.Take(parts.Length - 1)), ticket);
+                body.Append("<p><a href=\"").Append(Enc(up)).Append("\">Go back</a></p>");
+                await Show(ctx, title, "folders", body.ToString());
+                return;
+            }
+
+            var folder = SmbBrowse.FolderPath(share, parts);
+            var addBase = "/folders/add?type=smb&server=" + Uri.EscapeDataString(server) + "&folder=" + Uri.EscapeDataString(folder)
+                + "&user=" + Uri.EscapeDataString(user);
+            body.Append("<section><h2>Use this folder</h2><p>")
+                .Append("<a class=\"button\" href=\"").Append(Enc(addBase)).Append("\">Use this folder</a> ")
+                .Append("<a class=\"button plain\" href=\"").Append(Enc(addBase + "&usedfor=games")).Append("\">for Games</a> ")
+                .Append("<a class=\"button plain\" href=\"").Append(Enc(addBase + "&usedfor=media")).Append("\">for movies, shows and music</a></p></section>");
+            var dirs = result.Dirs ?? [];
+            if (dirs.Length == 0)
+            {
+                body.Append("<p>").Append(Enc(result.Message ?? SmbBrowse.EmptyText)).Append("</p>");
+            }
+            else
+            {
+                body.Append("<p>Open a folder inside it:</p><ul class=\"shares\">");
+                foreach (var name in dirs)
+                {
+                    body.Append("<li><a href=\"").Append(Enc(BrowseUrl(server, share, string.Join('/', parts.Append(name)), ticket))).Append("\">").Append(Enc(name)).Append("</a></li>");
+                }
+
+                body.Append("</ul>");
+                if (result.More == true)
+                {
+                    body.Append("<p class=\"note\">Only the first ").Append(SmbBrowse.MaxListed).Append(" folders are shown.</p>");
+                }
+            }
+
+            var back = parts.Length == 0 ? "/folders/find" : BrowseUrl(server, share, string.Join('/', parts.Take(parts.Length - 1)), ticket);
+            body.Append("<p><a href=\"").Append(Enc(back)).Append("\">").Append(parts.Length == 0 ? "Back to the servers" : "Up one level").Append("</a></p>");
+            await Show(ctx, title, "folders", body.ToString());
+        }
+
+        app.MapGet("/folders/browse", async ctx =>
+        {
+            var q = ctx.Request.Query;
+            await BrowsePage(ctx, Clip(q["server"], FolderValidator.MaxServer), Clip(q["share"], FolderValidator.MaxFolder),
+                Clip(q["path"], FolderValidator.MaxFolder), Clip(q["t"], 64), null);
+        });
+
+        app.MapPost("/folders/browse/signin", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            var server = form["server"].ToString();
+            var user = form["user"].ToString();
+            var password = form["password"].ToString();
+            if (FolderValidator.CheckServer(server) is not null)
+            {
+                Flash(ctx, "That doesn't look like a server name or address.", true);
+                ctx.Response.Redirect("/folders/find");
+                return;
+            }
+
+            if (FolderValidator.CheckUser(user) is not null || FolderValidator.CheckPassword(password) is not null)
+            {
+                await BrowsePage(ctx, server, form["share"].ToString(), form["path"].ToString(), null, "Type the user name and password.");
+                return;
+            }
+
+            var ticket = browseLogins.Add(Token(ctx), server, user, password);
+            ctx.Response.Redirect(BrowseUrl(server, form["share"].ToString(), form["path"].ToString(), ticket));
+        });
+
+        // ---- change access ---------------------------------------------------------------------
+
+        app.MapGet("/folders/access", async ctx =>
+        {
+            var id = ctx.Request.Query["id"].ToString();
+            var folders = await shared.Folders.ListAsync(ctx.RequestAborted);
+            var folder = FolderValidator.ValidId(id) ? folders?.FirstOrDefault(f => f.Id == id) : null;
+            if (folder is null)
+            {
+                Flash(ctx, "That folder isn't in the list any more.", true);
+                ctx.Response.Redirect("/folders");
+                return;
+            }
+
+            var body = $"<p>Let apps change files in <strong>{Enc(folder.Name)}</strong>? Apps could change or delete files in this folder. Read only is safer.</p>"
+                + $"<form method=\"post\" action=\"/folders/access\">{Csrf(ctx)}<input type=\"hidden\" name=\"id\" value=\"{Enc(folder.Id)}\">"
+                + $"<input type=\"hidden\" name=\"access\" value=\"{FolderAccess.ReadWrite}\">"
+                + "<button type=\"submit\" class=\"danger\">Yes, let apps change files</button> <a class=\"button plain\" href=\"/folders\">No, keep it read only</a></form>";
+            await Show(ctx, "Change access", "folders", body);
+        });
+
+        app.MapPost("/folders/access", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            var id = form["id"].ToString();
+            var access = form["access"].ToString();
+            if (!FolderValidator.ValidId(id) || !FolderAccess.Valid(access))
+            {
+                Flash(ctx, "Couldn't change that folder.", true);
+            }
+            else
+            {
+                var name = (await shared.Folders.ListAsync(ctx.RequestAborted))?.FirstOrDefault(f => f.Id == id)?.Name ?? "The folder";
+                var result = await shared.Folders.SetAccessAsync(id, access, ctx.RequestAborted);
+                if (result.Ok)
+                {
+                    shared.Changes.Notify();
+                }
+
+                Flash(
+                    ctx,
+                    result.Ok
+                        ? access == FolderAccess.ReadWrite ? $"{name} can now change files." : $"{name} is now read only."
+                        : result.Message ?? "Couldn't change that folder.",
+                    !result.Ok);
+            }
+
+            ctx.Response.Redirect("/folders");
         });
 
         // ---- updates ---------------------------------------------------------------------------
@@ -638,6 +832,24 @@ public static class WebPages
         FolderState.WrongPassword => "Offline (wrong password)",
         _ => "Offline",
     };
+
+    /// <summary>Games write next to their files (saves, settings); everything else is only looked at. The form still lets the person choose.</summary>
+    internal static string DefaultAccess(string? usedFor) =>
+        string.Equals(usedFor, FolderTemplate.Games.UsedFor, StringComparison.Ordinal) ? FolderAccess.ReadWrite : FolderAccess.ReadOnly;
+
+    private static string LastSegment(string folder) =>
+        folder.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() is { } last && last.Length <= FolderValidator.MaxName ? last : string.Empty;
+
+    private static string WaitText(TimeSpan wait)
+    {
+        var minutes = Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes));
+        return minutes == 1 ? "1 minute" : $"{minutes} minutes";
+    }
+
+    private static string BrowseUrl(string server, string share, string path, string? ticket) =>
+        "/folders/browse?server=" + Uri.EscapeDataString(server) + "&share=" + Uri.EscapeDataString(share)
+        + (path.Length > 0 ? "&path=" + Uri.EscapeDataString(path) : string.Empty)
+        + (string.IsNullOrEmpty(ticket) ? string.Empty : "&t=" + ticket);
 
     private static string? UsedForValue(string key) => key switch
     {

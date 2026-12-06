@@ -16,6 +16,8 @@ RemainAfterExit=yes
 TimeoutStartSec=120
 # Creates /var/lib/couchbox/mounts, writes one .mount and one .automount per folder into
 # /run/systemd/system, reloads systemd and starts the automounts. It never touches the network.
+# It keeps the folder states the helper (couchbox-mountd) already wrote, and ends by asking the helper over its
+# socket to look at every folder again at once, so the TV shows the real state within seconds of the boot.
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --mountd apply
 StandardOutput=journal+console
 StandardError=journal+console

@@ -381,7 +381,7 @@ public sealed class WebDoorTests : IDisposable
 
         var guest = await Send(HttpMethod.Post, "/folders/find/server", cookie, F(("server", "192.168.1.30")));
         Assert.Contains("Public", guest.Body);
-        Assert.Contains("user=guest", guest.Body);
+        Assert.Contains("/folders/browse?server=192.168.1.30&amp;share=Public", guest.Body);
 
         var needs = await Send(HttpMethod.Post, "/folders/find/server", cookie, F(("server", "192.168.1.20")));
         Assert.Contains("wants a user name and password", needs.Body);
@@ -396,6 +396,124 @@ public sealed class WebDoorTests : IDisposable
         Assert.Contains("value=\"192.168.1.20\"", prefilled.Body);
         Assert.Contains("value=\"Movies\"", prefilled.Body);
         Assert.Contains("again", prefilled.Body);
+    }
+
+    [Fact]
+    public async Task Browsing_inside_a_share_goes_down_level_by_level_and_use_this_folder_fills_the_form()
+    {
+        _folders.Shares["192.168.1.30"] = new MockFolderClient.MockShares(["Media"]);
+        _folders.Dirs["192.168.1.30/Media"] = ["Games", "Movies"];
+        _folders.Dirs["192.168.1.30/Media/Games"] = ["SNES"];
+        _folders.Dirs["192.168.1.30/Media/Movies"] = [];
+        await _web.TurnOnAsync();
+        var cookie = await SignIn();
+
+        var top = await Send(HttpMethod.Get, "/folders/browse?server=192.168.1.30&share=Media", cookie);
+        Assert.Equal(HttpStatusCode.OK, top.Status);
+        Assert.Contains("Use this folder", top.Body);
+        Assert.Contains("path=Games", top.Body);
+        Assert.Contains("folder=Media&amp;user=guest", top.Body);
+
+        var games = await Send(HttpMethod.Get, "/folders/browse?server=192.168.1.30&share=Media&path=Games", cookie);
+        Assert.Contains("<strong>Games</strong>", games.Body);
+        Assert.Contains("path=Games%2FSNES", games.Body);
+        Assert.Contains("folder=Media%2FGames&amp;user=guest&amp;usedfor=games", games.Body);
+        Assert.Contains("Up one level", games.Body);
+
+        var empty = await Send(HttpMethod.Get, "/folders/browse?server=192.168.1.30&share=Media&path=Movies", cookie);
+        Assert.Contains(SmbBrowse.EmptyText, empty.Body);
+        Assert.Contains("Use this folder", empty.Body);
+
+        var gone = await Send(HttpMethod.Get, "/folders/browse?server=192.168.1.30&share=Media&path=Nope", cookie);
+        Assert.Contains(WebUtility.HtmlEncode(SmbBrowse.NotFoundText), gone.Body);
+
+        var traversal = await Send(HttpMethod.Get, "/folders/browse?server=192.168.1.30&share=Media&path=..%2Fetc", cookie);
+        Assert.Equal(HttpStatusCode.Redirect, traversal.Status);
+        Assert.DoesNotContain(_folders.BrowseCalls, c => c.Path.Contains(".."));
+
+        // Games start as "Can change files", media and plain stay "Read only"; the person can still change it.
+        var gamesForm = await Send(HttpMethod.Get, "/folders/add?type=smb&server=192.168.1.30&folder=Media%2FGames&user=guest&usedfor=games", cookie);
+        Assert.Contains("value=\"Media/Games\"", gamesForm.Body);
+        Assert.Contains("value=\"Games\"", gamesForm.Body);
+        Assert.Contains("<option value=\"readwrite\" selected>", gamesForm.Body);
+        var mediaForm = await Send(HttpMethod.Get, "/folders/add?type=smb&server=192.168.1.30&folder=Media%2FMovies&user=guest&usedfor=media", cookie);
+        Assert.Contains("<option value=\"readonly\" selected>", mediaForm.Body);
+        var plain = await Send(HttpMethod.Get, "/folders/add?type=smb&server=192.168.1.30&folder=Media", cookie);
+        Assert.Contains("<option value=\"readonly\" selected>", plain.Body);
+    }
+
+    [Fact]
+    public async Task A_typed_sign_in_is_kept_behind_a_ticket_and_the_password_never_appears_in_a_page_or_link()
+    {
+        _folders.Shares["192.168.1.20"] = new MockFolderClient.MockShares(["Movies"], "mark", "secret");
+        _folders.Dirs["192.168.1.20/Movies"] = ["Action"];
+        await _web.TurnOnAsync();
+        var cookie = await SignIn();
+        var add = await Send(HttpMethod.Get, "/folders/add", cookie);
+        var token = Token(add.Body);
+        Dictionary<string, string> F(params (string, string)[] more) =>
+            new[] { ("__RequestVerificationToken", token) }.Concat(more).ToDictionary(x => x.Item1, x => x.Item2);
+
+        var shares = await Send(HttpMethod.Post, "/folders/find/shares", cookie, F(("server", "192.168.1.20"), ("user", "mark"), ("password", "secret")));
+        Assert.DoesNotContain("secret", shares.Body);
+        var link = Regex.Match(shares.Body, "href=\"(/folders/browse[^\"]+)\"").Groups[1].Value;
+        Assert.Contains("&amp;t=", link);
+        var browse = await Send(HttpMethod.Get, WebUtility.HtmlDecode(link), cookie);
+        Assert.Contains("Action", browse.Body);
+        Assert.DoesNotContain("secret", browse.Body);
+        Assert.Contains(_folders.BrowseCalls, c => c is { User: "mark", Password: "secret" });
+
+        // Without the ticket it is a guest, and a guest is turned away: the page asks for a sign-in.
+        var bare = await Send(HttpMethod.Get, "/folders/browse?server=192.168.1.20&share=Movies", cookie);
+        Assert.Contains("wants a user name and password", bare.Body);
+        var wrong = await Send(HttpMethod.Post, "/folders/browse/signin", cookie, F(("server", "192.168.1.20"), ("share", "Movies"), ("path", ""), ("user", "mark"), ("password", "nope")));
+        Assert.Equal(HttpStatusCode.Redirect, wrong.Status);
+        var again = await Send(HttpMethod.Get, wrong.Location!, cookie);
+        Assert.Contains(WebUtility.HtmlEncode("didn't work"), again.Body);
+        Assert.DoesNotContain("nope", again.Body.Replace("nope-", ""));
+        var right = await Send(HttpMethod.Post, "/folders/browse/signin", cookie, F(("server", "192.168.1.20"), ("share", "Movies"), ("path", ""), ("user", "mark"), ("password", "secret")));
+        var ok = await Send(HttpMethod.Get, right.Location!, cookie);
+        Assert.Contains("Action", ok.Body);
+        Assert.DoesNotContain("secret", right.Location!);
+
+        // A ticket belongs to the computer sign-in that typed it.
+        var other = await SignIn(code: _web.Code.Current().Code);
+        var stolen = await Send(HttpMethod.Get, right.Location!, other);
+        Assert.Contains("wants a user name and password", stolen.Body);
+    }
+
+    [Fact]
+    public async Task Changing_access_asks_first_for_can_change_files_and_goes_straight_to_read_only()
+    {
+        await _web.TurnOnAsync();
+        var cookie = await SignIn();
+        var list = await Send(HttpMethod.Get, "/folders", cookie);
+        Assert.Contains("Change to Can change files", list.Body);
+        Assert.Contains("Change to Read only", list.Body);
+
+        var confirm = await Send(HttpMethod.Get, "/folders/access?id=games", cookie);
+        Assert.Contains("Let apps change files in <strong>Games</strong>", confirm.Body);
+        Assert.Empty(_folders.AccessChanges);
+        var yes = await Send(HttpMethod.Post, "/folders/access", cookie, new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(confirm.Body), ["id"] = "games", ["access"] = FolderAccess.ReadWrite,
+        });
+        Assert.Equal(HttpStatusCode.Redirect, yes.Status);
+        Assert.Equal(("games", FolderAccess.ReadWrite), _folders.AccessChanges.Single());
+
+        var back = await Send(HttpMethod.Post, "/folders/access", cookie, new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(list.Body), ["id"] = "movies", ["access"] = FolderAccess.ReadOnly,
+        });
+        Assert.Equal(HttpStatusCode.Redirect, back.Status);
+        Assert.Equal(2, _folders.AccessChanges.Count);
+
+        var bad = await Send(HttpMethod.Post, "/folders/access", cookie, new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(list.Body), ["id"] = "../x", ["access"] = "root",
+        });
+        Assert.Equal(HttpStatusCode.Redirect, bad.Status);
+        Assert.Equal(2, _folders.AccessChanges.Count);
     }
 
     [Fact]

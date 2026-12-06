@@ -516,6 +516,9 @@ public class FindNetworkFlowTests
         Assert.Equal(FoldersView.Shares, _vm.View);
         Assert.Equal(["share:0", "share:1"], _vm.Items.Select(i => i.Id));
         await Choose("share:1");
+        Assert.Equal(FoldersView.Browse, _vm.View);
+        Assert.Equal("Games", _vm.Question);
+        await Choose("use");
         Assert.Equal(FoldersView.Start, _vm.View);
         Assert.Equal("What is this folder for?", _vm.Question);
         await Choose("tpl:games");
@@ -541,6 +544,7 @@ public class FindNetworkFlowTests
         await Choose("srv:192.168.1.30");
         Assert.Equal(FoldersView.Shares, _vm.View);
         await Choose("share:0");
+        await Choose("use");
         await Choose("tpl:none");
         Assert.Equal("Public", _vm.Draft.Name);
         Assert.Equal(("guest", ""), (_vm.Draft.User, _vm.Draft.Password));
@@ -609,7 +613,11 @@ public class FindNetworkFlowTests
         Assert.Equal(FoldersView.Servers, _vm.View);
         await Choose("srv:192.168.1.30");
         await Choose("share:0");
+        Assert.Equal(FoldersView.Browse, _vm.View);
+        await Choose("use");
         Assert.Equal(FoldersView.Start, _vm.View);
+        _vm.Handle(NavCommand.Back);
+        Assert.Equal(FoldersView.Browse, _vm.View);
         _vm.Handle(NavCommand.Back);
         Assert.Equal(FoldersView.Shares, _vm.View);
         Assert.Equal(["share:0"], _vm.Items.Select(i => i.Id));

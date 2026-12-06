@@ -28,6 +28,9 @@ public enum SignInOutcome
     PinNotSet,
     PinUnreadable,
     Off,
+
+    /// <summary>Too many TV codes were used up by wrong tries: nothing is tried for a while.</summary>
+    Throttled,
 }
 
 public sealed record SignInResult(SignInOutcome Outcome, string? Token = null, TimeSpan Wait = default);
@@ -41,6 +44,14 @@ public sealed record WebSettingsSnapshot(bool On, DoorState Door, string? Error,
 /// </summary>
 public sealed class WebSettingsService
 {
+    /// <summary>Three TV codes burned (15 wrong codes) within this long ...</summary>
+    public static readonly TimeSpan BurnWindow = TimeSpan.FromMinutes(15);
+
+    public const int MaxBurned = 3;
+
+    /// <summary>... and web sign-in refuses everything for this long. Memory only: a restart forgets it.</summary>
+    public static readonly TimeSpan Lockout = TimeSpan.FromMinutes(15);
+
     public const string BindFailed = "The web page could not start. Another program may be using the port.";
 
     private readonly WebSettingsPaths _paths;
@@ -49,6 +60,9 @@ public sealed class WebSettingsService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _signInLock = new();
     private readonly Func<string?> _address;
+    private readonly TimeProvider _time;
+    private readonly List<DateTimeOffset> _burns = [];
+    private DateTimeOffset _lockedUntil;
     private bool _on;
     private DoorState _state = DoorState.Stopped;
     private string? _error;
@@ -65,8 +79,10 @@ public sealed class WebSettingsService
         _pin = pin;
         _door = door;
         _address = address ?? LanAddress.FindIpv4;
+        _time = time ?? TimeProvider.System;
         Port = port ?? PortFromEnvironment();
         Code = new TvCode(time);
+        Code.Burned += NoteBurnedCode;
         Sessions = new WebSessions(time);
         // Changing the PIN, from the TV or from a computer, ends every computer sign-in.
         pin.PinChanged += EndSignIns;
@@ -261,7 +277,9 @@ public sealed class WebSettingsService
         SignInResult result;
         lock (_signInLock)
         {
-            result = SignInCore(pin, code);
+            // Before anything is looked at, the PIN included: someone who knows the PIN gets no more tries.
+            var wait = LockoutLeft();
+            result = wait > TimeSpan.Zero ? new SignInResult(SignInOutcome.Throttled, Wait: wait) : SignInCore(pin, code);
         }
 
         // A used or replaced code shows on the TV at once.
@@ -307,6 +325,31 @@ public sealed class WebSettingsService
 
         Code.Consume();
         return new SignInResult(SignInOutcome.Ok, Sessions.Create());
+    }
+
+    /// <summary>How long sign-in is refused for, or zero.</summary>
+    public TimeSpan LockoutLeft()
+    {
+        lock (_burns)
+        {
+            var left = _lockedUntil - _time.GetUtcNow();
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+    }
+
+    private void NoteBurnedCode()
+    {
+        lock (_burns)
+        {
+            var now = _time.GetUtcNow();
+            _burns.RemoveAll(t => now - t >= BurnWindow);
+            _burns.Add(now);
+            if (_burns.Count >= MaxBurned)
+            {
+                _burns.Clear();
+                _lockedUntil = now + Lockout;
+            }
+        }
     }
 
     private void EndSignIns()

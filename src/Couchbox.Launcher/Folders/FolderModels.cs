@@ -68,7 +68,9 @@ public static class FolderCodes
 /// <summary>
 /// One request line to the root helper. The password is only ever read for "test", "add" and "shares".
 /// The ops "discover" (start a search) and "discoverResult" (what it has found so far, and whether it is done)
-/// need no fields; "shares" uses Server, and User and Password when the server wants a sign-in.
+/// need no fields; "shares" uses Server, and User and Password when the server wants a sign-in. "browse" lists the
+/// folders inside one share: Server, Share and Path (below the share, "" for its top), with the same User and Password.
+/// "setAccess" uses Id and Access. "refresh" asks for a new look at every folder and answers at once.
 /// </summary>
 public sealed record FolderRequest(
     string Op,
@@ -81,7 +83,9 @@ public sealed record FolderRequest(
     string? UsedFor = null,
     string? User = null,
     string? Password = null,
-    string? Version = null)
+    string? Version = null,
+    string? Share = null,
+    string? Path = null)
 {
     // What an exception or a log line would print: the operation only, never the secrets.
     private bool PrintMembers(System.Text.StringBuilder builder)
@@ -102,7 +106,9 @@ public sealed record FolderResult(
     Dictionary<string, string>? Errors = null,
     DiscoveredServer[]? Servers = null,
     string[]? Shares = null,
-    bool? Done = null)
+    bool? Done = null,
+    string[]? Dirs = null,
+    bool? More = null)
 {
     public static FolderResult Success(string? message = null) => new(true, FolderCodes.Ok, message);
 

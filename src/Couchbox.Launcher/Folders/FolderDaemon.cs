@@ -47,6 +47,9 @@ public sealed class FolderDispatcher
                 "discover" => Serialize(_core.StartDiscover()),
                 "discoverResult" => Serialize(_core.DiscoverResult()),
                 "shares" => Serialize(await _core.SharesAsync(request, ct)),
+                "browse" => Serialize(await _core.BrowseAsync(request, ct)),
+                "setAccess" => Serialize(await _core.SetAccessAsync(request.Id, request.Access, ct)),
+                "refresh" => Serialize(_core.RequestRefresh()),
                 "remove" => Serialize(await _core.RemoveAsync(request.Id, ct)),
                 _ => Serialize(FolderResult.Fail(FolderCodes.Invalid, "Unknown request.")),
             };
@@ -86,6 +89,9 @@ public static class MountdCli
             {
                 case "apply":
                     await new FolderCore(system, paths).ApplyAtBootAsync();
+                    // The helper may have looked at the folders before the units existed: ask it to look again now,
+                    // rather than leave the TV on "Checking" until its next 30-second turn. Best effort, a few seconds.
+                    await new SocketFolderClient(paths).RefreshAsync();
                     Console.WriteLine("couchbox-mounts: network folders ready");
                     return 0;
                 case "serve":

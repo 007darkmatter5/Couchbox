@@ -107,7 +107,7 @@ public class FoldersFlowTests
         var client = new MockFolderClient(Item("a", "A", FolderState.Online), Item("b", "B", FolderState.Offline));
         var vm = new FoldersViewModel(client);
         await vm.RefreshAsync();
-        Assert.Equal(new[] { "test:a", "remove:a", "test:b", "remove:b", "add", "find" }, vm.Items.Select(i => i.Id).ToArray());
+        Assert.Equal(new[] { "test:a", "remove:a", "chgaccess:a", "test:b", "remove:b", "chgaccess:b", "add", "find" }, vm.Items.Select(i => i.Id).ToArray());
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class FoldersFlowTests
     }
 
     [Fact]
-    public async Task The_games_shortcut_fills_in_name_label_hint_and_read_only_but_still_asks_the_type()
+    public async Task The_games_shortcut_fills_in_name_label_hint_and_can_change_files_but_still_asks_the_type()
     {
         await StartAdd();
         await Choose("tpl:games");
@@ -129,7 +129,8 @@ public class FoldersFlowTests
         Assert.Equal(new[] { "type:smb", "type:nfs" }, _vm.Items.Select(i => i.Id).ToArray());
         Assert.Equal("Games", _vm.Draft.Name);
         Assert.Equal("ROMs", _vm.Draft.UsedFor);
-        Assert.Equal(FolderAccess.ReadOnly, _vm.Draft.Access);
+        // Games default to "Can change files" (saves, settings next to the ROMs); the person can still pick Read only.
+        Assert.Equal(FolderAccess.ReadWrite, _vm.Draft.Access);
 
         await Choose("type:nfs");
         Assert.Equal(FoldersView.Name, _vm.View);
@@ -140,7 +141,7 @@ public class FoldersFlowTests
         Assert.Equal("Choose the folder with your game files.", _vm.Template!.Hint);
         await Fill("/var/nfs/shared/ROMs");
         Assert.Equal(FoldersView.Access, _vm.View);
-        Assert.Equal("access:ro", _vm.FocusId);
+        Assert.Equal("access:rw", _vm.FocusId);
         await Choose("access:ro");
         await _vm.Work;
         await Choose("save");
@@ -579,7 +580,7 @@ public class FoldersPageTests : TestContext
         Regex.Replace(cut.Find(".net-scroll").TextContent, @"\s+", " ").Trim();
 
     [Fact]
-    public void Each_card_shows_the_name_a_status_word_the_access_and_two_buttons()
+    public void Each_card_shows_the_name_a_status_word_the_access_and_three_buttons()
     {
         var (cut, _, _) = Render();
 
@@ -593,9 +594,46 @@ public class FoldersPageTests : TestContext
         Assert.Contains("Offline", cards[2].TextContent);
         Assert.Contains("Checking", cards[3].TextContent);
         Assert.NotEmpty(cards[0].QuerySelectorAll(".fold-dot"));
-        Assert.Equal(new[] { "Test connection", "Remove" }, cards[0].QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Equal(new[] { "Test connection", "Remove", "Change to Can change files" }, cards[0].QuerySelectorAll("button").Select(b => b.TextContent.Trim()).ToArray());
         Assert.Contains("Add a network folder", cut.FindAll("button").Select(b => b.TextContent.Trim()));
         Assert.Equal("Network folders", cut.Find("h1").TextContent);
+    }
+
+    [Fact]
+    public async Task The_browse_screen_shows_the_path_use_this_folder_first_and_the_folders_inside()
+    {
+        var client = new MockFolderClient();
+        client.Servers = [new DiscoveredServer("192.168.1.30", "PC")];
+        client.Shares["192.168.1.30"] = new MockFolderClient.MockShares(["Media"]);
+        client.Dirs["192.168.1.30/Media"] = ["Games", "Movies"];
+        client.Dirs["192.168.1.30/Media/Games"] = [];
+        var (cut, vm, _) = Render(client);
+        vm.Handle(NavCommand.Down);
+        vm.Handle(NavCommand.Select);
+        await vm.Work;
+        vm.Handle(NavCommand.Select);
+        await vm.Work;
+        vm.Handle(NavCommand.Select);
+        await vm.Work;
+        cut.WaitForAssertion(() => Assert.Equal("Media", cut.Find(".net-card-title").TextContent.Trim()));
+        Assert.Equal(new[] { "Use this folder", "Games", "Movies" }, cut.FindAll(".net-list button").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Contains("focused", cut.FindAll(".net-list button")[0].ClassName);
+        vm.Handle(NavCommand.Down);
+        vm.Handle(NavCommand.Select);
+        await vm.Work;
+        cut.WaitForAssertion(() => Assert.Equal("Media > Games", cut.Find(".net-card-title").TextContent.Trim()));
+        Assert.Contains(SmbBrowse.EmptyText, cut.Find(".fold-looking").TextContent);
+        Assert.Equal(new[] { "Use this folder" }, cut.FindAll(".net-list button").Select(b => b.TextContent.Trim()).ToArray());
+    }
+
+    [Fact]
+    public void The_change_access_question_is_a_page_of_its_own()
+    {
+        var (cut, vm, _) = Render();
+        vm.Activate("chgaccess:unas-movies");
+        cut.WaitForAssertion(() => Assert.Equal("Let apps change files?", cut.Find(".net-card-title").TextContent.Trim()));
+        Assert.Contains("UNAS Movies", cut.Find(".net-help").TextContent);
+        Assert.Equal(new[] { "No, keep it read only", "Yes, let apps change files" }, cut.FindAll(".net-buttons button").Select(b => b.TextContent.Trim()).ToArray());
     }
 
     [Fact]

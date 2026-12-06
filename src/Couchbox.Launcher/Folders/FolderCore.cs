@@ -70,9 +70,14 @@ public sealed class FolderCore
             await StartAutomountAsync(e.Id, ct);
         }
 
+        // Keep what the running helper already knows (its first look may have finished before this ran). Only a
+        // folder with no known state is "Checking"; the caller then asks the helper for a new look at once.
+        var known = FolderStatusFile.Read(_paths);
         foreach (var e in folders)
         {
-            _states[e.Id] = new FolderStatusFile.Entry(FolderState.Checking, _time.GetUtcNow());
+            _states[e.Id] = known.TryGetValue(e.Id, out var previous)
+                ? previous
+                : new FolderStatusFile.Entry(FolderState.Checking, _time.GetUtcNow());
         }
 
         WriteStatus(folders);
@@ -137,11 +142,33 @@ public sealed class FolderCore
         }
     }
 
-    public async Task RefreshStatusAsync(CancellationToken ct = default)
+    private int _refreshQueued;
+
+    /// <summary>
+    /// "refresh": look at every folder again now and answer at once. Asking while one is already waiting its turn
+    /// joins it, so a burst of requests costs one look.
+    /// </summary>
+    public FolderResult RequestRefresh()
+    {
+        if (Interlocked.Exchange(ref _refreshQueued, 1) == 0)
+        {
+            Spawn(() => RefreshStatusAsync(CancellationToken.None, fromRequest: true));
+        }
+
+        return FolderResult.Success();
+    }
+
+    public async Task RefreshStatusAsync(CancellationToken ct = default, bool fromRequest = false)
     {
         await _statusGate.WaitAsync(ct);
         try
         {
+            if (fromRequest)
+            {
+                // Anything asked from here on needs a look of its own: this one has not read the folders yet.
+                Volatile.Write(ref _refreshQueued, 0);
+            }
+
             var folders = _store.Load();
             var checks = folders.Select(e => CheckWithLimitAsync(e, ct)).ToArray();
             var results = await Task.WhenAll(checks);
@@ -660,20 +687,100 @@ public sealed class FolderCore
     /// </summary>
     public async Task<FolderResult> SharesAsync(FolderRequest request, CancellationToken ct = default)
     {
+        if (CheckSignIn(request) is { } bad)
+        {
+            return bad;
+        }
+
+        var host = request.Server!;
+        var (user, password, signedIn) = SignInOf(request);
+        var result = await RunSmbClientAsync(user, password, signedIn, auth => SmbShares.Arguments(host, auth), "shares", ct);
+        if (result is null)
+        {
+            return FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares);
+        }
+
+        switch (SmbShares.Classify(result, signedIn))
+        {
+            case ShareOutcome.Listed:
+                var shares = SmbShares.Parse(result.Output);
+                return shares.Length > 0
+                    ? new FolderResult(true, FolderCodes.Ok, Shares: shares)
+                    : FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares);
+            case ShareOutcome.SignInNeeded:
+                return FolderResult.Fail(
+                    FolderCodes.WrongPassword,
+                    signedIn ? FolderSentences.SignInFailed : "This server needs a user name and password.");
+            default:
+                return FolderResult.Fail(FolderCodes.NotFound, FolderSentences.NoShares);
+        }
+    }
+
+    /// <summary>
+    /// "browse": the folders inside one share, at Path below it (empty for the top). Same sign-in handling,
+    /// auth file and time limit as "shares". Only folders come back; a long list is cut and says so.
+    /// </summary>
+    public async Task<FolderResult> BrowseAsync(FolderRequest request, CancellationToken ct = default)
+    {
+        if (CheckSignIn(request) is { } bad)
+        {
+            return bad;
+        }
+
+        if (!SmbBrowse.TryParse(request.Share, request.Path, out var below))
+        {
+            return FolderResult.Fail(FolderCodes.Invalid, SmbBrowse.BadPathText);
+        }
+
+        var host = request.Server!;
+        var share = request.Share!;
+        var (user, password, signedIn) = SignInOf(request);
+        var result = await RunSmbClientAsync(user, password, signedIn, auth => SmbBrowse.Arguments(host, share, below, auth), "browse", ct);
+        if (result is null)
+        {
+            return FolderResult.Fail(FolderCodes.Failed, SmbBrowse.FailedText);
+        }
+
+        var outcome = SmbBrowse.Classify(result);
+        return outcome.Kind switch
+        {
+            BrowseKind.Listed => new FolderResult(
+                true, FolderCodes.Ok, outcome.Dirs.Length == 0 ? SmbBrowse.EmptyText : null, Dirs: outcome.Dirs, More: outcome.More),
+            BrowseKind.NotAllowed => FolderResult.Fail(FolderCodes.WrongPassword, SmbBrowse.NotAllowedText),
+            BrowseKind.NotFound => FolderResult.Fail(FolderCodes.NoFolder, SmbBrowse.NotFoundText),
+            BrowseKind.TimedOut => FolderResult.Fail(FolderCodes.Timeout, FolderSentences.Timeout),
+            _ => FolderResult.Fail(FolderCodes.Failed, SmbBrowse.FailedText),
+        };
+    }
+
+    private static FolderResult? CheckSignIn(FolderRequest request)
+    {
         if (!SmbHost.Valid(request.Server))
         {
             return FolderResult.Fail(FolderCodes.Invalid, "That doesn't look like a server name or address.");
         }
 
-        var host = request.Server!;
+        var (user, password, signedIn) = SignInOf(request);
+        return signedIn && (FolderValidator.CheckUser(user) ?? FolderValidator.CheckPassword(password)) is { } problem
+            ? FolderResult.Fail(FolderCodes.Invalid, problem)
+            : null;
+    }
+
+    private static (string User, string Password, bool SignedIn) SignInOf(FolderRequest request)
+    {
         var user = request.User ?? string.Empty;
         var password = request.Password ?? string.Empty;
-        var signedIn = user.Length > 0 && !(user == "guest" && password.Length == 0);
-        if (signedIn && (FolderValidator.CheckUser(user) ?? FolderValidator.CheckPassword(password)) is { } problem)
-        {
-            return FolderResult.Fail(FolderCodes.Invalid, problem);
-        }
+        return (user, password, user.Length > 0 && !(user == "guest" && password.Length == 0));
+    }
 
+    /// <summary>
+    /// One smbclient run, one at a time. The password goes into a 0600 file in the private scratch directory
+    /// (smbclient -A), is never on a command line or in the log, and the file is gone as soon as smbclient has finished.
+    /// Null when it could not even start.
+    /// </summary>
+    private async Task<CommandResult?> RunSmbClientAsync(
+        string user, string password, bool signedIn, Func<string?, string[]> arguments, string what, CancellationToken ct)
+    {
         await _sharesGate.WaitAsync(ct);
         string? authFile = null;
         try
@@ -686,26 +793,12 @@ public sealed class FolderCore
                 WriteSecretFile(authFile, SmbShares.AuthFileText(user, password));
             }
 
-            var result = await _runner.RunAsync(SmbShares.SmbClient, SmbShares.Arguments(host, authFile), ShareLimit, ct);
-            switch (SmbShares.Classify(result, signedIn))
-            {
-                case ShareOutcome.Listed:
-                    var shares = SmbShares.Parse(result.Output);
-                    return shares.Length > 0
-                        ? new FolderResult(true, FolderCodes.Ok, Shares: shares)
-                        : FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares);
-                case ShareOutcome.SignInNeeded:
-                    return FolderResult.Fail(
-                        FolderCodes.WrongPassword,
-                        signedIn ? FolderSentences.SignInFailed : "This server needs a user name and password.");
-                default:
-                    return FolderResult.Fail(FolderCodes.NotFound, FolderSentences.NoShares);
-            }
+            return await _runner.RunAsync(SmbShares.SmbClient, arguments(authFile), ShareLimit, ct);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            _log($"couchbox-mounts: shares could not start: {e.GetType().Name}");
-            return FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares);
+            _log($"couchbox-mounts: {what} could not start: {e.GetType().Name}");
+            return null;
         }
         finally
         {
@@ -721,6 +814,63 @@ public sealed class FolderCore
             }
 
             _sharesGate.Release();
+        }
+    }
+
+    // ---- change access ------------------------------------------------------------------
+
+    /// <summary>
+    /// "setAccess": a saved folder becomes read only or can change files. Its record and mount unit are written
+    /// again, the old mount is let go, and the automount mounts it again with the new options the next time it is
+    /// opened. The saved sign-in is not touched, and nothing on the server is.
+    /// </summary>
+    public async Task<FolderResult> SetAccessAsync(string? id, string? access, CancellationToken ct = default)
+    {
+        if (!FolderValidator.ValidId(id) || !FolderAccess.Valid(access))
+        {
+            return FolderResult.Fail(FolderCodes.Invalid, "That folder isn't in the list.");
+        }
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var all = _store.Load();
+            var index = all.FindIndex(e => e.Id == id);
+            if (index < 0)
+            {
+                return FolderResult.Fail(FolderCodes.Invalid, "That folder isn't in the list.");
+            }
+
+            if (all[index].Access == access)
+            {
+                return FolderResult.Success();
+            }
+
+            all[index] = all[index] with { Access = access! };
+            _store.Save(all);
+            _store.WriteUnits(all);
+            var mountPoint = _paths.MountPoint(id!);
+            await _sys.SystemctlAsync(["daemon-reload"], TimeSpan.FromSeconds(30), ct);
+            await _sys.SystemctlAsync(["stop", FolderUnits.UnitName(mountPoint, "mount")], TimeSpan.FromSeconds(20), ct);
+            if (_sys.IsMounted(mountPoint))
+            {
+                await _sys.UnmountAsync(mountPoint, ct);
+            }
+
+            await StartAutomountAsync(id!, ct);
+            _states[id!] = new FolderStatusFile.Entry(FolderState.Checking, _time.GetUtcNow());
+            WriteStatus(all);
+            RequestRefresh();
+            return FolderResult.Success();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"couchbox-mounts: set access failed: {e.GetType().Name}");
+            return FolderResult.Fail(FolderCodes.Failed, "Couldn't change that folder.");
+        }
+        finally
+        {
+            _gate.Release();
         }
     }
 

@@ -136,6 +136,9 @@ public sealed class TvCode
 
     public TvCode(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
+    /// <summary>Raised when too many wrong tries used a code up (not when it was used, or ran out). Called with the code's lock held.</summary>
+    public event Action? Burned;
+
     /// <summary>The code to show now (a new one if there is none or it ran out) and how long it has left.</summary>
     public (string Code, TimeSpan Left) Current()
     {
@@ -156,6 +159,7 @@ public sealed class TvCode
             if (!good && ++_wrong >= MaxWrong)
             {
                 Renew();
+                Burned?.Invoke();
             }
 
             return good;

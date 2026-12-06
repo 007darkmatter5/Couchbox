@@ -28,6 +28,15 @@ public interface IFolderClient
 
     /// <summary>The folders a server shares. No user means a guest. The password goes to the helper and nowhere else.</summary>
     Task<FolderResult> SharesAsync(string server, string? user, string? password, CancellationToken ct = default);
+
+    /// <summary>
+    /// The folders inside a share, at path below it ("" for the top): <see cref="FolderResult.Dirs"/>, and
+    /// <see cref="FolderResult.More"/> when the list was cut. A failure says why in <see cref="FolderResult.Message"/>.
+    /// </summary>
+    Task<FolderResult> BrowseAsync(string server, string share, string path, string? user, string? password, CancellationToken ct = default);
+
+    /// <summary>Make a saved folder read only or able to change files. Its saved sign-in is kept.</summary>
+    Task<FolderResult> SetAccessAsync(string id, string access, CancellationToken ct = default);
 }
 
 /// <summary>The answers to the add questions. The password is held in memory only until it is sent.</summary>
@@ -99,6 +108,16 @@ public sealed class SocketFolderClient : IFolderClient
 
     public Task<FolderResult> SharesAsync(string server, string? user, string? password, CancellationToken ct = default) =>
         ResultAsync(new FolderRequest("shares", Server: server, User: user, Password: password), TimeSpan.FromSeconds(25), ct);
+
+    public Task<FolderResult> BrowseAsync(string server, string share, string path, string? user, string? password, CancellationToken ct = default) =>
+        ResultAsync(new FolderRequest("browse", Server: server, User: user, Password: password, Share: share, Path: path), TimeSpan.FromSeconds(25), ct);
+
+    public Task<FolderResult> SetAccessAsync(string id, string access, CancellationToken ct = default) =>
+        ResultAsync(new FolderRequest("setAccess", Id: id, Access: access), TimeSpan.FromSeconds(60), ct);
+
+    /// <summary>Ask the helper to look at every folder again now. It answers at once; a few seconds is all this waits.</summary>
+    public Task<FolderResult> RefreshAsync(CancellationToken ct = default) =>
+        ResultAsync(new FolderRequest("refresh"), TimeSpan.FromSeconds(5), ct);
 
     private async Task<FolderResult> ResultAsync(FolderRequest request, TimeSpan timeout, CancellationToken ct) =>
         await CallAsync(request, timeout, ct) ?? FolderResult.Fail(FolderCodes.Failed, Unavailable);
@@ -257,6 +276,70 @@ public sealed class MockFolderClient : IFolderClient
         return Task.FromResult(entry.Names.Length == 0
             ? FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares)
             : new FolderResult(true, FolderCodes.Ok, Shares: entry.Names));
+    }
+
+    /// <summary>
+    /// Per "server/share" or "server/share/path": the folders inside it. A key that is missing is a folder that is not there.
+    /// Sign-ins are checked against <see cref="Shares"/>.
+    /// </summary>
+    public Dictionary<string, string[]> Dirs { get; } = [];
+
+    /// <summary>Per the same keys: the answer to give instead of a list (not allowed, timed out ...).</summary>
+    public Dictionary<string, FolderResult> BrowseFailures { get; } = [];
+
+    /// <summary>When set, a browse waits for it (a server that is slow to answer).</summary>
+    public Task? BrowseGate { get; set; }
+
+    /// <summary>Every browse request: server, share, path, user, password.</summary>
+    public List<(string Server, string Share, string Path, string? User, string? Password)> BrowseCalls { get; } = [];
+
+    public bool BrowseMore { get; set; }
+
+    public List<(string Id, string Access)> AccessChanges { get; } = [];
+
+    public async Task<FolderResult> BrowseAsync(string server, string share, string path, string? user, string? password, CancellationToken ct = default)
+    {
+        BrowseCalls.Add((server, share, path, user, password));
+        if (BrowseGate is { } gate)
+        {
+            await gate.WaitAsync(ct);
+        }
+
+        var key = path.Length == 0 ? $"{server}/{share}" : $"{server}/{share}/{path}";
+        if (Shares.TryGetValue(server, out var entry) && entry.User is not null && (user != entry.User || password != entry.Password))
+        {
+            return FolderResult.Fail(FolderCodes.WrongPassword, SmbBrowse.NotAllowedText);
+        }
+
+        if (BrowseFailures.TryGetValue(key, out var failure))
+        {
+            return failure;
+        }
+
+        if (!Dirs.TryGetValue(key, out var names) && !(path.Length == 0 && Shares.TryGetValue(server, out var known) && known.Names.Contains(share)))
+        {
+            return FolderResult.Fail(FolderCodes.NoFolder, SmbBrowse.NotFoundText);
+        }
+
+        names ??= [];
+        return new FolderResult(true, FolderCodes.Ok, names.Length == 0 ? SmbBrowse.EmptyText : null, Dirs: names, More: BrowseMore);
+    }
+
+    public Task<FolderResult> SetAccessAsync(string id, string access, CancellationToken ct = default)
+    {
+        AccessChanges.Add((id, access));
+        lock (_gate)
+        {
+            var i = _items.FindIndex(x => x.Id == id);
+            if (i < 0)
+            {
+                return Task.FromResult(FolderResult.Fail(FolderCodes.Invalid, "That folder isn't in the list."));
+            }
+
+            _items[i] = _items[i] with { Access = access };
+        }
+
+        return Task.FromResult(FolderResult.Success());
     }
 
     /// <summary>Change how a saved folder looks, as the 30-second check would.</summary>

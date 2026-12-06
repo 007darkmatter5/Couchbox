@@ -32,6 +32,12 @@ public enum FoldersView
 
     /// <summary>Find on my network: the folders one server shares.</summary>
     Shares,
+
+    /// <summary>Find on my network: the folders inside one share, one level at a time.</summary>
+    Browse,
+
+    /// <summary>The second question before a saved folder is changed to "Can change files".</summary>
+    ChangeAccess,
 }
 
 public enum SharesState
@@ -67,6 +73,17 @@ public sealed class FoldersViewModel : INavPage
     private readonly IFolderClient _client;
     private CancellationTokenSource? _searchCts;
     private CancellationTokenSource? _sharesCts;
+    private CancellationTokenSource? _browseCts;
+
+    // Browse: the share, and the folders below it that were opened (Media > Games is "Media" then "Games").
+    private string _browseShare = string.Empty;
+    private readonly List<string> _browseParts = [];
+    private string? _browseCameFrom;
+
+    // True while the User and Password questions are for a folder that turned a guest away (not for the share list).
+    private bool _browseSignIn;
+    private string? _accessId;
+    private FolderItem? _accessFolder;
 
     // True while the User and Password questions are for looking at a server's folders (not for the folder itself).
     private bool _signIn;
@@ -140,6 +157,25 @@ public sealed class FoldersViewModel : INavPage
 
     public string[] ShareNames { get; private set; } = [];
 
+    public SharesState BrowseState { get; private set; }
+
+    /// <summary>The folders inside the current place, sorted.</summary>
+    public string[] BrowseDirs { get; private set; } = [];
+
+    /// <summary>The list was longer than it shows.</summary>
+    public bool BrowseMore { get; private set; }
+
+    /// <summary>Why the Browse screen has nothing to list (empty, not allowed, timed out ...).</summary>
+    public string? BrowseNote { get; private set; }
+
+    /// <summary>The title of the Browse screen, such as "Media &gt; Games".</summary>
+    public string BrowseTitle => SmbBrowse.Title(_browseShare, _browseParts);
+
+    /// <summary>The folder "Use this folder" would fill in, such as "Media/Games".</summary>
+    public string BrowseFolder => SmbBrowse.FolderPath(_browseShare, _browseParts);
+
+    public FolderItem? ChangingAccess => _accessFolder;
+
     /// <summary>True from picking a share until the folder is saved or the flow is left.</summary>
     public bool Found => _found;
 
@@ -148,7 +184,11 @@ public sealed class FoldersViewModel : INavPage
 
     public FolderItem? Removing => _removing;
 
-    public string? FocusId => Items.Any(i => i.Id == _focusId) ? _focusId : Items.FirstOrDefault()?.Id;
+    public string? FocusId => Items.Any(i => i.Id == _focusId)
+        ? _focusId
+        : View == FoldersView.Access && Draft.Access == FolderAccess.ReadWrite
+            ? "access:rw"
+            : Items.FirstOrDefault()?.Id;
 
     public string TestMessage => TestRunning
         ? "Checking…"
@@ -172,6 +212,12 @@ public sealed class FoldersViewModel : INavPage
             SharesState.Failed => [new NetItem("back", "Go back")],
             _ => [],
         },
+        FoldersView.Browse => BrowseItems(),
+        FoldersView.ChangeAccess =>
+        [
+            new NetItem("chg:no", "No, keep it read only"),
+            new NetItem("chg:yes", "Yes, let apps change files"),
+        ],
         FoldersView.Start =>
         [
             new NetItem("tpl:games", "Add a Games folder"),
@@ -227,6 +273,8 @@ public sealed class FoldersViewModel : INavPage
     public string Question => View switch
     {
         FoldersView.Start when _found => "What is this folder for?",
+        FoldersView.Browse => BrowseTitle,
+        FoldersView.ChangeAccess => "Let apps change files?",
         FoldersView.Servers => "Which server?",
         FoldersView.Shares => SelectedServer is { } s ? $"Folders on {s.Name}" : "Which folder?",
         FoldersView.Start => "What kind of folder do you want to add?",
@@ -249,6 +297,8 @@ public sealed class FoldersViewModel : INavPage
         FoldersView.Start when _found => "Pick what is in it, or just add it as it is.",
         FoldersView.Servers when FoundServers.Length > 0 => "Pick your NAS or computer, or enter its address yourself.",
         FoldersView.Shares when SharesState == SharesState.Ready => "Pick the folder you want to add.",
+        FoldersView.Browse when BrowseState == SharesState.Ready => "Use this folder, or open one inside it.",
+        FoldersView.ChangeAccess => $"Apps could change or delete files in “{_accessFolder?.Name}”. Read only is safer.",
         FoldersView.Start => "Pick a starting point, or just choose the kind of folder.",
         FoldersView.Name => "A name you will recognise, such as UNAS Movies.",
         FoldersView.Server => "The name or address of your NAS or computer, such as 192.168.1.20.",
@@ -269,12 +319,17 @@ public sealed class FoldersViewModel : INavPage
         FoldersView.Servers when FoundServers.Length == 0 => FolderSentences.NothingFound,
         FoldersView.Shares when SharesState == SharesState.Loading => "Looking at the folders on that server…",
         FoldersView.Shares when SharesState == SharesState.Failed => FolderSentences.NoShares,
+        FoldersView.Browse when BrowseState == SharesState.Loading => "Looking inside that folder…",
+        FoldersView.Browse when BrowseState == SharesState.Failed => BrowseNote ?? SmbBrowse.FailedText,
+        FoldersView.Browse when BrowseDirs.Length == 0 => BrowseNote ?? SmbBrowse.EmptyText,
+        FoldersView.Browse when BrowseMore => $"Only the first {SmbBrowse.MaxListed} folders are shown.",
         _ => string.Empty,
     };
 
     /// <summary>True while something is being looked for, so the page can show that it is busy.</summary>
     public bool Looking => (View == FoldersView.Servers && Searching)
-        || (View == FoldersView.Shares && SharesState == SharesState.Loading);
+        || (View == FoldersView.Shares && SharesState == SharesState.Loading)
+        || (View == FoldersView.Browse && BrowseState == SharesState.Loading);
 
     /// <summary>The smaller text under a button: a server's address.</summary>
     public string? Detail(string id) =>
@@ -430,6 +485,7 @@ public sealed class FoldersViewModel : INavPage
         _testCts?.Cancel();
         CancelSearch();
         CancelShares();
+        CancelBrowse();
         Draft.Password = string.Empty;
         Keyboard = null;
     }
@@ -443,6 +499,7 @@ public sealed class FoldersViewModel : INavPage
         {
             items.Add(new NetItem("test:" + f.Id, "Test connection"));
             items.Add(new NetItem("remove:" + f.Id, "Remove"));
+            items.Add(new NetItem("chgaccess:" + f.Id, AccessChangeLabel(f.Access)));
         }
 
         if (Unavailable && Folders is null)
@@ -456,6 +513,25 @@ public sealed class FoldersViewModel : INavPage
         }
 
         return items;
+    }
+
+    /// <summary>The button on a saved folder that flips its access: it says what it would change it to.</summary>
+    public static string AccessChangeLabel(string access) =>
+        access == FolderAccess.ReadWrite ? "Change to Read only" : "Change to Can change files";
+
+    private List<NetItem> BrowseItems()
+    {
+        switch (BrowseState)
+        {
+            case SharesState.Ready:
+                var items = new List<NetItem> { new("use", "Use this folder") };
+                items.AddRange(BrowseDirs.Select((n, i) => new NetItem("dir:" + i, n)));
+                return items;
+            case SharesState.Failed:
+                return [new NetItem("back", "Go back")];
+            default:
+                return [];
+        }
     }
 
     private List<NetItem> ServerItems()
@@ -537,15 +613,39 @@ public sealed class FoldersViewModel : INavPage
             CancelShares();
         }
 
+        if (View == FoldersView.Browse && _browseParts.Count > 0)
+        {
+            // One level up, in the same list, with the folder we came out of highlighted.
+            CancelBrowse();
+            _browseCameFrom = _browseParts[^1];
+            _browseParts.RemoveAt(_browseParts.Count - 1);
+            LoadBrowse(Draft.User, Draft.Password);
+            return true;
+        }
+
+        if (View == FoldersView.Browse || (_browseSignIn && View is FoldersView.User or FoldersView.Password))
+        {
+            CancelBrowse();
+        }
+
         Message = null;
-        if (View == FoldersView.Remove || _history.Count == 0)
+        if (View is FoldersView.Remove or FoldersView.ChangeAccess || _history.Count == 0)
         {
             LeaveToList();
         }
         else
         {
             Show(_history.Pop());
-            if (View is FoldersView.Servers or FoldersView.Shares)
+            if (_browseSignIn && View == FoldersView.Shares)
+            {
+                // Turned back from a sign-in that only the folder asked for: the share list was a guest's.
+                _signIn = false;
+                _browseSignIn = false;
+                Draft.User = "guest";
+                Draft.Password = string.Empty;
+            }
+
+            if (View is FoldersView.Servers or FoldersView.Shares or FoldersView.Browse)
             {
                 // Back above the sign-in or the shortcut question: what was typed there is dropped.
                 _found = false;
@@ -566,11 +666,15 @@ public sealed class FoldersViewModel : INavPage
         CancelTest();
         CancelSearch();
         CancelShares();
+        CancelBrowse();
         _signIn = false;
+        _browseSignIn = false;
         _found = false;
         _history.Clear();
         _removeId = null;
         _removing = null;
+        _accessId = null;
+        _accessFolder = null;
         Draft.Password = string.Empty;
         Draft = new FolderDraft();
         Template = null;
@@ -581,7 +685,9 @@ public sealed class FoldersViewModel : INavPage
     {
         CancelSearch();
         CancelShares();
+        CancelBrowse();
         _signIn = false;
+        _browseSignIn = false;
         _found = false;
         _history.Clear();
         Draft = new FolderDraft();
@@ -611,6 +717,22 @@ public sealed class FoldersViewModel : INavPage
             _removing = Folders?.FirstOrDefault(f => f.Id == _removeId);
             Message = null;
             Go(FoldersView.Remove, remember: false);
+            return;
+        }
+
+        if (id.StartsWith("chgaccess:", StringComparison.Ordinal))
+        {
+            ChangeAccessOf(id["chgaccess:".Length..]);
+            return;
+        }
+
+        if (id.StartsWith("dir:", StringComparison.Ordinal))
+        {
+            if (int.TryParse(id["dir:".Length..], out var at) && at >= 0 && at < BrowseDirs.Length)
+            {
+                OpenFolder(BrowseDirs[at]);
+            }
+
             return;
         }
 
@@ -657,7 +779,8 @@ public sealed class FoldersViewModel : INavPage
             case "tpl:none":
                 Template = null;
                 Draft.UsedFor = null;
-                Draft.Name = Draft.Folder.Length > FolderValidator.MaxName ? Draft.Folder[..FolderValidator.MaxName] : Draft.Folder;
+                var last = Draft.Folder.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? Draft.Folder;
+                Draft.Name = last.Length > FolderValidator.MaxName ? last[..FolderValidator.MaxName] : last;
                 Draft.Access = FolderAccess.ReadOnly;
                 Go(FoldersView.Name);
                 break;
@@ -693,6 +816,15 @@ public sealed class FoldersViewModel : INavPage
             case "saveanyway":
                 Save(id == "saveanyway");
                 break;
+            case "use":
+                UseThisFolder();
+                break;
+            case "chg:yes":
+                ApplyAccess(_accessId, FolderAccess.ReadWrite);
+                break;
+            case "chg:no":
+                GoBack();
+                break;
             case "back":
                 GoBack();
                 break;
@@ -710,7 +842,8 @@ public sealed class FoldersViewModel : INavPage
         Template = template;
         Draft.Name = template.Name;
         Draft.UsedFor = template.UsedFor;
-        Draft.Access = FolderAccess.ReadOnly;
+        // Games usually need to save things next to the game files; media is only looked at. Both can be changed next.
+        Draft.Access = template.Key == FolderTemplate.Games.Key ? FolderAccess.ReadWrite : FolderAccess.ReadOnly;
         // The shortcut only fills things in: the type is still asked (unless a share was picked on the network).
         Go(_found ? FoldersView.Name : FoldersView.Type);
     }
@@ -720,7 +853,9 @@ public sealed class FoldersViewModel : INavPage
     private void StartFind()
     {
         CancelShares();
+        CancelBrowse();
         _signIn = false;
+        _browseSignIn = false;
         _found = false;
         _history.Clear();
         Draft = new FolderDraft();
@@ -875,17 +1010,110 @@ public sealed class FoldersViewModel : INavPage
         });
     }
 
+    /// <summary>A share is picked: look inside it, starting at its top.</summary>
     private void PickShare(string share)
+    {
+        _signIn = false;
+        _browseSignIn = false;
+        _browseShare = share;
+        _browseParts.Clear();
+        _browseCameFrom = null;
+        BrowseDirs = [];
+        Go(FoldersView.Browse);
+        LoadBrowse(Draft.User, Draft.Password);
+    }
+
+    private void OpenFolder(string name)
+    {
+        _browseParts.Add(name);
+        _browseCameFrom = null;
+        LoadBrowse(Draft.User, Draft.Password);
+    }
+
+    /// <summary>"Use this folder": the place on screen (Media/Games) becomes the folder, and the usual questions follow.</summary>
+    private void UseThisFolder()
     {
         _signIn = false;
         _found = true;
         Template = null;
         Draft.Type = FolderTypes.Smb;
-        Draft.Folder = share;
+        Draft.Folder = BrowseFolder;
         Draft.UsedFor = null;
         Draft.Name = string.Empty;
         Draft.Access = FolderAccess.ReadOnly;
         Go(FoldersView.Start);
+    }
+
+    private void CancelBrowse()
+    {
+        _browseCts?.Cancel();
+        _browseCts = null;
+    }
+
+    /// <summary>Ask the helper for the folders at the current place. A guest that is turned away is asked to sign in.</summary>
+    private void LoadBrowse(string? user, string? password)
+    {
+        CancelBrowse();
+        var cts = new CancellationTokenSource();
+        _browseCts = cts;
+        var token = cts.Token;
+        var address = Draft.Server;
+        var share = _browseShare;
+        var path = string.Join('/', _browseParts);
+        var guest = string.IsNullOrEmpty(user) || (user == "guest" && string.IsNullOrEmpty(password));
+        BrowseState = SharesState.Loading;
+        BrowseDirs = [];
+        BrowseMore = false;
+        BrowseNote = null;
+        _focusId = null;
+        Work = Task.Run(async () =>
+        {
+            FolderResult result;
+            try
+            {
+                result = await _client.BrowseAsync(address, share, path, user, password, token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (result.Ok)
+            {
+                BrowseDirs = result.Dirs ?? [];
+                BrowseMore = result.More == true;
+                BrowseNote = BrowseDirs.Length == 0 ? result.Message ?? SmbBrowse.EmptyText : null;
+                BrowseState = SharesState.Ready;
+                _browseSignIn = false;
+                // Coming back up: the folder we left is the one highlighted.
+                var index = _browseCameFrom is null ? -1 : Array.IndexOf(BrowseDirs, _browseCameFrom);
+                _focusId = index >= 0 ? "dir:" + index : null;
+                _browseCameFrom = null;
+            }
+            else if (result.Code == FolderCodes.WrongPassword && guest)
+            {
+                // The share list was open to guests, this folder is not: ask who is looking.
+                _signIn = true;
+                _browseSignIn = true;
+                Draft.User = string.Empty;
+                Draft.Password = string.Empty;
+                Show(FoldersView.User);
+                Message = null;
+            }
+            else
+            {
+                BrowseNote = result.Message ?? SmbBrowse.FailedText;
+                BrowseState = SharesState.Failed;
+                _focusId = null;
+            }
+
+            Changed?.Invoke();
+        });
     }
 
     /// <summary>The password of the sign-in is typed: look at the folders again with it.</summary>
@@ -894,6 +1122,14 @@ public sealed class FoldersViewModel : INavPage
         if (_history.Count > 0 && _history.Peek() == FoldersView.User)
         {
             _history.Pop();
+        }
+
+        if (_browseSignIn)
+        {
+            _signIn = false;
+            Show(FoldersView.Browse);
+            LoadBrowse(Draft.User, Draft.Password);
+            return;
         }
 
         Show(FoldersView.Shares);
@@ -907,6 +1143,7 @@ public sealed class FoldersViewModel : INavPage
             Template = null;
             Draft.UsedFor = null;
             Draft.Name = string.Empty;
+            Draft.Access = FolderAccess.ReadOnly;
         }
 
         Draft.Type = type;
@@ -1123,6 +1360,63 @@ public sealed class FoldersViewModel : INavPage
 
                 LeaveToList();
                 Say(result.Ok ? $"Removed {name}." : result.Message ?? "Couldn't remove that folder.", !result.Ok);
+            }
+            finally
+            {
+                Busy = false;
+            }
+
+            await RefreshAsync();
+        });
+    }
+
+    private void ChangeAccessOf(string id)
+    {
+        var folder = Folders?.FirstOrDefault(f => f.Id == id);
+        if (folder is null)
+        {
+            return;
+        }
+
+        _accessId = id;
+        _accessFolder = folder;
+        Message = null;
+        if (folder.Access == FolderAccess.ReadWrite)
+        {
+            // Towards the safer choice there is nothing to confirm.
+            ApplyAccess(id, FolderAccess.ReadOnly);
+            return;
+        }
+
+        Go(FoldersView.ChangeAccess, remember: false);
+    }
+
+    private void ApplyAccess(string? id, string access)
+    {
+        var name = _accessFolder?.Name ?? "The folder";
+        if (id is null)
+        {
+            return;
+        }
+
+        Start(async () =>
+        {
+            Busy = true;
+            Changed?.Invoke();
+            try
+            {
+                var result = await _client.SetAccessAsync(id, access);
+                if (result.Ok)
+                {
+                    _changes?.Notify();
+                }
+
+                LeaveToList();
+                Say(
+                    result.Ok
+                        ? access == FolderAccess.ReadWrite ? $"{name} can now change files." : $"{name} is now read only."
+                        : result.Message ?? "Couldn't change that folder.",
+                    !result.Ok);
             }
             finally
             {
