@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for an Install to this PC request from Settings
+
+[Path]
+PathExists=/run/couchbox/install-request
+Unit=couchbox-install.service
+
+[Install]
+WantedBy=paths.target

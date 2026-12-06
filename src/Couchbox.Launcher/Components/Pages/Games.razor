@@ -1,0 +1,107 @@
+@page "/games"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject GameLibrary Library
+@inject GamePlayer Player
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Games</PageTitle>
+
+@if (_vm.Playing)
+{
+    <p class="app-playing" role="status" aria-live="polite">Playing @_vm.PlayingTitle</p>
+}
+else
+{
+    <h1 class="settings-title">Games</h1>
+
+    @if (_vm.Notice is { } notice)
+    {
+        <p class="settings-status net-message error" role="alert">@notice</p>
+    }
+
+    @if (_vm.Scanning)
+    {
+        <p class="settings-status" role="status" aria-live="polite">@GamesViewModel.ScanningText</p>
+    }
+    else if (_vm.EmptyMessage is { } empty)
+    {
+        <p class="net-empty">@empty</p>
+        @if (_vm.ShowAddFolder)
+        {
+            <div class="net-buttons">
+                <button type="button" class="setting-button focused" @onclick="() => _vm.Handle(NavCommand.Select)">Add a Games folder</button>
+            </div>
+        }
+    }
+
+    <div class="net-scroll">
+        <div class="app-grid" style="--cols:4" role="list">
+            @for (var i = 0; i < _vm.Games.Count; i++)
+            {
+                var index = i;
+                var game = _vm.Games[i];
+                <button type="button" @key="game.Path"
+                        class="app-tile @(_vm.Index == index ? "focused" : null)"
+                        @onclick="() => _vm.Activate(index)">
+                    <span class="app-tile-name">@game.Title</span>
+                    <span class="app-tile-line">@game.SystemName</span>
+                </button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private GamesViewModel _vm = null!;
+    private int _revealed = -1;
+
+    protected override void OnInitialized()
+    {
+        _vm = new GamesViewModel(Library, Player);
+        _vm.Changed += OnChanged;
+        _vm.AddFolderRequested += OnAddFolder;
+        Nav.Page = _vm;
+        // Looks again every time the page opens. It runs apart from the page.
+        _ = _vm.ScanAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The empty page's button: open Settings. It asks for the PIN, as it always does.
+    private void OnAddFolder() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.Settings);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_revealed == _vm.Index)
+        {
+            return;
+        }
+
+        _revealed = _vm.Index;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.AddFolderRequested -= OnAddFolder;
+        _vm.Forget();
+    }
+}

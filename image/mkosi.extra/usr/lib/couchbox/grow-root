@@ -1,0 +1,55 @@
+#!/bin/bash
+# Grow the data partition (the last one on the disk) to the end of the disk,
+# then its filesystem. The two system slots keep their fixed size.
+# Runs before the partition is mounted (see couchbox-grow-root.service), so the
+# resize is offline and the partition change cannot unmount anything.
+# A no-op when the image already fills the disk (QEMU smoke, or a card
+# that was flashed at full size). Failure must not stop the boot.
+set -u
+# The device comes from couchbox-disk-generator (partition 4 of the disk that
+# holds /; a PC with two Couchbox disks has two couchbox-data labels). By label
+# only if the generator did not run. Same on a Pi: partition 4 of the SD card.
+DATA_DEV=
+# shellcheck disable=SC1090
+[[ -r ${COUCHBOX_DISK_ENV:-/run/couchbox/disk.env} ]] && . "${COUCHBOX_DISK_ENV:-/run/couchbox/disk.env}"
+src=$(readlink -f "${DATA_DEV:-/dev/disk/by-label/couchbox-data}" 2>/dev/null || true)
+if [[ -z ${src} || ! -b ${src} ]]; then
+  echo "couchbox-grow-root: no data partition"
+  exit 0
+fi
+part=$(basename "$src")
+pk=$(lsblk -no PKNAME "$src" 2>/dev/null || true)
+num=$(cat "/sys/class/block/${part}/partition" 2>/dev/null || true)
+if [[ -z ${pk} || -z ${num} ]]; then
+  echo "couchbox-grow-root: could not find the parent disk"
+  exit 0
+fi
+start=$(cat "/sys/class/block/${part}/start")
+psectors=$(cat "/sys/class/block/${part}/size")
+disk=$(cat "/sys/class/block/${pk}/size")
+avail=$((disk - start))
+if (( psectors + 2048 >= avail )); then
+  echo "couchbox-grow-root: already fills the disk"
+  exit 0
+fi
+echo "couchbox-grow-root: growing /dev/${pk} partition ${num}"
+# A GPT disk written to a bigger device has its backup header in the middle.
+# Move it to the end first, so the table has room to grow.
+if [[ $(blkid -o value -s PTTYPE "/dev/${pk}" 2>/dev/null || true) == gpt ]]; then
+  sfdisk --relocate gpt-bak-std "/dev/${pk}" || true
+  disk=$(cat "/sys/class/block/${pk}/size")
+  # Leave 33 sectors at the end for the backup table.
+  avail=$((disk - 33 - start))
+fi
+printf '%s\n' "${start},${avail}" | sfdisk --no-reread -N "$num" "/dev/${pk}" || true
+partx -u -n "${num}:${num}" "/dev/${pk}" || true
+udevadm settle --timeout=10 || true
+# The filesystem is not mounted yet. An offline resize needs a clean check.
+rc=0
+e2fsck -fy "$src" || rc=$?
+if (( rc <= 1 )); then
+  resize2fs "$src" || true
+else
+  echo "couchbox-grow-root: filesystem check failed ($rc); not resizing"
+fi
+exit 0

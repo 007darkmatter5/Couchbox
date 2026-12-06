@@ -1,0 +1,187 @@
+using Couchbox.Launcher.Apps;
+using Couchbox.Launcher.Components;
+using Couchbox.Launcher.Diagnostics;
+using Couchbox.Launcher.Focus;
+using Couchbox.Launcher.Folders;
+using Couchbox.Launcher.Install;
+using Microsoft.AspNetCore.DataProtection;
+using Couchbox.Launcher.Network;
+using Couchbox.Launcher.Pin;
+using Couchbox.Launcher.Remote;
+using Couchbox.Launcher.Share;
+using Couchbox.Launcher.Updates;
+using MudBlazor.Services;
+
+// The root half of the updater runs from systemd as this same binary, before
+// any web host exists: Couchbox.Launcher --updater now|auto|boot-check
+if (args.Length >= 1 && args[0] == "--updater")
+{
+    return await UpdaterCli.RunAsync(args[1..]);
+}
+
+// Run by systemd (ExecStopPost, as root) when the launcher or updater ends: --report-exit launcher|updater.
+if (args.Length >= 1 && args[0] == "--report-exit")
+{
+    return await ReportExitCli.RunAsync(args[1..]);
+}
+
+// The root half of Settings > Network, also this binary: --netd serve|apply.
+if (args.Length >= 1 && args[0] == "--netd")
+{
+    return await NetdCli.RunAsync(args[1..]);
+}
+
+// The root half of Settings > Network folders, also this binary: --mountd serve|apply.
+if (args.Length >= 1 && args[0] == "--mountd")
+{
+    return await MountdCli.RunAsync(args[1..]);
+}
+
+// The root half of the Store, also this binary: --appsd serve.
+if (args.Length >= 1 && args[0] == "--appsd")
+{
+    return await AppsdCli.RunAsync(args[1..]);
+}
+
+// The root half of Install to this PC, also this binary: --installer run|reboot.
+if (args.Length >= 1 && args[0] == "--installer")
+{
+    return await InstallCli.RunAsync(args[1..]);
+}
+
+var builder = WebApplication.CreateBuilder(args);
+
+var keyDirectory = Environment.GetEnvironmentVariable("COUCHBOX_KEYS");
+if (string.IsNullOrWhiteSpace(keyDirectory) && Directory.Exists("/var/lib/couchbox"))
+{
+    keyDirectory = "/var/lib/couchbox/keys";
+}
+
+if (!string.IsNullOrWhiteSpace(keyDirectory))
+{
+    Directory.CreateDirectory(keyDirectory);
+    builder.Services.AddDataProtection()
+        .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
+}
+
+builder.Services.AddScoped<LauncherNavigation>();
+builder.Services.AddSingleton(DiagnosticsPaths.Default);
+builder.Services.AddSingleton<HardwareReportService>();
+builder.Services.AddSingleton(ShareChoicePaths.Default);
+builder.Services.AddSingleton<ShareChoiceService>();
+builder.Services.AddSingleton(PinPaths.Default);
+builder.Services.AddSingleton<PinStore>();
+builder.Services.AddSingleton<PinSession>();
+builder.Services.AddSingleton(ShareContext.Default);
+builder.Services.AddHostedService<ShareSendService>();
+builder.Services.AddSingleton(UpdatePaths.Default);
+builder.Services.AddSingleton<IUpdateChecker>(sp =>
+{
+    var updatePaths = sp.GetRequiredService<UpdatePaths>();
+    return new FeedClient(updatePaths, cachePath: updatePaths.LauncherFeedCacheFile);
+});
+builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton(RemotePaths.Default);
+builder.Services.AddSingleton(sp => new RemoteMode(sp.GetRequiredService<RemotePaths>()));
+builder.Services.AddSingleton(InstallPaths.Default);
+builder.Services.AddSingleton(sp => new InstallService(sp.GetRequiredService<InstallPaths>()));
+// COUCHBOX_NET_MOCK=1 (or =nowifi) swaps the root service for an in-process fake.
+var netMock = Environment.GetEnvironmentVariable("COUCHBOX_NET_MOCK");
+if (!string.IsNullOrWhiteSpace(netMock) && netMock != "0")
+{
+    builder.Services.AddSingleton<INetClient>(MockNetClient.FromEnvironment(netMock));
+}
+else
+{
+    builder.Services.AddSingleton<INetClient>(new SocketNetClient());
+}
+
+// COUCHBOX_FOLDERS_MOCK=1 swaps the folder helper for an in-process fake with two sample folders.
+if (Environment.GetEnvironmentVariable("COUCHBOX_FOLDERS_MOCK") is { Length: > 0 } foldersMock && foldersMock != "0")
+{
+    var mockFolders = new MockFolderClient(
+        new FolderItem("unas-movies", "UNAS Movies", FolderTypes.Nfs, FolderAccess.ReadOnly, "Movies, shows and music", FolderState.Online, null, false),
+        new FolderItem("games", "Games", FolderTypes.Smb, FolderAccess.ReadOnly, "ROMs", FolderState.Offline, null, true));
+
+    // "Find on my network" in the dev mode: a NAS that wants mark / secret, and a PC that lets guests look.
+    mockFolders.Servers = [new DiscoveredServer("192.168.1.20", "UNAS"), new DiscoveredServer("192.168.1.30", "DESKTOP-PC")];
+    mockFolders.DiscoverPolls = 3;
+    mockFolders.Shares["192.168.1.20"] = new MockFolderClient.MockShares(["Movies", "Shows", "Games"], "mark", "secret");
+    mockFolders.Shares["192.168.1.30"] = new MockFolderClient.MockShares(["Public", "Downloads"]);
+    builder.Services.AddSingleton<IFolderClient>(mockFolders);
+}
+else
+{
+    builder.Services.AddSingleton<IFolderClient>(new SocketFolderClient());
+}
+
+// The Store and Games. COUCHBOX_APPS_MOCK=1 swaps the root helper for an in-process fake.
+builder.Services.AddSingleton(AppsPaths.Default);
+builder.Services.AddSingleton(GamesPaths.Default);
+builder.Services.AddSingleton(sp => Catalog.Load(Environment.GetEnvironmentVariable("COUCHBOX_CATALOG") is { Length: > 0 } custom
+    ? custom
+    : sp.GetRequiredService<AppsPaths>().CatalogFile));
+if (Environment.GetEnvironmentVariable("COUCHBOX_APPS_MOCK") is { Length: > 0 } appsMock && appsMock != "0")
+{
+    builder.Services.AddSingleton<IAppsClient>(new MockAppsClient());
+}
+else
+{
+    builder.Services.AddSingleton<IAppsClient>(new SocketAppsClient());
+}
+
+builder.Services.AddSingleton(sp => new GameLibrary(
+    sp.GetRequiredService<IFolderClient>(),
+    FolderPaths.Default,
+    sp.GetRequiredService<GamesPaths>(),
+    () => sp.GetRequiredService<Catalog>().Find(AppsCore.GamesId)?.GameSystems ?? []));
+builder.Services.AddSingleton(sp => new GamePlayer(
+    new FlatpakGameRunner(),
+    new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir),
+    sp.GetRequiredService<GamesPaths>(),
+    sp.GetRequiredService<AppsPaths>()));
+
+builder.Services.AddMudServices();
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents();
+
+var app = builder.Build();
+
+// First boot with no stored choice: ask before the tiles. Only a page load of "/".
+app.Use(async (context, next) =>
+{
+    var share = context.RequestServices.GetRequiredService<ShareChoiceService>();
+    if (share.BeginBootAskIfNeeded(context.Request.Method, context.Request.Path.Value ?? "", context.Request.Headers.Accept.ToString()))
+    {
+        context.Response.Redirect("/settings/help");
+        return;
+    }
+
+    await next();
+});
+
+app.UseAntiforgery();
+app.UseStaticFiles();
+app.MapStaticAssets();
+app.MapGet("/health", () => Results.Json(new { status = "ok" }));
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode();
+
+// Look at the disks once at startup; Settings looks again whenever it opens.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    try
+    {
+        app.Services.GetRequiredService<InstallService>().Detect();
+    }
+    catch (Exception e)
+    {
+        Console.Error.WriteLine($"couchbox-launcher: could not look at the disks: {e.Message}");
+    }
+});
+
+app.Lifetime.ApplicationStarted.Register(() =>
+    Console.WriteLine("couchbox-launcher: listening on http://127.0.0.1:8080"));
+
+app.Run();
+return 0;

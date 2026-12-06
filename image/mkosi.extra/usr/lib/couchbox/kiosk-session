@@ -1,0 +1,117 @@
+#!/bin/bash
+# TEMPORARY: forced software rendering until the GPU path is verified on real
+# hardware (GEEKOM IT15 white screen, 0.4.2 to 0.4.4).
+# To re-enable the GPU path: add couchbox.gpu=1 to the kernel command line, or
+# create /var/lib/couchbox/couchbox-gpu-on. The kiosk script then sets
+# COUCHBOX_GPU=1 and this script passes no GPU-disabling flags.
+# Since 0.4.9 the Chromium profile (and XDG config/cache) live in RAM under
+# /run/couchbox, so nothing of the browser is kept between boots and a slow
+# stick sees no profile writes or component-update downloads. The launcher
+# needs no browser-side storage. /var/lib/couchbox/chromium is no longer used.
+# COUCHBOX_CHROMIUM, COUCHBOX_FOOT, COUCHBOX_SPLASH, COUCHBOX_UPTIME_FILE and
+# COUCHBOX_RUN_DIR are for the tests only.
+#
+# cage runs this. Show the splash at once, then start Chromium on the splash
+# page, which waits for the launcher itself and then switches to it (0.4.6).
+set -u
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export XDG_SESSION_TYPE=wayland
+run_dir=${COUCHBOX_RUN_DIR:-/run/couchbox}
+mkdir -p "$run_dir"
+umask 022
+export XDG_CONFIG_HOME="$run_dir/xdg-config"
+export XDG_CACHE_HOME="$run_dir/xdg-cache"
+profile="$run_dir/chromium-profile"
+mkdir -p -m 0700 "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$profile" 2>/dev/null || true
+
+for _ in $(seq 1 50); do
+  [[ -d $XDG_RUNTIME_DIR ]] && break
+  sleep 0.1
+done
+
+uptime_s() { local up _; read -r up _ <"${COUCHBOX_UPTIME_FILE:-/proc/uptime}" 2>/dev/null; echo "${up%.*}"; }
+splash_start=$(uptime_s)
+splash_start=${splash_start:-0}
+# Wall-clock start of the splash, for the page (it counts from this on every tick).
+splash_epoch=$(printf '%(%s)T' -1)
+
+# The native splash: foot, fullscreen, drawing with terminal text (no GPU, no
+# disk). It stays alive for the whole session, so the splash shows again if
+# Chromium ever crashes. It is optional: if foot is missing or dies, carry on.
+foot=${COUCHBOX_FOOT:-/usr/bin/foot}
+splash=${COUCHBOX_SPLASH:-/usr/lib/couchbox/couchbox-splash}
+if [[ -x $foot && -x $splash ]]; then
+  fontpx=$("$splash" --pixelsize 2>/dev/null) || fontpx=""
+  [[ $fontpx =~ ^[0-9]+$ ]] || fontpx=49
+  echo "couchbox-session: starting the splash" >&2
+  COUCHBOX_SPLASH_START=$splash_start LC_ALL=C.UTF-8 "$foot" --fullscreen --app-id=couchbox-splash \
+    -o term=xterm-256color \
+    -o "font=DejaVu Sans Mono:pixelsize=$fontpx" \
+    -o colors.background=07080c -o colors.foreground=e8eaf0 \
+    -o scrollback.indicator-position=none -o csd.preferred=none \
+    -o pad=0x0 \
+    "$splash" </dev/null &
+  disown 2>/dev/null || true
+else
+  echo "couchbox-session: no splash (foot or couchbox-splash missing)" >&2
+fi
+
+splash_url=file:///usr/lib/couchbox/splash/index.html
+
+args=(
+  --ozone-platform=wayland
+  --kiosk
+  --start-fullscreen
+  --no-first-run
+  --no-default-browser-check
+  --disable-translate
+  --disable-infobars
+  --disable-features=Translate
+  --disable-session-crashed-bubble
+  --check-for-update-interval=31536000
+  --autoplay-policy=no-user-gesture-required
+  --password-store=basic
+  --disable-dev-shm-usage
+  --disable-background-networking
+  --disable-component-update
+  --disable-sync
+  --disable-breakpad
+  --disable-domain-reliability
+  --disable-client-side-phishing-detection
+  --disable-default-apps
+  --no-pings
+  "--user-data-dir=$profile"
+  "$splash_url"
+)
+
+# COUCHBOX_GPU comes from the kiosk script; anything but 1 means software.
+sandbox=1
+if [[ ${COUCHBOX_GPU:-0} != 1 ]]; then
+  echo "couchbox-session: software rendering" >&2
+  export WLR_RENDERER="${WLR_RENDERER:-pixman}"
+  export LIBGL_ALWAYS_SOFTWARE=1
+  args=(--disable-gpu --disable-gpu-compositing "${args[@]}")
+fi
+
+# Chromium runs as the non-root user couch, so the sandbox stays on. If it dies
+# within 10 seconds with the sandbox on, try once more without it (only once).
+retried=0
+echo "couchbox-session: starting chromium" >&2
+while true; do
+  started=$SECONDS
+  # The page works out its elapsed time from s (epoch seconds when the splash began).
+  args[${#args[@]}-1]="$splash_url?s=$splash_epoch"
+  "${COUCHBOX_CHROMIUM:-/usr/bin/chromium}" "${args[@]}" || true
+  echo "couchbox-session: chromium exited" >&2
+  # A long run that ended is a crash, not a slow start: the next page starts its clock from now.
+  (( SECONDS - started >= 10 )) && splash_epoch=$(printf '%(%s)T' -1)
+  if [[ $sandbox -eq 1 && $retried -eq 0 ]] && (( SECONDS - started < 10 )); then
+    echo "couchbox-session: chromium exited fast, retrying without the sandbox" >&2
+    retried=1
+    sandbox=0
+    args=(--no-sandbox "${args[@]}")
+    continue
+  fi
+  sleep 1
+done

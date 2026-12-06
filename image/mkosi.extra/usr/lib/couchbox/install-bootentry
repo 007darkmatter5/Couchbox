@@ -1,0 +1,121 @@
+#!/bin/bash
+# Make the freshly installed disk the DEFAULT firmware boot entry (0.4.8).
+# Runs as root, only from install-disk, after the target's ESP has been written.
+#
+#   install-bootentry /dev/<whole disk> <ESP partition number>
+#
+# Removes the stale entries labelled exactly "Couchbox" (nothing else is ever deleted), creates a
+# new one for \EFI\BOOT\BOOTX64.EFI on that ESP, puts it first in BootOrder (every other entry stays
+# after it, in its old order), then VERIFIES with `efibootmgr -v`: the entry is there, active, names
+# this ESP's PARTUUID and the loader, and is first in BootOrder. BootCurrent/BootNext are not touched.
+#
+# stdout: one line, `BOOTENTRY ok` or `BOOTENTRY failed <reason>`. stderr: the log, line by line.
+# Exit codes: 0 made and verified, 3 could not be set or verified.
+#
+# For tests: a fake efibootmgr earlier in PATH, COUCHBOX_BOOTENTRY_EFIVARS (the efivars directory
+# that must exist), COUCHBOX_BOOTENTRY_PARTUUID (instead of asking blkid) and COUCHBOX_SYS_BLOCK.
+set -uo pipefail
+
+LOADER='\EFI\BOOT\BOOTX64.EFI'
+EFIVARS=${COUCHBOX_BOOTENTRY_EFIVARS:-/sys/firmware/efi/efivars}
+SYS_BLOCK=${COUCHBOX_SYS_BLOCK:-/sys/class/block}
+TAB=$'\t'
+
+log() { echo "bootentry: $*" >&2; }
+fail() {
+  log "FAILED: $1${2:+ ($2)}"
+  echo "BOOTENTRY failed $1"
+  exit 3
+}
+
+dev=${1:-}
+partnum=${2:-}
+[[ $dev =~ ^/dev/[A-Za-z0-9._-]+$ ]] || fail badargs "device"
+[[ $partnum =~ ^[0-9]+$ ]] || fail badargs "partition number"
+
+command -v efibootmgr >/dev/null 2>&1 || fail noefibootmgr "efibootmgr is not installed"
+[[ -d $EFIVARS ]] || fail noefivars "$EFIVARS is not there; not booted in UEFI mode"
+
+# PARTUUID of the new ESP, as the disk itself says (blkid -p probes, it does not use the cache).
+want=${COUCHBOX_BOOTENTRY_PARTUUID:-}
+if [[ -z $want ]]; then
+  part=
+  for f in "$SYS_BLOCK/${dev#/dev/}"/*/partition; do
+    [[ -f $f ]] || continue
+    if [[ $(<"$f") == "$partnum" ]]; then
+      part=/dev/$(basename "$(dirname "$f")")
+      break
+    fi
+  done
+  [[ -n $part ]] || fail nopartition "no partition $partnum on $dev"
+  want=$(blkid -p -s PART_ENTRY_UUID -o value "$part" 2>/dev/null | tr -d ' \r\n')
+fi
+[[ -n $want ]] || fail nopartuuid "cannot read the PARTUUID of the ESP"
+want=${want,,}
+log "target $dev partition $partnum, ESP PARTUUID $want"
+
+# Boot numbers of entries labelled exactly "Couchbox" (a tab or the end of line follows the label).
+couchbox_nums() {
+  efibootmgr 2>/dev/null | sed -nE "s/^Boot([0-9A-Fa-f]{4})\*?[[:space:]]+Couchbox(${TAB}|\$).*/\1/p"
+}
+
+# For the log only: other entries may carry network addresses (PXE); those are hidden.
+indent() { sed -E -e 's/(MAC|IPv4|IPv6|Uri|Wi-?Fi)\([^)]*\)/\1(hidden)/g' -e 's/^/  /'; }
+
+log "efibootmgr -v before:"
+efibootmgr -v 2>&1 | indent >&2 || true
+
+for num in $(couchbox_nums); do
+  log "removing the old Couchbox entry Boot$num"
+  efibootmgr -B -b "$num" >/dev/null 2>&1 || fail removefailed "efibootmgr -B -b $num refused"
+done
+
+if ! err=$(efibootmgr -c -d "$dev" -p "$partnum" -L Couchbox -l "$LOADER" 2>&1 >/dev/null); then
+  fail createfailed "$(printf '%s' "$err" | tail -n1)"
+fi
+log "created the Couchbox entry for $dev partition $partnum, $LOADER"
+
+# The new entry's number: the Couchbox entry whose verbose line names this ESP, else the first one.
+new=
+verbose=$(efibootmgr -v 2>/dev/null || true)
+for num in $(couchbox_nums); do
+  if grep -iE "^Boot${num}\*?[[:space:]]" <<<"$verbose" | grep -qi "GPT,${want},"; then
+    new=$num
+    break
+  fi
+  [[ -n $new ]] || new=$num
+done
+[[ -n $new ]] || fail noentry "the entry is not in the list after creating it"
+
+order=$(efibootmgr 2>/dev/null | sed -nE 's/^BootOrder:[[:space:]]*(.*)$/\1/p' | head -n1 | tr -d ' \r')
+rest=$(printf '%s' "$order" | tr ',' '\n' | grep -v '^$' | grep -v -i -x "$new" | paste -sd, - || true)
+if [[ -n $rest ]]; then
+  efibootmgr -o "$new,$rest" >/dev/null 2>&1 || fail orderfailed "efibootmgr -o refused"
+else
+  efibootmgr -o "$new" >/dev/null 2>&1 || fail orderfailed "efibootmgr -o refused"
+fi
+
+# ---- Verify -------------------------------------------------------------------------------------
+after=$(efibootmgr -v 2>&1 || true)
+log "efibootmgr -v after:"
+indent <<<"$after" >&2
+
+line=$(grep -iE "^Boot${new}[*[:space:]]" <<<"$after" | head -n1)
+[[ -n $line ]] || fail verifymissing "no Couchbox entry after writing"
+log "verify: entry Boot$new present"
+[[ $line =~ ^Boot[0-9A-Fa-f]{4}\* ]] || fail verifyinactive "the entry is not active"
+log "verify: entry is active"
+lower=${line,,}
+[[ $lower == *"gpt,${want},"* && $lower == *"hd(${partnum},gpt,"* ]] || fail verifydevice "the entry does not name the new ESP"
+log "verify: device path names partition $partnum with PARTUUID $want"
+if ! grep -qiE '\\EFI\\BOOT\\BOOTX64\.EFI' <<<"$line"; then
+  fail verifyloader "the entry does not name $LOADER"
+fi
+log "verify: loader is $LOADER"
+first=$(sed -nE 's/^BootOrder:[[:space:]]*([0-9A-Fa-f]{4}).*$/\1/p' <<<"$after" | head -n1)
+[[ -n $first && ${first,,} == "${new,,}" ]] || fail verifyorder "the entry is not first in BootOrder"
+log "verify: Boot$new is first in BootOrder"
+
+log "ok"
+echo "BOOTENTRY ok"
+exit 0

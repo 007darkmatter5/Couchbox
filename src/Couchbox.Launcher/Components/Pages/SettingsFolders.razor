@@ -1,0 +1,242 @@
+@page "/settings/folders"
+@inject LauncherNavigation Nav
+@inject IFolderClient Client
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Network folders</PageTitle>
+
+<h1 class="settings-title">Network folders</h1>
+
+<div class="net-scroll">
+    @if (_vm.Message is not null && _vm.View == FoldersView.List)
+    {
+        <p class="settings-status net-message @(_vm.MessageIsError ? "error" : null)" role="status" aria-live="polite">@_vm.Message</p>
+    }
+
+    @if (_vm.View == FoldersView.List)
+    {
+        @if (_vm.Folders is null)
+        {
+            <p class="settings-status">@(_vm.Unavailable ? "Network folders aren't available right now." : "Looking for your folders…")</p>
+        }
+        else if (_vm.Folders.Length == 0)
+        {
+            <p class="net-empty">You haven't added a network folder yet.</p>
+        }
+
+        @foreach (var folder in _vm.Folders ?? [])
+        {
+            var testId = "test:" + folder.Id;
+            var removeId = "remove:" + folder.Id;
+            <section class="net-card" aria-label="@folder.Name">
+                <h2 class="net-card-title">
+                    @folder.Name
+                    <span class="net-state fold-@(folder.State.ToString().ToLowerInvariant())"><span class="fold-dot" aria-hidden="true">●</span> @FoldersViewModel.StateWord(folder.State)</span>
+                </h2>
+                <p class="net-help">@FoldersViewModel.AccessWord(folder.Access)</p>
+                <div class="net-buttons">
+                    <FolderButton Vm="_vm" Id="@testId">Test connection</FolderButton>
+                    <FolderButton Vm="_vm" Id="@removeId">Remove</FolderButton>
+                </div>
+            </section>
+        }
+
+        @if (_vm.Unavailable && _vm.Folders is null)
+        {
+            <FolderButton Vm="_vm" Id="retry">Try again</FolderButton>
+        }
+        else if (_vm.Folders is not null)
+        {
+            <div class="net-buttons">
+                <FolderButton Vm="_vm" Id="add">Add a network folder</FolderButton>
+                <FolderButton Vm="_vm" Id="find">Find on my network</FolderButton>
+            </div>
+        }
+    }
+    else if (_vm.View is FoldersView.Servers or FoldersView.Shares)
+    {
+        <section class="net-card" aria-label="@(_vm.View == FoldersView.Servers ? "Find on my network" : "Folders on the server")">
+            <h2 class="net-card-title">@_vm.Question</h2>
+            @if (_vm.Help.Length > 0)
+            {
+                <p class="net-help">@_vm.Help</p>
+            }
+
+            @if (_vm.StatusLine.Length > 0)
+            {
+                <p class="net-help fold-looking @(_vm.Looking ? "busy" : null)" role="status" aria-live="polite">
+                    @if (_vm.Looking)
+                    {
+                        <span class="fold-spinner" aria-hidden="true"></span>
+                    }
+                    @_vm.StatusLine
+                </p>
+            }
+
+            <div class="net-list">
+                @foreach (var item in _vm.Items.Where(i => i.Id != FoldersViewModel.ManualId && i.Id != FoldersViewModel.SearchAgainId && i.Id != "back"))
+                {
+                    <FolderButton Vm="_vm" Id="@item.Id" Class="net-network">
+                        <span>@item.Label</span>
+                        @if (_vm.Detail(item.Id) is { } detail)
+                        {
+                            <span class="fold-detail">@detail</span>
+                        }
+                    </FolderButton>
+                }
+            </div>
+            <div class="net-buttons">
+                @foreach (var item in _vm.Items.Where(i => i.Id == FoldersViewModel.SearchAgainId || i.Id == FoldersViewModel.ManualId || i.Id == "back"))
+                {
+                    <FolderButton Vm="_vm" Id="@item.Id">@item.Label</FolderButton>
+                }
+            </div>
+        </section>
+    }
+    else if (_vm.View == FoldersView.Remove)
+    {
+        <section class="net-card" aria-label="Remove">
+            <h2 class="net-card-title">@_vm.Question</h2>
+            <p class="net-help">Removing “@_vm.Removing?.Name” from this box never touches anything on your NAS.</p>
+            <div class="net-buttons">
+                @foreach (var item in _vm.Items)
+                {
+                    <FolderButton Vm="_vm" Id="@item.Id">@item.Label</FolderButton>
+                }
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="net-card" aria-label="Add a network folder">
+            <h2 class="net-card-title">@_vm.Question</h2>
+            @if (_vm.Help.Length > 0)
+            {
+                <p class="net-help">@_vm.Help</p>
+            }
+
+            @if (_vm.View == FoldersView.Folder && _vm.Template is { } template)
+            {
+                <p class="net-help fold-hint">@template.Hint</p>
+            }
+
+            @if (_vm.View is FoldersView.Name or FoldersView.Server or FoldersView.Folder or FoldersView.User or FoldersView.Password)
+            {
+                <div class="net-fields">
+                    <div class="net-field">
+                        <FolderButton Vm="_vm" Id="field" Class="net-field-button">
+                            <span class="net-field-label">@_vm.Question</span>
+                            <span class="net-field-value">@(string.IsNullOrEmpty(_vm.FieldText) ? "Not set" : _vm.FieldText)</span>
+                        </FolderButton>
+                        @if (_vm.FieldError is not null)
+                        {
+                            <p class="net-field-error" role="alert">@_vm.FieldError</p>
+                        }
+                    </div>
+                </div>
+                <div class="net-buttons">
+                    <FolderButton Vm="_vm" Id="next">Next</FolderButton>
+                </div>
+            }
+            else if (_vm.View == FoldersView.Test)
+            {
+                <p class="net-help fold-test @(_vm.TestOutcome is { Ok: false } ? "error" : null)" role="status" aria-live="polite">@_vm.TestMessage</p>
+                <div class="net-buttons">
+                    @foreach (var item in _vm.Items)
+                    {
+                        <FolderButton Vm="_vm" Id="@item.Id">@item.Label</FolderButton>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="net-list">
+                    @foreach (var item in _vm.Items)
+                    {
+                        <FolderButton Vm="_vm" Id="@item.Id" Class="net-network">@item.Label</FolderButton>
+                    }
+                </div>
+            }
+
+            @if (_vm.Message is not null)
+            {
+                <p class="settings-status net-message error" role="alert">@_vm.Message</p>
+            }
+        </section>
+    }
+</div>
+
+<OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKeyClick" />
+
+@code {
+    private FoldersViewModel _vm = null!;
+    private CancellationTokenSource? _stop;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new FoldersViewModel(Client);
+        _vm.Changed += OnChanged;
+        Nav.Page = _vm;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The helper only reads a small file, so asking every couple of seconds is cheap and never touches the NAS.
+    private async Task Poll(CancellationToken token)
+    {
+        try
+        {
+            await _vm.RefreshAsync(token);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await _vm.RefreshAsync(token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.Keyboard is null ? _vm.FocusId : "keyboard";
+        var key = $"{_vm.View}/{marker}";
+        if (key == _revealed)
+        {
+            return;
+        }
+
+        _revealed = key;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private Task OnKeyClick((int Row, int Column) key)
+    {
+        _vm.ClickKey(key.Row, key.Column);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.Forget();
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

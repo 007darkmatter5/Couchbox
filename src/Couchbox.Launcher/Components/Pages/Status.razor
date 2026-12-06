@@ -1,0 +1,124 @@
+@page "/status"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject HardwareReportService Reports
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Status</PageTitle>
+
+<h1 class="settings-title">Status</h1>
+
+<p class="settings-status report-message" role="status" aria-live="polite">@_model.Message</p>
+
+<div class="report-scroll" aria-label="Hardware readiness report">
+    <pre class="report-text">@_model.Text</pre>
+</div>
+
+<div class="settings-buttons report-buttons">
+    <button type="button" @ref="_refresh"
+            class="setting-button @(Focused(StatusButton.Refresh))"
+            @onfocus="() => OnDomFocus(StatusButton.Refresh)" @onclick="Press">
+        Refresh report
+    </button>
+    <button type="button" @ref="_canRun"
+            class="setting-button @(Focused(StatusButton.CanRun))"
+            @onfocus="() => OnDomFocus(StatusButton.CanRun)" @onclick="OpenCanRun">
+        What this box can run
+    </button>
+</div>
+
+@code {
+    private StatusReportModel _model = null!;
+    private ElementReference _refresh;
+    private ElementReference _canRun;
+    private CancellationTokenSource? _stop;
+    private StatusButton? _domFocused;
+
+    protected override void OnInitialized()
+    {
+        _model = new StatusReportModel(Reports);
+        _model.Changed += OnChanged;
+        _model.ScrollRequested += OnScroll;
+        Nav.Page = _model;
+        // The boot service already wrote the file. Read it; do not collect again.
+        _model.Load();
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnScroll(ReportScroll scroll) => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.scrollReport", scroll.Direction, scroll.Page);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    });
+
+    // Only does anything while a refresh is running, and never blocks the page.
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (_model.Collecting)
+                {
+                    _model.Tick();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void Press() => _model.Refresh();
+
+    private void OpenCanRun()
+    {
+        _model.FocusButton(StatusButton.CanRun);
+        Nav.OpenCanRun();
+        Navigation.NavigateTo(Nav.Path);
+    }
+
+    private string? Focused(StatusButton button) => _model.Focus == button ? "focused" : null;
+
+    // The browser moved focus (Tab, Shift+Tab or a click): the highlight follows.
+    private void OnDomFocus(StatusButton button)
+    {
+        _domFocused = button;
+        _model.FocusButton(button);
+    }
+
+    // Keep DOM focus on the highlighted button so the browser's own Enter agrees with the highlight.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_domFocused == _model.Focus)
+        {
+            return;
+        }
+
+        _domFocused = _model.Focus;
+        await (_model.Focus == StatusButton.CanRun ? _canRun : _refresh).FocusAsync();
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+
+        _model.Changed -= OnChanged;
+        _model.ScrollRequested -= OnScroll;
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

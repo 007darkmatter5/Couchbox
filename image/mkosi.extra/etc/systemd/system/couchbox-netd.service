@@ -1,0 +1,24 @@
+[Unit]
+Description=Couchbox network service (Settings, Network)
+Documentation=https://github.com/007darkmatter5/Couchbox
+Requires=couchbox-netd.socket
+After=couchbox-netd.socket couchbox-net-apply.service var-lib-couchbox.mount dbus.socket systemd-networkd.service
+Wants=couchbox-net-apply.service
+
+[Service]
+Type=simple
+# Root, because it changes addresses and Wi-Fi. It only answers the few requests the
+# Network page needs, from group couch on /run/couchbox-net/net.sock, and it also
+# puts back a Manual change that is not confirmed in time, even if the launcher is gone.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --netd serve
+Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
