@@ -1,0 +1,141 @@
+# Signs the Store feed. The production private key exists ONLY as the GitHub Actions secret
+# STORE_FEED_SIGNING_KEY (PEM); the spare is STORE_FEED_SPARE_KEY. Run it by hand: Actions > Store feed > Run workflow.
+# It never makes a feed live: purpose=draft-release creates a DRAFT pre-release, and going live stays a separate,
+# manual `scripts/store-feed.py publish-live ... --i-have-marks-ok` by the maintainer.
+name: Store feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      purpose:
+        description: "artifact = only a downloadable file; draft-release = also a DRAFT pre-release store-feed-N"
+        type: choice
+        options: [artifact, draft-release]
+        default: artifact
+      catalog:
+        description: "Catalog to sign (path in the repo)"
+        type: string
+        default: store/catalog.json
+      key:
+        description: "Which signing key"
+        type: choice
+        options: [primary, spare]
+        default: primary
+      check_pins:
+        description: "Also download every pinned payload and check its size and sha256 (slow)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # needed to create the draft release
+
+concurrency:
+  group: store-feed
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PURPOSE: ${{ inputs.purpose }}
+      CATALOG: ${{ inputs.catalog }}
+      KEY_CHOICE: ${{ inputs.key }}
+      CHECK_PINS: ${{ inputs.check_pins }}
+      BUILTIN: image/mkosi.extra/usr/lib/couchbox/store/catalog.json
+      KEYS_DIR: image/mkosi.extra/usr/lib/couchbox/store/keys
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the catalog
+        run: |
+          case "$CATALOG" in
+            *..*|/*|*[!A-Za-z0-9._/-]*) echo "::error::catalog must be a plain path inside the repository"; exit 1 ;;
+          esac
+          test -f "$CATALOG" || { echo "::error::$CATALOG does not exist"; exit 1; }
+          python3 scripts/store-feed.py check "$CATALOG"
+          python3 scripts/store-feed.py check "$BUILTIN"
+
+      - name: Check the pinned payloads
+        if: ${{ inputs.check_pins }}
+        run: python3 scripts/store-feed.py pins "$CATALOG"
+
+      - name: Work out the next serial
+        id: serial
+        run: |
+          N=$(python3 scripts/store-feed.py next-serial --repo "$GITHUB_REPOSITORY" --catalog "$CATALOG" --catalog "$BUILTIN")
+          case "$N" in ''|*[!0-9]*) echo "::error::could not work out the next serial"; exit 1 ;; esac
+          echo "n=$N" >> "$GITHUB_OUTPUT"
+          echo "Next serial: $N"
+
+      - name: Sign
+        id: sign
+        env:
+          N: ${{ steps.serial.outputs.n }}
+          KEY_PRIMARY: ${{ secrets.STORE_FEED_SIGNING_KEY }}
+          KEY_SPARE: ${{ secrets.STORE_FEED_SPARE_KEY }}
+        run: |
+          set +x
+          umask 077
+          if [ "$KEY_CHOICE" = spare ]; then KEY_PEM="$KEY_SPARE"; NAME=STORE_FEED_SPARE_KEY; else KEY_PEM="$KEY_PRIMARY"; NAME=STORE_FEED_SIGNING_KEY; fi
+          if [ -z "$KEY_PEM" ]; then
+            echo "::error::the secret $NAME is empty or missing (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+          printf '%s\n' "$KEY_PEM" > "$RUNNER_TEMP/store-key.pem"
+          unset KEY_PEM KEY_PRIMARY KEY_SPARE
+          chmod 600 "$RUNNER_TEMP/store-key.pem"
+          mkdir -p out
+          python3 scripts/store-feed.py sign "$CATALOG" --key "$RUNNER_TEMP/store-key.pem" --out "out/store-feed-$N.json" --serial "$N"
+          python3 scripts/store-feed.py verify "out/store-feed-$N.json" --keys "$KEYS_DIR" --serial "$N" | tee verify.txt
+          KEY_ID=$(sed -n 's/^verified: key \([0-9a-f]*\),.*/\1/p' verify.txt)
+          # The release asset must be named couchbox-store-feed.json
+          mkdir -p "out/asset"
+          cp "out/store-feed-$N.json" out/asset/couchbox-store-feed.json
+          SHA=$(sha256sum out/asset/couchbox-store-feed.json | cut -d' ' -f1)
+          echo "key_id=$KEY_ID" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the envelope
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-feed-${{ steps.serial.outputs.n }}
+          path: out/asset/couchbox-store-feed.json
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Create the DRAFT release
+        id: draft
+        if: ${{ inputs.purpose == 'draft-release' }}
+        run: |
+          python3 scripts/store-feed.py publish out/asset/couchbox-store-feed.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA"
+          URL=$(gh release view "store-feed-${{ steps.serial.outputs.n }}" --repo "$GITHUB_REPOSITORY" --json url --jq .url)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        if: ${{ success() }}
+        env:
+          N: ${{ steps.serial.outputs.n }}
+          KEY_ID: ${{ steps.sign.outputs.key_id }}
+          SHA: ${{ steps.sign.outputs.sha256 }}
+          DRAFT_URL: ${{ steps.draft.outputs.url }}
+        run: |
+          {
+            echo "## Store feed $N"
+            echo
+            echo "- Serial: **$N**"
+            echo "- Signed with key: \`$KEY_ID\` ($KEY_CHOICE)"
+            echo "- sha256 of couchbox-store-feed.json: \`$SHA\`"
+            echo "- Artifact: store-feed-$N (7 days)"
+            if [ -n "$DRAFT_URL" ]; then
+              echo "- Draft release (NOT public): $DRAFT_URL"
+              echo
+              echo "Making it live is a separate step by the maintainer: \`python3 scripts/store-feed.py publish-live couchbox-store-feed.json --repo $GITHUB_REPOSITORY --i-have-marks-ok\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key file
+        if: ${{ always() }}
+        run: |
+          f="$RUNNER_TEMP/store-key.pem"
+          if [ -e "$f" ]; then shred -u "$f" || rm -f "$f"; fi

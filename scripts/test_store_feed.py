@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Tests for scripts/store-feed.py. Uses a throwaway key made with the openssl CLI in a temp dir."""
 import base64
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -58,8 +60,11 @@ class ToolTests(unittest.TestCase):
     def run_tool(self, *args):
         return tool.main(list(args))
 
-    def test_the_source_catalog_passes_check(self):
+    def test_the_source_and_built_in_catalogs_pass_check_and_built_in_is_not_ahead(self):
+        builtin = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")
         self.assertEqual(0, self.run_tool("check", SOURCE))
+        self.assertEqual(0, self.run_tool("check", builtin))
+        self.assertLessEqual(json.load(open(builtin))["serial"], json.load(open(SOURCE))["serial"])
 
     def test_a_system_app_passes_and_each_rule_is_enforced(self):
         self.cat["apps"].append(system_app())
@@ -153,6 +158,72 @@ class ToolTests(unittest.TestCase):
 
     def test_publish_live_needs_the_explicit_flag(self):
         self.assertEqual(1, self.run_tool("publish-live", "x.json", "--repo", "o/r"))
+
+    def test_sign_serial_rewrites_only_the_serial_bytes(self):
+        text = '{\n  "version": 1,\n  "serial": 3,\n  "note": "serial 3 is \\"serial\\": 9",\n  "apps": ' + json.dumps(self.cat["apps"]) + '\n}\n'
+        path = os.path.join(self.dir, "c.json")
+        open(path, "w").write(text)
+        out = os.path.join(self.dir, "feed.json")
+        self.assertEqual(0, self.run_tool("sign", path, "--key", self.key, "--out", out, "--serial", "12"))
+        signed = base64.b64decode(json.load(open(out))["catalog"]).decode()
+        self.assertEqual(text.replace('"serial": 3,', '"serial": 12,'), signed)
+        self.assertEqual(text, open(path).read())
+        self.assertEqual(0, self.run_tool("verify", out, "--keys", self.keys, "--serial", "12"))
+        for bad in ("0", "-2"):
+            self.assertEqual(1, self.run_tool("sign", path, "--key", self.key, "--out", out, "--serial", bad))
+
+    def test_sign_serial_ignores_nested_serial_keys_and_needs_a_top_level_one(self):
+        raw = b'{"version":1,"apps":[],"x":{"serial":5}}'
+        with self.assertRaises(tool.Bad):
+            tool.set_serial(raw, 9)
+        raw = b'{"x":{"serial":5},"version":1,"serial":2,"apps":[]}'
+        self.assertEqual(b'{"x":{"serial":5},"version":1,"serial":9,"apps":[]}', tool.set_serial(raw, 9))
+
+    def test_next_serial_is_one_above_the_highest_of_releases_and_catalogs(self):
+        calls = []
+
+        def fake_gh(*args):
+            calls.append(args)
+            return json.dumps([{"tagName": "store-feed-7"}, {"tagName": "store-feed-12"}, {"tagName": "v0.6.8"}, {"tagName": "store-feed-x"}])
+
+        real = tool.gh
+        tool.gh = fake_gh
+        try:
+            a = self.write_catalog()                                 # serial 3
+            builtin = os.path.join(self.dir, "b.json")
+            json.dump(dict(self.cat, serial=20), open(builtin, "w"))
+            for catalogs, expected in (([a], "13"), ([a, builtin], "21"), ([], "13")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    argv = ["next-serial", "--repo", "o/r"]
+                    for c in catalogs:
+                        argv += ["--catalog", c]
+                    self.assertEqual(0, self.run_tool(*argv))
+                self.assertEqual(expected, out.getvalue().strip())
+            self.assertIn("--repo", calls[0])
+            tool.gh = lambda *a: "[]"
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.run_tool("next-serial", "--repo", "o/r")
+            self.assertEqual("1", out.getvalue().strip())
+        finally:
+            tool.gh = real
+
+    def test_next_serial_works_with_a_fake_gh_on_the_path(self):
+        bindir = os.path.join(self.dir, "bin")
+        os.mkdir(bindir)
+        fake = os.path.join(bindir, "gh")
+        open(fake, "w").write('#!/bin/sh\necho \'[{"tagName":"store-feed-30"}]\'\n')
+        os.chmod(fake, 0o755)
+        old = os.environ["PATH"]
+        os.environ["PATH"] = bindir + os.pathsep + old
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(0, self.run_tool("next-serial", "--repo", "o/r"))
+            self.assertEqual("31", out.getvalue().strip())
+        finally:
+            os.environ["PATH"] = old
 
     def test_the_shipped_keys_are_named_by_their_ids(self):
         keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")

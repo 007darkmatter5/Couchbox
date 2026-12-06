@@ -126,10 +126,10 @@ for tool in flatpak bsdtar; do
 done
 test -f /etc/flatpak/installations.d/couchbox.conf
 test -f /etc/chromium/policies/managed/couchbox.json
-# The Store list that ships in the image is a signed envelope, and the keys that check feeds. An image without
-# them must never ship: the build stops here.
-test -f /usr/lib/couchbox/store/builtin-feed.json || { echo "couchbox: /usr/lib/couchbox/store/builtin-feed.json is missing (sign store/catalog.json with scripts/store-feed.py and commit it)" >&2; exit 1; }
-test -f /usr/lib/couchbox/store/keys/5ce0ebedd579a560.pub.pem || { echo "couchbox: the Store feed public keys are missing" >&2; exit 1; }
+# The Store list that ships in the image is a plain catalog (trusted because the image is read-only; it has no
+# signature), and at least one public key must be there to check online feeds. The build stops without them.
+test -f /usr/lib/couchbox/store/catalog.json || { echo "couchbox: /usr/lib/couchbox/store/catalog.json (the built-in Store list) is missing" >&2; exit 1; }
+find /usr/lib/couchbox/store/keys -maxdepth 1 -type f -name '*.pub.pem' 2>/dev/null | grep -Eq '/[0-9a-f]{16}\.pub\.pem$' || { echo "couchbox: no Store feed public key (a 16-hex-digit .pub.pem) in /usr/lib/couchbox/store/keys" >&2; exit 1; }
 test -f /usr/lib/couchbox/store/flathub.flatpakrepo
 # Settings > Network folders needs the two mount helpers.
 for tool in mount.cifs mount.nfs; do

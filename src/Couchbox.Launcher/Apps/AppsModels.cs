@@ -7,8 +7,14 @@ namespace Couchbox.Launcher.Apps;
 /// <summary>Where the Store helper reads and writes. Tests point these at a temp directory.</summary>
 public sealed record AppsPaths
 {
-    /// <summary>The list that ships in the image: a signed feed envelope (serial 1 or whatever the image was built with).</summary>
-    public string BuiltinFeedFile { get; init; } = "/usr/lib/couchbox/store/builtin-feed.json";
+    /// <summary>
+    /// The list that ships in the image: a plain catalog (with its "serial"). It has no signature because it is part
+    /// of the read-only image, which is as trusted as the code that reads it.
+    /// </summary>
+    public string BuiltinCatalogFile { get; init; } = "/usr/lib/couchbox/store/catalog.json";
+
+    /// <summary>TEST-ONLY extra keys dir (store.conf TestKeysDir): is this dir/file root-owned and not group/other-writable? Injectable for tests.</summary>
+    public Func<string, bool> IsRootOwnedAndTight { get; init; } = TestKeys.RootOwnedAndTight;
 
     /// <summary>The public keys a feed may be signed with: one NAME.pub.pem per key, NAME = the key id.</summary>
     public string KeysDir { get; init; } = "/usr/lib/couchbox/store/keys";

@@ -175,7 +175,8 @@ public abstract class FeedTestBase : AppsTestBase
 
     protected byte[] Env(int serial, string? json = null) => FeedKit.Envelope(json ?? TestCatalog.Json(), Key, serial);
 
-    protected void PutBuiltin(int serial, string? json = null) => File.WriteAllBytes(Paths.BuiltinFeedFile, Env(serial, json));
+    protected void PutBuiltin(int serial, string? json = null) =>
+        File.WriteAllText(Paths.BuiltinCatalogFile, FeedKit.WithSerial(json ?? TestCatalog.Json(), serial));
 
     protected void PutLastGood(byte[] bytes)
     {
@@ -495,14 +496,20 @@ public class EffectiveCatalogTests : FeedTestBase
     }
 
     [Fact]
-    public void An_image_list_that_does_not_verify_is_still_used()
+    public void The_image_list_is_a_plain_catalog_and_needs_no_signature()
     {
-        using var other = FeedKit.NewKey();
-        File.WriteAllBytes(Paths.BuiltinFeedFile, FeedKit.Envelope(TestCatalog.Json(), other, 1));
-        var lines = new List<string>();
-        var effective = StoreFeed.Load(Paths, lines.Add);
+        Directory.Delete(Paths.KeysDir, true);
+        PutBuiltin(1);
+        var effective = StoreFeed.Load(Paths);
         Assert.Equal(("builtin", 1), (effective.Source, effective.Serial));
         Assert.Single(effective.Catalog.Apps);
+    }
+
+    [Fact]
+    public void An_old_signed_envelope_in_the_image_slot_is_not_a_catalog()
+    {
+        File.WriteAllBytes(Paths.BuiltinCatalogFile, Env(1));
+        Assert.Empty(StoreFeed.Load(Paths, _ => { }).Catalog.Apps);
     }
 
     [Fact]
@@ -1040,43 +1047,43 @@ public class SystemInstallTests : AppsTestBase
     }
 }
 
-public class BuiltinFeedFactAttribute : FactAttribute
-{
-    public BuiltinFeedFactAttribute()
-    {
-        if (!File.Exists(BuiltinFeedTests.Path))
-        {
-            Skip = "image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json is not committed yet (the maintainer signs it with scripts/store-feed.py)";
-        }
-    }
-}
-
 public class BuiltinFeedTests
 {
-    public static readonly string Path = System.IO.Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json");
+    private static string Repo(string p) => System.IO.Path.Combine(CollectorHarness.RepoRoot(), p);
 
-    [BuiltinFeedFact]
-    public void The_image_list_is_signed_by_a_shipped_key_is_serial_1_and_is_the_source_catalog()
+    [Fact]
+    public void The_image_ships_a_plain_catalog_with_a_serial_not_above_the_feed_source()
     {
-        var keys = TrustedKeys.Load(System.IO.Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/usr/lib/couchbox/store/keys"));
-        var check = FeedEnvelope.Verify(File.ReadAllBytes(Path), keys);
-        Assert.True(check.Ok, check.Reason);
-        Assert.Equal(1, check.Serial);
-        var envelope = JsonNode.Parse(File.ReadAllBytes(Path))!;
-        var decoded = Convert.FromBase64String(envelope["catalog"]!.GetValue<string>());
-        Assert.Equal(File.ReadAllBytes(System.IO.Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json")), decoded);
+        var builtin = Catalog.TryParse(File.ReadAllText(Repo("image/mkosi.extra/usr/lib/couchbox/store/catalog.json")), false, out var b) ? b : null;
+        Assert.NotNull(builtin);
+        var source = Catalog.Parse(File.ReadAllText(Repo("store/catalog.json")));
+        Assert.Equal(1, builtin!.Serial);
+        Assert.True(builtin.Serial <= source.Serial);
+        Assert.Equal("games", Assert.Single(builtin.Apps).Id);
+        Assert.False(File.Exists(Repo("image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json")));
     }
 
     [Fact]
-    public void The_shipped_public_keys_are_p256_and_named_by_their_id_and_the_source_catalog_is_valid()
+    public void The_shipped_public_keys_are_the_two_production_keys_named_by_their_computed_id()
     {
-        var dir = System.IO.Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/usr/lib/couchbox/store/keys");
+        var dir = Repo("image/mkosi.extra/usr/lib/couchbox/store/keys");
         var keys = TrustedKeys.Load(dir);
-        Assert.Equal(2, keys.Count);
-        Assert.True(keys.TryGet("5ce0ebedd579a560", out _));
-        Assert.True(keys.TryGet("534e930ef9e17a43", out _));
-        var catalog = Catalog.Parse(File.ReadAllText(System.IO.Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json")));
-        Assert.Equal(1, catalog.Serial);
+        Assert.Equal(["c821ec6f9b9031bb", "f1b627a48c114313"], keys.Ids.OrderBy(i => i, StringComparer.Ordinal).ToArray());
+        foreach (var id in keys.Ids)
+        {
+            Assert.True(keys.TryGet(id, out var spki));
+            Assert.Equal(id, TrustedKeys.KeyId(spki));
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportFromPem(File.ReadAllText(System.IO.Path.Combine(dir, id + ".pub.pem")));
+            Assert.Equal(id, TrustedKeys.KeyId(ecdsa.ExportSubjectPublicKeyInfo()));
+        }
+    }
+
+    [Fact]
+    public void The_source_catalog_is_valid()
+    {
+        var catalog = Catalog.Parse(File.ReadAllText(Repo("store/catalog.json")));
+        Assert.True(catalog.Serial >= 1);
         Assert.Equal("games", Assert.Single(catalog.Apps).Id);
     }
 
@@ -1093,10 +1100,103 @@ public class BuiltinFeedTests
         Assert.Contains("enable couchbox-system-apps.service", Read("image/mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset"));
         var post = Read("image/mkosi.postinst.chroot");
         Assert.Contains("systemctl enable couchbox-system-apps.service", post);
-        Assert.Contains("builtin-feed.json", post);
+        Assert.Contains("/usr/lib/couchbox/store/catalog.json", post);
+        Assert.DoesNotContain("builtin-feed", post);
+        Assert.Contains("[0-9a-f]{16}", post);
         var tmp = Read("image/mkosi.extra/etc/tmpfiles.d/couchbox.conf");
         Assert.Contains("d /var/lib/couchbox/store/feed 0755 root root -", tmp);
         Assert.Contains("d /var/lib/couchbox/apps/system 0755 root root -", tmp);
-        Assert.False(File.Exists(System.IO.Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")));
+    }
+}
+
+public class TestOnlyKeysTests : FeedTestBase
+{
+    private readonly string _extra;
+    private readonly ECDsa _testKey = FeedKit.NewKey();
+
+    public TestOnlyKeysTests()
+    {
+        _extra = Path.Combine(Tmp.FullName, "extra-keys");
+        FeedKit.Trust(_extra, _testKey);
+        Directory.CreateDirectory(Paths.StoreDir);
+    }
+
+    private AppsPaths With(Func<string, bool> ok) => Paths with { IsRootOwnedAndTight = ok };
+
+    private void Conf(string text) => File.WriteAllText(Paths.StoreConfFile, text);
+
+    private byte[] TestEnvelope(int serial) => FeedKit.Envelope(TestCatalog.Json(), _testKey, serial);
+
+    [Fact]
+    public void The_extra_dir_is_honoured_together_with_a_feed_base_by_load_and_refresh()
+    {
+        Conf($"FeedBase=http://127.0.0.1:9/f\nTestKeysDir={_extra}\n");
+        var paths = With(_ => true);
+        var lines = new List<string>();
+        var keys = StoreFeed.KeysFor(paths, StoreConf.Load(paths.StoreConfFile), lines.Add);
+        Assert.True(keys.TryGet(FeedKit.IdOf(_testKey), out _));
+        Assert.True(keys.TryGet(FeedKit.IdOf(Key), out _));
+        Assert.Single(lines);
+        PutLastGood(TestEnvelope(2));
+        Assert.Equal(("feed", 2), (StoreFeed.Load(paths).Source, StoreFeed.Load(paths).Serial));
+    }
+
+    [Fact]
+    public async Task The_refresher_accepts_a_feed_signed_by_an_extra_key()
+    {
+        Conf($"FeedBase=http://127.0.0.1:9/f\nTestKeysDir={_extra}\n");
+        var http = new FakeFeedHttp();
+        http.Replies[1] = new FeedHttpResult(200, TestEnvelope(1));
+        var refresher = new StoreFeedRefresher(With(_ => true), http, null, _ => { });
+        Assert.Equal("ok", await refresher.RefreshAsync());
+    }
+
+    [Fact]
+    public void The_extra_dir_is_ignored_without_a_feed_base()
+    {
+        Conf($"TestKeysDir={_extra}\n");
+        var paths = With(_ => true);
+        var keys = StoreFeed.KeysFor(paths, StoreConf.Load(paths.StoreConfFile));
+        Assert.False(keys.TryGet(FeedKit.IdOf(_testKey), out _));
+        PutLastGood(TestEnvelope(2));
+        Assert.Equal(0, StoreFeed.Load(paths).Serial);
+    }
+
+    [Fact]
+    public void The_extra_dir_is_ignored_when_the_dir_or_a_key_file_fails_the_ownership_check()
+    {
+        Conf($"FeedBase=http://127.0.0.1:9/f\nTestKeysDir={_extra}\n");
+        var lines = new List<string>();
+        var dirBad = With(p => p != _extra);
+        Assert.False(StoreFeed.KeysFor(dirBad, StoreConf.Load(Paths.StoreConfFile), lines.Add).TryGet(FeedKit.IdOf(_testKey), out _));
+        Assert.Single(lines);
+        var fileBad = With(p => !p.EndsWith(".pub.pem", StringComparison.Ordinal));
+        Assert.False(StoreFeed.KeysFor(fileBad, StoreConf.Load(Paths.StoreConfFile), _ => { }).TryGet(FeedKit.IdOf(_testKey), out _));
+    }
+
+    [Fact]
+    public void The_real_check_refuses_a_dir_writable_by_others_and_one_not_owned_by_root()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var dir = Path.Combine(Tmp.FullName, "real");
+        Directory.CreateDirectory(dir);
+        File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherWrite);
+        Assert.False(TestKeys.RootOwnedAndTight(dir));
+        File.SetUnixFileMode(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var root = Environment.UserName == "root";
+        Assert.Equal(root, TestKeys.RootOwnedAndTight(dir));
+    }
+
+    [Fact]
+    public void The_conf_reads_an_absolute_test_keys_dir_only()
+    {
+        Conf("FeedBase=http://127.0.0.1:9/f\nTestKeysDir=relative/dir\n");
+        Assert.Null(StoreConf.Load(Paths.StoreConfFile).TestKeysDir);
+        Conf("FeedBase=http://127.0.0.1:9/f\nTestKeysDir=/abs/dir\n");
+        Assert.Equal("/abs/dir", StoreConf.Load(Paths.StoreConfFile).TestKeysDir);
     }
 }

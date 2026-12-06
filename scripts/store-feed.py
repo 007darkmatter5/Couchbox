@@ -2,7 +2,10 @@
 """Couchbox Store feed tool (python3 standard library + the openssl CLI + gh).
 
   check   store/catalog.json                         strict check of the plain catalog
-  sign    store/catalog.json --key PATH --out FILE   make the signed envelope
+  sign    store/catalog.json --key PATH --out FILE [--serial N]
+                                                     make the signed envelope (--serial rewrites "serial" in the
+                                                     signed bytes, nothing else)
+  next-serial --repo OWNER/NAME [--catalog FILE]...  1 + max(highest store-feed-N release incl. drafts, the catalogs' serials)
   verify  FILE --keys DIR [--serial N]               check an envelope against the trusted keys
   pins    store/catalog.json                         download each pinned file, check size + sha256 (slow)
   publish FILE --repo OWNER/NAME [--target SHA]      DRAFT pre-release store-feed-N with the one asset
@@ -224,6 +227,39 @@ def message(catalog_bytes):
     return (FORMAT + "\n").encode("ascii") + catalog_bytes
 
 
+def set_serial(raw, serial):
+    """Returns the catalog bytes with the top-level "serial" number replaced and every other byte unchanged."""
+    text = raw.decode("utf-8")
+    depth, i, n = 0, 0, len(text)
+    found = None
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            if depth == 1 and text[i + 1:j] == "serial":
+                m = re.compile(r"\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)").match(text, j + 1)
+                if m:
+                    found = (m.start(1), m.end(1))
+                    break
+            i = j + 1
+            continue
+        if c in "{[":
+            depth += 1
+        elif c in "}]":
+            depth -= 1
+        i += 1
+    if found is None:
+        raise Bad('the catalog has no top-level "serial" to rewrite')
+    new = text[:found[0]] + str(serial) + text[found[1]:]
+    old_doc, new_doc = json.loads(text), json.loads(new)
+    old_doc["serial"] = serial
+    if old_doc != new_doc:
+        raise Bad("rewriting the serial changed something else; refusing")
+    return new.encode("utf-8")
+
+
 def cmd_sign(a):
     st = os.stat(a.key)
     if not stat.S_ISREG(st.st_mode):
@@ -231,6 +267,11 @@ def cmd_sign(a):
     if st.st_mode & 0o077:
         raise Bad("the key file is readable by group or others; chmod 600 it")
     raw, cat = load_json(a.catalog)
+    if a.serial is not None:
+        if isinstance(a.serial, bool) or not 1 <= a.serial <= 2**31 - 1:
+            raise Bad("--serial must be an integer >= 1")
+        raw = set_serial(raw, a.serial)
+        cat = json.loads(raw.decode("utf-8"))
     errs = check_catalog(cat)
     if errs:
         raise Bad("the catalog does not pass check: " + errs[0])
@@ -353,6 +394,18 @@ def highest_existing(repo):
     return max(nums, default=0)
 
 
+def cmd_next_serial(a):
+    serials = [highest_existing(a.repo)]
+    for path in a.catalog or []:
+        _, cat = load_json(path)
+        n = cat.get("serial") if isinstance(cat, dict) else None
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+            raise Bad("%s has no valid serial" % path)
+        serials.append(n)
+    print(1 + max(serials))
+    return 0
+
+
 def cmd_publish(a):
     raw = open(a.file, "rb").read()
     serial = feed_serial(raw)
@@ -408,7 +461,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Couchbox Store feed tool")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("check"); p.add_argument("catalog"); p.set_defaults(fn=cmd_check)
-    p = sub.add_parser("sign"); p.add_argument("catalog"); p.add_argument("--key", required=True); p.add_argument("--out", required=True); p.set_defaults(fn=cmd_sign)
+    p = sub.add_parser("sign"); p.add_argument("catalog"); p.add_argument("--key", required=True); p.add_argument("--out", required=True); p.add_argument("--serial", type=int); p.set_defaults(fn=cmd_sign)
+    p = sub.add_parser("next-serial"); p.add_argument("--repo", required=True); p.add_argument("--catalog", action="append"); p.set_defaults(fn=cmd_next_serial)
     p = sub.add_parser("verify"); p.add_argument("file"); p.add_argument("--keys", required=True); p.add_argument("--serial", type=int); p.set_defaults(fn=cmd_verify)
     p = sub.add_parser("pins"); p.add_argument("catalog"); p.set_defaults(fn=cmd_pins)
     p = sub.add_parser("publish"); p.add_argument("file"); p.add_argument("--repo", required=True); p.add_argument("--target"); p.set_defaults(fn=cmd_publish)

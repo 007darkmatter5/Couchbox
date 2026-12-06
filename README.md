@@ -179,30 +179,108 @@ About 1 GB is downloaded and about 3 GB of room is needed. Two things come from 
 - the emulator, RetroArch 1.22.2 from Flathub, at one tested commit (never a general update);
 - the NES and SNES emulator files (`fceumm` and `snes9x`) from libretro's 1.22.2 release, checked by size and SHA-256.
 
-Everything is on the data partition, so OS updates keep it. `/var/lib/couchbox/apps/` holds the Flatpak installation (`flatpak/`), `games/cores/` (the emulator files), `games/saves/` (saved games, owned by the launcher user, mode 0700) and `installed.json` (what is installed, written last, so the tile only shows once everything is in place). **Install to this PC does not copy any of it**; install Games again from the Store on the new disk. The list of what the Store can install is a signed file in the image (`/usr/lib/couchbox/store/builtin-feed.json`), and a newer signed list can arrive from the internet (see Store feed, below).
+Everything is on the data partition, so OS updates keep it. `/var/lib/couchbox/apps/` holds the Flatpak installation (`flatpak/`), `games/cores/` (the emulator files), `games/saves/` (saved games, owned by the launcher user, mode 0700) and `installed.json` (what is installed, written last, so the tile only shows once everything is in place). **Install to this PC does not copy any of it**; install Games again from the Store on the new disk. The list of what the Store can install is a plain catalog in the image (`/usr/lib/couchbox/store/catalog.json`), and a newer signed list can arrive from the internet (see Store feed, below).
 
 ### Store feed (0.6.9)
 
-The Store list can grow without a new OS image. The catalog (`store/catalog.json`, schema `"version": 1` plus a `"serial"` counter) is wrapped in a signed envelope, `couchbox-store-feed.json`: `{"format":"couchbox-store-feed/1","keyId","catalog" (base64 of the exact catalog bytes),"signature" (base64 DER ECDSA P-256 / SHA-256)}`. The signed message is `couchbox-store-feed/1\n` followed by the catalog bytes. Public keys ship in the image (`/usr/lib/couchbox/store/keys/ID.pub.pem`, the file name is the key id: the first 16 hex of the sha256 of the DER public key; a primary and a spare for rotation). Only those keys are trusted.
+The Store list can grow without a new OS image. The catalog (`store/catalog.json`, schema `"version": 1` plus a `"serial"` counter) is wrapped in a signed envelope, `couchbox-store-feed.json`: `{"format":"couchbox-store-feed/1","keyId","catalog" (base64 of the exact catalog bytes),"signature" (base64 DER ECDSA P-256 / SHA-256)}`. The signed message is `couchbox-store-feed/1\n` followed by the catalog bytes. Public keys ship in the image (`/usr/lib/couchbox/store/keys/ID.pub.pem`; the file name is the key id: the first 16 hex of the sha256 of the DER public key). Only those keys are trusted.
 
-- **Two lists, the higher serial wins.** The image carries `builtin-feed.json` (serial 1 now). The last accepted online list is kept on the data partition (`/var/lib/couchbox/store/feed/last-good.json`, with `state.json` saying how the last try went). Every reader (the launcher and the root helper) checks that file's signature every time it loads it; one that does not verify is ignored. A tie goes to the image, so an OS update with a newer built-in list is never held back by an old feed.
+- **Two lists, the higher serial wins (anti-rollback).** The image carries the **built-in catalog**, a plain `catalog.json` (serial 1 now). **It has no signature on purpose: it is part of the read-only image, which is as trusted as the code that reads it.** Only what arrives from the network has to be signed. The last accepted online list is kept on the data partition (`/var/lib/couchbox/store/feed/last-good.json`, with `state.json` saying how the last try went). Every reader (the launcher and the root helper) checks that file's signature every time it loads it; one that does not verify is ignored. The box uses whichever has the higher serial, so an older feed can never replace a newer list; a tie goes to the built-in one, so an OS update with a newer built-in list is never held back by an old feed. The image build stops if the built-in catalog or every public key is missing, and CI fails if the built-in serial is above the one in `store/catalog.json`.
 - **Finding it.** No GitHub API and no rate limit: with serial N in use, the box asks for `https://github.com/007darkmatter5/Couchbox/releases/download/store-feed-{N+1}/couchbox-store-feed.json`. A 404 means up to date; a 200 is taken only if the signature is valid and the inner serial is exactly N+1; then it tries N+2 (at most 10 steps). Only https, 15 s per request, 1 MiB at most. Only the root helper (`couchbox-appsd`) fetches, when the Store page opens (at most once a minute, in the background) and after each update check. The launcher never waits for the network.
 - **Fallback.** Offline, a bad signature, a wrong or old serial, or a damaged file all keep the list the box has; the Store page then shows one line, "Couldn't refresh the Store list. Showing the last good one."
-- **Unknown fields are ignored; unknown kinds are hidden.** Known kinds: `flatpak` (Games only) and `system`. A new kind needs an OS update; a new app of a known kind does not.
+- **Unknown fields are ignored; unknown kinds are hidden.** Known kinds: `flatpak` (Games only) and `system` (needs Couchbox 0.6.9 or newer). A box that does not know a kind simply does not show that entry and shows the rest; a new kind needs an OS update, a new app of a known kind does not.
 - **The `system` kind** installs a background service from a pinned `.tar.gz` per CPU (size and sha256 checked, only the listed files unpacked, each hashed) under `/var/lib/couchbox/apps/system/ID/app`, with its own `state/` (kept across updates, deleted on Remove). The helper writes the systemd unit itself (never from the feed) into `/run/systemd/system/couchbox-app-ID.service`, and `couchbox-system-apps.service` writes and starts the units again at every boot after re-checking the files' hashes. A failed install or a unit that does not stay running puts everything back. No Home tile and no Open button.
-- **Test override:** a root-owned `/var/lib/couchbox/store/store.conf` with `FeedBase=http(s)://...` (an http base also allows http payload URLs).
+- **Test-only overrides** in a root-owned `/var/lib/couchbox/store/store.conf` (KEY=VALUE lines):
+  - `FeedBase=http(s)://...` replaces the download address (an http base also allows http payload URLs).
+  - `TestKeysDir=/absolute/dir` (**test only, for the VM walkthrough**) adds public keys from that directory to the shipped ones, for the helper, the updater and the launcher alike. It is honoured **only when `FeedBase` is set in the same file**, and only if the directory and each key file are owned by root and not writable by group or others; otherwise it is skipped silently (one line in the `couchbox-appsd` log says so). Never use it on a box you care about: whoever holds such a key can publish a list to that box.
 - **Later, not in this version:** per-app firewall rules (they come with the Tailscale work), and Tailscale itself.
 
-Publishing (the private key lives on the maintainer's machine, never in the repo; `scripts/store-feed.py` takes only a key *file* path and refuses one that group or others can read):
+#### How to add an app to the feed
 
-1. Edit `store/catalog.json` and raise `"serial"`.
-2. `python3 scripts/store-feed.py check store/catalog.json` (and `pins` to download and verify every pinned file).
-3. `python3 scripts/store-feed.py sign store/catalog.json --key PATH --out couchbox-store-feed.json`, then `verify` it with the shipped keys.
-4. If it ships in an image, commit it as `image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json` (the image build stops without it; CI checks it matches `store/catalog.json`).
-5. `publish FILE --repo OWNER/NAME` creates a **draft** pre-release `store-feed-N` with the one asset and checks GitHub's sha256 of it. It refuses a serial that is not above every existing `store-feed-*` release and never edits or deletes a release.
-6. After Mark's OK: `publish-live FILE --repo OWNER/NAME --i-have-marks-ok` makes it public, downloads the public URL and checks the sha256 and the signature again.
+Nothing here needs a Linux machine or the private key: the signing is done by the **Store feed** workflow in GitHub.
 
-`store-feed-N` tags are not `vX.Y.Z`, so the OS updater never sees them.
+1. **Edit `store/catalog.json`** (add an entry to `"apps"`). You do not need to touch `"serial"`: the workflow sets the next one itself.
+2. **Fill in the entry.** Fields every entry has: `id` (lowercase letters, digits and `-`, up to 31 characters, unique, never reused for something else), `name` and `short` (what the tile and page say), `kind`, `architectures` (`x86_64` and/or `aarch64`), `size` (text shown to the user, installed size), `download` (text, download size), `needBytes` (free space required on the data partition, a number), `note` (optional line on the app's page).
+
+   A **system** app (a background service):
+
+   ```json
+   {
+     "id": "example",
+     "name": "Example service",
+     "short": "Does a useful thing in the background",
+     "kind": "system",
+     "architectures": ["x86_64", "aarch64"],
+     "size": "20 MB",
+     "download": "8 MB",
+     "needBytes": 40000000,
+     "note": "Runs quietly; nothing to open.",
+     "system": {
+       "version": "1.4.2",
+       "payloads": [
+         {
+           "arch": "x86_64",
+           "url": "https://example.org/releases/example-1.4.2-linux-amd64.tar.gz",
+           "size": 8123456,
+           "sha256": "<64 lowercase hex of the .tar.gz>",
+           "prefix": "example-1.4.2/",
+           "files": [
+             { "name": "bin/example", "sha256": "<64 hex of that file>", "executable": true },
+             { "name": "share/default.conf", "sha256": "<64 hex of that file>" }
+           ]
+         }
+       ],
+       "service": { "exec": "bin/example", "args": ["--state={state}/data", "--socket={run}/example.sock"] }
+     }
+   }
+   ```
+
+   - `system.version`: the version label (starts with a digit). `payloads`: one per CPU (`arch`), at most 4, each arch once, and an entry must have a payload for each CPU it lists.
+   - `url`: **https**, a `.tar.gz` or `.tgz`, a link that does not change. `size` and `sha256`: of the downloaded file itself, exactly.
+   - `prefix` (optional): the folder inside the archive that holds the files, ending in `/`; it is stripped. `files`: the **only** files that get unpacked (1 to 64), each by path relative to the prefix, with the sha256 of the unpacked file; `"executable": true` makes it runnable. Nothing else in the archive is unpacked.
+   - `service.exec`: must be one of the files marked executable. `service.args`: up to 16; `{state}` (the app's kept data folder), `{run}` (its runtime folder) and `{app}` (where the files are) are filled in by the box. Only the characters `A-Za-z0-9._,:=/@+-` are allowed otherwise. The box writes the systemd unit itself; the feed cannot add anything to it.
+
+   A **flatpak** app (today only Games has the extra pieces the box knows how to handle):
+
+   ```json
+   {
+     "id": "games", "name": "Games", "short": "Play your NES and SNES games", "kind": "flatpak",
+     "architectures": ["x86_64"], "size": "3 GB", "download": "1 GB", "needBytes": 3000000000, "note": "...",
+     "flatpak": { "ref": "app/org.libretro.RetroArch/x86_64/stable", "appId": "org.libretro.RetroArch",
+                  "remote": "flathub", "commit": "<64 hex: the exact Flathub commit tested>", "version": "1.22.2" },
+     "cores": { "url": "https://.../RetroArch_cores.7z", "size": 274237400, "sha256": "<64 hex>",
+                "prefix": "folder/inside/the/archive/",
+                "files": [ { "name": "fceumm_libretro.so", "sha256": "<64 hex>" } ] },
+     "systems": [ { "id": "nes", "name": "NES", "extensions": [".nes"], "core": "fceumm_libretro.so" } ]
+   }
+   ```
+
+   `flatpak.ref` must start with `app/<appId>/`; `commit` pins the exact build (never a moving branch). `cores` is the pinned archive of emulator files (https, size, sha256, the listed `.so` files with their own sha256). Each `systems[].core` must be one of those files.
+3. **Get the sha256 and size of a payload:** `curl -L -o payload.tar.gz URL`, then `sha256sum payload.tar.gz` and `stat -c %s payload.tar.gz` (on Windows: `Get-FileHash -Algorithm SHA256 payload.tar.gz` and the file's size in bytes). For each file listed in `files`, unpack the archive and hash that file the same way.
+4. **Check it.** `python3 scripts/store-feed.py check store/catalog.json` (the same rules the box applies). `python3 scripts/store-feed.py pins store/catalog.json` downloads every pinned file and compares size and sha256; or just tick **check_pins** when you run the workflow in step 6.
+5. **Open a pull request.** CI runs `check` on both catalogs and the tool tests. When it is green, merge.
+6. **Run the signing workflow:** GitHub > Actions > **Store feed** > Run workflow, with `purpose = draft-release` (leave `catalog = store/catalog.json`, `key = primary`; tick `check_pins` the first time). It works out the next serial, signs, verifies against the shipped keys, and creates a **draft** pre-release `store-feed-N` with the one file. The run's summary shows N, the key id, the sha256 and the draft's link. The workflow never makes anything live.
+7. **Verify the draft:** open the draft release, check that it has one asset, `couchbox-store-feed.json`, and that its sha256 is the one in the summary (the workflow already compares it with GitHub's own digest). Optionally download it and run `python3 scripts/store-feed.py verify couchbox-store-feed.json --keys image/mkosi.extra/usr/lib/couchbox/store/keys --serial N`.
+8. **Get the owner's OK**, then the maintainer makes it public: `python3 scripts/store-feed.py publish-live couchbox-store-feed.json --repo 007darkmatter5/Couchbox --i-have-marks-ok` (undrafts it, downloads the public URL, checks sha256 and signature again).
+9. **Confirm a box picks it up:** open the Store on a box (it checks in the background), then reopen the page; the new entry appears, and `/var/lib/couchbox/store/feed/state.json` says `ok` with serial N.
+
+Good to know:
+
+- **Updating a pin** (a new version of a payload): change `url`, `size`, `sha256` and the file hashes (and `version` / `commit`), run `check` and `pins`, and go through the same steps. A box that already installed the old version is not changed until the user updates it in the Store.
+- **Removing an app:** delete its entry and publish a new serial. Boxes stop listing it; an app already installed stays installed until the user removes it.
+- **Never publish an entry whose kind boxes in the field cannot install.** A box that does not know the kind hides the entry, so the list still works, but nobody can install it, and you only learn that later. `system` needs 0.6.9 or newer; check what is out there before using a kind, and ship a new kind in an OS update first. The same goes for new fields a kind needs.
+- Serials only go up. The workflow takes `1 + max(` highest `store-feed-N` release including drafts, the catalog's serial, the built-in catalog's serial `)`, so nobody edits the number by hand, and the tool refuses to create a release that is not above every existing one.
+- **No gaps.** A box on serial 6 asks for 7, then 8, and stops at the first 404. So never delete a *published* `store-feed-N` that is followed by a higher one: boxes behind it would never get past it. Deleting an unwanted **draft** is fine when it is the highest one (the next run reuses its number); delete it before running again.
+
+Signing keys, the rotation and the one-time setup are described under **Signing keys** below. `store-feed-N` tags are not `vX.Y.Z`, so the OS updater never sees them.
+
+#### Signing keys
+
+- The **production private key** exists only as the GitHub Actions secret **`STORE_FEED_SIGNING_KEY`** (PEM, ECDSA P-256). The **spare** is **`STORE_FEED_SPARE_KEY`**. Neither is in the repository or on any box. The workflow writes the key to a temporary file with mode 600, never prints it, and deletes it at the end.
+- Their **public halves** are in `image/mkosi.extra/usr/lib/couchbox/store/keys/`: `f1b627a48c114313.pub.pem` (primary) and `c821ec6f9b9031bb.pub.pem` (the spare slot, for rotation). The file name is the key id. The image build stops if no `*.pub.pem` named by 16 hex digits is there.
+- **One-time setup:** in GitHub, open the repository > **Settings** > **Secrets and variables** > **Actions** > **New repository secret**, name `STORE_FEED_SIGNING_KEY`, paste the whole PEM (including the `-----BEGIN ... PRIVATE KEY-----` lines), save. Do the same for `STORE_FEED_SPARE_KEY`.
+- **Rotation** (primary lost or suspected, or just routine): (1) the spare's public key is already in the images, so a box on any recent version trusts it. Run the workflow with `key = spare` for new feeds. (2) Ship a new public key in an OS update (add its `ID.pub.pem` to the keys folder; keep the spare's), and wait until boxes have it. (3) Only then replace the secret `STORE_FEED_SIGNING_KEY` with the new private key, and move the old public key out in a later OS update. Never switch to a key that the boxes in the field do not carry yet: they would refuse every feed signed with it.
+- Changing which keys boxes trust always needs an OS update; a feed cannot add or remove keys.
 
 ### Putting games on the box
 

@@ -194,7 +194,7 @@ public abstract class AppsTestBase : IDisposable
     {
         Paths = new AppsPaths
         {
-            BuiltinFeedFile = Path.Combine(Tmp.FullName, "builtin-feed.json"),
+            BuiltinCatalogFile = Path.Combine(Tmp.FullName, "catalog.json"),
             KeysDir = Path.Combine(Tmp.FullName, "keys"),
             StoreDir = Path.Combine(Tmp.FullName, "store"),
             UnitDir = Path.Combine(Tmp.FullName, "units"),

@@ -24,9 +24,28 @@ public sealed class TrustedKeys
 
     public static string KeyId(byte[] spki) => Convert.ToHexString(SHA256.HashData(spki)).ToLowerInvariant()[..16];
 
+    /// <summary>These keys plus the ones in <paramref name="more"/> (the shipped ones win on a clash).</summary>
+    public TrustedKeys With(TrustedKeys more)
+    {
+        if (more.Count == 0)
+        {
+            return this;
+        }
+
+        var all = new Dictionary<string, byte[]>(more._keys);
+        foreach (var (id, spki) in _keys)
+        {
+            all[id] = spki;
+        }
+
+        return new TrustedKeys(all);
+    }
+
+    public IReadOnlyCollection<string> Ids => _keys.Keys;
+
     public bool TryGet(string id, out byte[] spki) => _keys.TryGetValue(id, out spki!);
 
-    public static TrustedKeys Load(string dir)
+    public static TrustedKeys Load(string dir, Func<string, bool>? fileOk = null)
     {
         var keys = new Dictionary<string, byte[]>();
         try
@@ -40,7 +59,7 @@ public sealed class TrustedKeys
             {
                 var name = Path.GetFileName(file);
                 var id = name[..^".pub.pem".Length];
-                if (!IdPattern.IsMatch(id))
+                if (!IdPattern.IsMatch(id) || (fileOk is not null && !fileOk(file)))
                 {
                     continue;
                 }
@@ -127,12 +146,9 @@ public static class FeedEnvelope
         return ReadCatalog(parts.CatalogBytes, allowHttp);
     }
 
-    /// <summary>The catalog inside an envelope without checking who signed it. Only for the list that ships in the image.</summary>
-    public static FeedCheck ReadUnverified(byte[] envelope, bool allowHttp = false)
-    {
-        var parts = Open(envelope, out var why);
-        return parts is null ? FeedCheck.Bad(why) : ReadCatalog(parts.CatalogBytes, allowHttp);
-    }
+    /// <summary>Reads a catalog's bytes (no signature involved): for the list that ships in the read-only image.</summary>
+    public static FeedCheck ReadPlainCatalog(byte[] bytes, bool allowHttp = false) =>
+        bytes.Length == 0 || bytes.Length > MaxBytes ? FeedCheck.Bad("wrong size") : ReadCatalog(bytes, allowHttp);
 
     private static Parts? Open(byte[] envelope, out string why)
     {
@@ -218,8 +234,11 @@ public static class FeedEnvelope
     }
 }
 
-/// <summary>The optional root-owned /var/lib/couchbox/store/store.conf (KEY=VALUE like update.conf): FeedBase=http(s)://...</summary>
-public sealed record StoreConf(string? FeedBase)
+/// <summary>
+/// The optional root-owned /var/lib/couchbox/store/store.conf (KEY=VALUE like update.conf): FeedBase=http(s)://...
+/// and, TEST-ONLY, TestKeysDir=/absolute/dir (extra public keys; honoured only together with FeedBase).
+/// </summary>
+public sealed record StoreConf(string? FeedBase, string? TestKeysDir = null)
 {
     public const string DefaultBase = "https://github.com/007darkmatter5/Couchbox/releases/download";
 
@@ -241,11 +260,18 @@ public sealed record StoreConf(string? FeedBase)
             }
 
             string? feed = null;
+            string? testKeys = null;
             foreach (var raw in File.ReadAllText(path).Split('\n'))
             {
                 var line = raw.Trim();
                 var eq = line.IndexOf('=');
-                if (line.Length == 0 || line[0] == '#' || eq <= 0 || line[..eq].Trim() != "FeedBase")
+                if (line.Length == 0 || line[0] == '#' || eq <= 0)
+                {
+                    continue;
+                }
+
+                var name = line[..eq].Trim();
+                if (name is not ("FeedBase" or "TestKeysDir"))
                 {
                     continue;
                 }
@@ -256,6 +282,16 @@ public sealed record StoreConf(string? FeedBase)
                     value = value[1..^1];
                 }
 
+                if (name == "TestKeysDir")
+                {
+                    if (value.Length > 1 && value[0] == '/' && !value.Contains('\0'))
+                    {
+                        testKeys = value;
+                    }
+
+                    continue;
+                }
+
                 if (Uri.TryCreate(value, UriKind.Absolute, out var uri)
                     && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Query.Length == 0)
                 {
@@ -263,7 +299,7 @@ public sealed record StoreConf(string? FeedBase)
                 }
             }
 
-            return new StoreConf(feed);
+            return new StoreConf(feed, testKeys);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -302,27 +338,23 @@ public static class StoreFeed
     /// </summary>
     public static EffectiveCatalog Load(AppsPaths paths, Action<string>? log = null)
     {
-        var allowHttp = StoreConf.Load(paths.StoreConfFile).AllowHttp;
-        var keys = TrustedKeys.Load(paths.KeysDir);
+        var conf = StoreConf.Load(paths.StoreConfFile);
+        var allowHttp = conf.AllowHttp;
+        var keys = KeysFor(paths, conf, log);
 
+        // The list in the image is a plain catalog: it is part of the read-only image, so it is trusted without a
+        // signature (only what arrives from the network has to be signed).
         var builtin = new EffectiveCatalog(Catalog.Empty, 0, EffectiveCatalog.FromImage);
-        if (ReadCapped(paths.BuiltinFeedFile) is { } image)
+        if (ReadCapped(paths.BuiltinCatalogFile) is { } image)
         {
-            var check = FeedEnvelope.Verify(image, keys, allowHttp);
-            if (!check.Ok)
-            {
-                // The image is trusted as a whole: use it anyway, and say so once.
-                if (Interlocked.Exchange(ref s_warned, 1) == 0)
-                {
-                    (log ?? Console.Error.WriteLine)($"couchbox-store: the list in the image does not verify ({check.Reason}); using it anyway");
-                }
-
-                check = FeedEnvelope.ReadUnverified(image, allowHttp);
-            }
-
+            var check = FeedEnvelope.ReadPlainCatalog(image, allowHttp);
             if (check.Ok)
             {
                 builtin = new EffectiveCatalog(check.Catalog!, check.Serial, EffectiveCatalog.FromImage);
+            }
+            else if (Interlocked.Exchange(ref s_warned, 1) == 0)
+            {
+                (log ?? Console.Error.WriteLine)($"couchbox-store: the list in the image is unusable ({check.Reason})");
             }
         }
 
@@ -336,6 +368,42 @@ public static class StoreFeed
         }
 
         return builtin;
+    }
+
+    /// <summary>
+    /// The shipped keys, plus (TEST-ONLY) the keys in store.conf's TestKeysDir. The extra dir counts only when
+    /// FeedBase is overridden in the same file and the dir and each key file are root-owned and not group/other-writable;
+    /// otherwise it is skipped silently (one log line says so).
+    /// </summary>
+    public static TrustedKeys KeysFor(AppsPaths paths, StoreConf conf, Action<string>? log = null)
+    {
+        var keys = TrustedKeys.Load(paths.KeysDir);
+        if (conf.TestKeysDir is not { } dir || conf.FeedBase is null)
+        {
+            return keys;
+        }
+
+        var say = log ?? Console.Error.WriteLine;
+        try
+        {
+            if (!paths.IsRootOwnedAndTight(dir))
+            {
+                say("couchbox-store: test keys dir ignored (not root-owned or writable by others)");
+                return keys;
+            }
+
+            var extra = TrustedKeys.Load(dir, file => paths.IsRootOwnedAndTight(file));
+            if (extra.Count > 0)
+            {
+                say($"couchbox-store: TEST-ONLY extra keys in use ({extra.Count})");
+            }
+
+            return keys.With(extra);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return keys;
+        }
     }
 
     /// <summary>Temp file, flushed, renamed: a power cut leaves the old file or the new one. The bytes are written as they are.</summary>
@@ -553,7 +621,7 @@ public sealed class StoreFeedRefresher(AppsPaths paths, IStoreFeedHttp http, Tim
     private async Task<(string Result, int Serial)> RunAsync(CancellationToken ct)
     {
         var conf = StoreConf.Load(paths.StoreConfFile);
-        var keys = TrustedKeys.Load(paths.KeysDir);
+        var keys = StoreFeed.KeysFor(paths, conf, _log);
         var serial = StoreFeed.Load(paths, _log).Serial;
         var accepted = false;
         string? result = null;
@@ -711,7 +779,12 @@ public sealed class CatalogProvider(AppsPaths paths, Action<string>? log = null)
     {
         get
         {
-            var stamp = Stamp(paths.BuiltinFeedFile) + Stamp(paths.LastGoodFile) + Stamp(paths.StoreConfFile) + Stamp(paths.KeysDir);
+            var stamp = Stamp(paths.BuiltinCatalogFile) + Stamp(paths.LastGoodFile) + Stamp(paths.StoreConfFile) + Stamp(paths.KeysDir);
+            if (StoreConf.Load(paths.StoreConfFile).TestKeysDir is { } testDir)
+            {
+                stamp += Stamp(testDir);
+            }
+
             lock (_gate)
             {
                 if (stamp != _stamp)
@@ -759,5 +832,51 @@ public sealed class CatalogProvider(AppsPaths paths, Action<string>? log = null)
         {
             return $"{path}:?;";
         }
+    }
+}
+
+/// <summary>TEST-ONLY helper for store.conf TestKeysDir: the real ownership/mode check (uid 0, no group/other write).</summary>
+public static class TestKeys
+{
+    public static bool RootOwnedAndTight(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return false;
+            }
+
+            var mode = File.GetUnixFileMode(path);
+            if ((mode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+            {
+                return false;
+            }
+
+            return Uid(path) == 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    // .NET has no owner API: ask stat(1), which is always there on the image.
+    private static int Uid(string path)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo("stat", ["-c", "%u", "--", path])
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        };
+        using var p = System.Diagnostics.Process.Start(info);
+        if (p is null)
+        {
+            return -1;
+        }
+
+        var text = p.StandardOutput.ReadToEnd().Trim();
+        p.WaitForExit(5000);
+        return int.TryParse(text, out var uid) ? uid : -1;
     }
 }

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "serial": 1,
+  "apps": [
+    {
+      "id": "games",
+      "name": "Games",
+      "short": "Play your NES and SNES games",
+      "kind": "flatpak",
+      "architectures": ["x86_64"],
+      "size": "3 GB",
+      "download": "1 GB",
+      "needBytes": 3000000000,
+      "note": "It will use your Games folder (Settings, Network folders).",
+      "flatpak": {
+        "ref": "app/org.libretro.RetroArch/x86_64/stable",
+        "appId": "org.libretro.RetroArch",
+        "remote": "flathub",
+        "commit": "bb2d820347e177f8354caa39b1273c3c44c0f63f82c4e115c770bb44e85d26b2",
+        "version": "1.22.2"
+      },
+      "cores": {
+        "url": "https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/RetroArch_cores.7z",
+        "size": 274237400,
+        "sha256": "4b7ed8dc97d4bf035fce182c64b5658c7662e2e9e5d42129538afbd4b6096307",
+        "prefix": "RetroArch-Linux-x86_64/RetroArch-Linux-x86_64.AppImage.home/.config/retroarch/cores/",
+        "files": [
+          { "name": "fceumm_libretro.so", "sha256": "e7a17d1a5dacaeb7e02067f73aafab168f6a249a5dc0059ff16a5df44784d65c" },
+          { "name": "snes9x_libretro.so", "sha256": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442" }
+        ]
+      },
+      "systems": [
+        { "id": "nes", "name": "NES", "extensions": [".nes"], "core": "fceumm_libretro.so" },
+        { "id": "snes", "name": "SNES", "extensions": [".sfc", ".smc"], "core": "snes9x_libretro.so" }
+      ]
+    }
+  ]
+}
