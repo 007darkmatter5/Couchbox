@@ -15,12 +15,66 @@ public sealed class StepClock(DateTimeOffset start) : TimeProvider
     public void Advance(TimeSpan by) => _now += by;
 }
 
-/// <summary>Real timers, but the clock runs <c>factor</c> times faster than real time.</summary>
-public sealed class FastClock(DateTimeOffset start, int factor) : TimeProvider
+/// <summary>A clock and timers the test drives by hand: nothing fires until <see cref="Tick"/>.</summary>
+public sealed class ManualClock(DateTimeOffset start) : TimeProvider
 {
-    private readonly Stopwatch _real = Stopwatch.StartNew();
+    private readonly object _gate = new();
+    private readonly List<ManualTimer> _timers = [];
+    private DateTimeOffset _now = start;
 
-    public override DateTimeOffset GetUtcNow() => start + _real.Elapsed * factor;
+    public override DateTimeOffset GetUtcNow()
+    {
+        lock (_gate) { return _now; }
+    }
+
+    public int TimerCount
+    {
+        get { lock (_gate) { return _timers.Count; } }
+    }
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = new ManualTimer(callback, state, dueTime != Timeout.InfiniteTimeSpan);
+        lock (_gate) { _timers.Add(timer); }
+        return timer;
+    }
+
+    /// <summary>Moves the clock forward, then fires every running timer once.</summary>
+    public void Tick(TimeSpan by)
+    {
+        ManualTimer[] due;
+        lock (_gate)
+        {
+            _now += by;
+            due = [.. _timers.Where(t => t.Running)];
+        }
+
+        foreach (var t in due)
+        {
+            t.Fire();
+        }
+    }
+
+    private sealed class ManualTimer(TimerCallback callback, object? state, bool running) : ITimer
+    {
+        public bool Running { get; private set; } = running;
+
+        public void Fire() => callback(state);
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            Running = dueTime != Timeout.InfiniteTimeSpan;
+            return true;
+        }
+
+        public void Dispose() => Running = false;
+
+        public ValueTask DisposeAsync()
+        {
+            Running = false;
+            return ValueTask.CompletedTask;
+        }
+    }
 }
 
 public class UpdateProgressTextTests
@@ -246,15 +300,33 @@ public class StatusWriterHeartbeatTests : IDisposable
     public async Task The_status_stays_fresh_for_a_long_saving_phase()
     {
         var start = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
-        var clock = new FastClock(start, 200); // 10 ms of real time = 2 s on the clock
+        var clock = new ManualClock(start);
         var writes = new List<long>();
         var path = Path.Combine(_dir, "status.json");
         var writer = new StatusWriter(path, clock, f => { lock (writes) { writes.Add(f.UpdatedAt); } });
 
+        int Count()
+        {
+            lock (writes) { return writes.Count; }
+        }
+
+        static void WaitFor(Func<bool> condition, string what)
+        {
+            Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(60)), what);
+        }
+
         writer.Set(StatusFile.Saving, "0.4.7", 10, 5, 0);
         using (writer.Heartbeat(TimeSpan.FromMilliseconds(10)))
         {
-            await Task.Delay(1500); // 5 minutes on the clock
+            WaitFor(() => clock.TimerCount > 0, "the heartbeat never started its timer");
+
+            // 150 ticks of 2 s = 5 minutes on the clock, each tick waits for its write.
+            for (var i = 0; i < 150; i++)
+            {
+                var before = Count();
+                clock.Tick(TimeSpan.FromSeconds(2));
+                WaitFor(() => Count() > before, "the heartbeat did not write after a tick");
+            }
         }
 
         long[] stamps;
