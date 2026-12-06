@@ -236,7 +236,27 @@ public abstract class AppsTestBase : IDisposable
                 }
             });
 
-    public void Dispose() => Tmp.Delete(true);
+    public void Dispose()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                Tmp.Refresh();
+                Tmp.Delete(true);
+                return;
+            }
+            catch (Exception e) when (e is DirectoryNotFoundException or IOException)
+            {
+                if (attempt >= 5)
+                {
+                    return;
+                }
+
+                Thread.Sleep(100 * attempt);
+            }
+        }
+    }
 }
 
 public class CatalogTests
@@ -724,7 +744,9 @@ public class AppsInstallTests : AppsTestBase
     [Fact]
     public async Task The_games_online_check_still_tries_the_cores_host_then_flathub_on_443()
     {
-        await NewCore().StartInstallAsync("games");
+        var core = NewCore();
+        await core.StartInstallAsync("games");
+        await core.Work;
         var check = Assert.Single(System.OnlineChecks);
         Assert.Equal(2, check.Count);
         Assert.Equal(443, check[0].Port);

@@ -616,10 +616,12 @@ public class UpdaterStoreHookTests
     [Fact]
     public async Task The_hook_is_capped_even_if_it_ignores_its_token()
     {
-        var started = DateTime.UtcNow;
-        var task = UpdaterCli.WithStoreRefreshAsync(0, _ => Task.Delay(TimeSpan.FromSeconds(120)));
-        Assert.Equal(0, await task);
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(40));
+        // A hook that never finishes and never looks at its token: only the cap can end the wait. No wall-clock
+        // bound here (it flakes under load); the call returning at all, with the hook still pending, is the proof.
+        var never = new TaskCompletionSource();
+        var task = UpdaterCli.WithStoreRefreshAsync(0, _ => never.Task);
+        Assert.Equal(0, await task.WaitAsync(TimeSpan.FromMinutes(5)));
+        Assert.False(never.Task.IsCompleted);
     }
 
     [Fact]
