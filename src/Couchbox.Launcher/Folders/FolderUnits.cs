@@ -137,11 +137,10 @@ public static class FolderUnits
         text.Append("# Written by couchbox-mounts-apply. Do not edit.\n");
         text.Append("[Unit]\n");
         text.Append($"Description=Couchbox network folder {e.Id}\n");
-        // Only this mount waits for the network, and only when something opens the folder.
         // Not WantedBy anything, not Before local-fs.target or remote-fs.target.
+        text.Append("# No network ordering on purpose: the folder is only mounted when it is opened, and a failed\n");
+        text.Append("# attempt is retried on the next open. Waiting for \"online\" would stall on an unused Wi-Fi adapter.\n");
         text.Append("DefaultDependencies=no\n");
-        text.Append("After=network-online.target\n");
-        text.Append("Wants=network-online.target\n");
         text.Append("Conflicts=umount.target\n");
         text.Append("Before=umount.target\n");
         // A program that opens the folder while the NAS is off gets an error, not a long wait.

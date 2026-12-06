@@ -285,9 +285,32 @@ public class FolderUnitTextTests : FolderTestBase
         Assert.Contains($"Options=ro,vers=3.1.1,credentials={Paths.CredFile("unas-movies")},uid=root,gid=couchshare,file_mode=0444,dir_mode=0555,soft,nosuid,nodev\n", unit);
         Assert.Contains("TimeoutSec=12\n", unit);
         Assert.Contains("JobTimeoutSec=20\n", unit);
-        Assert.Contains("After=network-online.target\nWants=network-online.target\n", unit);
+        AssertNoNetworkOrdering(unit);
         AssertNotBootOrdered(unit);
         Assert.DoesNotContain("[Install]", unit);
+    }
+
+    [Theory]
+    [InlineData(FolderTypes.Smb, FolderAccess.ReadOnly)]
+    [InlineData(FolderTypes.Smb, FolderAccess.ReadWrite)]
+    [InlineData(FolderTypes.Nfs, FolderAccess.ReadOnly)]
+    [InlineData(FolderTypes.Nfs, FolderAccess.ReadWrite)]
+    public void Mount_units_never_wait_for_the_network(string type, string access)
+    {
+        var unit = FolderUnits.MountUnit(Entry(type, access), Paths);
+        AssertNoNetworkOrdering(unit);
+        Assert.Contains("JobTimeoutSec=20\n", unit);
+        Assert.Contains("TimeoutSec=12\n", unit);
+    }
+
+    private static void AssertNoNetworkOrdering(string unit)
+    {
+        Assert.Contains("# No network ordering on purpose", unit);
+        var lines = unit.Split('\n').Where(l => !l.TrimStart().StartsWith('#')).ToList();
+        foreach (var bad in new[] { "network-online", "network.target", "wait-online" })
+        {
+            Assert.DoesNotContain(lines, l => l.Contains(bad));
+        }
     }
 
     [Fact]
@@ -566,6 +589,39 @@ public class FolderCoreStorageTests : FolderTestBase
         Assert.Empty(Sys.Tcp);
         Assert.Empty(Sys.Mounts);
         Assert.DoesNotContain(Sys.Systemctl, c => c.Contains(".mount") && !c.Contains(".automount"));
+    }
+
+    [Fact]
+    public async Task Boot_apply_writes_units_without_network_online_and_starts_the_automount()
+    {
+        await Core.AddAsync(Smb());
+        await Core.AddAsync(Nfs());
+        await Core.SettleAsync();
+        foreach (var file in Directory.GetFiles(Paths.UnitDir))
+        {
+            File.Delete(file);
+        }
+
+        Sys.Systemctl.Clear();
+        Sys.Tcp.Clear();
+        Sys.Mounts.Clear();
+
+        var boot = new FolderCore(Sys, Paths, log: line => Log.Add(line));
+        await boot.ApplyAtBootAsync();
+
+        var mounts = Directory.GetFiles(Paths.UnitDir, "*.mount");
+        var automounts = Directory.GetFiles(Paths.UnitDir, "*.automount");
+        Assert.Equal(2, mounts.Length);
+        Assert.Equal(2, automounts.Length);
+        foreach (var file in mounts.Concat(automounts))
+        {
+            var lines = File.ReadAllLines(file).Where(l => !l.TrimStart().StartsWith('#'));
+            Assert.DoesNotContain(lines, l => l.Contains("network-online") || l.Contains("network.target") || l.Contains("wait-online"));
+        }
+
+        Assert.Equal(2, Sys.Systemctl.Count(c => c.StartsWith("start --no-block ") && c.EndsWith(".automount")));
+        Assert.Empty(Sys.Tcp);
+        Assert.Empty(Sys.Mounts);
     }
 
     [Fact]

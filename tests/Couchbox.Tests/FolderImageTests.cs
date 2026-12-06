@@ -29,6 +29,24 @@ public class FolderImageTests
     }
 
     [Fact]
+    public void Folder_mounts_come_only_from_the_generated_units_and_no_shipped_mount_unit_waits_for_the_network()
+    {
+        var dir = Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/etc/systemd/system");
+        var files = Directory.GetFiles(dir, "couchbox-mount*");
+        Assert.NotEmpty(files);
+        // No shipped .mount/.automount for folders: those are written at runtime by FolderUnits.
+        Assert.DoesNotContain(Directory.GetFiles(dir), f => f.EndsWith(".mount") && Path.GetFileName(f).StartsWith("couchbox-") || f.EndsWith(".automount"));
+        foreach (var file in files)
+        {
+            var lines = File.ReadAllLines(file).Where(l => !l.TrimStart().StartsWith('#'));
+            foreach (var bad in new[] { "network-online", "wait-online" })
+            {
+                Assert.DoesNotContain(lines, l => l.Contains(bad));
+            }
+        }
+    }
+
+    [Fact]
     public void The_helper_service_and_socket_follow_the_netd_pattern()
     {
         var socket = Read(Units + "couchbox-mountd.socket");
@@ -57,7 +75,7 @@ public class FolderImageTests
         var conf = Read("image/mkosi.conf");
         Assert.Contains("        cifs-utils\n", conf);
         Assert.Contains("        nfs-common\n", conf);
-        Assert.Contains("ImageVersion=0.6.6", conf);
+        Assert.Contains("ImageVersion=0.6.7", conf);
 
         var postinst = Read("image/mkosi.postinst.chroot");
         Assert.Contains("systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-mountd.service", postinst);
