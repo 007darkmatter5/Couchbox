@@ -28,7 +28,7 @@ public class WebSettingsPageTests : TestContext
         Services.AddScoped<LauncherNavigation>();
         var pin = new PinStore(new PinPaths { Directory = Path.Combine(_dir.FullName, "pin") });
         var door = new FakeDoor();
-        var web = new WebSettingsService(new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") }, pin, door, port: 8099, address: () => "192.168.1.50");
+        var web = new WebSettingsService(new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") }, pin, door, port: 8099, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox3"));
         Services.AddSingleton(web);
 
         var page = RenderComponent<SettingsWeb>();
@@ -37,7 +37,7 @@ public class WebSettingsPageTests : TestContext
         Assert.DoesNotContain("couchbox.local", page.Markup);
 
         await web.TurnOnAsync();
-        page.WaitForAssertion(() => Assert.Contains("http://couchbox.local", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("http://couchbox3.local", page.Markup));
         Assert.Contains("http://192.168.1.50", page.Markup);
         Assert.Contains(web.Code.Current().Code, page.Find(".web-code").TextContent);
         Assert.Equal("Turn off", page.Find(".setting-button").TextContent.Trim());

@@ -66,6 +66,7 @@ public sealed class WebSettingsService
     private bool _on;
     private DoorState _state = DoorState.Stopped;
     private string? _error;
+    private readonly IHostNameSource _hostName;
 
     public WebSettingsService(
         WebSettingsPaths paths,
@@ -73,8 +74,10 @@ public sealed class WebSettingsService
         IWebDoor door,
         TimeProvider? time = null,
         int? port = null,
-        Func<string?>? address = null)
+        Func<string?>? address = null,
+        IHostNameSource? hostName = null)
     {
+        _hostName = hostName ?? new HostNameSource();
         _paths = paths;
         _pin = pin;
         _door = door;
@@ -265,6 +268,9 @@ public sealed class WebSettingsService
     }
 
     public string? Address() => _address();
+
+    /// <summary>"http://name.local" with the name the box really publishes.</summary>
+    public string NameAddress() => "http://" + _hostName.Current() + ".local";
 
     /// <summary>PIN and TV code. The PIN goes through the TV's own <see cref="PinStore.Verify"/> and lockout.</summary>
     public SignInResult SignIn(string? pin, string? code)

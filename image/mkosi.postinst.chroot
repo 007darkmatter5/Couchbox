@@ -100,8 +100,9 @@ if command -v visudo >/dev/null; then visudo -cf /etc/sudoers.d/cbxadmin; fi
 systemctl enable couchbox-remote.path couchbox-remote-check.timer
 
 # Web settings (0.6.8): only our own firewall table is loaded at boot. Debian's nftables.service (which
-# loads /etc/nftables.conf and flushes the whole ruleset) is never enabled.
-systemctl disable nftables.service || true
+# loads /etc/nftables.conf and flushes the whole ruleset) must never run. It is masked (a preset pass
+# after this script would undo a plain disable), and the preset file also disables it.
+systemctl mask nftables.service
 systemctl enable couchbox-web-firewall.service
 
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"

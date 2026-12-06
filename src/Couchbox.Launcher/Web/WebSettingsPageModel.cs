@@ -33,7 +33,7 @@ public sealed class WebSettingsPageModel : INavPage
 
     public string TimeLine => "Code ends in " + RemoteMode.FormatLeft(Snapshot.CodeLeft);
 
-    public string AddressLine1 => "http://couchbox.local";
+    public string AddressLine1 => _web.NameAddress();
 
     public string? AddressLine2 => Snapshot.Ip is { } ip ? "http://" + ip : null;
 

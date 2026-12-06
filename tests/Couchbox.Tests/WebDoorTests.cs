@@ -55,7 +55,7 @@ public sealed class WebDoorTests : IDisposable
         _updates = new UpdateService(_paths, _checker);
         var door = new WebDoor(new WebShared(_pin, _folders, _updates, _changes));
         _web = new WebSettingsService(
-            new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") }, _pin, door, address: () => "192.168.1.50");
+            new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") }, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"));
         _http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{_port}"),
@@ -151,7 +151,7 @@ public sealed class WebDoorTests : IDisposable
         var status = await Send(HttpMethod.Get, "/status", cookie);
         Assert.Equal(HttpStatusCode.OK, status.Status);
         Assert.Contains("0.6.8", status.Body);
-        Assert.Contains("http://couchbox.local", status.Body);
+        Assert.Contains("http://couchbox8.local", status.Body);
         Assert.Contains("http://192.168.1.50", status.Body);
         Assert.Contains("Games", status.Body);
         Assert.Contains("Online", status.Body);
@@ -608,6 +608,25 @@ public sealed class WebDoorTests : IDisposable
         await Assert.ThrowsAnyAsync<HttpRequestException>(() => _http.GetAsync("/signin"));
         await _web.TurnOnAsync();
         Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Get, "/signin")).Status);
+    }
+
+    [Fact]
+    public async Task The_script_is_served_and_only_self_scripts_are_allowed_in_the_add_form()
+    {
+        await _web.TurnOnAsync();
+        var js = await Send(HttpMethod.Get, "/couchbox.js");
+        Assert.Equal(HttpStatusCode.OK, js.Status);
+        Assert.Equal("application/javascript", js.Raw.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("readwrite", js.Body);
+        var csp = string.Join(";", js.Raw.Headers.GetValues("Content-Security-Policy"));
+        Assert.Contains("script-src 'self'", csp);
+        Assert.Contains("default-src 'none'", csp);
+
+        var cookie = await SignIn();
+        var form = await Send(HttpMethod.Get, "/folders/add?usedfor=games", cookie);
+        Assert.Contains("<script src=\"/couchbox.js\"", form.Body);
+        Assert.DoesNotContain("<script>", form.Body);
+        Assert.Matches("(?s)<option value=\"readwrite\" selected>", form.Body);
     }
 
     [Fact]

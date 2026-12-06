@@ -37,7 +37,7 @@ public static class WebPages
             h["X-Content-Type-Options"] = "nosniff";
             h["X-Frame-Options"] = "DENY";
             h["Referrer-Policy"] = "no-referrer";
-            h["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+            h["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
             await next();
         });
 
@@ -66,7 +66,7 @@ public static class WebPages
         app.Use(async (ctx, next) =>
         {
             var path = ctx.Request.Path.Value ?? "/";
-            if (path is "/signin" or "/couchbox.css")
+            if (path is "/signin" or "/couchbox.css" or "/couchbox.js")
             {
                 await next();
                 return;
@@ -132,6 +132,13 @@ public static class WebPages
             ctx.Response.ContentType = "text/css; charset=utf-8";
             ctx.Response.Headers.CacheControl = "public, max-age=600";
             await ctx.Response.WriteAsync(WebStyle.Css);
+        });
+
+        app.MapGet("/couchbox.js", async ctx =>
+        {
+            ctx.Response.ContentType = "application/javascript; charset=utf-8";
+            ctx.Response.Headers.CacheControl = "public, max-age=600";
+            await ctx.Response.WriteAsync(WebScript.Js);
         });
 
         app.MapGet("/", ctx =>
@@ -223,7 +230,7 @@ public static class WebPages
             var ip = web.Address();
             var body = new StringBuilder();
             body.Append("<section><h2>This box</h2><dl><dt>Couchbox version</dt><dd>").Append(Enc(shared.Updates.CurrentVersion.ToString())).Append("</dd>")
-                .Append("<dt>Address</dt><dd>http://couchbox.local");
+                .Append("<dt>Address</dt><dd>").Append(Enc(web.NameAddress()));
             if (ip is not null)
             {
                 body.Append("<br>http://").Append(Enc(ip));
@@ -901,12 +908,31 @@ public static class WebPages
         b.Append(Err("version"))
             .Append("<button type=\"submit\" name=\"action\" value=\"test\" class=\"plain\">Test sign-in</button> ")
             .Append("<button type=\"submit\" name=\"action\" value=\"save\">Save</button></form></section>")
-            .Append("<p><a href=\"/folders\">Back to the list</a></p>");
+            .Append("<p><a href=\"/folders\">Back to the list</a></p>")
+            .Append("<script src=\"/couchbox.js\" defer></script>");
         return b.ToString();
     }
 
     private static string Option(string value, string label, bool selected) =>
         $"<option value=\"{Enc(value)}\"{(selected ? " selected" : "")}>{Enc(label)}</option>";
+}
+
+/// <summary>The one small script: choosing Games in the add form picks "Can change files", unless Access was set by hand.</summary>
+public static class WebScript
+{
+    public const string Js = """
+        (function () {
+          var u = document.querySelector('select[name="usedfor"]');
+          var a = document.querySelector('select[name="access"]');
+          if (!u || !a) { return; }
+          var touched = false;
+          a.addEventListener('change', function () { touched = true; });
+          u.addEventListener('change', function () {
+            if (touched) { return; }
+            a.value = (u.value === 'games') ? 'readwrite' : 'readonly';
+          });
+        })();
+        """;
 }
 
 /// <summary>One small style sheet for the computer pages.</summary>

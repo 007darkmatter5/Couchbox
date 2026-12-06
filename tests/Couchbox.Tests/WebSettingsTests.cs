@@ -56,7 +56,7 @@ public class WebSettingsTests : IDisposable
         }
 
         var door = new FakeDoor();
-        var web = new WebSettingsService(new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") }, pin, door, _clock, 8099, () => ip);
+        var web = new WebSettingsService(new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") }, pin, door, _clock, 8099, () => ip, new FixedHostName("couchbox2"));
         return (web, pin, door);
     }
 
@@ -642,7 +642,7 @@ public class WebSettingsTests : IDisposable
         model.Refresh();
         Assert.True(model.IsOn);
         Assert.Equal("Turn off", model.ButtonText);
-        Assert.Equal("http://couchbox.local", model.AddressLine1);
+        Assert.Equal("http://couchbox2.local", model.AddressLine1);
         Assert.Equal("http://192.168.1.50", model.AddressLine2);
         Assert.True(model.ShowCode);
         Assert.Matches("^[0-9]{6}$", model.CodeLine);

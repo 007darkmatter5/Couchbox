@@ -89,7 +89,11 @@ public class WebImageTests
     {
         var postinst = Read("image/mkosi.postinst.chroot");
         Assert.DoesNotContain("enable nftables", postinst);
-        Assert.Contains("systemctl disable nftables.service", postinst);
+        Assert.Contains("systemctl mask nftables.service", postinst);
+        Assert.DoesNotContain("systemctl disable nftables.service", postinst);
+        var preset = Lines("image/mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset");
+        Assert.Contains("disable nftables.service", preset);
+        Assert.Contains("enable couchbox-web-firewall.service", preset);
         Assert.False(File.Exists(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/etc/systemd/system/multi-user.target.wants/nftables.service")));
         Assert.False(File.Exists(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/etc/nftables.conf")));
     }
