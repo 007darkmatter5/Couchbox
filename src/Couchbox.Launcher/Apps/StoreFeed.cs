@@ -377,8 +377,8 @@ public static class StoreFeed
     /// </summary>
     private static int _testKeysNoticed;
 
-    /// <summary>Tests only: let the once-per-process "TEST-ONLY extra keys" line be logged again.</summary>
-    internal static void ResetTestKeysNoticeForTests() => Volatile.Write(ref _testKeysNoticed, 0);
+    /// <summary>TESTS ONLY (public so the test assembly can call it; do not use in product code): let the once-per-process "TEST-ONLY extra keys" line be logged again.</summary>
+    public static void ResetTestKeysNoticeForTests() => Volatile.Write(ref _testKeysNoticed, 0);
 
     public static TrustedKeys KeysFor(AppsPaths paths, StoreConf conf, Action<string>? log = null)
     {
