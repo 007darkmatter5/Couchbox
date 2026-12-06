@@ -1,6 +1,7 @@
 @page "/settings/web"
 @inject LauncherNavigation Nav
 @inject WebSettingsService Web
+@inject NavigationManager Navigation
 @implements IDisposable
 
 <PageTitle>Web settings</PageTitle>
@@ -22,6 +23,10 @@
         {
             <p class="settings-status" role="status" aria-live="polite">@error</p>
         }
+        else if (_model.ShowUseAccounts)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@_model.UseAccountsLine</p>
+        }
         else if (_model.ShowCode)
         {
             <p class="consent-text">Then type your PIN and this code:</p>
@@ -35,12 +40,15 @@
     }
     else
     {
-        <p class="consent-text">Change settings from a computer on your home network, with a real keyboard. You sign in with your PIN and a code shown here. Turn it off when you are done.</p>
+        <p class="consent-text">Change settings from a computer on your home network, with a real keyboard. The first time, you sign in with your PIN and a code shown here and make an account; after that you sign in with its username and password. Turn it off when you are done.</p>
     }
 
     <div class="settings-buttons">
-        <button type="button" class="setting-button focused" disabled="@_model.Busy" @onclick="() => _model.Press()">
+        <button type="button" class="setting-button @(_model.Focus == WebSettingsPageModel.ToggleButton ? "focused" : null)" disabled="@_model.Busy" @onclick="() => _model.Activate(WebSettingsPageModel.ToggleButton)">
             @_model.ButtonText
+        </button>
+        <button type="button" class="setting-button @(_model.Focus == WebSettingsPageModel.AccountsButton ? "focused" : null)" @onclick="() => _model.Activate(WebSettingsPageModel.AccountsButton)">
+            Accounts
         </button>
     </div>
 </section>
@@ -51,13 +59,19 @@
 
     protected override void OnInitialized()
     {
-        _model = new WebSettingsPageModel(Web);
+        _model = new WebSettingsPageModel(Web, OpenAccounts);
         _model.Changed += OnChanged;
         Web.Changed += OnServiceChanged;
         Nav.Changed += OnChanged;
         Nav.Page = _model;
         _stop = new CancellationTokenSource();
         _ = Poll(_stop.Token);
+    }
+
+    private void OpenAccounts()
+    {
+        Nav.Go(LauncherScreen.WebAccounts);
+        _ = InvokeAsync(() => Navigation.NavigateTo(Nav.Path));
     }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);

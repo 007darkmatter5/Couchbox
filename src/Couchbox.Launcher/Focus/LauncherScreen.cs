@@ -35,6 +35,9 @@ public enum LauncherScreen
     /// <summary>Settings, Web settings (the page for a computer on the home network).</summary>
     WebSettings,
 
+    /// <summary>Settings, Web settings, Accounts (the usernames that sign in on a computer).</summary>
+    WebAccounts,
+
     /// <summary>The Store: a grid of things to install.</summary>
     Store,
 

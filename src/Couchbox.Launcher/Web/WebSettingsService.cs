@@ -31,12 +31,44 @@ public enum SignInOutcome
 
     /// <summary>Too many TV codes were used up by wrong tries: nothing is tried for a while.</summary>
     Throttled,
+
+    /// <summary>Web accounts exist (or cannot be read): the PIN and TV code do not sign in any more.</summary>
+    UseAccount,
+
+    /// <summary>Too many wrong passwords for this name or on the box: see Wait. Same for known and unknown names.</summary>
+    AccountLocked,
 }
 
-public sealed record SignInResult(SignInOutcome Outcome, string? Token = null, TimeSpan Wait = default);
+public sealed record SignInResult(SignInOutcome Outcome, string? Token = null, TimeSpan Wait = default, string? Username = null);
 
-/// <summary>What the TV page shows.</summary>
-public sealed record WebSettingsSnapshot(bool On, DoorState Door, string? Error, string? Code, TimeSpan CodeLeft, string? Ip);
+public enum FirstAccountOutcome
+{
+    Ok,
+
+    /// <summary>The session is not a first-visit setup session.</summary>
+    NotSetup,
+
+    /// <summary>An account appeared meanwhile: the setup session is ended; sign in with an account.</summary>
+    AccountsExist,
+
+    /// <summary>The username or password was not acceptable: see Message.</summary>
+    Invalid,
+    Off,
+    Failed,
+}
+
+public sealed record FirstAccountResult(FirstAccountOutcome Outcome, string? Message = null, string? Token = null, string? Username = null);
+
+/// <summary>What the TV page shows. UseAccounts: accounts exist (or cannot be read), so there is no code to show.</summary>
+public sealed record WebSettingsSnapshot(
+    bool On,
+    DoorState Door,
+    string? Error,
+    string? Code,
+    TimeSpan CodeLeft,
+    string? Ip,
+    bool UseAccounts = false,
+    bool AccountsUnreadable = false);
 
 /// <summary>
 /// Web settings: the on/off choice (off unless saved as on), the door, the one-time TV code and the computer sign-ins.
@@ -75,7 +107,8 @@ public sealed class WebSettingsService
         TimeProvider? time = null,
         int? port = null,
         Func<string?>? address = null,
-        IHostNameSource? hostName = null)
+        IHostNameSource? hostName = null,
+        WebAccounts? accounts = null)
     {
         _hostName = hostName ?? new HostNameSource();
         _paths = paths;
@@ -87,6 +120,10 @@ public sealed class WebSettingsService
         Code = new TvCode(time);
         Code.Burned += NoteBurnedCode;
         Sessions = new WebSessions(time);
+        Accounts = accounts ?? new WebAccounts(paths, time);
+        // Removing an account or changing its password ends its sign-ins; any account ends the first-visit setup sign-ins.
+        Accounts.AccountEnded += OnAccountEnded;
+        Accounts.Changed += OnAccountsChanged;
         // Changing the PIN, from the TV or from a computer, ends every computer sign-in.
         pin.PinChanged += EndSignIns;
     }
@@ -96,6 +133,8 @@ public sealed class WebSettingsService
     public TvCode Code { get; }
 
     public WebSessions Sessions { get; }
+
+    public WebAccounts Accounts { get; }
 
     /// <summary>Raised when something the TV page shows changed. May come from any thread.</summary>
     public event Action? Changed;
@@ -253,6 +292,7 @@ public sealed class WebSettingsService
     /// <summary>What the TV page shows now. Asking also makes a new code if the old one ran out.</summary>
     public WebSettingsSnapshot Snapshot()
     {
+        var accounts = Accounts.State();
         if (!_on)
         {
             return new WebSettingsSnapshot(false, _state, null, null, TimeSpan.Zero, null);
@@ -261,6 +301,12 @@ public sealed class WebSettingsService
         if (_state != DoorState.Running)
         {
             return new WebSettingsSnapshot(true, _state, _error, null, TimeSpan.Zero, _address());
+        }
+
+        if (accounts != AccountsState.None)
+        {
+            // No code once there is an account: the people who sign in use a username and password.
+            return new WebSettingsSnapshot(true, _state, null, null, TimeSpan.Zero, _address(), true, accounts == AccountsState.Unreadable);
         }
 
         var (code, left) = Code.Current();
@@ -278,6 +324,11 @@ public sealed class WebSettingsService
         if (!_on || _state != DoorState.Running)
         {
             return new SignInResult(SignInOutcome.Off);
+        }
+
+        if (Accounts.State() != AccountsState.None)
+        {
+            return new SignInResult(SignInOutcome.UseAccount);
         }
 
         SignInResult result;
@@ -329,8 +380,92 @@ public sealed class WebSettingsService
             return new SignInResult(SignInOutcome.Wrong);
         }
 
+        // An account may have been made on the TV while the PIN was being checked.
+        if (Accounts.State() != AccountsState.None)
+        {
+            return new SignInResult(SignInOutcome.UseAccount);
+        }
+
         Code.Consume();
-        return new SignInResult(SignInOutcome.Ok, Sessions.Create());
+        return new SignInResult(SignInOutcome.Ok, Sessions.Create(setup: true));
+    }
+
+    /// <summary>Username and password: the only sign-in once any account exists.</summary>
+    public SignInResult SignInAccount(string? username, string? password)
+    {
+        if (!_on || _state != DoorState.Running)
+        {
+            return new SignInResult(SignInOutcome.Off);
+        }
+
+        var verified = Accounts.Verify(username, password);
+        switch (verified.Outcome)
+        {
+            case AccountVerifyOutcome.Ok:
+                return new SignInResult(SignInOutcome.Ok, Sessions.Create(verified.Username), Username: verified.Username);
+            case AccountVerifyOutcome.Locked:
+                Console.WriteLine("couchbox-launcher: web password sign-in refused");
+                return new SignInResult(SignInOutcome.AccountLocked, Wait: verified.Wait);
+            default:
+                Console.WriteLine("couchbox-launcher: web password sign-in refused");
+                return new SignInResult(SignInOutcome.Wrong);
+        }
+    }
+
+    /// <summary>
+    /// The one thing a first-visit setup session can do. Works only while there are no accounts; the new account's
+    /// session gets a new token and the setup session ends.
+    /// </summary>
+    public FirstAccountResult CreateFirstAccount(string? setupToken, string? username, string? password)
+    {
+        if (!_on || _state != DoorState.Running)
+        {
+            return new FirstAccountResult(FirstAccountOutcome.Off);
+        }
+
+        if (Sessions.Get(setupToken) is not { Setup: true })
+        {
+            return new FirstAccountResult(FirstAccountOutcome.NotSetup);
+        }
+
+        var made = Accounts.Create(username, password, onlyFirst: true);
+        switch (made.Outcome)
+        {
+            case AccountCreateOutcome.Ok:
+                Sessions.End(setupToken);
+                return new FirstAccountResult(FirstAccountOutcome.Ok, Token: Sessions.Create(made.Username), Username: made.Username);
+            case AccountCreateOutcome.AccountsExist:
+                Sessions.End(setupToken);
+                return new FirstAccountResult(FirstAccountOutcome.AccountsExist, made.Message);
+            case AccountCreateOutcome.BadUsername:
+            case AccountCreateOutcome.BadPassword:
+            case AccountCreateOutcome.Duplicate:
+                return new FirstAccountResult(FirstAccountOutcome.Invalid, made.Message);
+            default:
+                return new FirstAccountResult(FirstAccountOutcome.Failed, made.Message);
+        }
+    }
+
+    private void OnAccountEnded(string? username)
+    {
+        if (username is null)
+        {
+            Sessions.EndAll();
+        }
+        else
+        {
+            Sessions.EndAccount(username);
+        }
+    }
+
+    private void OnAccountsChanged()
+    {
+        if (Accounts.State() != AccountsState.None)
+        {
+            Sessions.EndSetup();
+        }
+
+        Changed?.Invoke();
     }
 
     /// <summary>How long sign-in is refused for, or zero.</summary>

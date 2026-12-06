@@ -77,7 +77,7 @@ public sealed class LauncherNavigation
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
-            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings;
+            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -228,6 +228,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Pin => "/settings/pin",
         LauncherScreen.Diagnostic => "/settings/diagnostic",
         LauncherScreen.WebSettings => "/settings/web",
+        LauncherScreen.WebAccounts => "/settings/web/accounts",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -249,6 +250,7 @@ public sealed class LauncherNavigation
             "/settings/pin" => LauncherScreen.Pin,
             "/settings/diagnostic" => LauncherScreen.Diagnostic,
             "/settings/web" => LauncherScreen.WebSettings,
+            "/settings/web/accounts" => LauncherScreen.WebAccounts,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -291,7 +293,7 @@ public sealed class LauncherNavigation
         {
             MenuIndex = DiagnosticMenuIndex;
         }
-        else if (Screen == LauncherScreen.WebSettings)
+        else if (Screen is LauncherScreen.WebSettings or LauncherScreen.WebAccounts)
         {
             MenuIndex = WebMenuIndex;
         }
@@ -308,7 +310,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -380,6 +382,14 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.WebAccounts:
+                // The accounts page steps back through its own questions; Back from its list returns to Web settings.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.WebSettings;
                 }
 
                 break;

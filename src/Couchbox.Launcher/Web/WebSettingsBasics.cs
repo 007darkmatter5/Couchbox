@@ -13,6 +13,9 @@ public sealed record WebSettingsPaths
 
     public string StateFile => Path.Combine(Directory, "state");
 
+    /// <summary>The web accounts (usernames and salted password hashes). Never part of any report or upload.</summary>
+    public string AccountsFile => Path.Combine(Directory, "accounts.json");
+
     public static WebSettingsPaths Default { get; } = new();
 }
 
@@ -212,6 +215,9 @@ public sealed class TvCode
     }
 }
 
+/// <summary>What a live session is: an account's (Username), or the first-visit setup session.</summary>
+public sealed record WebSessionInfo(string? Username, bool Setup);
+
 /// <summary>
 /// Who is signed in on a computer. Memory only: a restart (a new instance) signs everyone out. A session ends after
 /// 30 minutes with no activity, when the page is turned off and when the PIN changes.
@@ -223,6 +229,8 @@ public sealed class WebSessions
     private sealed class Entry
     {
         public DateTimeOffset LastSeen;
+        public string? Username;
+        public bool Setup;
         public (string Text, bool IsError)? Flash;
     }
 
@@ -233,17 +241,62 @@ public sealed class WebSessions
 
     public WebSessions(TimeProvider? time = null) => _time = time ?? TimeProvider.System;
 
-    /// <summary>A new random 256-bit token.</summary>
-    public string Create()
+    /// <summary>A new random 256-bit token. <paramref name="setup"/>: the first-visit session that may only create the first account.</summary>
+    public string Create(string? username = null, bool setup = false)
     {
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         lock (_lock)
         {
             Sweep();
-            _entries[Key(token)] = new Entry { LastSeen = _time.GetUtcNow() };
+            _entries[Key(token)] = new Entry { LastSeen = _time.GetUtcNow(), Username = username, Setup = setup };
         }
 
         return token;
+    }
+
+    /// <summary>Who this live session is (counts as activity), or null if the token is not a live session.</summary>
+    public WebSessionInfo? Get(string? token)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            Sweep();
+            if (!_entries.TryGetValue(Key(token), out var entry))
+            {
+                return null;
+            }
+
+            entry.LastSeen = _time.GetUtcNow();
+            return new WebSessionInfo(entry.Username, entry.Setup);
+        }
+    }
+
+    /// <summary>End every session of this account (matched without regard to case).</summary>
+    public void EndAccount(string username)
+    {
+        lock (_lock)
+        {
+            foreach (var key in _entries.Where(e => string.Equals(e.Value.Username, username, StringComparison.OrdinalIgnoreCase)).Select(e => e.Key).ToList())
+            {
+                _entries.Remove(key);
+            }
+        }
+    }
+
+    /// <summary>End every first-visit setup session.</summary>
+    public void EndSetup()
+    {
+        lock (_lock)
+        {
+            foreach (var key in _entries.Where(e => e.Value.Setup).Select(e => e.Key).ToList())
+            {
+                _entries.Remove(key);
+            }
+        }
     }
 
     /// <summary>True if the token is a live session; counts as activity.</summary>

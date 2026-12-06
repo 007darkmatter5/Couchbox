@@ -16,6 +16,7 @@ public static class WebPages
     public const string AntiforgeryField = "__RequestVerificationToken";
     public const string SessionCookie = "cbx-session";
     private const string TokenItem = "cbx.token";
+    private const string SessionItem = "cbx.session";
 
     public static void Map(WebApplication app, WebSettingsService web, WebShared shared)
     {
@@ -62,7 +63,8 @@ public static class WebPages
             await next();
         });
 
-        // 3. A session for everything except the sign-in page and its style sheet.
+        // 3. A session for everything except the sign-in page and its style sheet. A first-visit setup session
+        //    may only create the first account; every other page sends it to /account/new.
         app.Use(async (ctx, next) =>
         {
             var path = ctx.Request.Path.Value ?? "/";
@@ -73,13 +75,38 @@ public static class WebPages
             }
 
             var token = ctx.Request.Cookies[SessionCookie];
-            if (!web.IsOn || !web.Sessions.Touch(token))
+            var info = web.IsOn ? web.Sessions.Get(token) : null;
+            if (info is null)
             {
                 ctx.Response.Redirect("/signin");
                 return;
             }
 
+            if (info.Setup)
+            {
+                if (web.Accounts.State() != AccountsState.None)
+                {
+                    // An account appeared meanwhile (made on the TV): the setup sign-in is over.
+                    web.Sessions.End(token);
+                    ctx.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
+                    ctx.Response.Redirect("/signin?m=account");
+                    return;
+                }
+
+                if (path is not ("/account/new" or "/signout"))
+                {
+                    ctx.Response.Redirect("/account/new");
+                    return;
+                }
+            }
+            else if (path == "/account/new")
+            {
+                ctx.Response.Redirect("/status");
+                return;
+            }
+
             ctx.Items[TokenItem] = token;
+            ctx.Items[SessionItem] = info;
             await next();
         });
 
@@ -102,14 +129,22 @@ public static class WebPages
             if (active != "signin")
             {
                 page.Append("<nav>");
-                foreach (var (id, href, label) in new[]
+                if (active != "setup")
                 {
-                    ("status", "/status", "Status"), ("folders", "/folders", "Network folders"),
-                    ("updates", "/updates", "Updates"), ("pin", "/pin", "Parental PIN"),
-                })
+                    foreach (var (id, href, label) in new[]
+                    {
+                        ("status", "/status", "Status"), ("folders", "/folders", "Network folders"),
+                        ("updates", "/updates", "Updates"), ("pin", "/pin", "Parental PIN"),
+                    })
+                    {
+                        page.Append("<a href=\"").Append(href).Append('"').Append(id == active ? " class=\"here\"" : "").Append('>')
+                            .Append(label).Append("</a>");
+                    }
+                }
+
+                if ((ctx.Items[SessionItem] as WebSessionInfo)?.Username is { } who)
                 {
-                    page.Append("<a href=\"").Append(href).Append('"').Append(id == active ? " class=\"here\"" : "").Append('>')
-                        .Append(label).Append("</a>");
+                    page.Append("<span class=\"who\">Signed in as ").Append(Enc(who)).Append("</span>");
                 }
 
                 page.Append("<a class=\"out\" href=\"/signout\">Sign out</a></nav>");
@@ -149,28 +184,67 @@ public static class WebPages
 
         // ---- sign in ---------------------------------------------------------------------------
 
-        async Task SignInPage(HttpContext ctx, string? message = null, bool bad = false)
+        async Task SignInPage(HttpContext ctx, string? message = null, bool bad = false, string? username = null)
         {
-            var notice = message ?? (ctx.Request.Query["m"] == "pin" ? "Your PIN was changed. Sign in again." : null);
+            var accounts = web.Accounts.State();
+            var notice = message ?? ctx.Request.Query["m"].ToString() switch
+            {
+                "pin" => "Your PIN was changed. Sign in again.",
+                "account" => "An account was just made. Sign in with its username and password.",
+                _ => null,
+            };
             var body = new StringBuilder();
-            body.Append("<p>Type your parental PIN and the code shown on the TV (Settings, Web settings).</p>");
+            if (accounts == AccountsState.None)
+            {
+                body.Append("<p>Type your parental PIN and the code shown on the TV (Settings, Web settings).</p>");
+            }
+            else if (accounts == AccountsState.Unreadable)
+            {
+                body.Append("<p>The web accounts can't be read. On the TV, open Settings, Web settings, Accounts.</p>");
+            }
+            else
+            {
+                body.Append("<p>Sign in with your username and password.</p>");
+            }
+
             if (notice is not null)
             {
                 body.Append("<p class=\"note").Append(bad ? " bad" : "").Append("\" role=\"status\">").Append(Enc(notice)).Append("</p>");
             }
 
-            body.Append("<form method=\"post\" action=\"/signin\" autocomplete=\"off\">").Append(Csrf(ctx))
-                .Append("<label>Parental PIN<input type=\"password\" name=\"pin\" inputmode=\"numeric\" maxlength=\"4\" autocomplete=\"off\" required autofocus></label>")
-                .Append("<label>Code from the TV<input type=\"text\" name=\"code\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"off\" required></label>")
-                .Append("<button type=\"submit\">Sign in</button></form>");
+            if (accounts == AccountsState.None)
+            {
+                body.Append("<form method=\"post\" action=\"/signin\" autocomplete=\"off\">").Append(Csrf(ctx))
+                    .Append("<label>Parental PIN<input type=\"password\" name=\"pin\" inputmode=\"numeric\" maxlength=\"4\" autocomplete=\"off\" required autofocus></label>")
+                    .Append("<label>Code from the TV<input type=\"text\" name=\"code\" inputmode=\"numeric\" maxlength=\"6\" autocomplete=\"off\" required></label>")
+                    .Append("<button type=\"submit\">Sign in</button></form>");
+            }
+            else
+            {
+                body.Append("<form method=\"post\" action=\"/signin\">").Append(Csrf(ctx))
+                    .Append("<label>Username<input type=\"text\" name=\"username\" maxlength=\"").Append(WebAccounts.MaxUsername).Append("\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" value=\"").Append(Enc(username ?? "")).Append("\" required autofocus></label>")
+                    .Append("<label>Password<input type=\"password\" name=\"password\" maxlength=\"").Append(WebAccounts.MaxPassword).Append("\" autocomplete=\"current-password\" required></label>")
+                    .Append("<button type=\"submit\">Sign in</button></form>");
+            }
+
             await Show(ctx, "Sign in", "signin", body.ToString());
         }
 
+        void StartSession(HttpContext ctx, string token) =>
+            ctx.Response.Cookies.Append(SessionCookie, token, new CookieOptions
+            {
+                HttpOnly = true,
+                SameSite = SameSiteMode.Strict,
+                Secure = false, // plain HTTP on the home network
+                Path = "/",
+                IsEssential = true,
+            });
+
         app.MapGet("/signin", async ctx =>
         {
-            if (web.IsOn && web.Sessions.Touch(ctx.Request.Cookies[SessionCookie]))
+            if (web.IsOn && web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) is { } existing)
             {
-                ctx.Response.Redirect("/status");
+                ctx.Response.Redirect(existing.Setup ? "/account/new" : "/status");
                 return;
             }
 
@@ -180,19 +254,38 @@ public static class WebPages
         app.MapPost("/signin", async ctx =>
         {
             var form = await ctx.Request.ReadFormAsync();
+            if (form.ContainsKey("username"))
+            {
+                var typed = form["username"].ToString();
+                var signed = web.SignInAccount(typed, form["password"].ToString());
+                switch (signed.Outcome)
+                {
+                    case SignInOutcome.Ok:
+                        StartSession(ctx, signed.Token!);
+                        ctx.Response.Redirect("/status");
+                        return;
+                    case SignInOutcome.AccountLocked:
+                        await SignInPage(ctx, $"Too many tries. Try again in {PinFlowModel.Countdown(signed.Wait)}.", true, typed);
+                        return;
+                    case SignInOutcome.Off:
+                        await SignInPage(ctx, "Web settings are turned off on the TV.", true);
+                        return;
+                    default:
+                        await SignInPage(ctx, WebAccounts.WrongMessage, true, typed);
+                        return;
+                }
+            }
+
             var result = web.SignIn(form["pin"].ToString(), form["code"].ToString());
             switch (result.Outcome)
             {
                 case SignInOutcome.Ok:
-                    ctx.Response.Cookies.Append(SessionCookie, result.Token!, new CookieOptions
-                    {
-                        HttpOnly = true,
-                        SameSite = SameSiteMode.Strict,
-                        Secure = false, // plain HTTP on the home network
-                        Path = "/",
-                        IsEssential = true,
-                    });
-                    ctx.Response.Redirect("/status");
+                    // The first sign-in on a box with no accounts can only make the first account.
+                    StartSession(ctx, result.Token!);
+                    ctx.Response.Redirect("/account/new");
+                    return;
+                case SignInOutcome.UseAccount:
+                    await SignInPage(ctx, "Sign in with your username and password.", true);
                     return;
                 case SignInOutcome.PinLocked:
                     await SignInPage(ctx, $"Too many tries. Try again in {PinFlowModel.Countdown(result.Wait)}.", true);
@@ -211,6 +304,76 @@ public static class WebPages
                     return;
                 default:
                     await SignInPage(ctx, "That PIN or code didn't work. The code on the TV changes after it is used.", true);
+                    return;
+            }
+        });
+
+        // ---- the first account ------------------------------------------------------------------
+
+        async Task NewAccountPage(HttpContext ctx, string? problem = null, string? username = null)
+        {
+            var body = new StringBuilder();
+            body.Append("<p>Make the first web account. You will use this username and password to sign in from now on, instead of the PIN and the TV code.</p>");
+            if (problem is not null)
+            {
+                body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(problem)).Append("</p>");
+            }
+
+            body.Append("<form method=\"post\" action=\"/account/new\">").Append(Csrf(ctx))
+                .Append("<label>Username<input type=\"text\" name=\"username\" maxlength=\"").Append(WebAccounts.MaxUsername).Append("\" autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" value=\"").Append(Enc(username ?? "")).Append("\" required autofocus></label>")
+                .Append("<label>Password<input type=\"password\" name=\"password\" maxlength=\"").Append(WebAccounts.MaxPassword).Append("\" autocomplete=\"new-password\" required></label>")
+                .Append("<label>Confirm password<input type=\"password\" name=\"confirm\" maxlength=\"").Append(WebAccounts.MaxPassword).Append("\" autocomplete=\"new-password\" required></label>")
+                .Append("<p class=\"hint\">Letters, numbers, dots, dashes and underscores in the username (up to ").Append(WebAccounts.MaxUsername)
+                .Append("). The password needs at least ").Append(WebAccounts.MinPassword).Append(" characters.</p>")
+                .Append("<button type=\"submit\">Create account</button></form>");
+            await Show(ctx, "Create your account", "setup", body.ToString());
+        }
+
+        app.MapGet("/account/new", ctx => NewAccountPage(ctx));
+
+        app.MapPost("/account/new", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            var username = form["username"].ToString();
+            var password = form["password"].ToString();
+            if (WebAccounts.CheckUsername(username) is { } badName)
+            {
+                await NewAccountPage(ctx, badName, username);
+                return;
+            }
+
+            if (WebAccounts.CheckPassword(password) is { } badPassword)
+            {
+                await NewAccountPage(ctx, badPassword, username);
+                return;
+            }
+
+            if (!string.Equals(password, form["confirm"].ToString(), StringComparison.Ordinal))
+            {
+                await NewAccountPage(ctx, "The two passwords don't match.", username);
+                return;
+            }
+
+            var made = web.CreateFirstAccount(Token(ctx), username, password);
+            switch (made.Outcome)
+            {
+                case FirstAccountOutcome.Ok:
+                    StartSession(ctx, made.Token!);
+                    web.Sessions.SetFlash(made.Token, "Your account is ready.", false);
+                    ctx.Response.Redirect("/status");
+                    return;
+                case FirstAccountOutcome.Invalid:
+                    await NewAccountPage(ctx, made.Message, username);
+                    return;
+                case FirstAccountOutcome.AccountsExist:
+                    ctx.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
+                    ctx.Response.Redirect("/signin?m=account");
+                    return;
+                case FirstAccountOutcome.Failed:
+                    await NewAccountPage(ctx, made.Message ?? "The account could not be saved.", username);
+                    return;
+                default:
+                    ctx.Response.Redirect("/signin");
                     return;
             }
         });
@@ -946,6 +1109,9 @@ public static class WebStyle
         nav a { color: #cfd8e3; text-decoration: none; padding: 4px 2px; border-bottom: 2px solid transparent; }
         nav a.here { color: #fff; border-bottom-color: #5aa9ff; }
         nav a.out { margin-left: auto; }
+        nav .who { margin-left: auto; color: #cfd8e3; }
+        nav .who + a.out { margin-left: 0; }
+        .hint { color: #4a5568; font-size: 14px; }
         main { max-width: 960px; margin: 24px auto; padding: 0 24px 48px; }
         h1 { font-size: 28px; margin: 0 0 16px; }
         h2 { font-size: 20px; margin: 0 0 8px; }

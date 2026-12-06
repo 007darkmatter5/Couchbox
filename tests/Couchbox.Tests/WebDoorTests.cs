@@ -54,8 +54,10 @@ public sealed class WebDoorTests : IDisposable
         File.WriteAllText(_paths.VersionFile, "0.6.8\n");
         _updates = new UpdateService(_paths, _checker);
         var door = new WebDoor(new WebShared(_pin, _folders, _updates, _changes));
+        var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(
-            new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") }, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"));
+            webPaths, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),
+            accounts: new WebAccounts(webPaths, null, 100_000));
         _http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
         {
             BaseAddress = new Uri($"http://127.0.0.1:{_port}"),
@@ -110,8 +112,37 @@ public sealed class WebDoorTests : IDisposable
     private static string Token(string html) =>
         WebUtility.HtmlDecode(Regex.Match(html, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value);
 
-    /// <summary>The sign-in page's antiforgery token and cookie, then a sign-in. Returns the session cookie.</summary>
-    private async Task<string> SignIn(string pin = "1234", string? code = null)
+    private const string Owner = "Owner";
+    private const string OwnerPassword = "correct horse battery";
+
+    /// <summary>Signs in as an account (made first if the box has none). Returns the cookie header.</summary>
+    private async Task<string> SignIn()
+    {
+        if (_web.Accounts.State() == AccountsState.None)
+        {
+            Assert.True(_web.Accounts.Create(Owner, OwnerPassword).Ok);
+        }
+
+        return await SignInAs(Owner, OwnerPassword);
+    }
+
+    private async Task<string> SignInAs(string username, string password)
+    {
+        var page = await Send(HttpMethod.Get, "/signin");
+        var af = CookieHeader(page.SetCookies);
+        var reply = await Send(HttpMethod.Post, "/signin", af, new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(page.Body),
+            ["username"] = username,
+            ["password"] = password,
+        });
+        Assert.Equal(HttpStatusCode.Redirect, reply.Status);
+        var session = reply.SetCookies.Single(c => c.StartsWith("cbx-session="));
+        return af + "; " + session.Split(';')[0];
+    }
+
+    /// <summary>The first-visit sign-in: PIN and TV code. Returns the setup session's cookie header.</summary>
+    private async Task<string> SignInWithPinAndCode(string pin = "1234", string? code = null)
     {
         var page = await Send(HttpMethod.Get, "/signin");
         var af = CookieHeader(page.SetCookies);
@@ -278,7 +309,7 @@ public sealed class WebDoorTests : IDisposable
     {
         await _web.TurnOnAsync();
         var code = _web.Code.Current().Code;
-        var cookie = await SignIn(code: code);
+        var cookie = await SignInWithPinAndCode(code: code);
         Assert.Equal(HttpStatusCode.Redirect, (await Send(HttpMethod.Get, "/signout", cookie)).Status);
         Assert.Equal(HttpStatusCode.Redirect, (await Send(HttpMethod.Get, "/status", cookie)).Status);
 
@@ -477,7 +508,7 @@ public sealed class WebDoorTests : IDisposable
         Assert.DoesNotContain("secret", right.Location!);
 
         // A ticket belongs to the computer sign-in that typed it.
-        var other = await SignIn(code: _web.Code.Current().Code);
+        var other = await SignIn();
         var stolen = await Send(HttpMethod.Get, right.Location!, other);
         Assert.Contains("wants a user name and password", stolen.Body);
     }
@@ -559,7 +590,7 @@ public sealed class WebDoorTests : IDisposable
     {
         await _web.TurnOnAsync();
         var cookie = await SignIn();
-        var other = await SignIn(code: _web.Code.Current().Code);
+        var other = await SignIn();
         var page = await Send(HttpMethod.Get, "/pin", cookie);
         var token = Token(page.Body);
         Task<Reply> Change(string current, string next, string again) => Send(HttpMethod.Post, "/pin", cookie, new Dictionary<string, string>
@@ -638,6 +669,166 @@ public sealed class WebDoorTests : IDisposable
         Assert.True(page.Raw.Headers.Contains("Content-Security-Policy"));
         Assert.DoesNotContain("<script", page.Body, StringComparison.OrdinalIgnoreCase);
         Assert.False(page.Raw.Headers.Contains("Server"));
+    }
+
+    // ---- accounts (0.6.10) -----------------------------------------------------------------
+
+    private async Task<Reply> Post(string path, string cookie, string getPath, Dictionary<string, string> fields)
+    {
+        var page = await Send(HttpMethod.Get, getPath, cookie);
+        fields["__RequestVerificationToken"] = Token(page.Body);
+        var af = string.Join("; ", new[] { cookie, CookieHeader(page.SetCookies) }.Where(c => c.Length > 0));
+        return await Send(HttpMethod.Post, path, af, fields);
+    }
+
+    [Fact]
+    public async Task The_sign_in_form_switches_from_pin_and_code_to_username_and_password_once_an_account_exists()
+    {
+        await _web.TurnOnAsync();
+        var before = await Send(HttpMethod.Get, "/signin");
+        Assert.Contains("name=\"pin\"", before.Body);
+        Assert.Contains("name=\"code\"", before.Body);
+        Assert.DoesNotContain("name=\"username\"", before.Body);
+
+        Assert.True(_web.Accounts.Create("Owner", "correct horse battery").Ok);
+        var after = await Send(HttpMethod.Get, "/signin");
+        Assert.DoesNotContain("name=\"pin\"", after.Body);
+        Assert.DoesNotContain("name=\"code\"", after.Body);
+        Assert.Contains("name=\"username\"", after.Body);
+        Assert.Contains("autocomplete=\"username\"", after.Body);
+        Assert.Contains("autocomplete=\"current-password\"", after.Body);
+
+        // A PIN and the TV code no longer sign in, even when both are right.
+        var af = CookieHeader(after.SetCookies);
+        var refused = await Send(HttpMethod.Post, "/signin", af, new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(after.Body), ["pin"] = "1234", ["code"] = _web.Code.Current().Code,
+        });
+        Assert.Equal(HttpStatusCode.OK, refused.Status);
+        Assert.DoesNotContain(refused.SetCookies, c => c.StartsWith("cbx-session="));
+    }
+
+    [Fact]
+    public async Task The_first_visit_goes_pin_and_code_then_the_new_account_page_then_status()
+    {
+        await _web.TurnOnAsync();
+        var setup = await SignInWithPinAndCode();
+        // Every other page sends the setup session to /account/new.
+        foreach (var path in new[] { "/", "/status", "/folders", "/updates", "/pin", "/folders/add" })
+        {
+            var r = await Send(HttpMethod.Get, path, setup);
+            Assert.Equal(HttpStatusCode.Redirect, r.Status);
+            Assert.Equal("/account/new", r.Location);
+        }
+
+        var form = await Send(HttpMethod.Get, "/account/new", setup);
+        Assert.Equal(HttpStatusCode.OK, form.Status);
+        Assert.Contains("autocomplete=\"new-password\"", form.Body);
+        Assert.Contains("name=\"confirm\"", form.Body);
+        Assert.DoesNotContain("href=\"/status\"", form.Body);
+
+        var mismatch = await Post("/account/new", setup, "/account/new", new() { ["username"] = "mum", ["password"] = "longenough1", ["confirm"] = "different11" });
+        Assert.Equal(HttpStatusCode.OK, mismatch.Status);
+        Assert.Contains("don&#39;t match", mismatch.Body);
+        Assert.DoesNotContain("longenough1", mismatch.Body);
+        var weak = await Post("/account/new", setup, "/account/new", new() { ["username"] = "mum", ["password"] = "short", ["confirm"] = "short" });
+        Assert.Contains("at least 8", weak.Body);
+        var badName = await Post("/account/new", setup, "/account/new", new() { ["username"] = "m m", ["password"] = "longenough1", ["confirm"] = "longenough1" });
+        Assert.Contains("Use only letters", badName.Body);
+        Assert.Equal(AccountsState.None, _web.Accounts.State());
+
+        var done = await Post("/account/new", setup, "/account/new", new() { ["username"] = "mum", ["password"] = "longenough1", ["confirm"] = "longenough1" });
+        Assert.Equal(HttpStatusCode.Redirect, done.Status);
+        Assert.Equal("/status", done.Location);
+        var session = done.SetCookies.Single(c => c.StartsWith("cbx-session=")).Split(';')[0];
+        var cookie = CookieHeader(done.SetCookies.Where(c => c.StartsWith("cbx-af")).Append(session));
+        var status = await Send(HttpMethod.Get, "/status", session);
+        Assert.Equal(HttpStatusCode.OK, status.Status);
+        Assert.Contains("Signed in as mum", status.Body);
+        Assert.DoesNotContain("<h1>Create your account", status.Body);
+        // The old setup session is gone, and /account/new is not for a normal session.
+        Assert.Equal("/signin", (await Send(HttpMethod.Get, "/status", setup)).Location);
+        Assert.Equal("/status", (await Send(HttpMethod.Get, "/account/new", session)).Location);
+        Assert.NotNull(cookie);
+    }
+
+    [Fact]
+    public async Task A_later_sign_in_is_username_and_password_and_a_wrong_one_gets_the_generic_message()
+    {
+        await _web.TurnOnAsync();
+        Assert.True(_web.Accounts.Create("Owner", "correct horse battery").Ok);
+        var cookie = await SignInAs("owner", "correct horse battery");
+        var status = await Send(HttpMethod.Get, "/status", cookie);
+        Assert.Contains("Signed in as Owner", status.Body);
+
+        var page = await Send(HttpMethod.Get, "/signin");
+        var af = CookieHeader(page.SetCookies);
+        async Task<Reply> Try(string user, string pw) => await Send(HttpMethod.Post, "/signin", af, new Dictionary<string, string>
+        {
+            ["__RequestVerificationToken"] = Token(page.Body), ["username"] = user, ["password"] = pw,
+        });
+        var wrong = await Try("Owner", "not the password");
+        var ghost = await Try("nobody", "not the password");
+        Assert.Equal(HttpStatusCode.OK, wrong.Status);
+        Assert.Contains("That username or password didn&#39;t work.", wrong.Body);
+        Assert.Contains("That username or password didn&#39;t work.", ghost.Body);
+        Assert.DoesNotContain("not the password", wrong.Body);
+        Assert.DoesNotContain(wrong.SetCookies, c => c.StartsWith("cbx-session="));
+    }
+
+    [Fact]
+    public async Task Every_new_post_without_a_valid_antiforgery_token_is_a_400()
+    {
+        await _web.TurnOnAsync();
+        var setup = await SignInWithPinAndCode();
+        var fields = new Dictionary<string, string> { ["username"] = "mum", ["password"] = "longenough1", ["confirm"] = "longenough1" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/account/new", setup, fields)).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/account/new", null, fields)).Status);
+        Assert.Equal(AccountsState.None, _web.Accounts.State());
+
+        Assert.True(_web.Accounts.Create("Owner", "correct horse battery").Ok);
+        var signin = new Dictionary<string, string> { ["username"] = "Owner", ["password"] = "correct horse battery" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/signin", null, signin)).Status);
+        var page = await Send(HttpMethod.Get, "/signin");
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, "/signin", CookieHeader(page.SetCookies), signin)).Status);
+    }
+
+    [Fact]
+    public async Task An_account_made_on_the_tv_ends_the_setup_session_and_new_pages_have_csp_and_no_inline_script()
+    {
+        await _web.TurnOnAsync();
+        var signinBefore = await Send(HttpMethod.Get, "/signin");
+        var setup = await SignInWithPinAndCode();
+        var newPage = await Send(HttpMethod.Get, "/account/new", setup);
+        Assert.True(_web.Accounts.Create("Owner", "correct horse battery").Ok);
+        var late = await Send(HttpMethod.Get, "/account/new", setup);
+        Assert.Equal(HttpStatusCode.Redirect, late.Status);
+        Assert.StartsWith("/signin", late.Location);
+
+        var signinAfter = await Send(HttpMethod.Get, "/signin");
+        var cookie = await SignIn();
+        var status = await Send(HttpMethod.Get, "/status", cookie);
+        foreach (var page in new[] { signinBefore, signinAfter, newPage, status })
+        {
+            Assert.Contains("default-src 'none'", string.Join(" ", page.Raw.Headers.GetValues("Content-Security-Policy")));
+            Assert.Contains("script-src 'self'", string.Join(" ", page.Raw.Headers.GetValues("Content-Security-Policy")));
+            Assert.DoesNotContain("<script>", page.Body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotMatch(@"(?i)<[^>]+\son[a-z]+\s*=", page.Body);
+            Assert.Contains("no-store", page.Raw.Headers.CacheControl?.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task Removing_an_account_signs_it_out_on_the_web()
+    {
+        await _web.TurnOnAsync();
+        Assert.True(_web.Accounts.Create("Owner", "correct horse battery").Ok);
+        Assert.True(_web.Accounts.Create("Other", "another password").Ok);
+        var owner = await SignInAs("Owner", "correct horse battery");
+        var other = await SignInAs("Other", "another password");
+        Assert.True(_web.Accounts.Remove("owner"));
+        Assert.Equal("/signin", (await Send(HttpMethod.Get, "/status", owner)).Location);
+        Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Get, "/status", other)).Status);
     }
 }
 

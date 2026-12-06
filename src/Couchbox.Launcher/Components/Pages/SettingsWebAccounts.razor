@@ -1,0 +1,164 @@
+@page "/settings/web/accounts"
+@inject LauncherNavigation Nav
+@inject WebSettingsService Web
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Web accounts</PageTitle>
+
+<h1 class="settings-title">Web accounts</h1>
+
+<div class="net-scroll">
+    @if (_vm.Notice is not null)
+    {
+        <p class="settings-status net-message @(_vm.NoticeIsError ? "error" : null)" role="status" aria-live="polite">@_vm.Notice</p>
+    }
+
+    @if (_vm.View == AccountsView.List)
+    {
+        <section class="net-card" aria-label="Web accounts">
+            @if (_vm.Unreadable)
+            {
+                <h2 class="net-card-title">The web accounts can't be read.</h2>
+                <p class="net-help">Start over sets the unreadable file aside. Then there are no web accounts.</p>
+            }
+            else if (_vm.Names.Count == 0)
+            {
+                <p class="net-empty">There are no web accounts yet. The first web visit uses your PIN and a code from the Web settings screen to make one.</p>
+            }
+            else
+            {
+                <p class="net-help">These sign in on a computer with a username and password.</p>
+            }
+        </section>
+
+        @foreach (var name in _vm.Names)
+        {
+            var changeId = AccountsPageModel.ChangePrefix + name;
+            var removeId = AccountsPageModel.RemovePrefix + name;
+            <section class="net-card" aria-label="@name">
+                <h2 class="net-card-title">@name</h2>
+                <div class="net-buttons">
+                    <AccountsButton Vm="_vm" Id="@changeId">Change password</AccountsButton>
+                    <AccountsButton Vm="_vm" Id="@removeId">Remove</AccountsButton>
+                </div>
+            </section>
+        }
+
+        <div class="net-buttons">
+            @if (_vm.Unreadable)
+            {
+                <AccountsButton Vm="_vm" Id="@AccountsPageModel.StartOverId">Start over</AccountsButton>
+            }
+            else if (_vm.CanAdd)
+            {
+                <AccountsButton Vm="_vm" Id="@AccountsPageModel.AddId">Add an account</AccountsButton>
+            }
+            else
+            {
+                <p class="net-help">That is the most accounts there can be.</p>
+            }
+        </div>
+    }
+    else if (_vm.View is AccountsView.Remove or AccountsView.StartOver)
+    {
+        <section class="net-card" aria-label="@_vm.Title">
+            <h2 class="net-card-title">@_vm.Title</h2>
+            <p class="net-help">@_vm.Help</p>
+            <div class="net-buttons">
+                @foreach (var item in _vm.Items)
+                {
+                    <AccountsButton Vm="_vm" Id="@item.Id">@item.Label</AccountsButton>
+                }
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="net-card" aria-label="@_vm.Title">
+            <h2 class="net-card-title">@_vm.Title</h2>
+            @if (_vm.Help.Length > 0)
+            {
+                <p class="net-help">@_vm.Help</p>
+            }
+
+            <div class="net-fields">
+                <div class="net-field">
+                    <AccountsButton Vm="_vm" Id="@AccountsPageModel.FieldId" Class="net-field-button">
+                        <span class="net-field-label">@_vm.Title</span>
+                        <span class="net-field-value">@_vm.FieldText</span>
+                    </AccountsButton>
+                    @if (_vm.FieldError is not null)
+                    {
+                        <p class="net-field-error" role="alert">@_vm.FieldError</p>
+                    }
+                </div>
+            </div>
+            <div class="net-buttons">
+                <AccountsButton Vm="_vm" Id="@AccountsPageModel.NextId">Next</AccountsButton>
+            </div>
+        </section>
+    }
+</div>
+
+<OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKeyClick" />
+
+@code {
+    private AccountsPageModel _vm = null!;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new AccountsPageModel(Web.Accounts);
+        _vm.Changed += OnChanged;
+        Web.Accounts.Changed += OnAccountsChanged;
+        Nav.Page = _vm;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // An account made or removed elsewhere (or the file set aside): read the list again.
+    private void OnAccountsChanged() => _ = InvokeAsync(() =>
+    {
+        if (_vm.View == AccountsView.List)
+        {
+            _vm.Refresh();
+        }
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = $"{_vm.View}/{(_vm.Keyboard is null ? _vm.FocusId : "keyboard")}";
+        if (key == _revealed)
+        {
+            return;
+        }
+
+        _revealed = key;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private Task OnKeyClick((int Row, int Column) key)
+    {
+        _vm.ClickKey(key.Row, key.Column);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        Web.Accounts.Changed -= OnAccountsChanged;
+        _vm.Forget();
+    }
+}
