@@ -548,7 +548,9 @@ public class AppsInstallTests : AppsTestBase
         {
             if (line.Contains(" install "))
             {
-                Thread.Sleep(200);
+                // Hold the install open until the keep-alive has fired repeatedly
+                // (generous timeout so a slow CI box can't make this flaky).
+                SpinWait.SpinUntil(() => System.Touches >= 2, TimeSpan.FromSeconds(30));
             }
         };
         await RunInstall(NewCore());
