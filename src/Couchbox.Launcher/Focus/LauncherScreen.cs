@@ -20,6 +20,9 @@ public enum LauncherScreen
     /// <summary>Settings, Network folders.</summary>
     Folders,
 
+    /// <summary>Settings, Bluetooth (add and forget devices).</summary>
+    Bluetooth,
+
     /// <summary>Settings, Help improve Couchbox (also the first-boot ask).</summary>
     Help,
 

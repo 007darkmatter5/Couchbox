@@ -764,15 +764,15 @@ public class InstallNavigationTests
     {
         var nav = new LauncherNavigation();
 
-        Assert.Equal(new[] { "updates", "network", "folders", "help", "pin", "diagnostic", "web" }, nav.Menu);
+        Assert.Equal(new[] { "updates", "network", "folders", "bluetooth", "help", "pin", "diagnostic", "web" }, nav.Menu);
         nav.SetInstallOffered(false);
         nav.SyncFromPath("/settings");
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < 7; i++)
         {
             nav.Apply(NavCommand.Down);
         }
 
-        Assert.Equal(6, nav.MenuIndex);
+        Assert.Equal(7, nav.MenuIndex);
         Assert.Equal(LauncherNavigation.WebMenuId, nav.MenuFocusId);
     }
 
@@ -782,12 +782,12 @@ public class InstallNavigationTests
         var nav = new LauncherNavigation();
         nav.SetInstallOffered(true);
         nav.SyncFromPath("/settings");
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < 9; i++)
         {
             nav.Apply(NavCommand.Down);
         }
 
-        Assert.Equal(new[] { "updates", "network", "folders", "help", "pin", "diagnostic", "web", "install" }, nav.Menu);
+        Assert.Equal(new[] { "updates", "network", "folders", "bluetooth", "help", "pin", "diagnostic", "web", "install" }, nav.Menu);
         Assert.Equal(LauncherNavigation.InstallMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Install, nav.Screen);
@@ -918,21 +918,21 @@ public class InstallUiTests : TestContext
     public void Settings_shows_the_fourth_entry_only_when_offered()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Install to this PC" }, Buttons(layout));
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Install to this PC" }, Buttons(layout));
     }
 
     [Fact]
     public void Settings_is_the_usual_three_when_not_offered_or_without_the_service()
     {
         var booted = LsblkFixture.All(LsblkFixture.Stick("nvme0n1", "p", tran: "nvme"));
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, Buttons(Render<Settings>("/settings", booted)));
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, Buttons(Render<Settings>("/settings", booted)));
     }
 
     [Fact]
     public async Task Settings_opens_install_from_the_fourth_entry_and_back_keeps_it_highlighted()
     {
         var layout = Render<Settings>("/settings");
-        for (var i = 0; i < 7; i++)
+        for (var i = 0; i < 8; i++)
         {
             await Key(layout, "ArrowDown");
         }
