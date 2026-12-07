@@ -160,7 +160,7 @@ On the Network folders page, "Find on my network" searches the local network for
 
 Picking a share now opens it: a list titled with the path (for example "Media > Games") with "Use this folder" first and the folders inside it. Enter goes down a level, Back goes up one (and from the top of the share back to the share list), and "Use this folder" at any level fills in the folder as `Media/Games` (mounted as `//server/Media/Games`). Hidden and system folders and names ending in `$` are left out, and a list is cut at 500 with a note. The computer page does the same with links. Folders added with **Add a Games folder** start as "Can change files" (saves and settings live next to the games); Media and plain folders start as Read only, and you can change it before saving. On a saved folder, "Change to Can change files" / "Change to Read only" switches it without removing it (the first asks to confirm), on the TV and in the computer page's folder list.
 
-## Bluetooth (draft)
+## Bluetooth (0.6.17)
 
 Settings > Bluetooth pairs and forgets controllers, keyboards, mice, remotes, headphones and speakers, using only a remote, keyboard or gamepad.
 
