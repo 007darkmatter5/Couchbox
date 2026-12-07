@@ -129,6 +129,12 @@ body {
     outline: none;
 }
 
+/* Status: bound the page to the screen so the report box shrinks and the buttons stay visible */
+.stage:has(.report-scroll) {
+    height: 100vh;
+    min-height: 0;
+}
+
 /* Status has three buttons (0.6.16): tighter, so the message, the report and all of them fit a 1280x800 screen */
 .report-buttons {
     gap: 1.4vh;

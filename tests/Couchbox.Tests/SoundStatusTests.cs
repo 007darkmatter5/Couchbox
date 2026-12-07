@@ -699,6 +699,7 @@ public class StatusSoundUiTests : TestContext
         var css = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/wwwroot/app.css"));
         Assert.Matches(@"\.report-scroll\s*\{[^}]*height:\s*34vh", css);
         Assert.Contains(".report-buttons .setting-button", css);
+        Assert.Matches(@"\.stage:has\(\.report-scroll\)\s*\{[^}]*height:\s*100vh", css);
     }
 }
 
