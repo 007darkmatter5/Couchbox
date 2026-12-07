@@ -1333,7 +1333,8 @@ public class TailscaleNavigationTests
         var expected = new[]
         {
             (LauncherNavigation.UpdatesMenuId, LauncherScreen.Updates), (LauncherNavigation.NetworkMenuId, LauncherScreen.Network),
-            (LauncherNavigation.FoldersMenuId, LauncherScreen.Folders), (LauncherNavigation.HelpMenuId, LauncherScreen.Help),
+            (LauncherNavigation.FoldersMenuId, LauncherScreen.Folders), (LauncherNavigation.BluetoothMenuId, LauncherScreen.Bluetooth),
+            (LauncherNavigation.HelpMenuId, LauncherScreen.Help),
             (LauncherNavigation.PinMenuId, LauncherScreen.Pin), (LauncherNavigation.DiagnosticMenuId, LauncherScreen.Diagnostic),
             (LauncherNavigation.WebMenuId, LauncherScreen.WebSettings), (LauncherNavigation.TailscaleMenuId, LauncherScreen.Tailscale),
             (LauncherNavigation.InstallMenuId, LauncherScreen.Install),
@@ -1350,7 +1351,7 @@ public class TailscaleNavigationTests
 
         Assert.Equal(LauncherNavigation.WebMenuIndex, nav.MenuIndexOf("web"));
         Assert.Equal(LauncherNavigation.TailscaleMenuIndex, nav.MenuIndexOf("tailscale"));
-        Assert.Equal(8, nav.MenuIndexOf("install"));
+        Assert.Equal(9, nav.MenuIndexOf("install"));
     }
 
     [Fact]

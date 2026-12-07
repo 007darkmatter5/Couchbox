@@ -40,6 +40,7 @@ public sealed class LauncherNavigation
     public const string UpdatesMenuId = "updates";
     public const string NetworkMenuId = "network";
     public const string FoldersMenuId = "folders";
+    public const string BluetoothMenuId = "bluetooth";
     public const string HelpMenuId = "help";
 
     public const string PinMenuId = "pin";
@@ -49,22 +50,23 @@ public sealed class LauncherNavigation
     public const string TailscaleMenuId = "tailscale";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
 
-    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, InstallMenuId];
-    private static readonly string[] MenuWithTailscale = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId];
-    private static readonly string[] MenuWithBoth = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId, InstallMenuId];
+    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, InstallMenuId];
+    private static readonly string[] MenuWithTailscale = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId];
+    private static readonly string[] MenuWithBoth = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId, InstallMenuId];
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
     public const int FoldersMenuIndex = 2;
-    public const int HelpMenuIndex = 3;
-    public const int PinMenuIndex = 4;
-    public const int DiagnosticMenuIndex = 5;
-    public const int WebMenuIndex = 6;
-    public const int InstallMenuIndex = 7;
+    public const int BluetoothMenuIndex = 3;
+    public const int HelpMenuIndex = 4;
+    public const int PinMenuIndex = 5;
+    public const int DiagnosticMenuIndex = 6;
+    public const int WebMenuIndex = 7;
+    public const int InstallMenuIndex = 8;
 
-    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 8 then) follows it.</summary>
-    public const int TailscaleMenuIndex = 7;
+    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 9 then) follows it.</summary>
+    public const int TailscaleMenuIndex = 8;
 
     private bool _installOffered;
     private bool _tailscaleInstalled;
@@ -83,7 +85,7 @@ public sealed class LauncherNavigation
     /// <summary>True on every Settings screen when a PIN session exists: they show only once the PIN is entered.</summary>
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
-            or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
+            or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
@@ -246,6 +248,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Updates => "/settings/updates",
         LauncherScreen.Network => "/settings/network",
         LauncherScreen.Folders => "/settings/folders",
+        LauncherScreen.Bluetooth => "/settings/bluetooth",
         LauncherScreen.Help => "/settings/help",
         LauncherScreen.Install => "/settings/install",
         LauncherScreen.Pin => "/settings/pin",
@@ -269,6 +272,7 @@ public sealed class LauncherNavigation
             "/settings/updates" => LauncherScreen.Updates,
             "/settings/network" => LauncherScreen.Network,
             "/settings/folders" => LauncherScreen.Folders,
+            "/settings/bluetooth" => LauncherScreen.Bluetooth,
             "/settings/help" => LauncherScreen.Help,
             "/settings/install" => LauncherScreen.Install,
             "/settings/pin" => LauncherScreen.Pin,
@@ -299,6 +303,10 @@ public sealed class LauncherNavigation
         else if (Screen == LauncherScreen.Folders)
         {
             MenuIndex = FoldersMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Bluetooth)
+        {
+            MenuIndex = BluetoothMenuIndex;
         }
         else if (Screen == LauncherScreen.Help)
         {
@@ -383,6 +391,14 @@ public sealed class LauncherNavigation
             case LauncherScreen.Folders:
                 // The add questions go back one at a time; Back from the list returns to Settings.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Bluetooth:
+                // Pairing steps go back one at a time; Back from the list returns to Settings.
+                if ((Page?.Handle(command) != true && command == NavCommand.Back) || Page is Bluetooth.BluetoothViewModel { LeaveRequested: true })
                 {
                     Screen = LauncherScreen.Settings;
                 }
@@ -561,6 +577,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == FoldersMenuId)
                 {
                     Screen = LauncherScreen.Folders;
+                }
+                else if (MenuFocusId == BluetoothMenuId)
+                {
+                    Screen = LauncherScreen.Bluetooth;
                 }
                 else if (MenuFocusId == HelpMenuId)
                 {

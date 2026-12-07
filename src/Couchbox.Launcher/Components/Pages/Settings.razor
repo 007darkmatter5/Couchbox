@@ -30,6 +30,11 @@
             @onclick="OpenFolders">
         Network folders
     </button>
+    <button type="button" @ref="_bluetooth"
+            class="setting-button @(Focused(LauncherNavigation.BluetoothMenuId))"
+            @onclick="OpenBluetooth">
+        Bluetooth
+    </button>
     <button type="button" @ref="_help"
             class="setting-button @(Focused(LauncherNavigation.HelpMenuId))"
             @onclick="OpenHelp">
@@ -73,6 +78,7 @@
     private ElementReference _updates;
     private ElementReference _network;
     private ElementReference _folders;
+    private ElementReference _bluetooth;
     private ElementReference _help;
     private ElementReference _pin;
     private ElementReference _diagnostic;
@@ -109,6 +115,7 @@
         {
             LauncherNavigation.NetworkMenuId => _network,
             LauncherNavigation.FoldersMenuId => _folders,
+            LauncherNavigation.BluetoothMenuId => _bluetooth,
             LauncherNavigation.HelpMenuId => _help,
             LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.DiagnosticMenuId => _diagnostic,
@@ -133,6 +140,8 @@
     private void OpenNetwork() => Open(1);
 
     private void OpenFolders() => Open(LauncherNavigation.FoldersMenuIndex);
+
+    private void OpenBluetooth() => Open(LauncherNavigation.BluetoothMenuIndex);
 
     private void OpenHelp() => Open(LauncherNavigation.HelpMenuIndex);
 

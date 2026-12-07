@@ -160,6 +160,21 @@ On the Network folders page, "Find on my network" searches the local network for
 
 Picking a share now opens it: a list titled with the path (for example "Media > Games") with "Use this folder" first and the folders inside it. Enter goes down a level, Back goes up one (and from the top of the share back to the share list), and "Use this folder" at any level fills in the folder as `Media/Games` (mounted as `//server/Media/Games`). Hidden and system folders and names ending in `$` are left out, and a list is cut at 500 with a note. The computer page does the same with links. Folders added with **Add a Games folder** start as "Can change files" (saves and settings live next to the games); Media and plain folders start as Read only, and you can change it before saving. On a saved folder, "Change to Can change files" / "Change to Read only" switches it without removing it (the first asks to confirm), on the TV and in the computer page's folder list.
 
+## Bluetooth (draft)
+
+Settings > Bluetooth pairs and forgets controllers, keyboards, mice, remotes, headphones and speakers, using only a remote, keyboard or gamepad.
+
+- **Where.** Right after Network folders in Settings, so it is behind the parental PIN like the rest. The PIN is asked once, on the way into Settings, and never again inside Bluetooth (Add a device, pairing, Forget and Cancel do not ask).
+- **Add a device.** Put the device in pairing mode, choose **Add a device**, and pick it when it shows up. A keyboard may show a number to type on it; some devices ask "Does the device show this number?" (Yes or No). The box looks for at most two minutes. Cancel, Back, Home or leaving the page ends pairing mode at once, and the box is never visible to other devices outside this screen.
+- **Forget.** Choose a device on the list, then Forget or Keep.
+- **No addresses.** The page shows names and the kind in plain words, never a Bluetooth address.
+- **No Bluetooth.** If the box has no radio, or it isn't ready, the page says so and points out that wired controllers and USB receivers still work.
+- **Under the hood.** Like Network folders, the page talks to a small root service (`Couchbox.Launcher --btd serve`, socket `/run/couchbox-bt/bt.sock`, group `couch`) that talks to BlueZ. To try the page without a radio, start the launcher with `COUCHBOX_BT_MOCK=1` (fake paired devices and scripted nearby ones: a keyboard that wants a typed number, headphones, a remote, a speaker that asks to confirm a number, and a pad that fails) or `COUCHBOX_BT_MOCK=noradio`.
+
+### Bluetooth sound can lag in games
+
+Bluetooth headphones and speakers add a delay between what happens on screen and what you hear, which is easy to notice when playing. For games, a cable or the TV speakers is better. The page says this on the list when headphones or a speaker are paired, and again right after pairing one. Sound over Bluetooth is not set up on this box yet, so pairing headphones or a speaker does not mean sound will come out of them; the page says so instead of claiming it works.
+
 ## Store and Games (0.6.0)
 
 The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now."

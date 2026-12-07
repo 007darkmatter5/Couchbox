@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Couchbox.Launcher.Bluetooth;
 
 namespace Couchbox.Launcher.Share;
 
@@ -18,7 +19,6 @@ public static class ExcerptStripper
     private static readonly Regex Secret = new(
         "pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox[/-](shares|mounts)|couchbox/(games|apps)|retroarch|libretro|\\.(nes|sfc|smc)\\b|cifs|nfs", O);
     private static readonly Regex Ssid = new("ssid", O);
-    private static readonly Regex Mac = new(@"(?<![0-9A-Za-z])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![0-9A-Za-z])", O);
     private static readonly Regex Ipv4 = new(@"(?<![0-9A-Za-z.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9A-Za-z])", O);
 
     private static readonly Regex Ipv6 = new(
@@ -48,7 +48,7 @@ public static class ExcerptStripper
                 continue;
             }
 
-            var line = Mac.Replace(raw, "[address]");
+            var line = BtAddress.Scrub(raw);
             line = Ipv6.Replace(line, "[address]");
             kept.Add(Ipv4.Replace(line, "[address]"));
         }
