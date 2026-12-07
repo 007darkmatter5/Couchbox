@@ -52,12 +52,12 @@ public sealed record UpdateStatus(
 /// <summary>The only place that turns a status into words a child can read.</summary>
 public static class StatusText
 {
-    public static string Message(UpdateStatus status) => status.State switch
+    public static string Message(UpdateStatus status, TimeZoneInfo? zone = null) => status.State switch
     {
         UpdateState.Idle => string.Empty,
         UpdateState.Checking => "Checking…",
-        UpdateState.UpToDate => "Up to date" + SavedNote(status),
-        UpdateState.Available => $"Version {status.Version} is ready" + SavedNote(status),
+        UpdateState.UpToDate => "Up to date" + SavedNote(status, zone),
+        UpdateState.Available => $"Version {status.Version} is ready" + SavedNote(status, zone),
         UpdateState.Downloading => $"Downloading… {status.ClampedPercent}%",
         UpdateState.Installing => "Installing…",
         UpdateState.Saving => Saving(status),
@@ -75,10 +75,10 @@ public static class StatusText
     /// <summary>How long a write must make no progress before the text says the stick is slow.</summary>
     public static readonly TimeSpan StalledAfter = TimeSpan.FromSeconds(60);
 
-    /// <summary>Said after "Up to date" or "Version X is ready" when no update list address answered and the saved list was used.</summary>
-    private static string SavedNote(UpdateStatus status) => status.SavedListAt > 0
+    /// <summary>Said after "Up to date" or "Version X is ready" when no update list address answered and the saved list was used. The date is in the box's local time zone.</summary>
+    private static string SavedNote(UpdateStatus status, TimeZoneInfo? zone) => status.SavedListAt > 0
         ? ". Couldn't reach the update list, so this uses the one saved on "
-            + DateTimeOffset.FromUnixTimeSeconds(status.SavedListAt).UtcDateTime.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)
+            + TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(status.SavedListAt), zone ?? TimeZoneInfo.Local).ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)
             + "."
         : string.Empty;
 

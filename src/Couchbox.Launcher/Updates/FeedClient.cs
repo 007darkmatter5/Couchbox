@@ -36,8 +36,11 @@ public sealed class FeedRateLimitedException(int retryMinutes)
 /// conditional and a 304 reuses the cached body (less to download). For unauthenticated callers GitHub still
 /// counts every request, 304 included, against its 60 an hour, so the cache does not save budget; its value is
 /// that the cached copy keeps Settings working when GitHub rate-limits us.
-/// <paramref name="listCachePath"/> is the saved update list.
-/// The root updater must pass paths in its own root-owned directory, never ones the launcher can write.
+/// <paramref name="listCachePath"/> is this process's own saved update list (the last good one it fetched).
+/// <paramref name="rootListPath"/> (the launcher only) is the root updater's saved list in the persistent state
+/// directory. The launcher reads it, never writes it, and only when <paramref name="rootFileTrusted"/> says the file
+/// is a regular file owned by root that no one else can write (<see cref="UpdateList.RootFileTrusted"/>).
+/// The root updater must pass paths in its own root-owned directories, never ones the launcher can write, and no rootListPath.
 /// </summary>
 public sealed class FeedClient(
     UpdatePaths paths,
@@ -45,7 +48,9 @@ public sealed class FeedClient(
     string? cachePath = null,
     TimeProvider? time = null,
     Action<string>? log = null,
-    string? listCachePath = null) : IDetailedUpdateChecker
+    string? listCachePath = null,
+    string? rootListPath = null,
+    Func<string, bool>? rootFileTrusted = null) : IDetailedUpdateChecker
 {
     public const string DefaultFeed = "https://api.github.com/repos/007darkmatter5/Couchbox/releases?per_page=100";
 
@@ -66,6 +71,8 @@ public sealed class FeedClient(
     public string? CachePath => cachePath;
 
     public string? ListCachePath => listCachePath;
+
+    public string? RootListPath => rootListPath;
 
     /// <summary>The feed client has a timeout (<paramref name="timeout"/>); the default, none, is for the big download.</summary>
     public static HttpClient CreateHttp(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
@@ -123,7 +130,7 @@ public sealed class FeedClient(
     private async Task<Picked?> PickListAsync(IReadOnlyList<string> urls, bool allowHttp, CancellationToken cancellation)
     {
         var keys = TrustedKeys.Load(paths.KeysDir);
-        var saved = LoadSavedList(keys, allowHttp);
+        var saved = BestSaved(LoadSavedList(listCachePath, keys, allowHttp), LoadRootSavedList(keys, allowHttp));
 
         ParsedList? fetched = null;
         byte[]? fetchedBytes = null;
@@ -239,7 +246,29 @@ public sealed class FeedClient(
 
     private sealed record SavedList(ParsedList List, DateTimeOffset At);
 
-    private SavedList? LoadSavedList(TrustedKeys keys, bool allowHttp)
+    /// <summary>The saved copy with the higher serial (the later save wins a tie).</summary>
+    private static SavedList? BestSaved(SavedList? a, SavedList? b) =>
+        a is null ? b : b is null ? a
+        : b.List.Serial > a.List.Serial || (b.List.Serial == a.List.Serial && b.At > a.At) ? b : a;
+
+    /// <summary>The root updater's saved list, read-only, and only if it passes the owner and mode check.</summary>
+    private SavedList? LoadRootSavedList(TrustedKeys keys, bool allowHttp)
+    {
+        if (rootListPath is null || rootListPath == listCachePath)
+        {
+            return null;
+        }
+
+        var trusted = rootFileTrusted ?? UpdateList.RootFileTrusted;
+        if (!File.Exists(rootListPath) || !trusted(rootListPath))
+        {
+            return null;
+        }
+
+        return LoadSavedList(rootListPath, keys, allowHttp);
+    }
+
+    private static SavedList? LoadSavedList(string? listCachePath, TrustedKeys keys, bool allowHttp)
     {
         if (listCachePath is null)
         {

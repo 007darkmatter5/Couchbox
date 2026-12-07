@@ -63,7 +63,7 @@ public sealed class UpdateService
 
     public bool Busy => Status.Busy;
 
-    public string Message => StatusText.Message(Status);
+    public string Message => StatusText.Message(Status, _time.LocalTimeZone);
 
     public async Task CheckAsync()
     {

@@ -15,6 +15,10 @@ public sealed class ListClock(DateTimeOffset start) : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = start;
 
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
+
+    public override TimeZoneInfo LocalTimeZone => Zone;
+
     public override DateTimeOffset GetUtcNow() => Now;
 }
 
@@ -517,11 +521,13 @@ public sealed class UpdateListTests : IDisposable
     {
         var root = UpdaterCli.CreateFeed(_paths);
 
-        Assert.Equal(Path.Combine(_paths.StatusDir, "update-list-cache.json"), root.ListCachePath);
+        Assert.Equal(Path.Combine(_paths.StateDir, "update-list-cache.json"), root.ListCachePath);
         Assert.DoesNotContain(_paths.RunDir, root.ListCachePath);
+        Assert.Equal("/var/lib/couchbox/update/update-list-cache.json", new UpdatePaths().RootListCacheFile);
+        Assert.Null(root.RootListPath);
         Assert.Equal(Path.Combine(_paths.RunDir, "update-list-cache.json"), _paths.LauncherListCacheFile);
         var program = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/Program.cs"));
-        Assert.Contains("listCachePath: updatePaths.LauncherListCacheFile", program);
+        Assert.Contains("listCachePath: updatePaths.LauncherListCacheFile, rootListPath: updatePaths.RootListCacheFile", program);
     }
 
     [Fact]
@@ -595,7 +601,165 @@ public sealed class UpdateListTests : IDisposable
         var status = StatusFile.Read(_paths.StatusFile)!;
         Assert.Equal(StatusFile.UpToDate, status.State);
         Assert.Equal(_clock.Now.ToUnixTimeSeconds(), status.SavedListAt);
-        Assert.Equal("Up to date. Couldn't reach the update list, so this uses the one saved on Dec 6.", StatusText.Message(status.ToStatus()));
+        Assert.Equal("Up to date. Couldn't reach the update list, so this uses the one saved on Dec 6.", StatusText.Message(status.ToStatus(), TimeZoneInfo.Utc));
+    }
+
+    // ---- the saved list survives a reboot (0.6.13) ----
+
+    private FeedClient Launcher(Router router, List<string> log, Func<string, bool>? trusted = null) =>
+        new(_paths, router, null, _clock, log.Add, _paths.LauncherListCacheFile, _paths.RootListCacheFile, trusted ?? (_ => true));
+
+    private async Task SaveRootListAsync(long serial, string version)
+    {
+        await new FeedClient(_paths, ListHost(ListJson(serial, Entry(version))), null, _clock, _ => { }, _paths.RootListCacheFile)
+            .FindAsync(null, CancellationToken.None);
+    }
+
+    private Router Down() => new(u => u.Host == "api.github.com" ? ApiRateLimited() : throw new HttpRequestException("down"));
+
+    [Fact]
+    public async Task The_root_saved_list_lives_in_the_persistent_state_dir_and_is_world_readable_not_writable()
+    {
+        await SaveRootListAsync(300, "0.2.1");
+
+        Assert.StartsWith(_paths.StateDir, _paths.RootListCacheFile);
+        Assert.True(File.Exists(_paths.RootListCacheFile));
+        Assert.False(File.Exists(Path.Combine(_paths.StatusDir, "update-list-cache.json")));
+        var mode = File.GetUnixFileMode(_paths.RootListCacheFile);
+        Assert.Equal(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead, mode);
+    }
+
+    [Fact]
+    public async Task The_launcher_uses_the_root_saved_list_when_the_list_is_down_and_the_api_is_rate_limited()
+    {
+        await SaveRootListAsync(300, "0.2.1");
+        var log = new List<string>();
+        var router = Down();
+
+        var result = await Launcher(router, log).FindDetailedAsync(null, CancellationToken.None);
+
+        Assert.Equal("0.2.1", result.Offer!.Version.ToString());
+        Assert.Equal(_clock.Now, result.SavedListAt);
+        Assert.Empty(router.Api);
+        Assert.Contains(log, l => l.StartsWith("couchbox-update: using saved list (serial 300"));
+    }
+
+    [Fact]
+    public async Task The_launcher_ignores_a_root_saved_list_that_fails_the_owner_and_mode_check()
+    {
+        await SaveRootListAsync(300, "0.2.1");
+        var checkedPaths = new List<string>();
+
+        await Assert.ThrowsAsync<FeedRateLimitedException>(() => Launcher(Down(), [], p =>
+        {
+            checkedPaths.Add(p);
+            return false;
+        }).FindAsync(null, CancellationToken.None));
+
+        Assert.Equal([_paths.RootListCacheFile], checkedPaths);
+    }
+
+    [Fact]
+    public void The_real_trust_check_refuses_a_group_or_other_writable_file_and_a_missing_one()
+    {
+        Directory.CreateDirectory(_paths.StateDir);
+        var file = _paths.RootListCacheFile;
+        File.WriteAllText(file, "{}");
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupWrite);
+        Assert.False(UpdateList.RootFileTrusted(file));
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherWrite);
+        Assert.False(UpdateList.RootFileTrusted(file));
+        Assert.False(UpdateList.RootFileTrusted(Path.Combine(_dir, "nope.json")));
+
+        // Owned by root and tight is the only way in; a temp file made by this test user (not root) is not.
+        File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        Assert.Equal(Environment.UserName == "root", UpdateList.RootFileTrusted(file));
+
+        // A link is never a trusted saved list, even to a trusted-looking file.
+        var link = Path.Combine(_paths.StateDir, "link.json");
+        File.CreateSymbolicLink(link, file);
+        Assert.False(UpdateList.RootFileTrusted(link));
+    }
+
+    [Fact]
+    public async Task The_launcher_takes_the_higher_serial_of_its_own_and_the_root_saved_list()
+    {
+        await SaveRootListAsync(300, "0.2.1");
+        // its own copy is newer
+        await new FeedClient(_paths, ListHost(ListJson(400, Entry("0.2.2"))), null, _clock, _ => { }, _paths.LauncherListCacheFile)
+            .FindAsync(null, CancellationToken.None);
+        var newer = await Launcher(Down(), []).FindDetailedAsync(null, CancellationToken.None);
+        Assert.Equal("0.2.2", newer.Offer!.Version.ToString());
+
+        // the root copy is newer
+        await SaveRootListAsync(500, "0.2.3");
+        var rootWins = await Launcher(Down(), []).FindDetailedAsync(null, CancellationToken.None);
+        Assert.Equal("0.2.3", rootWins.Offer!.Version.ToString());
+    }
+
+    [Fact]
+    public async Task The_launcher_never_writes_the_root_file()
+    {
+        await SaveRootListAsync(300, "0.2.1");
+        var before = File.ReadAllBytes(_paths.RootListCacheFile);
+        var stamp = File.GetLastWriteTimeUtc(_paths.RootListCacheFile);
+
+        await Launcher(ListHost(ListJson(900, Entry("0.2.9"))), []).FindAsync(null, CancellationToken.None);
+
+        Assert.Equal(before, File.ReadAllBytes(_paths.RootListCacheFile));
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(_paths.RootListCacheFile));
+        Assert.True(File.Exists(_paths.LauncherListCacheFile));
+    }
+
+    [Fact]
+    public async Task A_fresh_list_with_a_lower_serial_than_the_root_copy_loses_to_it()
+    {
+        await SaveRootListAsync(500, "0.2.3");
+
+        var result = await Launcher(ListHost(ListJson(100, Entry("0.2.1"))), []).FindDetailedAsync(null, CancellationToken.None);
+
+        Assert.Equal("0.2.3", result.Offer!.Version.ToString());
+        Assert.Null(result.SavedListAt);
+    }
+
+    [Fact]
+    public async Task A_root_check_refreshes_the_root_saved_list_and_never_reads_the_run_dir()
+    {
+        await SaveRootListAsync(300, "0.2.1");
+        _clock.Now = _clock.Now.AddDays(3);
+        var root = UpdaterCli.CreateFeed(_paths, ListHost(ListJson(310, Entry("0.2.4"))));
+        await root.FindAsync(null, CancellationToken.None);
+
+        Assert.Equal("0.2.4", (await UpdaterCli.CreateFeed(_paths, Down()).FindAsync(null, CancellationToken.None))!.Version.ToString());
+        Assert.False(File.Exists(_paths.LauncherListCacheFile));
+    }
+
+    [Fact]
+    public void Status_text_shows_the_saved_date_in_local_time()
+    {
+        var saved = new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var status = new UpdateStatus(UpdateState.UpToDate, SavedListAt: saved);
+        var ahead = TimeZoneInfo.CreateCustomTimeZone("ahead", TimeSpan.FromHours(14), "ahead", "ahead");
+        var behind = TimeZoneInfo.CreateCustomTimeZone("behind", TimeSpan.FromHours(-8), "behind", "behind");
+
+        Assert.EndsWith("saved on Dec 6.", StatusText.Message(status, TimeZoneInfo.Utc));
+        Assert.EndsWith("saved on Dec 7.", StatusText.Message(status, ahead));
+        Assert.EndsWith("saved on Dec 6.", StatusText.Message(status, behind));
+    }
+
+    [Fact]
+    public async Task The_service_message_uses_the_clocks_local_zone()
+    {
+        _clock.Zone = TimeZoneInfo.CreateCustomTimeZone("ahead", TimeSpan.FromHours(14), "ahead", "ahead");
+        var saved = new DateTimeOffset(2026, 12, 6, 20, 0, 0, TimeSpan.Zero);
+        SemVer.TryParse("0.2.1", out var version);
+        var offer = new UpdateOffer(version, "p", "https://x.test/p", "https://x.test/s");
+        var service = new UpdateService(_paths, new SavedChecker(saved, offer), _clock, log: _ => { });
+
+        await service.CheckAsync();
+
+        Assert.EndsWith("saved on Dec 7.", service.Message);
     }
 
     // ---- status wording ----
@@ -606,9 +770,9 @@ public sealed class UpdateListTests : IDisposable
         var saved = new DateTimeOffset(2026, 12, 6, 9, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
 
         Assert.Equal("Up to date. Couldn't reach the update list, so this uses the one saved on Dec 6.",
-            StatusText.Message(new UpdateStatus(UpdateState.UpToDate, SavedListAt: saved)));
+            StatusText.Message(new UpdateStatus(UpdateState.UpToDate, SavedListAt: saved), TimeZoneInfo.Utc));
         Assert.Equal("Version 0.2.1 is ready. Couldn't reach the update list, so this uses the one saved on Dec 6.",
-            StatusText.Message(new UpdateStatus(UpdateState.Available, "0.2.1", SavedListAt: saved)));
+            StatusText.Message(new UpdateStatus(UpdateState.Available, "0.2.1", SavedListAt: saved), TimeZoneInfo.Utc));
         Assert.Equal("Up to date", StatusText.Message(new UpdateStatus(UpdateState.UpToDate)));
         Assert.Equal("Version 0.2.1 is ready", StatusText.Message(new UpdateStatus(UpdateState.Available, "0.2.1")));
     }

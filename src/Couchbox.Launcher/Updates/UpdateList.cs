@@ -69,6 +69,25 @@ public static class UpdateList
     private static readonly Regex Sha256Hex = new("^[0-9a-f]{64}$", RegexOptions.CultureInvariant);
     private static readonly string[] TargetNames = ["pc", "pi4", "pi5"];
 
+    /// <summary>
+    /// Is this a regular file (not a link) in a directory owned by root, itself owned by root and not writable by
+    /// group or others? The launcher reads the root updater's saved list only if so.
+    /// </summary>
+    public static bool RootFileTrusted(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            var dir = info.DirectoryName;
+            return info.Exists && info.LinkTarget is null && dir is not null
+                && TestKeys.RootOwnedAndTight(path) && TestKeys.RootOwnedAndTight(dir);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public static byte[] SignedMessage(byte[] listBytes) =>
         [.. Encoding.ASCII.GetBytes(Format + "\n"), .. listBytes];
 
