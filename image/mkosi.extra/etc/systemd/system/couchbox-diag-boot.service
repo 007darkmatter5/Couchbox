@@ -1,0 +1,30 @@
+[Unit]
+Description=Save a Couchbox hardware report after boot
+Documentation=https://github.com/007darkmatter5/Couchbox
+# The data partition must already be mounted (never raced or unmounted), and udev
+# must have created the device nodes.
+After=local-fs.target var-lib-couchbox.mount systemd-udev-trigger.service systemd-networkd.service
+RequiresMountsFor=/var/lib/couchbox
+
+[Service]
+Type=oneshot
+# 0.4.9: wait until the launcher has shown its page (or uptime 240 s, so a white screen still
+# gets a report), so the report's disk writes do not compete with Chromium for a slow stick.
+# Then give USB and HDMI devices a few seconds to settle.
+# 0.6.15: SOF sound drivers probe in the background, so the report waits up to 10 more seconds for
+# the sound card, but only when audio hardware exists, no card is listed and the kernel log shows
+# no firmware failure (a missing card is normally decided long before this run: the page wait
+# above is the real delay). It never holds the boot or the launcher; this unit is not ordered
+# before anything.
+ExecStartPre=/usr/lib/couchbox/couchbox-wait-page
+ExecStartPre=/bin/sleep 5
+Environment=COUCHBOX_DIAG_SOUND_WAIT=10
+ExecStart=/usr/lib/couchbox/couchbox-diag
+# Every command inside has its own limit; this is the last line of defence. It has to cover the
+# wait for the page (at most until uptime 240 s), the 5 s sleep, the 10 s sound wait and the report itself (up to 120 s): 240 + 5 + 10 + 120 < 420.
+TimeoutStartSec=420
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

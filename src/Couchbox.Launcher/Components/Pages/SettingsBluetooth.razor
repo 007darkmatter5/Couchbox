@@ -1,0 +1,221 @@
+@page "/settings/bluetooth"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject IBtClient Client
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Bluetooth</PageTitle>
+
+<h1 class="settings-title">Bluetooth</h1>
+
+<div class="net-scroll">
+    @switch (_vm.View)
+    {
+        case BluetoothView.Loading:
+            <p class="settings-status" role="status" aria-live="polite">Looking for your devices…</p>
+            break;
+
+        case BluetoothView.NoRadio:
+            <section class="net-card" aria-label="Bluetooth isn't ready">
+                <h2 class="net-card-title">@BluetoothViewModel.NoRadioText</h2>
+                <p class="net-help">@BluetoothViewModel.NoRadioHelp</p>
+                <div class="net-buttons">
+                    <button type="button" class="setting-button @(_vm.FocusId == BluetoothViewModel.BackId ? "focused" : null)" @onclick="LeaveClick">Back</button>
+                </div>
+            </section>
+            break;
+
+        case BluetoothView.List:
+            @if (_vm.Message is not null)
+            {
+                <p class="settings-status net-message @(_vm.MessageIsError ? "error" : null)" role="status" aria-live="polite">@_vm.Message</p>
+            }
+
+            <div class="net-buttons bt-add">
+                <BluetoothButton Vm="_vm" Id="@BluetoothViewModel.AddId">Add a device</BluetoothButton>
+            </div>
+            @if (_vm.Devices.Count == 0)
+            {
+                <p class="net-empty">@BluetoothViewModel.EmptyText</p>
+            }
+            else
+            {
+                <div class="net-list">
+                    @foreach (var device in _vm.Devices)
+                    {
+                        <BluetoothButton Vm="_vm" Id="@(BluetoothViewModel.DevicePrefix + device.Id)" Class="net-network bt-row">
+                            <span class="bt-name">@device.Name</span>
+                            <span class="bt-detail fold-detail">
+                                @BluetoothViewModel.KindWord(device.Kind) · @BluetoothViewModel.ConnectedWord(device.Connected)@if (BluetoothViewModel.BatteryWord(device.Battery) is { } battery){<text> · @battery</text>}
+                            </span>
+                        </BluetoothButton>
+                    }
+                </div>
+            }
+
+            @if (_vm.ShowListLagWarning)
+            {
+                <p class="net-help bt-lag">@BluetoothViewModel.LagText</p>
+            }
+            break;
+
+        case BluetoothView.Forget:
+            <section class="net-card" aria-label="Forget">
+                <h2 class="net-card-title">@BluetoothViewModel.ForgetQuestion</h2>
+                <p class="net-help">@_vm.Forgetting?.Name</p>
+                <div class="net-buttons">
+                    @foreach (var item in _vm.Items)
+                    {
+                        <BluetoothButton Vm="_vm" Id="@item.Id">@item.Label</BluetoothButton>
+                    }
+                </div>
+            </section>
+            break;
+
+        case BluetoothView.Add:
+            <section class="net-card bt-add-card" aria-label="Add a device">
+                <h2 class="net-card-title">@BluetoothViewModel.AddText</h2>
+                <p class="net-help">@BluetoothViewModel.AddHelp</p>
+                <p class="net-help fold-looking busy" role="status" aria-live="polite"><span class="fold-spinner" aria-hidden="true"></span>@BluetoothViewModel.LookingText</p>
+                <div class="net-list bt-found-list">
+                    @foreach (var found in _vm.Found)
+                    {
+                        <BluetoothButton Vm="_vm" Id="@(BluetoothViewModel.FoundPrefix + found.Id)" Class="net-network bt-row">
+                            <span class="bt-name">@found.Name</span>
+                            <span class="bt-detail fold-detail">@BluetoothViewModel.KindWord(found.Kind)</span>
+                        </BluetoothButton>
+                    }
+                </div>
+                <div class="net-buttons">
+                    <BluetoothButton Vm="_vm" Id="@BluetoothViewModel.CancelId">Cancel</BluetoothButton>
+                </div>
+            </section>
+            break;
+
+        case BluetoothView.Pairing:
+            <section class="net-card" aria-label="Pairing">
+                <h2 class="net-card-title" role="status" aria-live="polite"><span class="fold-spinner" aria-hidden="true"></span>Pairing with @_vm.PairingName…</h2>
+                <div class="net-buttons">
+                    <BluetoothButton Vm="_vm" Id="@BluetoothViewModel.CancelId">Cancel</BluetoothButton>
+                </div>
+            </section>
+            break;
+
+        case BluetoothView.Code:
+            <section class="net-card" aria-label="Code">
+                <h2 class="net-card-title" role="status" aria-live="polite">@(_vm.CodeKind == BtCodeKind.Confirm ? BluetoothViewModel.ConfirmCodeText : BluetoothViewModel.TypeCodeText)</h2>
+                <p class="bt-code" aria-label="Number">@_vm.Code</p>
+                <div class="net-buttons">
+                    @foreach (var item in _vm.Items)
+                    {
+                        <BluetoothButton Vm="_vm" Id="@item.Id">@item.Label</BluetoothButton>
+                    }
+                </div>
+            </section>
+            break;
+
+        case BluetoothView.Done:
+            <section class="net-card" aria-label="Paired">
+                <h2 class="net-card-title" role="status" aria-live="polite">@BluetoothViewModel.DoneText</h2>
+                @if (_vm.ShowDoneLagWarning)
+                {
+                    <p class="net-help bt-lag">@BluetoothViewModel.LagText</p>
+                    @if (_vm.ShowNoSoundNote)
+                    {
+                        <p class="net-help">@BluetoothViewModel.NoSoundText</p>
+                    }
+                }
+                <div class="net-buttons">
+                    <BluetoothButton Vm="_vm" Id="@BluetoothViewModel.OkId">OK</BluetoothButton>
+                </div>
+            </section>
+            break;
+
+        case BluetoothView.Failed:
+            <section class="net-card" aria-label="Couldn't pair">
+                <h2 class="net-card-title" role="alert">@BluetoothViewModel.FailedText</h2>
+                <div class="net-buttons">
+                    @foreach (var item in _vm.Items)
+                    {
+                        <BluetoothButton Vm="_vm" Id="@item.Id">@item.Label</BluetoothButton>
+                    }
+                </div>
+            </section>
+            break;
+    }
+</div>
+
+@code {
+    private BluetoothViewModel _vm = null!;
+    private CancellationTokenSource? _stop;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new BluetoothViewModel(Client);
+        _vm.Changed += OnChanged;
+        Nav.Page = _vm;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The "no Bluetooth" screen has one button, Back; a click on it leaves like Esc does.
+    private void LeaveClick()
+    {
+        Nav.Apply(NavCommand.Back);
+        Navigation.NavigateTo(Nav.Path);
+    }
+
+    // About once a second: the pairing session while adding, the device list every few seconds otherwise.
+    // The helper itself ends a session whose page stops asking.
+    private async Task Poll(CancellationToken token)
+    {
+        try
+        {
+            await _vm.TickAsync(token);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await _vm.TickAsync(token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = $"{_vm.View}/{_vm.FocusId}";
+        if (key == _revealed)
+        {
+            return;
+        }
+
+        _revealed = key;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    // Leaving the page (Back, Home, a new circuit, the circuit closing) ends pairing mode.
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.Leave();
+        _stop?.Cancel();
+        _stop?.Dispose();
+    }
+}

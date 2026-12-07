@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+# Tailscale (0.6.11): what the tailnet may reach on this box. Everything that arrives on tailscale0 is refused
+# unless it is a reply, a ping, or a port in open_ports. open_ports is empty at boot; couchbox-tailnet-firewall
+# fills it: 80 only while Tailscale is installed and "Reach this page over Tailscale" is on, 22 only while
+# Diagnostic mode is on. This file owns ONE table, couchbox_tailnet. It never touches any other table (no "flush ruleset").
+# Only tailscale0 is matched: nothing here changes how the home network, Wi-Fi or any other interface is treated.
+# An accept here lets the packet go on to the later base chains (couchbox_web, priority -10); a reject here is final.
+table inet couchbox_tailnet
+delete table inet couchbox_tailnet
+
+table inet couchbox_tailnet {
+    set open_ports {
+        type inet_service
+    }
+
+    chain input {
+        type filter hook input priority -20; policy accept;
+        iifname "tailscale0" ct state established,related accept
+        iifname "tailscale0" tcp dport @open_ports accept
+        iifname "tailscale0" icmp type echo-request accept
+        iifname "tailscale0" icmpv6 type echo-request accept
+        iifname "tailscale0" meta l4proto tcp reject with tcp reset
+        iifname "tailscale0" reject
+    }
+}

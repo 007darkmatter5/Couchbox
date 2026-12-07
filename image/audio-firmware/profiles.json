@@ -1,0 +1,31 @@
+{
+  "format": "couchbox-audio-profiles/1",
+  "notes": [
+    "Sound firmware for PC images (0.6.15). Read by image/audio-firmware/audio-firmware.py from image/mkosi.prepare.",
+    "A profile names a board by its audio PCI IDs (vendor:device, as in lspci -nn). The build finds the kernel modules whose alias table lists the ID, takes their MODULE_FIRMWARE names, adds the SOF names derived from the module strings, adds the profile 'require' list, and installs the Debian packages that own those files.",
+    "SOF modules declare no MODULE_FIRMWARE. Their firmware names are only plain strings in the module (intel/sof-ipc4/arl and sof-arl.ri), and no module names the topology at all, so 'require' lists what the module cannot tell us. Paths are relative to /usr/lib/firmware.",
+    "'packages' are hints: they are always installed and win when two packages own a file. 'sof_platforms' (optional) lists the SOF platform names this board really needs; by default they come from the intel/sof-ipc4/<platform>/ paths in 'require'. Other platforms in the same module are optional.",
+    "To add a board: read its audio PCI ID (lspci -nn | grep -i audio), copy the first profile, change id, name, match, pci, require, packages. The build fails if the ID matches no kernel module, or a required file has no owning package.",
+    "'generic' families are installed on every x86-64 PC image, so a board without a profile still gets sound. Pi (arm64) images get none of this."
+  ],
+  "generic": [
+    { "id": "intel-sof", "packages": ["firmware-sof-signed"] },
+    { "id": "intel-legacy-sound", "packages": ["firmware-intel-sound"] },
+    { "id": "cirrus-amps", "packages": ["firmware-cirrus"] },
+    { "id": "misc-amps", "packages": ["firmware-misc-nonfree"] }
+  ],
+  "profiles": [
+    {
+      "id": "geekom-it15",
+      "name": "GEEKOM IT15 (Intel Core Ultra 5 225H, Arrow Lake)",
+      "match": { "dmi_sys_vendor": "GEEKOM", "dmi_product_name": "IT15", "informational": true },
+      "pci": ["8086:7728"],
+      "pci_class": ["0403"],
+      "require": [
+        "intel/sof-ipc4/arl/sof-arl.ri",
+        "intel/sof-ace-tplg/sof-hda-generic.tplg"
+      ],
+      "packages": ["firmware-sof-signed"]
+    }
+  ]
+}

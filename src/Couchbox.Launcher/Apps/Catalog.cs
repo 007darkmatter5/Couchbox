@@ -1,0 +1,256 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Couchbox.Launcher.Apps;
+
+public sealed record CatalogFlatpak(string? Ref, string? AppId, string? Remote, string? Commit, string? Version);
+
+public sealed record CatalogCore(string? Name, string? Sha256);
+
+public sealed record CatalogCores(string? Url, long Size, string? Sha256, string? Prefix, List<CatalogCore>? Files);
+
+public sealed record GameSystem(string Id, string Name, List<string> Extensions, string Core);
+
+public sealed record SystemFile(string? Name, string? Sha256, bool Executable);
+
+public sealed record SystemPayload(string? Arch, string? Url, long Size, string? Sha256, string? Prefix, List<SystemFile>? Files);
+
+public sealed record SystemService(string? Exec, List<string>? Args);
+
+public sealed record CatalogSystem(string? Version, List<SystemPayload>? Payloads, SystemService? Service)
+{
+    public SystemPayload? PayloadFor(string arch) => Payloads?.FirstOrDefault(p => p.Arch == arch);
+}
+
+public sealed record CatalogApp(
+    string? Id,
+    string? Name,
+    string? Short,
+    string? Kind,
+    List<string>? Architectures,
+    string? Size,
+    string? Download,
+    long NeedBytes,
+    string? Note,
+    CatalogFlatpak? Flatpak,
+    CatalogCores? Cores,
+    List<GameSystem>? Systems,
+    CatalogSystem? System = null)
+{
+    public bool IsSystem => Kind == Catalog.SystemKind;
+
+    public bool SupportsArch(string arch) =>
+        Architectures?.Contains(arch) == true && (!IsSystem || System?.PayloadFor(arch) is not null);
+
+    public IReadOnlyList<GameSystem> GameSystems => Systems ?? [];
+}
+
+/// <summary>
+/// A list of things the Store can install: the one built into the image, or a newer one from the signed online
+/// feed (see <see cref="StoreFeed"/>; the signature is checked before a list gets here). Unknown fields are
+/// ignored, and an entry of a kind this version does not know (or one that is missing something it needs, or has
+/// a plain-http download) is simply not shown.
+/// </summary>
+public sealed class Catalog
+{
+    private sealed record Doc(int Version, long? Serial, List<CatalogApp>? Apps);
+
+    public const int KnownVersion = 1;
+    public const string FlatpakKind = "flatpak";
+    public const string SystemKind = "system";
+
+    private static readonly Regex Id = new("^[a-z0-9][a-z0-9-]{0,30}$", RegexOptions.CultureInvariant);
+    private static readonly Regex Ref = new(@"^app/[A-Za-z0-9._-]+/[A-Za-z0-9_]+/[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant);
+    private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.CultureInvariant);
+    private static readonly Regex SystemVersion = new(@"^[0-9][0-9A-Za-z.+_-]{0,31}$", RegexOptions.CultureInvariant);
+    private static readonly Regex SystemName = new(@"^[A-Za-z0-9._/-]{1,200}$", RegexOptions.CultureInvariant);
+    private static readonly Regex ArgChars = new(@"^[A-Za-z0-9._,:=/@+-]{1,200}$", RegexOptions.CultureInvariant);
+    private static readonly string[] Placeholders = ["{state}", "{run}", "{app}"];
+    private static readonly string[] Arches = ["x86_64", "aarch64"];
+    private static readonly Regex CoreFile = new(@"^[A-Za-z0-9._-]+_libretro\.so$", RegexOptions.CultureInvariant);
+
+    public static Catalog Empty { get; } = new([]);
+
+    public Catalog(IReadOnlyList<CatalogApp> apps, int serial = 0)
+    {
+        Apps = apps;
+        Serial = serial;
+    }
+
+    /// <summary>The anti-rollback counter of a feed or built-in list. 0 when the file has none.</summary>
+    public int Serial { get; }
+
+    /// <summary>The entries this version can show and install.</summary>
+    public IReadOnlyList<CatalogApp> Apps { get; }
+
+    public CatalogApp? Find(string? id) => id is null ? null : Apps.FirstOrDefault(a => a.Id == id);
+
+    public static string CurrentArch() => RuntimeInformation.OSArchitecture switch
+    {
+        Architecture.X64 => "x86_64",
+        Architecture.Arm64 => "aarch64",
+        var other => other.ToString().ToLowerInvariant(),
+    };
+
+    public static Catalog Load(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? Parse(File.ReadAllText(path)) : Empty;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Empty;
+        }
+    }
+
+    public static Catalog Parse(string json, bool allowHttp = false) => TryParse(json, allowHttp, out var catalog) ? catalog : Empty;
+
+    /// <summary>False when the text is not a catalog this version understands at all (bad JSON, another schema version).</summary>
+    public static bool TryParse(string json, bool allowHttp, out Catalog catalog)
+    {
+        catalog = Empty;
+        try
+        {
+            var doc = JsonSerializer.Deserialize<Doc>(json, AppsJson.Options);
+            if (doc is null || doc.Version != KnownVersion)
+            {
+                return false;
+            }
+
+            var apps = new List<CatalogApp>();
+            foreach (var app in doc.Apps ?? [])
+            {
+                if (app is not null && Usable(app, allowHttp) && apps.All(a => a.Id != app.Id))
+                {
+                    apps.Add(app);
+                }
+            }
+
+            var serial = doc.Serial is >= 1 and <= int.MaxValue ? (int)doc.Serial.Value : 0;
+            catalog = new Catalog(apps, serial);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool Usable(CatalogApp a, bool allowHttp)
+    {
+        if (a.Kind is not (FlatpakKind or SystemKind) || a.Id is null || !Id.IsMatch(a.Id)
+            || string.IsNullOrWhiteSpace(a.Name) || string.IsNullOrWhiteSpace(a.Short)
+            || a.Architectures is not { Count: > 0 } || a.NeedBytes < 0)
+        {
+            return false;
+        }
+
+        return a.Kind == SystemKind ? UsableSystem(a, allowHttp) : UsableFlatpak(a);
+    }
+
+    private static bool UsableFlatpak(CatalogApp a)
+    {
+        var f = a.Flatpak;
+        var c = a.Cores;
+        if (f is null || f.Ref is null || !Ref.IsMatch(f.Ref) || string.IsNullOrEmpty(f.AppId)
+            || !f.Ref.StartsWith("app/" + f.AppId + "/", StringComparison.Ordinal)
+            || string.IsNullOrEmpty(f.Remote) || f.Commit is null || !Hex64.IsMatch(f.Commit))
+        {
+            return false;
+        }
+
+        if (c is null || c.Url is null || !c.Url.StartsWith("https://", StringComparison.Ordinal) || c.Size <= 0
+            || c.Sha256 is null || !Hex64.IsMatch(c.Sha256) || string.IsNullOrEmpty(c.Prefix)
+            || c.Files is not { Count: > 0 })
+        {
+            return false;
+        }
+
+        if (c.Files.Any(x => x is null || x.Name is null || !CoreFile.IsMatch(x.Name) || x.Sha256 is null || !Hex64.IsMatch(x.Sha256)))
+        {
+            return false;
+        }
+
+        // Every system names a core that is one of the files, and at least one extension.
+        return a.GameSystems.All(s => s is not null && c.Files.Any(x => x.Name == s.Core) && s.Extensions is { Count: > 0 });
+    }
+
+    // ---- the system kind ------------------------------------------------------------------
+
+    private static bool UsableSystem(CatalogApp a, bool allowHttp)
+    {
+        var sys = a.System;
+        if (string.IsNullOrWhiteSpace(a.Size) || string.IsNullOrWhiteSpace(a.Download)
+            || sys is null || sys.Version is null || !SystemVersion.IsMatch(sys.Version)
+            || sys.Payloads is not { Count: > 0 and <= 4 } || sys.Service is null)
+        {
+            return false;
+        }
+
+        var seen = new HashSet<string>();
+        foreach (var p in sys.Payloads)
+        {
+            if (p is null || p.Arch is null || !Arches.Contains(p.Arch) || !seen.Add(p.Arch)
+                || !UsablePayload(p, allowHttp))
+            {
+                return false;
+            }
+        }
+
+        // The service starts one of the payload's files, and every payload must have it as an executable.
+        var service = sys.Service;
+        if (service.Exec is null || !SafeName(service.Exec) || (service.Args?.Count ?? 0) > 16
+            || (service.Args ?? []).Any(arg => !ValidArg(arg)))
+        {
+            return false;
+        }
+
+        return sys.Payloads.All(p => p.Files!.Any(f => f.Name == service.Exec && f.Executable));
+    }
+
+    private static bool UsablePayload(SystemPayload p, bool allowHttp)
+    {
+        if (p.Url is null || !Uri.TryCreate(p.Url, UriKind.Absolute, out var uri)
+            || !(uri.Scheme == Uri.UriSchemeHttps || (allowHttp && uri.Scheme == Uri.UriSchemeHttp))
+            || !(uri.AbsolutePath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
+                 || uri.AbsolutePath.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase))
+            || p.Size <= 0 || p.Sha256 is null || !Hex64.IsMatch(p.Sha256)
+            || p.Files is not { Count: > 0 and <= 64 })
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(p.Prefix) && (!p.Prefix.EndsWith('/') || !SafeName(p.Prefix.TrimEnd('/'))))
+        {
+            return false;
+        }
+
+        var names = new HashSet<string>();
+        return p.Files.All(f => f is not null && f.Name is not null && SafeName(f.Name) && names.Add(f.Name)
+                                && f.Sha256 is not null && Hex64.IsMatch(f.Sha256));
+    }
+
+    /// <summary>A relative path of plain characters: no "..", no leading or doubled slash, no "." parts.</summary>
+    public static bool SafeName(string name) =>
+        SystemName.IsMatch(name) && !name.StartsWith('/') && !name.EndsWith('/')
+        && name.Split('/').All(part => part.Length > 0 && part is not ("." or ".."));
+
+    /// <summary>An argument of a system service: plain characters, plus {state} {run} {app}; any other brace is invalid.</summary>
+    public static bool ValidArg(string? arg)
+    {
+        if (string.IsNullOrEmpty(arg) || arg.Length > 200)
+        {
+            return false;
+        }
+
+        var rest = arg;
+        foreach (var holder in Placeholders)
+        {
+            rest = rest.Replace(holder, string.Empty, StringComparison.Ordinal);
+        }
+
+        return rest.Length == 0 || (!rest.Contains('{') && !rest.Contains('}') && ArgChars.IsMatch(rest));
+    }
+}

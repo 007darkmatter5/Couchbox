@@ -1,0 +1,153 @@
+#!/bin/bash
+# systemd generator: mount /boot (PC) or /boot/firmware (Pi) and /var/lib/couchbox
+# from partitions 1 and 4 of the disk that holds /, not by label.
+#
+# After "Install to this PC" the USB stick and the internal disk carry the same
+# labels (ESP, root-a, root-b, couchbox-data), so a label can name either disk.
+# The disk that holds / is the one this boot is running from, so its partitions
+# 1 and 4 are always the right ones.
+#
+# Also writes /run/couchbox/disk.env (BOOT_DEV=, DATA_DEV=) for grow-root, and a
+# drop-in that orders couchbox-grow-root.service on the real data device.
+#
+# If the disk cannot be worked out, the old by-label devices are used, so a
+# strange boot comes up exactly as before. Fast, never blocks, never fails.
+#
+# For tests: COUCHBOX_SYSFS (/sys), COUCHBOX_ROOT_DEV (the root's MAJ:MIN, instead
+# of mountpoint -d /), COUCHBOX_TARGET, COUCHBOX_RUN_DIR (/run/couchbox) and
+# COUCHBOX_KMSG (/dev/kmsg).
+set -u
+
+out=${1:-}
+[[ -n $out && -d $out ]] || exit 0
+sysfs=${COUCHBOX_SYSFS:-/sys}
+run_dir=${COUCHBOX_RUN_DIR:-/run/couchbox}
+kmsg=${COUCHBOX_KMSG:-/dev/kmsg}
+
+if [[ -n ${COUCHBOX_TARGET:-} ]]; then
+  target=$COUCHBOX_TARGET
+elif [[ $(uname -m) == x86_64 ]]; then
+  target=pc
+else
+  target=pi
+fi
+if [[ $target == pc ]]; then
+  boot_unit=boot.mount
+  boot_where=/boot
+  boot_opts=umask=0077,nofail
+  boot_fallback=/dev/disk/by-label/ESP
+else
+  boot_unit=boot-firmware.mount
+  boot_where=/boot/firmware
+  boot_opts=nofail
+  boot_fallback=/dev/disk/by-label/BOOT
+fi
+data_fallback=/dev/disk/by-label/couchbox-data
+
+# systemd's path escaping, for the .device and fsck unit names.
+escape_path() {
+  local path=${1#/} text= char i
+  for ((i = 0; i < ${#path}; i++)); do
+    char=${path:i:1}
+    case $char in
+      /) text+=- ;;
+      [A-Za-z0-9:_]) text+=$char ;;
+      .) if ((i == 0)); then text+='\x2e'; else text+=. ; fi ;;
+      *) text+=$(printf '\\x%02x' "'$char") ;;
+    esac
+  done
+  printf '%s' "$text"
+}
+
+# Kernel name of partition number $2 of the disk at sysfs path $1.
+part_name() {
+  local file
+  for file in "$1"/*/partition; do
+    [[ -f $file ]] || continue
+    if [[ $(<"$file") == "$2" ]]; then
+      basename "$(dirname "$file")"
+      return 0
+    fi
+  done
+  return 1
+}
+
+boot_dev=$boot_fallback
+data_dev=$data_fallback
+why="root disk not found, by label"
+
+mm=${COUCHBOX_ROOT_DEV:-$(mountpoint -d / 2>/dev/null)}
+if [[ -n $mm ]]; then
+  root_sys=$(readlink -f "$sysfs/dev/block/$mm" 2>/dev/null)
+  # The root must be a partition; its parent directory is the disk.
+  if [[ -n $root_sys && -f $root_sys/partition ]]; then
+    disk_sys=$(dirname "$root_sys")
+    if p1=$(part_name "$disk_sys" 1) && p4=$(part_name "$disk_sys" 4); then
+      boot_dev=/dev/$p1
+      data_dev=/dev/$p4
+      why="siblings of /"
+    else
+      why="partition 1 or 4 missing on $(basename "$disk_sys"), by label"
+    fi
+  fi
+fi
+
+echo "couchbox-disk: data=$data_dev boot=$boot_dev ($why)" >"$kmsg" 2>/dev/null || true
+
+mkdir -p "$run_dir" 2>/dev/null \
+  && printf 'BOOT_DEV=%s\nDATA_DEV=%s\n' "$boot_dev" "$data_dev" >"$run_dir/disk.env" 2>/dev/null
+
+boot_esc=$(escape_path "$boot_dev")
+data_esc=$(escape_path "$data_dev")
+
+# The old fstab said x-systemd.device-timeout=30s: a missing device stops waiting after 30 s.
+for esc in "$boot_esc" "$data_esc"; do
+  mkdir -p "$out/$esc.device.d"
+  printf '[Unit]\nJobRunningTimeoutSec=30s\n' >"$out/$esc.device.d/50-couchbox.conf"
+done
+
+mkdir -p "$out/local-fs.target.wants"
+
+cat >"$out/$boot_unit" <<EOF
+# Written by couchbox-disk-generator
+[Unit]
+Description=Boot partition
+
+[Mount]
+What=$boot_dev
+Where=$boot_where
+Type=vfat
+Options=$boot_opts
+TimeoutSec=30s
+EOF
+# "nofail": local-fs.target wants the mount but does not need it.
+ln -sf "../$boot_unit" "$out/local-fs.target.wants/$boot_unit"
+
+# The data partition is checked before it is mounted, as fstab passno 2 did, and
+# is up before local-fs.target (nofail would otherwise let it finish later).
+cat >"$out/var-lib-couchbox.mount" <<EOF
+# Written by couchbox-disk-generator
+[Unit]
+Description=Couchbox data partition
+Requires=systemd-fsck@$data_esc.service
+After=systemd-fsck@$data_esc.service
+Before=local-fs.target
+
+[Mount]
+What=$data_dev
+Where=/var/lib/couchbox
+Type=ext4
+Options=defaults,nofail
+TimeoutSec=30s
+EOF
+ln -sf ../var-lib-couchbox.mount "$out/local-fs.target.wants/var-lib-couchbox.mount"
+
+# Grow the partition after its device exists and before it is checked and mounted.
+mkdir -p "$out/couchbox-grow-root.service.d"
+cat >"$out/couchbox-grow-root.service.d/50-disk.conf" <<EOF
+[Unit]
+Wants=$data_esc.device
+After=$data_esc.device
+Before=systemd-fsck@$data_esc.service var-lib-couchbox.mount
+EOF
+exit 0

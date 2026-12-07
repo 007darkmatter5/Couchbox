@@ -1,0 +1,30 @@
+@if (Model is not null)
+{
+    <div class="osk" role="dialog" aria-label="On-screen keyboard">
+        <div class="osk-label">@Model.Label</div>
+        <div class="osk-text" aria-live="polite">@Model.Display<span class="osk-caret">|</span></div>
+        @for (var r = 0; r < Model.Rows.Count; r++)
+        {
+            var row = r;
+            <div class="osk-row">
+                @for (var c = 0; c < Model.Rows[row].Count; c++)
+                {
+                    var column = c;
+                    var key = Model.Rows[row][column];
+                    <button type="button"
+                            class="osk-key osk-@(key.Action.ToString().ToLowerInvariant()) @(Model.Row == row && Model.Column == column ? "focused" : null)"
+                            @onclick="() => OnKeyClick.InvokeAsync((row, column))">
+                        @key.Label
+                    </button>
+                }
+            </div>
+        }
+        <div class="osk-hint">Arrows move, Enter types, Esc cancels</div>
+    </div>
+}
+
+@code {
+    [Parameter] public KeyboardModel? Model { get; set; }
+
+    [Parameter] public EventCallback<(int Row, int Column)> OnKeyClick { get; set; }
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Couchbox web settings firewall (home network only)
+Before=couchbox-launcher.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The leading "-" means a failure here never blocks boot; the launcher also checks every address itself.
+ExecStart=-/usr/sbin/nft -f /usr/lib/couchbox/websettings/web-firewall.nft
+
+[Install]
+WantedBy=multi-user.target

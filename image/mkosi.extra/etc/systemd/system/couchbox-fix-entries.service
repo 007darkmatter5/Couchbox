@@ -1,0 +1,18 @@
+[Unit]
+Description=Name the root of each boot entry by partition UUID
+# /boot is the boot disk's own partition 1 (couchbox-disk-generator), so the
+# entries rewritten here are the ones this disk boots from. PC only: a Pi has no
+# loader entries.
+After=boot.mount
+ConditionPathIsMountPoint=/boot
+ConditionPathExists=/boot/loader/entries
+ConditionArchitecture=x86-64
+
+[Service]
+Type=oneshot
+# The leading "-": a failure here must never hold up the boot.
+ExecStart=-/usr/lib/couchbox/slot fix-entries
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

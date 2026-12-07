@@ -1,0 +1,166 @@
+#!/bin/bash
+# Diagnostic mode (0.6.6): key-only SSH for the Couchbox maintainer, only while the owner has turned it
+# on in Settings (behind the parental PIN) and only for a limited time. Runs as root from systemd:
+#   couchbox-remote request   couchbox-remote.service, when the launcher drops /run/couchbox/remote-request
+#   couchbox-remote check     couchbox-remote-check.service, at boot, and every 15 s while the mode is on (couchbox-remote-tick.timer)
+#   couchbox-remote parse TXT print "on N" / "off" for an accepted request text, else exit 1 (for tests)
+# The request file belongs to the launcher user, so it is never trusted: it must be a plain file,
+# at most 32 bytes are read, and only "on 2", "on 12", "on 24" and "off" mean anything.
+set -euo pipefail
+
+REQUEST=${COUCHBOX_REMOTE_REQUEST:-/run/couchbox/remote-request}
+STATE=${COUCHBOX_REMOTE_STATE:-/var/lib/couchbox/remote}
+RUN=${COUCHBOX_REMOTE_RUN:-/run/couchbox-remote}
+KEY=$STATE/hostkeys/ssh_host_ed25519_key
+UNTIL=$STATE/until
+MAX_SECONDS=$((24 * 3600 + 300))
+
+TAILNET_FIREWALL=${COUCHBOX_TAILNET_FIREWALL:-/usr/lib/couchbox/couchbox-tailnet-firewall}
+
+log() { echo "couchbox-remote: $*" >&2; }
+
+# Port 22 on the tailnet (tailscale0) is open only while Diagnostic mode is on. Called after every on, off and expiry.
+# Best effort: a problem there never stops Diagnostic mode from turning on or, above all, off.
+refresh_tailnet() {
+  if [[ -x $TAILNET_FIREWALL ]]; then
+    "$TAILNET_FIREWALL" || log "the tailnet firewall could not be updated"
+  fi
+}
+
+# Prints the normalized command for an accepted request text; fails for anything else.
+parse_request() {
+  local text=$1
+  text=${text%$'\n'}
+  case $text in
+    "on 2" | "on 12" | "on 24" | "off") printf '%s\n' "$text" ;;
+    *) return 1 ;;
+  esac
+}
+
+primary_ip() {
+  local ip=""
+  ip=$(ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n1 || true)
+  if [[ -z $ip ]]; then
+    ip=$(ip -4 -o addr show scope global 2>/dev/null | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | head -n1 || true)
+  fi
+  [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || ip=""
+  printf '%s' "$ip"
+}
+
+valid_until() {
+  # Echoes the end time if the file holds a plausible one: now < until <= now + 24 h 5 min.
+  local now=$1 u
+  [[ -f $UNTIL && ! -L $UNTIL ]] || return 1
+  u=$(head -c 32 -- "$UNTIL" | tr -d '[:space:]')
+  [[ $u =~ ^[0-9]{1,12}$ ]] || return 1
+  u=$((10#$u))
+  ((u > now && u <= now + MAX_SECONDS)) || return 1
+  printf '%s' "$u"
+}
+
+write_status() {
+  local on=false until=0 now u
+  now=$(date +%s)
+  if u=$(valid_until "$now") && systemctl is-active --quiet ssh.service; then
+    on=true
+    until=$u
+  fi
+  mkdir -p "$RUN"
+  printf '{"on":%s,"until":%s,"ip":"%s"}\n' "$on" "$until" "$(primary_ip)" >"$RUN/status.json.tmp"
+  chmod 0644 "$RUN/status.json.tmp"
+  mv -f "$RUN/status.json.tmp" "$RUN/status.json"
+}
+
+ensure_hostkey() {
+  if [[ ! -s $KEY ]]; then
+    mkdir -p "$STATE/hostkeys"
+    chmod 0700 "$STATE/hostkeys"
+    rm -f "$KEY" "$KEY.pub"
+    ssh-keygen -q -t ed25519 -N '' -f "$KEY"
+  fi
+}
+
+# The tick timer runs the check every 15 s, but only while the mode is on. Stopping a timer does not stop
+# the service it started, so turn_off may run inside couchbox-remote-check.service and still finish.
+tick_start() { systemctl start couchbox-remote-tick.timer || true; }
+tick_stop() { systemctl stop couchbox-remote-tick.timer || true; }
+
+turn_off() {
+  tick_stop
+  systemctl stop ssh.service || true
+  # ssh.service has KillMode=process: sessions of the admin outlive the service. End them all.
+  loginctl terminate-user cbxadmin 2>/dev/null || true
+  pkill -KILL -u cbxadmin 2>/dev/null || true
+  rm -f "$UNTIL"
+  refresh_tailnet
+  write_status
+}
+
+turn_on() {
+  local hours=$1 now
+  now=$(date +%s)
+  ensure_hostkey
+  mkdir -p "$STATE"
+  printf '%s\n' $((now + hours * 3600)) >"$UNTIL.tmp"
+  sync "$UNTIL.tmp" 2>/dev/null || sync
+  mv -f "$UNTIL.tmp" "$UNTIL"
+  sync "$STATE" 2>/dev/null || sync
+  systemctl start ssh.service || log "ssh.service did not start"
+  refresh_tailnet
+  tick_start
+  write_status
+}
+
+do_request() {
+  local text cmd
+  if [[ -L $REQUEST || ! -f $REQUEST ]]; then
+    log "request is missing, a symlink or not a regular file; ignored"
+    rm -f -- "$REQUEST"
+    return 0
+  fi
+  text=$(head -c 32 -- "$REQUEST"; echo x)
+  text=${text%x}
+  rm -f -- "$REQUEST"
+  # $(...) drops trailing newlines, so a single trailing newline is already gone; parse tolerates both.
+  text=${text%$'\n'}
+  if ! cmd=$(parse_request "$text"); then
+    log "ignored an unrecognized request"
+    return 0
+  fi
+  case $cmd in
+    "on "*) turn_on "${cmd#on }"; log "Diagnostic mode on for ${cmd#on } hours" ;;
+    off) turn_off; log "Diagnostic mode off" ;;
+  esac
+}
+
+do_check() {
+  local now u
+  now=$(date +%s)
+  if u=$(valid_until "$now"); then
+    ensure_hostkey
+    systemctl start ssh.service || log "ssh.service did not start"
+    tick_start
+    write_status
+  else
+    if [[ -e $UNTIL || -L $UNTIL ]]; then log "Diagnostic mode time is over or invalid; turning off"; fi
+    turn_off
+  fi
+}
+
+main() {
+  case ${1:-} in
+    parse) parse_request "${2:-}" ;;
+    request | check)
+      mkdir -p "$RUN"
+      exec 9>"$RUN/lock"
+      flock 9
+      if [[ $1 == request ]]; then do_request; else do_check; fi
+      ;;
+    *)
+      echo "usage: couchbox-remote request|check" >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

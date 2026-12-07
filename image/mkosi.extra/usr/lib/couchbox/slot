@@ -1,0 +1,417 @@
+#!/bin/bash
+# Slot operations for the A/B updater. Runs as root, from the updater or from
+# systemd. The disk has two system slots, A and B (partitions 2 and 3).
+#
+#   target                 pc, pi4 or pi5
+#   current                the slot this boot is running from: a or b
+#   inactive               the other one
+#   device <slot>          block device of a slot's partition
+#   prepare <slot>         make a slot safe to overwrite (it must not be the running one)
+#   activate <slot> <ver>  after the payload is written and verified: check the
+#                          filesystem, give it its own UUID, install its boot files
+#                          and arrange for the next boot to try it
+#   trial-boot             Pi, early in boot: count this try; on the last one point
+#                          config.txt back at the old slot
+#   commit                 Pi: this boot is healthy, keep the slot (PC: nothing to do,
+#                          systemd-bless-boot does it)
+#   fix-entries            PC, at boot: loader entries that name their root by
+#                          PARTLABEL get the PARTUUID of this disk's slot instead
+#                          (a Pi: nothing to do)
+#
+# PC:  systemd-boot boot counting. Each slot has /<slot>/vmlinuz + initrd.img on
+#      the ESP and a loader entry; a new entry is called couchbox-<slot>+3.conf.
+# Pi:  the firmware's os_prefix. Each slot has a folder (a/, b/) on the FAT
+#      partition; config.txt names the one to boot. A "trial" file counts tries.
+#
+# The PC root is chosen by GPT PARTUUID, never by label or partition name: after
+# "Install to this PC" the stick and the internal disk carry the same names.
+#
+# For tests, COUCHBOX_CMDLINE, COUCHBOX_BOOT_DIR and COUCHBOX_TARGET replace
+# /proc/cmdline, the boot partition mount and the target detection;
+# COUCHBOX_ROOT_SYSFS the sysfs directory of the root partition and
+# COUCHBOX_PARTUUID_CMD the program that prints a device's PARTUUID,
+# COUCHBOX_SYS_BLOCK /sys/class/block.
+set -euo pipefail
+
+CMDLINE=${COUCHBOX_CMDLINE:-/proc/cmdline}
+TRIES=3
+WORK=/run/couchbox-update
+
+die() { echo "couchbox-slot: $*" >&2; exit 1; }
+
+target() {
+  if [[ -n ${COUCHBOX_TARGET:-} ]]; then
+    echo "$COUCHBOX_TARGET"
+    return
+  fi
+  local marker=/boot/firmware/couchbox-target
+  if [[ -r $marker ]]; then
+    tr -d ' \r\n' <"$marker"
+    echo
+    return
+  fi
+  if [[ $(uname -m) == x86_64 ]]; then
+    echo pc
+    return
+  fi
+  if grep -aq bcm2712 /proc/device-tree/compatible 2>/dev/null; then
+    echo pi5
+  elif grep -aq bcm2711 /proc/device-tree/compatible 2>/dev/null; then
+    echo pi4
+  else
+    die "unknown machine"
+  fi
+}
+
+is_pc() { [[ $(target) == pc ]]; }
+
+boot_dir() {
+  if [[ -n ${COUCHBOX_BOOT_DIR:-} ]]; then
+    echo "$COUCHBOX_BOOT_DIR"
+  elif is_pc; then
+    echo /boot
+  else
+    echo /boot/firmware
+  fi
+}
+
+# Which partition of the disk the root filesystem is on, as sysfs sees it.
+root_sysfs() {
+  local mm
+  if [[ -n ${COUCHBOX_ROOT_SYSFS:-} ]]; then
+    echo "$COUCHBOX_ROOT_SYSFS"
+    return
+  fi
+  mm=$(mountpoint -d /)
+  readlink -f "/sys/dev/block/${mm}"
+}
+
+# The GPT PARTUUID of a block device. COUCHBOX_PARTUUID_CMD replaces blkid in tests.
+partuuid_of() {
+  if [[ -n ${COUCHBOX_PARTUUID_CMD:-} ]]; then
+    "$COUCHBOX_PARTUUID_CMD" "$1"
+  else
+    blkid -s PARTUUID -o value "$1"
+  fi
+}
+
+# PARTUUID of a slot's partition on the disk that holds the running root.
+slot_partuuid() {
+  local dev id
+  dev=$(device "$1")
+  id=$(partuuid_of "$dev" 2>/dev/null | tr -d ' \r\n' || true)
+  [[ -n $id ]] || die "cannot read the PARTUUID of $dev (slot $1)"
+  echo "$id"
+}
+
+current() {
+  local word
+  for word in $(<"$CMDLINE"); do
+    case $word in
+      root=PARTLABEL=root-a) echo a; return ;;
+      root=PARTLABEL=root-b) echo b; return ;;
+    esac
+    # Pi: <8 hex digit MBR disk id>-02 / -03. A PC's GPT UUID (8-4-4-4-12) ends in
+    # twelve hex digits, so it can never match; it falls through to the lookup below.
+    if [[ $word =~ ^root=PARTUUID=[0-9a-fA-F]{8}-0([23])$ ]]; then
+      [[ ${BASH_REMATCH[1]} == 2 ]] && echo a || echo b
+      return
+    fi
+  done
+  # Fall back to the partition number of the mounted root (a PC names it by GPT UUID).
+  case $(<"$(root_sysfs)/partition") in
+    2) echo a ;;
+    3) echo b ;;
+    *) die "root is not in slot A or B" ;;
+  esac
+}
+
+other() { [[ $1 == a ]] && echo b || echo a; }
+
+check_slot() { [[ $1 == a || $1 == b ]] || die "slot must be a or b"; }
+
+partnum() { [[ $1 == a ]] && echo 2 || echo 3; }
+
+device() {
+  check_slot "$1"
+  local sys disk want part
+  sys=$(root_sysfs)
+  disk=$(basename "$(dirname "$sys")")
+  want=$(partnum "$1")
+  for part in "${COUCHBOX_SYS_BLOCK:-/sys/class/block}/$disk"/*/; do
+    if [[ -f ${part}partition && $(<"${part}partition") == "$want" ]]; then
+      echo "/dev/$(basename "$part")"
+      return
+    fi
+  done
+  die "no partition $want on $disk"
+}
+
+# ---- FAT partition helpers -------------------------------------------------
+
+# Replace a file the way the firmware must always see it: whole or not at all.
+atomic_install() {
+  local src=$1 dest=$2
+  cp --no-preserve=all "$src" "${dest}.tmp"
+  sync "${dest}.tmp"
+  mv -f "${dest}.tmp" "$dest"
+  sync -f "$(dirname "$dest")"
+}
+
+# Point config.txt's os_prefix at a slot's folder.
+set_config_slot() {
+  local slot=$1 dir config tmp
+  dir=$(boot_dir)
+  config=$dir/config.txt
+  tmp=$dir/config.txt.tmp
+  [[ -f $config ]] || die "no $config"
+  if grep -q '^os_prefix=' "$config"; then
+    sed "s|^os_prefix=.*|os_prefix=${slot}/|" "$config" >"$tmp"
+  else
+    { printf 'os_prefix=%s/\n' "$slot"; cat "$config"; } >"$tmp"
+  fi
+  sync "$tmp"
+  mv -f "$tmp" "$config"
+  sync -f "$dir"
+}
+
+trial_file() { echo "$(boot_dir)/couchbox-trial"; }
+
+write_trial() {
+  local file tmp
+  file=$(trial_file)
+  tmp=${file}.tmp
+  printf 'slot=%s tries=%s fallback=%s\n' "$1" "$2" "$3" >"$tmp"
+  sync "$tmp"
+  mv -f "$tmp" "$file"
+  sync -f "$(dirname "$file")"
+}
+
+# Sets trial_slot, trial_tries, trial_fallback from the trial file.
+read_trial() {
+  local file field
+  file=$(trial_file)
+  trial_slot= trial_tries= trial_fallback=
+  [[ -f $file ]] || return 1
+  for field in $(<"$file"); do
+    case $field in
+      slot=*) trial_slot=${field#slot=} ;;
+      tries=*) trial_tries=${field#tries=} ;;
+      fallback=*) trial_fallback=${field#fallback=} ;;
+    esac
+  done
+  [[ $trial_slot == a || $trial_slot == b ]] || return 1
+  [[ $trial_fallback == a || $trial_fallback == b ]] || return 1
+  [[ $trial_tries =~ ^[0-9]+$ ]] || return 1
+}
+
+# ---- commands --------------------------------------------------------------
+
+cmd_prepare() {
+  local slot=$1 dev
+  check_slot "$slot"
+  [[ $slot != "$(current)" ]] || die "slot $slot is the running system"
+  if ! is_pc && [[ -f $(trial_file) ]]; then
+    die "a new version is still on trial"
+  fi
+  dev=$(device "$slot")
+  if findmnt -rn -S "$dev" >/dev/null; then
+    umount "$dev"
+  fi
+  if is_pc; then
+    # No entry, no way to boot a half-written slot.
+    rm -f "$(boot_dir)"/loader/entries/couchbox-"$slot".conf "$(boot_dir)"/loader/entries/couchbox-"$slot"+*.conf
+    sync -f "$(boot_dir)"
+  fi
+}
+
+mnt=
+cleanup() {
+  if [[ -n $mnt ]] && mountpoint -q "$mnt"; then
+    umount "$mnt" || true
+  fi
+  [[ -z $mnt ]] || rmdir "$mnt" 2>/dev/null || true
+}
+
+cmd_activate() {
+  local slot=$1 version=$2 dev rc kernel initrd
+  check_slot "$slot"
+  [[ $slot != "$(current)" ]] || die "slot $slot is the running system"
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "bad version $version"
+  dev=$(device "$slot")
+
+  # The payload is a small ext4; grow it to the whole partition. A fresh UUID
+  # keeps the two slots from ever sharing one.
+  rc=0
+  e2fsck -fy "$dev" || rc=$?
+  (( rc <= 1 )) || die "filesystem check of $dev failed ($rc)"
+  resize2fs "$dev"
+  tune2fs -U random -L "root-${slot}" "$dev" >/dev/null
+
+  mkdir -p "$WORK"
+  mnt=$(mktemp -d "$WORK/mnt.XXXXXX")
+  trap cleanup EXIT
+  mount -o ro,nodev,nosuid "$dev" "$mnt"
+
+  [[ $(<"$mnt/usr/lib/couchbox/version") == "$version" ]] || die "the new system is not version $version"
+  kernel=$(ls -v "$mnt"/boot/vmlinuz-* 2>/dev/null | tail -n1 || true)
+  [[ -n $kernel && -f $kernel ]] || die "the new system has no kernel"
+  initrd=$mnt/boot/initrd.img-${kernel##*/vmlinuz-}
+  [[ -f $initrd ]] || die "the new system has no initramfs"
+
+  if is_pc; then
+    activate_pc "$slot" "$version" "$kernel" "$initrd" "$mnt"
+  else
+    activate_pi "$slot" "$version" "$kernel" "$initrd" "$mnt"
+  fi
+  sync
+  echo "couchbox-slot: slot $slot is ready to be tried"
+}
+
+activate_pc() {
+  local slot=$1 version=$2 kernel=$3 initrd=$4 root=$5
+  local boot template entry partuuid
+  boot=$(boot_dir)
+  template=$root/usr/lib/couchbox/boot/pc/entry.conf.in
+  [[ -f $template ]] || die "the new system has no boot entry template"
+  # Never by name: once the PC is installed to, the stick and the internal disk
+  # both have a partition called root-a.
+  partuuid=$(slot_partuuid "$slot")
+  mkdir -p "$boot/$slot" "$boot/loader/entries"
+  # The slot has no entry right now (prepare removed it), so nothing can boot it half-copied.
+  rm -f "$boot/loader/entries/couchbox-${slot}.conf" "$boot"/loader/entries/couchbox-"${slot}"+*.conf
+  cp --no-preserve=all "$kernel" "$boot/$slot/vmlinuz.tmp"
+  cp --no-preserve=all "$initrd" "$boot/$slot/initrd.img.tmp"
+  sync "$boot/$slot/vmlinuz.tmp" "$boot/$slot/initrd.img.tmp"
+  mv -f "$boot/$slot/vmlinuz.tmp" "$boot/$slot/vmlinuz"
+  mv -f "$boot/$slot/initrd.img.tmp" "$boot/$slot/initrd.img"
+  sync -f "$boot"
+  # The entry comes last. "+3" gives systemd-boot three tries before it
+  # sorts the entry last; systemd-bless-boot drops the counter once the boot is good.
+  entry=$boot/loader/entries/couchbox-${slot}+${TRIES}.conf
+  sed -E -e "s|@SLOT@|${slot}|g" -e "s|@VERSION@|${version}|g" \
+    -e "s/root=PARTLABEL=root-${slot}([[:space:]]|\$)/root=PARTUUID=${partuuid}\\1/" \
+    "$template" >"$boot/couchbox-${slot}.entry.tmp"
+  if grep -q PARTLABEL "$boot/couchbox-${slot}.entry.tmp"; then
+    rm -f "$boot/couchbox-${slot}.entry.tmp"
+    die "the boot entry still names a partition by name"
+  fi
+  sync "$boot/couchbox-${slot}.entry.tmp"
+  mv -f "$boot/couchbox-${slot}.entry.tmp" "$entry"
+  sync -f "$boot"
+}
+
+activate_pi() {
+  local slot=$1 version=$2 kernel=$3 initrd=$4 root=$5
+  local boot tgt stage diskid current_slot
+  boot=$(boot_dir)
+  tgt=$(target)
+  stage=$root/usr/lib/couchbox/boot/$tgt
+  [[ -f $stage/cmdline.txt ]] || die "the new system has no boot files for $tgt"
+  current_slot=$(current)
+
+  # The disk id that root=PARTUUID names. It is the card's, not the update's.
+  diskid=
+  local word
+  for word in $(<"$CMDLINE"); do
+    if [[ $word =~ ^root=PARTUUID=([0-9a-fA-F]{8})-0[23]$ ]]; then
+      diskid=${BASH_REMATCH[1]}
+    fi
+  done
+  [[ -n $diskid ]] || die "cannot tell the disk id from the kernel command line"
+
+  # Build the folder beside the live ones and swap it in. Nothing points at it yet.
+  rm -rf "$boot/${slot}.new" "$boot/${slot}"
+  mkdir -p "$boot/${slot}.new"
+  cp -r --no-preserve=all "$stage"/. "$boot/${slot}.new"/
+  sed "s|@ROOT@|PARTUUID=${diskid}-0$(partnum "$slot")|g" "$stage/cmdline.txt" >"$boot/${slot}.new/cmdline.txt"
+  cp --no-preserve=all "$kernel" "$boot/${slot}.new/vmlinuz"
+  cp --no-preserve=all "$initrd" "$boot/${slot}.new/initrd.img"
+  if [[ -d $boot/${slot}.new/overlays && ! -f $boot/${slot}.new/overlays/README ]]; then
+    echo "overlays for this slot" >"$boot/${slot}.new/overlays/README"
+  fi
+  sync -f "$boot"
+  mv "$boot/${slot}.new" "$boot/${slot}"
+  sync -f "$boot"
+
+  # Trial file first, then the one-line switch in config.txt.
+  write_trial "$slot" "$TRIES" "$current_slot"
+  set_config_slot "$slot"
+}
+
+# PC, at boot: a stick that was updated by 0.4.2 has entries with
+# root=PARTLABEL=root-a|b. Name the partitions of the disk we booted from instead,
+# so a second disk with the same names (Install to this PC) cannot be picked.
+# Never fails: the worst case is that an entry stays as it was.
+cmd_fix_entries() {
+  is_pc || return 0
+  local dir file slot id tmp
+  dir=$(boot_dir)/loader/entries
+  [[ -d $dir ]] || return 0
+  for file in "$dir"/couchbox-*.conf; do
+    [[ -f $file ]] || continue
+    for slot in a b; do
+      grep -Eq "root=PARTLABEL=root-${slot}([[:space:]]|\$)" "$file" || continue
+      id=$(slot_partuuid "$slot") || { echo "couchbox-slot: leaving ${file##*/} as it is" >&2; continue; }
+      tmp=${file}.tmp
+      sed -E "s/root=PARTLABEL=root-${slot}([[:space:]]|\$)/root=PARTUUID=${id}\\1/" "$file" >"$tmp" \
+        && sync "$tmp" && mv -f "$tmp" "$file" && sync -f "$dir" \
+        && echo "couchbox-slot: ${file##*/} now names its root by PARTUUID" \
+        || { rm -f "$tmp"; echo "couchbox-slot: could not rewrite ${file##*/}" >&2; }
+    done
+  done
+  return 0
+}
+
+cmd_trial_boot() {
+  is_pc && return 0
+  local cur
+  read_trial || { rm -f "$(trial_file)"; return 0; }
+  cur=$(current)
+  if [[ $cur != "$trial_slot" ]]; then
+    # We came back up in the old slot. The trial is over.
+    echo "couchbox-slot: trial of slot $trial_slot is over; running slot $cur"
+    set_config_slot "$cur"
+    rm -f "$(trial_file)"
+    sync -f "$(boot_dir)"
+    return 0
+  fi
+  local left=$(( trial_tries > 0 ? trial_tries - 1 : 0 ))
+  echo "couchbox-slot: trial boot of slot $trial_slot, $left tries left after this one"
+  write_trial "$trial_slot" "$left" "$trial_fallback"
+  if (( left == 0 )); then
+    # Last try. If this one fails, any reboot returns to the old slot.
+    set_config_slot "$trial_fallback"
+  fi
+}
+
+cmd_commit() {
+  is_pc && return 0
+  local cur
+  read_trial || { rm -f "$(trial_file)"; return 0; }
+  cur=$(current)
+  [[ $cur == "$trial_slot" ]] || return 0
+  set_config_slot "$cur"
+  rm -f "$(trial_file)"
+  sync -f "$(boot_dir)"
+  echo "couchbox-slot: slot $cur is now the default"
+}
+
+# Sourced by the tests: define the functions, run nothing.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
+case ${1:-} in
+  target) target ;;
+  fix-entries) cmd_fix_entries ;;
+  current) current ;;
+  inactive) other "$(current)" ;;
+  device) device "${2:?slot}" ;;
+  prepare) cmd_prepare "${2:?slot}" ;;
+  activate) cmd_activate "${2:?slot}" "${3:?version}" ;;
+  trial-boot) cmd_trial_boot ;;
+  commit) cmd_commit ;;
+  *)
+    echo "usage: slot target|current|inactive|device <slot>|prepare <slot>|activate <slot> <version>|trial-boot|commit|fix-entries" >&2
+    exit 2
+    ;;
+esac

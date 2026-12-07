@@ -1,0 +1,93 @@
+@page "/settings/diagnostic"
+@inject LauncherNavigation Nav
+@inject RemoteMode Remote
+@implements IDisposable
+
+<PageTitle>Diagnostic mode</PageTitle>
+
+<h1 class="settings-title consent-title">Settings</h1>
+
+<section class="settings-panel consent-panel" aria-label="Diagnostic mode">
+    <h2 class="settings-heading">Diagnostic mode</h2>
+    @if (_model.IsOn)
+    {
+        <p class="consent-text">Diagnostic mode is on</p>
+        <p class="consent-text">@_model.TimeLeftLine</p>
+    }
+    else
+    {
+        <p class="consent-text">@RemoteMode.Explanation</p>
+    }
+    <p class="consent-text">@_model.AddressLine</p>
+    @if (_model.WaitingText is { } waiting)
+    {
+        <p class="settings-status" role="status" aria-live="polite">@waiting</p>
+    }
+    else if (_model.Error is { } error)
+    {
+        <p class="settings-status" role="status" aria-live="polite">@error</p>
+    }
+
+    <div class="settings-buttons">
+        @for (var i = 0; i < _model.Buttons.Count; i++)
+        {
+            var index = i;
+            <button type="button" @key="_model.Buttons[index]"
+                    class="setting-button @(_model.Focus == index ? "focused" : null)"
+                    @onclick="() => _model.Press(index)">
+                @_model.Buttons[index]
+            </button>
+        }
+    </div>
+</section>
+
+@code {
+    private RemotePageModel _model = null!;
+    private CancellationTokenSource? _stop;
+
+    protected override void OnInitialized()
+    {
+        _model = new RemotePageModel(Remote);
+        _model.Start();
+        _model.Changed += OnChanged;
+        Nav.Changed += OnChanged;
+        Nav.Page = _model;
+        _stop = new CancellationTokenSource();
+        _ = Poll(_stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Every second while a request is waiting (and for 10 s after), then every 5 s.
+    private async Task Poll(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        var quiet = 0;
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                quiet = _model.Waiting ? 0 : quiet + 1;
+                if (quiet < 10 || quiet % 5 == 0)
+                {
+                    _model.Refresh();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Nav.Changed -= OnChanged;
+        _stop?.Cancel();
+        _stop?.Dispose();
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

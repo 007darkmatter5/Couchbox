@@ -1,0 +1,835 @@
+/* Spacing scale (vh so it follows the screen). Buttons meet neighbours only through these. */
+:root {
+    --space-1: 1vh;
+    --space-2: 2vh;
+    --space-3: 3vh;
+    --space-4: 4vh;
+    --focus-ring: 6px;
+    /* room for the ring plus the 1.03 scale, so a focused button never clips at a scroll edge */
+    --focus-pad: calc(var(--focus-ring) + 8px);
+    /* gap between stacked buttons: ring + scale must not touch the next one, even at 1280x720 */
+    --space-stack: var(--space-3);
+    /* gap between a block (title, text, card, report) and a button or button row */
+    --space-section: var(--space-3);
+    --space-inline: 1.5vw;
+}
+
+html,
+body {
+    margin: 0;
+    height: 100%;
+    background: #07080c;
+    color: #f4f7fb;
+    font-family: "Liberation Sans", sans-serif;
+    cursor: none;
+    overflow: hidden;
+}
+
+.stage {
+    min-height: 100vh;
+    box-sizing: border-box;
+    padding: 6vh 8vw;
+    display: flex;
+    flex-direction: column;
+}
+
+.wordmark {
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #9aa6ba;
+    margin-bottom: 6vh;
+}
+
+.tiles {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 3vw;
+    /* Offset the wordmark so the cards sit at the screen's centre. */
+    margin-top: -6vh;
+}
+
+.tile {
+    appearance: none;
+    border: 0;
+    border-radius: clamp(16px, 1.8vw, 36px);
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    cursor: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: clamp(220px, 22vw, 640px);
+    aspect-ratio: 16 / 9;
+    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.tile .mud-typography {
+    font-size: clamp(1.5rem, 2.3vw, 4rem);
+}
+
+.tile.focused {
+    background: #222a3b;
+    transform: scale(1.04);
+    box-shadow: 0 0 0 8px #8eb6ff;
+}
+
+.page-title {
+    margin: auto;
+    font-size: 8vw;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+}
+
+.settings-title {
+    margin: 0 0 4vh;
+    font-size: clamp(2rem, 5vw, 6rem);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+}
+
+/* The page title gets focus after navigation (for screen readers); the remote's
+   highlight is the only focus ring people should see. */
+.settings-title:focus {
+    outline: none;
+}
+
+/* Status: the hardware report as plain text */
+.report-message {
+    margin-bottom: 1.5vh;
+}
+
+.report-scroll {
+    /* Starts at the compact 34vh, and only shrinks (never grows) when the screen is too short,
+       so the three Status buttons and their focus rings always fit. */
+    flex: 0 1 auto;
+    height: 34vh;
+    min-height: 16vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 2vh 2vw;
+    margin-bottom: var(--space-section);
+    background: #10141d;
+    border-radius: clamp(12px, 1.2vw, 24px);
+}
+
+.report-text {
+    margin: 0;
+    font-family: "DejaVu Sans Mono", "Liberation Mono", monospace;
+    font-size: clamp(1rem, 1.5vw, 2.2rem);
+    line-height: 1.45;
+    color: #e3e9f3;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.report-scroll:focus {
+    outline: none;
+}
+
+/* Status: bound the page to the screen so the report box shrinks and the buttons stay visible */
+.stage:has(.report-scroll) {
+    height: 100vh;
+    min-height: 0;
+}
+
+/* Status has three buttons (0.6.16): tighter, so the message, the report and all of them fit a 1280x800 screen */
+.report-buttons {
+    gap: 1.4vh;
+}
+
+.report-buttons .setting-button {
+    padding-top: 1.1vh;
+    padding-bottom: 1.1vh;
+}
+
+/* Status > What this box can run: same scroll box, taller (no buttons below), proportional font */
+.report-scroll.report-scroll-tall {
+    flex: 1 1 auto;
+    min-height: 30vh;
+    height: auto;
+}
+
+.settings-buttons.report-buttons {
+    flex: 0 0 auto;
+    padding-bottom: var(--focus-pad);
+}
+
+.canrun-text,
+.canrun-quiet {
+    margin: 0 0 1.6vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    line-height: 1.4;
+    color: #e3e9f3;
+}
+
+.canrun-quiet {
+    font-size: clamp(1rem, 1.5vw, 2.1rem);
+    color: #8993a6;
+}
+
+.canrun-heading {
+    margin: 2.5vh 0 1.2vh;
+    font-size: clamp(1.2rem, 2.2vw, 3rem);
+    font-weight: 600;
+    color: #9aa6ba;
+}
+
+.canrun-group {
+    margin: 1.6vh 0 0.6vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    font-weight: 600;
+    color: #8eb6ff;
+}
+
+.settings-panel {
+    max-width: 60vw;
+}
+
+/* Help improve Couchbox: the consent text is long, so it is wider and smaller and
+   everything still fits on a 1080p TV without scrolling. */
+.stage:has(.consent-panel) {
+    padding-top: 3vh;
+    padding-bottom: 3vh;
+}
+
+.consent-title {
+    margin-bottom: 1.5vh;
+    font-size: clamp(2rem, 4vw, 5rem);
+}
+
+.consent-panel {
+    max-width: 88vw;
+}
+
+.consent-panel .settings-heading {
+    margin-bottom: 0.8vh;
+}
+
+.consent-panel .settings-status {
+    margin-bottom: 1.5vh;
+}
+
+.consent-panel .settings-buttons {
+    gap: var(--space-stack);
+    margin-top: var(--space-section);
+}
+
+.consent-panel .setting-button {
+    padding: 1.2vh 2.4vw;
+}
+
+.consent-text {
+    margin: 0 0 1vh;
+    font-size: clamp(0.95rem, 1.42vw, 2.1rem);
+    line-height: 1.3;
+    color: #e3e9f3;
+}
+
+.consent-text.consent-quiet {
+    font-size: clamp(0.85rem, 1.2vw, 1.8rem);
+    color: #8993a6;
+}
+
+.settings-heading {
+    margin: 0 0 1.5vh;
+    font-size: clamp(1.2rem, 2.2vw, 3rem);
+    font-weight: 600;
+    color: #9aa6ba;
+}
+
+.settings-version {
+    margin: 0 0 1vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+}
+
+.settings-status {
+    min-height: 1.4em;
+    margin: 0 0 3vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    color: #b7c0d0;
+}
+
+.settings-buttons {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-stack);
+    align-items: flex-start;
+}
+
+.setting-button {
+    appearance: none;
+    border: 0;
+    border-radius: clamp(12px, 1.2vw, 24px);
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    font-size: clamp(1.2rem, 2vw, 2.8rem);
+    cursor: none;
+    padding: 1.6vh 2.4vw;
+    min-width: 22vw;
+    text-align: left;
+    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.setting-button.focused {
+    background: #222a3b;
+    transform: scale(1.03);
+    box-shadow: 0 0 0 var(--focus-ring) #8eb6ff;
+}
+
+/* Text right above a button column keeps a section gap (the consent panel sets the same) */
+.consent-text + .settings-buttons,
+.settings-status + .settings-buttons,
+.net-message + .settings-buttons {
+    margin-top: var(--space-section);
+}
+
+/* Settings > Updates: download and save progress */
+.update-progress {
+    position: relative;
+    width: 60vw;
+    max-width: 100%;
+    height: 4.5vh;
+    min-height: 28px;
+    margin: var(--space-2) 0 var(--space-section);
+    border-radius: 999px;
+    background: #171c27;
+    box-shadow: inset 0 0 0 2px #2b3448;
+    overflow: hidden;
+}
+
+.update-progress-bar {
+    height: 100%;
+    border-radius: 999px;
+    background: #8eb6ff;
+    transition: width 400ms ease;
+}
+
+.update-progress-label {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(1rem, 1.7vw, 2.4rem);
+    font-weight: 700;
+    color: #fff;
+    text-shadow: 0 0 6px #07080c, 0 0 3px #07080c;
+}
+
+/* Settings > Network */
+.net-scroll {
+    max-height: 72vh;
+    overflow-y: auto;
+    padding: var(--focus-pad);
+    margin: calc(-1 * var(--focus-pad));
+}
+
+/* Settings menu: a long stack of buttons; leaves room for the title, notice and the diagnostic banner */
+.net-scroll.settings-scroll {
+    max-height: 62vh;
+}
+
+.remote-banner ~ .stage .net-scroll.settings-scroll {
+    max-height: calc(62vh - var(--remote-banner-h));
+}
+
+.net-message {
+    margin-bottom: 2vh;
+}
+
+.net-message.error,
+.net-field-error {
+    color: #ffb4a8;
+}
+
+.net-notice {
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    color: #ffd98e;
+    margin: 0 0 2vh;
+}
+
+.net-pending {
+    background: #2b2616;
+    border-radius: clamp(12px, 1.2vw, 24px);
+    padding: 2vh 2vw;
+    margin-bottom: 3vh;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+}
+
+.net-pending p {
+    margin: 0 0 2vh;
+}
+
+.net-card {
+    background: #10141d;
+    border-radius: clamp(12px, 1.2vw, 24px);
+    padding: max(var(--space-2), var(--focus-pad)) 2vw;
+    margin-bottom: var(--space-section);
+    max-width: 60vw;
+}
+
+.net-card-title {
+    margin: 0 0 1.5vh;
+    font-size: clamp(1.3rem, 2.3vw, 3.2rem);
+    font-weight: 600;
+}
+
+.net-state {
+    margin-left: 1vw;
+    font-size: 0.7em;
+    font-weight: 400;
+    color: #9aa6ba;
+}
+
+.net-state.net-connected {
+    color: #8fe3a4;
+}
+
+.net-state.net-connecting {
+    color: #ffd98e;
+}
+
+.net-state.fold-online {
+    color: #8fe3a4;
+}
+
+.net-state.fold-checking {
+    color: #ffd98e;
+}
+
+.net-state.fold-offline {
+    color: #9aa6ba;
+}
+
+.net-state.fold-wrongpassword,
+.net-state.fold-accessdenied {
+    color: #ff9e9e;
+}
+
+.fold-test.error {
+    color: #ff9e9e;
+}
+
+.fold-hint {
+    color: #cdd6e6;
+}
+
+.net-rows {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.6vh 2vw;
+    margin: 0 0 2vh;
+    font-size: clamp(1.1rem, 1.8vw, 2.4rem);
+}
+
+.net-rows dt {
+    color: #9aa6ba;
+}
+
+.net-rows dd {
+    margin: 0;
+}
+
+.net-help,
+.net-empty {
+    margin: 0 0 2vh;
+    font-size: clamp(1rem, 1.6vw, 2.2rem);
+    color: #b7c0d0;
+}
+
+.net-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-stack) var(--space-inline);
+    margin-top: var(--space-section);
+}
+
+/* first thing in a card or box: no extra gap above */
+.net-card > .net-buttons:first-child,
+.net-pending > .net-buttons:first-child {
+    margin-top: 0;
+}
+
+.net-fields,
+.net-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-stack);
+    margin-bottom: var(--space-2);
+}
+
+.setting-button.net-field-button,
+.setting-button.net-network {
+    display: flex;
+    justify-content: space-between;
+    gap: 2vw;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.net-field-label,
+.fold-detail,
+.net-signal,
+.net-lock {
+    color: #9aa6ba;
+}
+
+/* Find on my network: a turning ring while it searches, so the page never looks frozen. */
+.fold-spinner {
+    display: inline-block;
+    width: 0.9em;
+    height: 0.9em;
+    margin-right: 0.6em;
+    vertical-align: -0.1em;
+    border: 0.15em solid #4a5670;
+    border-top-color: #d9e2f5;
+    border-radius: 50%;
+    animation: fold-spin 0.9s linear infinite;
+}
+
+@keyframes fold-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.net-field-error {
+    margin: 0.6vh 0 0;
+    font-size: clamp(1rem, 1.5vw, 2rem);
+}
+
+/* On-screen keyboard */
+.osk {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    box-sizing: border-box;
+    padding: 2vh 6vw 2.5vh;
+    background: #0d1018;
+    box-shadow: 0 -2vh 6vh rgba(0, 0, 0, 0.7);
+    z-index: 10;
+}
+
+.osk-label {
+    color: #9aa6ba;
+    font-size: clamp(1rem, 1.6vw, 2.2rem);
+}
+
+.osk-text {
+    min-height: 1.4em;
+    margin: 0.5vh 0 1.5vh;
+    padding: 0.8vh 1vw;
+    border-radius: 10px;
+    background: #171c27;
+    font-size: clamp(1.4rem, 2.4vw, 3.2rem);
+    letter-spacing: 0.08em;
+    word-break: break-all;
+}
+
+.osk-caret {
+    color: #8eb6ff;
+}
+
+.osk-row {
+    display: flex;
+    justify-content: center;
+    gap: 0.6vw;
+    margin-bottom: 0.8vh;
+}
+
+.osk-key {
+    appearance: none;
+    border: 0;
+    border-radius: 10px;
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    font-size: clamp(1.2rem, 2vw, 2.8rem);
+    cursor: none;
+    min-width: 5.2vw;
+    padding: 1.1vh 0.6vw;
+}
+
+.osk-key.osk-space {
+    flex: 1;
+}
+
+.osk-key.osk-done,
+.osk-key.osk-reveal,
+.osk-key.osk-symbols,
+.osk-key.osk-letters {
+    min-width: 9vw;
+}
+
+.osk-key.focused {
+    background: #222a3b;
+    box-shadow: 0 0 0 4px #8eb6ff;
+}
+
+.osk-hint {
+    margin-top: var(--space-2);
+    text-align: center;
+    color: #6f7b90;
+    font-size: clamp(0.9rem, 1.3vw, 1.8rem);
+}
+
+/* Parental PIN pad */
+.pin-pad {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.pin-dots {
+    display: flex;
+    gap: 2vw;
+    margin: 2vh 0;
+}
+
+.pin-dot {
+    width: 3vw;
+    height: 3vw;
+    border-radius: 50%;
+    border: 3px solid #8eb6ff;
+    box-sizing: border-box;
+}
+
+.pin-dot.filled {
+    background: #8eb6ff;
+}
+
+.pin-message {
+    min-height: 1.4em;
+}
+
+.pin-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 1.2vh;
+}
+
+.pin-row {
+    display: flex;
+    gap: 1vw;
+    justify-content: center;
+}
+
+.pin-key {
+    appearance: none;
+    border: 0;
+    border-radius: 14px;
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    font-size: clamp(2rem, 4vw, 5rem);
+    cursor: none;
+    width: 9vw;
+    height: 10vh;
+}
+
+.pin-key.pin-zero {
+    width: 19vw;
+}
+
+.pin-key.pin-delete {
+    font-size: clamp(1.4rem, 2.4vw, 3rem);
+}
+
+.pin-key.focused {
+    background: #222a3b;
+    box-shadow: 0 0 0 5px #8eb6ff;
+}
+
+/* Store and Games (0.6.0): a grid of big tiles, highlighted like the home tiles. */
+.app-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 3), 1fr);
+    gap: 2.5vh 2vw;
+    padding: 10px;
+}
+
+.app-tile {
+    appearance: none;
+    border: 0;
+    border-radius: clamp(12px, 1.4vw, 28px);
+    background: #171c27;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: none;
+    padding: 2.4vh 1.6vw;
+    min-height: 16vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.8vh;
+    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+}
+
+.app-tile.focused {
+    background: #222a3b;
+    transform: scale(1.03);
+    box-shadow: 0 0 0 6px #8eb6ff;
+}
+
+.app-tile-name {
+    font-size: clamp(1.3rem, 2.2vw, 3.2rem);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.app-tile-line {
+    font-size: clamp(1rem, 1.5vw, 2.1rem);
+    color: #b7c0d0;
+}
+
+.app-tile-state {
+    font-size: clamp(0.9rem, 1.3vw, 1.9rem);
+    color: #8fe3a4;
+}
+
+.app-tile-state.app-tile-off {
+    color: #ffd98e;
+}
+
+.app-bar {
+    width: 50vw;
+    height: 2.6vh;
+    border-radius: 999px;
+    background: #171c27;
+    overflow: hidden;
+    margin: 2vh 0;
+}
+
+.app-bar-fill {
+    height: 100%;
+    background: #8eb6ff;
+    transition: width 400ms ease;
+}
+
+.app-playing {
+    font-size: clamp(1.6rem, 3vw, 4.4rem);
+    margin: auto;
+    text-align: center;
+}
+
+/* Diagnostic mode (0.6.6): a slim bar above every screen while remote help is on. It takes its own
+   height out of the stage, so nothing is covered, and it is never focusable. */
+:root {
+    --remote-banner-h: clamp(40px, 5vh, 110px);
+}
+
+.remote-banner {
+    box-sizing: border-box;
+    height: var(--remote-banner-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f2b84b;
+    color: #1a1305;
+    font-size: clamp(18px, 2.6vh, 56px);
+    font-weight: 700;
+    pointer-events: none;
+}
+
+.remote-banner ~ .stage {
+    min-height: calc(100vh - var(--remote-banner-h));
+}
+
+/* Web settings: the one-time code is the thing to read from across the room. */
+.consent-text.web-code {
+    font-size: 3.2rem;
+    font-weight: 700;
+    letter-spacing: 0.3em;
+}
+
+/* Tailscale sign-in (0.6.11): a big QR code with a white quiet zone, and the login address in large type. */
+.ts-signin {
+    display: flex;
+    align-items: flex-start;
+    gap: 3vw;
+}
+
+.ts-side {
+    flex: 1;
+    min-width: 0;
+}
+
+.ts-qr {
+    flex: none;
+    width: min(360px, 45vh);
+    height: min(360px, 45vh);
+    padding: 16px;
+    background: #fff;
+    box-sizing: content-box;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    display: block;
+    margin: 0;
+}
+
+.consent-text.ts-address {
+    font-size: clamp(1.6rem, 2.4vw, 2.4rem);
+    font-weight: 700;
+    word-break: break-all;
+}
+
+/* Settings > Bluetooth: rows reuse the Network folders classes; these are the few extras. */
+.bt-row {
+    align-items: baseline;
+}
+
+.bt-name {
+    font-weight: 600;
+}
+
+.bt-code {
+    margin: 1vh 0 3vh;
+    font-size: clamp(3rem, 7vw, 9rem);
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    color: #ffffff;
+}
+
+.bt-lag {
+    color: #ffd98e;
+}
+
+/* "Add a device" is the first thing on the page: no gap above (.net-buttons adds one), a section gap below. */
+.net-buttons.bt-add {
+    margin-top: 0;
+    margin-bottom: var(--space-section);
+}
+
+/* Bluetooth lists: same stack gap as every button column, a section gap below. */
+.net-list:has(.bt-row) {
+    gap: var(--space-stack);
+    margin-bottom: var(--space-section);
+}
+
+/* Add a device card: heading, help and "Looking for devices…" stay put; only the found list scrolls,
+   so Cancel is always visible. Fits inside .net-scroll (72vh) together with the card's bottom margin. */
+.net-card.bt-add-card {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-height: 68vh;
+}
+
+.net-card.bt-add-card > * {
+    flex: none;
+}
+
+.net-card.bt-add-card > .bt-found-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    /* like .net-scroll: padding for the ring and scale, cancelled by the negative margin */
+    padding: var(--focus-pad);
+    margin: calc(-1 * var(--focus-pad)) calc(-1 * var(--focus-pad)) 0;
+}

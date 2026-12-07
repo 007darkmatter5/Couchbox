@@ -1,0 +1,16 @@
+<button type="button" class="setting-button @(IsFocused ? "focused" : null) @Class" @onclick="Press">@ChildContent</button>
+
+@code {
+    /// <summary>The page's model; it knows which button has the highlight.</summary>
+    [Parameter, EditorRequired] public AccountsPageModel Vm { get; set; } = null!;
+
+    [Parameter, EditorRequired] public string Id { get; set; } = string.Empty;
+
+    [Parameter] public string? Class { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool IsFocused => Vm.Keyboard is null && Vm.FocusId == Id;
+
+    private void Press() => Vm.Activate(Id);
+}

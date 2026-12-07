@@ -1,0 +1,95 @@
+@implements IDisposable
+@inject LauncherNavigation Nav
+
+<section class="pin-pad" aria-label="PIN">
+    <h2 class="settings-heading pin-prompt">@Model.Prompt</h2>
+    @if (Model.Intro is { } intro)
+    {
+        <p class="consent-text pin-intro">@intro</p>
+    }
+    <div class="pin-dots" role="img" aria-label="@Model.Filled of 4 digits entered">
+        @for (var i = 0; i < PinStore.Length; i++)
+        {
+            <span class="pin-dot @(i < Model.Filled ? "filled" : null)"></span>
+        }
+    </div>
+    <p class="settings-status pin-message" aria-live="polite">@(Model.Message ?? " ")</p>
+    <div class="pin-grid">
+        @for (var r = 0; r < PinFlowModel.Rows.Length; r++)
+        {
+            var row = r;
+            <div class="pin-row">
+                @for (var c = 0; c < PinFlowModel.Rows[row].Length; c++)
+                {
+                    var column = c;
+                    var label = PinFlowModel.Rows[row][column];
+                    <button type="button" @key="label"
+                            class="pin-key @(label == PinFlowModel.DeleteLabel ? "pin-delete" : null) @(label == "0" ? "pin-zero" : null) @(Model.Row == row && Model.Column == column ? "focused" : null)"
+                            @onclick="() => Model.Press(label)">
+                        @label
+                    </button>
+                }
+            </div>
+        }
+    </div>
+    <div class="osk-hint">Arrows move, Enter presses, Esc goes back</div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PinFlowModel Model { get; set; } = null!;
+
+    /// <summary>False when the page around the pad passes the keys to it itself (the Store's Install and Remove).</summary>
+    [Parameter] public bool OwnsKeys { get; set; } = true;
+
+    private PinFlowModel? _attached;
+    private Timer? _tick;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_attached, Model))
+        {
+            return;
+        }
+
+        Detach();
+        _attached = Model;
+        Model.Changed += OnChanged;
+        Nav.Changed += OnChanged;
+        if (OwnsKeys)
+        {
+            Nav.Page = Model;
+        }
+
+        // Counts the lockout down on screen, and notices when it ends.
+        _tick = new Timer(_ =>
+        {
+            if (!Model.Usable)
+            {
+                OnChanged();
+            }
+        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void Detach()
+    {
+        if (_attached is null)
+        {
+            return;
+        }
+
+        _attached.Changed -= OnChanged;
+        Nav.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _attached))
+        {
+            Nav.Page = null;
+        }
+
+        _tick?.Dispose();
+        _tick = null;
+        _attached = null;
+    }
+
+    public void Dispose() => Detach();
+}

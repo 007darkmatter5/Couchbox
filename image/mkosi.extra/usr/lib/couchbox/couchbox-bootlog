@@ -1,0 +1,402 @@
+#!/bin/bash
+# Couchbox durable boot log (0.4.5, a debugging aid for the GEEKOM IT15 white screen).
+#
+# Runs as root from couchbox-bootlog.service for the first few minutes of a boot and takes
+# three snapshots: "early" (uptime 15 s), "kiosk" (20 s after couchbox-kiosk became active,
+# or at uptime 90 s if it never does) and "late" (60 s after "kiosk").
+#
+# Each snapshot is ONE scrubbed text file, at most 30000 bytes. It is written to the top of the
+# boot (FAT) partition so it can be read on Windows with 7-Zip, in a way that survives a hard
+# power-off (write a tmp file, sync it, rotate, rename, sync again), and copied to the data partition.
+#
+# Never fails the boot: every outside command goes through t() with a time limit, an absent boot
+# partition just means nothing is written there, and the script always exits 0.
+# The COUCHBOX_BOOTLOG_* variables exist so the tests can point the script at a fixture tree;
+# systemd never sets them.
+set -u
+PATH=${COUCHBOX_BOOTLOG_PATH:-"/usr/sbin:/usr/bin:/sbin:/bin:$PATH"}
+umask 022
+
+ROOT=${COUCHBOX_BOOTLOG_ROOT:-}
+boot_dirs=${COUCHBOX_BOOTLOG_BOOT_DIRS:-"/boot /boot/firmware"}
+boot_check=${COUCHBOX_BOOTLOG_BOOT_CHECK:-1}
+out_dir=${COUCHBOX_BOOTLOG_OUT:-/var/lib/couchbox/diagnostics}
+graphics_file=${COUCHBOX_BOOTLOG_GRAPHICS:-/run/couchbox/graphics}
+uptime_file=${COUCHBOX_BOOTLOG_UPTIME_FILE:-/proc/uptime}
+scale=${COUCHBOX_BOOTLOG_SLEEP_SCALE:-1}
+max_bytes=${COUCHBOX_BOOTLOG_MAX:-30000}
+# 0.4.9: snapshots are still TAKEN on time (into the RAM work dir), but nothing is written to the
+# boot/data partitions until the launcher has shown its page (the marker
+# file) or the uptime reaches page_cap, so the writes do not compete with Chromium for the stick.
+page_file=${COUCHBOX_BOOTLOG_PAGE_SHOWN:-/run/couchbox/page-shown}
+page_cap=${COUCHBOX_BOOTLOG_PAGE_CAP:-240}
+prefetch_status=${COUCHBOX_BOOTLOG_PREFETCH_STATUS:-/run/couchbox-prefetch/status}
+
+# t SECONDS COMMAND...: run with a time limit.
+t() {
+  local secs=$1
+  shift
+  timeout --kill-after=2 "$secs" "$@"
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+say() { echo "couchbox-bootlog: $*" >&2; }
+
+up() {
+  local u _
+  read -r u _ <"$uptime_file" 2>/dev/null || u=0
+  u=${u%%.*}
+  [[ $u =~ ^[0-9]+$ ]] || u=0
+  echo "$u"
+}
+nap() { sleep "$(awk -v s="$1" -v k="$scale" 'BEGIN { print s * k }')" 2>/dev/null || true; }
+
+work=$(mktemp -d 2>/dev/null) || exit 0
+trap 'rm -rf "$work"' EXIT
+
+# ---- Scrubbing: the same rules as the launcher's ExcerptStripper --------------------------------
+# Drop lines about Wi-Fi names, hide anything that looks like a secret, hide MAC/IPv4/IPv6 addresses.
+# (The addresses are replaced twice so two next to each other both go.)
+H4='[0-9A-Fa-f]{1,4}'
+scrub() {
+  sed -E \
+    -e '/ssid/Id' \
+    -e '/(pass(phrase|word)|presharedkey|psk|wpa|secret|shadow|credentials=|username=|couchbox(\/|-)(shares|mounts)|couchbox\/(games|apps)|retroarch|libretro|cifs|nfs)/I c\(line hidden: it looked like a secret)' \
+    -e 's/(^|[^0-9A-Za-z])([0-9A-Fa-f]{2}[:_-]){5}[0-9A-Fa-f]{2}($|[^0-9A-Za-z])/\1[address]\3/g' \
+    -e 's/(^|[^0-9A-Za-z])([0-9A-Fa-f]{2}[:_-]){5}[0-9A-Fa-f]{2}($|[^0-9A-Za-z])/\1[address]\3/g' \
+    -e "s/(^|[^0-9A-Za-z_:])(($H4:){7}$H4|($H4:){1,7}:($H4(:$H4){0,6})?|::($H4(:$H4){0,6})?)(\$|[^0-9A-Za-z_:])/\\1[address]\\9/g" \
+    -e "s/(^|[^0-9A-Za-z_:])(($H4:){7}$H4|($H4:){1,7}:($H4(:$H4){0,6})?|::($H4(:$H4){0,6})?)(\$|[^0-9A-Za-z_:])/\\1[address]\\9/g" \
+    -e 's/(^|[^0-9A-Za-z.])([0-9]{1,3}\.){3}[0-9]{1,3}($|[^0-9A-Za-z])/\1[address]\3/g' \
+    -e 's/(^|[^0-9A-Za-z.])([0-9]{1,3}\.){3}[0-9]{1,3}($|[^0-9A-Za-z])/\1[address]\3/g'
+}
+
+# Valid UTF-8 only, no control characters except newline and tab, then scrubbed.
+clean() {
+  iconv -c -f UTF-8 -t UTF-8 2>/dev/null | tr -d '\000-\010\013-\037\177' | scrub
+}
+
+# ---- Sections ----------------------------------------------------------------------------------
+s_header() {
+  local stage=$1 vendor="" product=""
+  echo "stage: $stage"
+  echo "couchbox: $(head -n1 "$ROOT/usr/lib/couchbox/version" 2>/dev/null || echo unknown)"
+  [[ -r $ROOT/sys/class/dmi/id/sys_vendor ]] && vendor=$(head -n1 "$ROOT/sys/class/dmi/id/sys_vendor")
+  [[ -r $ROOT/sys/class/dmi/id/product_name ]] && product=$(head -n1 "$ROOT/sys/class/dmi/id/product_name")
+  echo "machine: ${vendor:-?} ${product:-?}"
+  echo "kernel: $(uname -r)"
+  echo "cmdline: $(head -n1 "$ROOT/proc/cmdline" 2>/dev/null)"
+  echo "uptime: $(up)s"
+}
+
+s_renderer() {
+  if [[ -r $graphics_file ]]; then head -n 3 "$graphics_file"; else echo missing; fi
+}
+
+s_graphics() {
+  local d class vendor device drv c
+  for d in "$ROOT"/sys/bus/pci/devices/*; do
+    [[ -r $d/class ]] || continue
+    class=$(<"$d/class")
+    [[ $class == 0x03* ]] || continue
+    vendor=$(<"$d/vendor"); device=$(<"$d/device")
+    drv=none
+    [[ -e $d/driver ]] && drv=$(basename "$(readlink "$d/driver")")
+    echo "$(basename "$d") ${vendor#0x}:${device#0x} class ${class:2:4} driver=$drv"
+  done
+  echo "-- /dev/dri"
+  if [[ -d $ROOT/dev/dri ]]; then t 5 ls -l "$ROOT/dev/dri" 2>&1; else echo missing; fi
+  echo "-- connectors"
+  for c in "$ROOT"/sys/class/drm/card*-*; do
+    [[ -e $c ]] || continue
+    echo "$(basename "$c") status=$(head -n1 "$c/status" 2>/dev/null) enabled=$(head -n1 "$c/enabled" 2>/dev/null) mode=$(head -n1 "$c/modes" 2>/dev/null)"
+  done
+  echo "-- modules"
+  t 5 lsmod 2>/dev/null | grep -E '^(i915|xe|drm|simpledrm|efifb)' || true
+}
+
+s_services() {
+  local u
+  echo "-- failed units"
+  t 10 systemctl --failed --no-legend --plain 2>&1
+  for u in couchbox-kiosk couchbox-launcher couchbox-health couchbox-grow-root; do
+    echo "$u: $(t 10 systemctl show -p ActiveState -p SubState -p Result -p ExecMainStatus "$u.service" 2>&1 | paste -sd ' ' -)"
+  done
+}
+
+s_dmesg() {
+  local pat='i915|xe |drm|gpu|firmware|amdgpu|simpledrm|efifb|nvme|couchbox-disk|usb.*(error|reset|disabled)'
+  {
+    t 10 dmesg --level=err,warn,crit,alert,emerg 2>&1
+    t 10 dmesg 2>&1 | grep -Ei "$pat"
+  } | awk '!seen[$0]++' \
+    | awk '{ ts = $0; sub(/^\[ */, "", ts); sub(/\].*/, "", ts); printf "%014.6f\t%s\n", ts + 0, $0 }' \
+    | sort -s -n | cut -f2- | tail -n 80
+}
+
+# couchbox-kiosk.service has PAMName=login, so journald files cage, kiosk-session and Chromium
+# output under the user session scope, not the unit: -u alone returns only systemd's own lines.
+# The unit's output stream is tagged kiosk. Different match fields are ANDed, so each one is its
+# own journalctl call; the results are merged, de-duplicated and sorted by the monotonic stamp.
+s_kiosk_journal() {
+  {
+    t 15 journalctl -b -u couchbox-kiosk -o short-monotonic --no-pager 2>&1
+    local tag
+    for tag in kiosk kiosk-session cage chromium; do
+      t 15 journalctl -b -t "$tag" -o short-monotonic --no-pager 2>&1
+    done
+  } | grep -v '^-- ' | awk '!seen[$0]++' \
+    | awk '{ ts = $0; sub(/^\[ */, "", ts); sub(/\].*/, "", ts); printf "%014.6f\t%s\n", ts + 0, $0 }' \
+    | sort -s -n | cut -f2- | tail -n 120
+}
+
+s_launcher_journal() {
+  t 15 journalctl -b -u couchbox-launcher -o short-monotonic --no-pager 2>&1 \
+    | grep -Ev 'Microsoft\.AspNetCore|Request starting|Request finished|Executing endpoint|Executed endpoint|Sending file' \
+    | tail -n 60
+}
+
+s_processes() {
+  t 5 ps -eo pid,etime,stat,pcpu,args 2>&1 | grep -E 'cage|chromium' | grep -Ev -- '--type=|grep' \
+    | cut -c1-180 | head -n 15
+}
+
+s_storage() {
+  local src dev name disk realsys path transport d i speed ver
+  src=$(t 5 findmnt -no SOURCE / 2>/dev/null | head -n1)
+  dev=$(readlink -f "$src" 2>/dev/null) || dev=$src
+  name=${dev##*/}
+  disk=$name
+  if [[ -e $ROOT/sys/class/block/$name/partition ]]; then
+    disk=$(basename "$(readlink -f "$ROOT/sys/class/block/$name/.." 2>/dev/null)")
+  fi
+  realsys=$(readlink -f "$ROOT/sys" 2>/dev/null)
+  path=$(readlink -f "$ROOT/sys/block/$disk" 2>/dev/null)
+  path=${path#"$realsys"}
+  case $path in
+    */usb*) transport=usb ;;
+    */nvme*) transport=nvme ;;
+    */mmc*) transport=mmc ;;
+    */virtio*) transport=virtio ;;
+    */ata[0-9]*) transport=sata ;;
+    "") transport=unknown ;;
+    *) transport=other ;;
+  esac
+  echo "root: ${src:-?} disk=${disk:-?} transport=$transport removable=$(head -c 8 "$ROOT/sys/block/$disk/removable" 2>/dev/null | tr -d '\n')"
+  if [[ $transport == usb ]]; then
+    d=$(readlink -f "$ROOT/sys/block/$disk/device" 2>/dev/null)
+    for ((i = 0; i < 12 && ${#d} > 1; i++)); do
+      if [[ -r $d/speed ]]; then
+        speed=$(head -n1 "$d/speed"); ver=$(head -n1 "$d/version" 2>/dev/null | tr -d ' ')
+        echo "usb device ${d##*/}: speed=${speed}Mb/s version=${ver:-?}"
+        break
+      fi
+      d=$(dirname "$d")
+    done
+  fi
+  echo "read_ahead_kb: $(head -n1 "$ROOT/sys/block/$disk/queue/read_ahead_kb" 2>/dev/null)"
+  echo "scheduler: $(head -n1 "$ROOT/sys/block/$disk/queue/scheduler" 2>/dev/null)"
+  echo "-- pressure/io"
+  head -n 2 "$ROOT/proc/pressure/io" 2>/dev/null || echo missing
+  echo "-- prefetch"
+  head -n1 "$prefetch_status" 2>/dev/null || echo missing
+  echo "-- page shown"
+  if [[ -r $page_file ]]; then echo "at uptime $(head -c 20 "$page_file" | tr -d '\n')s"; else echo "not yet"; fi
+  echo "-- tasks in D state"
+  t 5 ps -eo pid,stat,wchan:32,comm 2>&1 | awk 'NR > 1 && $2 ~ /^D/' | head -n 15
+}
+
+s_report() {
+  if [[ -r $ROOT/var/lib/couchbox/diagnostics/latest.txt ]]; then
+    head -n 40 "$ROOT/var/lib/couchbox/diagnostics/latest.txt"
+  else
+    echo "(none yet)"
+  fi
+}
+
+# The install log of Install to this PC (0.4.8): the tail, from the data partition's copy or the root's.
+s_install_log() {
+  local f
+  for f in "$ROOT/var/lib/couchbox/diagnostics/install.log" "$ROOT/var/log/couchbox-install.log"; do
+    if [[ -s $f ]]; then
+      tail -c 3500 "$f"
+      return
+    fi
+  done
+  echo "(none)"
+}
+
+# name:function:byte cap (the tail of a log is kept)
+sections=(
+  "header:s_header:2000"
+  "install log:s_install_log:3500"
+  "renderer chosen:s_renderer:500"
+  "graphics hardware:s_graphics:4000"
+  "services:s_services:2500"
+  "kernel messages:s_dmesg:5000"
+  "kiosk journal:s_kiosk_journal:8000"
+  "launcher journal:s_launcher_journal:4500"
+  "processes:s_processes:2500"
+  "storage:s_storage:1500"
+  "latest hardware report:s_report:3000"
+)
+
+# Build one snapshot for a stage into $1.
+snapshot() {
+  local out=$1 stage=$2 i spec name fn cap f size total=0 count=${#sections[@]} truncated=0 mark="(truncated)"
+  : >"$out"
+  for ((i = 0; i < count; i++)); do
+    spec=${sections[i]}
+    name=${spec%%:*}
+    fn=${spec#*:}; cap=${fn#*:}; fn=${fn%%:*}
+    f="$work/sec-$i"
+    { printf '== %s (up %ss) ==\n' "$name" "$(up)"; "$fn" "$stage" 2>&1 | clean | tail -c "$cap"; } >"$f"
+    # A tail cut may have left a broken first line and a broken character.
+    iconv -c -f UTF-8 -t UTF-8 <"$f" >"$f.u" 2>/dev/null && mv -f "$f.u" "$f"
+    [[ $(tail -c1 "$f" | wc -l) -eq 0 ]] && echo >>"$f"
+    echo >>"$f"
+    size=$(wc -c <"$f")
+    if (( total + size + ${#mark} + 1 <= max_bytes || (i == count - 1 && total + size <= max_bytes) )); then
+      cat "$f" >>"$out"
+      total=$((total + size))
+    else
+      truncated=1
+      break
+    fi
+  done
+  if (( truncated )); then echo "$mark" >>"$out"; fi
+  # Hard guarantee, whatever happened above.
+  head -c "$max_bytes" "$out" | iconv -c -f UTF-8 -t UTF-8 >"$out.cut" 2>/dev/null && mv -f "$out.cut" "$out"
+}
+
+# ---- Writing -----------------------------------------------------------------------------------
+esp=""
+for d in $boot_dirs; do
+  if [[ $boot_check == 1 ]]; then
+    mountpoint -q "$d" 2>/dev/null || continue
+  else
+    [[ -d $d ]] || continue
+  fi
+  [[ -w $d ]] && { esp=$d; break; }
+done
+
+# Write the snapshot so a hard power-off never costs both the old and the new copy:
+# at every instant either couchbox-bootlog.txt or couchbox-bootlog-prev.txt is complete.
+esp_write() {
+  local snap=$1 first=$2 tmp="$esp/couchbox-bootlog.tmp" cur="$esp/couchbox-bootlog.txt"
+  [[ -n $esp ]] || { say "boot partition not mounted or not writable, skipping"; return 0; }
+  rm -f "$tmp" 2>/dev/null
+  if (( first )); then
+    # Keep the last snapshot of the previous boot under its own name.
+    if [[ -e $cur ]]; then
+      mv -f "$cur" "$esp/couchbox-bootlog-prevboot.txt" 2>/dev/null
+      rm -f "$esp/couchbox-bootlog-prev.txt" 2>/dev/null
+      t 20 sync -f "$esp" 2>/dev/null
+    elif [[ -e $esp/couchbox-bootlog-prev.txt ]]; then
+      # Power was lost between the two renames last time: prev is the last good copy.
+      mv -f "$esp/couchbox-bootlog-prev.txt" "$esp/couchbox-bootlog-prevboot.txt" 2>/dev/null
+      t 20 sync -f "$esp" 2>/dev/null
+    fi
+  fi
+  if ! t 20 cp "$snap" "$tmp" 2>/dev/null || ! t 20 sync -f "$tmp" 2>/dev/null; then
+    rm -f "$tmp" 2>/dev/null
+    say "could not write $tmp, keeping the previous copy"
+    return 0
+  fi
+  [[ -e $cur ]] && mv -f "$cur" "$esp/couchbox-bootlog-prev.txt" 2>/dev/null
+  if mv -f "$tmp" "$cur" 2>/dev/null; then
+    t 20 sync -f "$esp" 2>/dev/null
+    say "wrote $cur"
+  else
+    rm -f "$tmp" 2>/dev/null
+    say "could not rename the new boot log into place"
+  fi
+  return 0
+}
+
+stage_done() {
+  local stage=$1 snap=$2 first=$3 dest
+  esp_write "$snap" "$first"
+  # Data partition copy: three files, overwritten each boot.
+  if mkdir -p "$out_dir" 2>/dev/null; then
+    dest="$out_dir/bootlog-$stage.txt"
+    if cp "$snap" "$dest.tmp" 2>/dev/null && t 20 sync -f "$dest.tmp" 2>/dev/null && mv -f "$dest.tmp" "$dest" 2>/dev/null; then
+      chmod 644 "$dest" 2>/dev/null
+    else
+      rm -f "$dest.tmp" 2>/dev/null
+    fi
+  fi
+}
+
+# Held back until the page is shown (or uptime page_cap). Once open it stays open.
+pending=()
+gate=0
+wrote_any=0
+gate_open() {
+  (( gate )) && return 0
+  if [[ -e $page_file ]] || (( $(up) >= page_cap )); then
+    gate=1
+    say "writing the boot log now (page shown or uptime cap reached)"
+    return 0
+  fi
+  return 1
+}
+
+# Write every held stage, in order, if the gate is open.
+flush() {
+  local stage
+  gate_open || return 0
+  while (( ${#pending[@]} )); do
+    stage=${pending[0]}
+    pending=("${pending[@]:1}")
+    # The first stage written rotates last boot's file out of the way.
+    stage_done "$stage" "$work/snapshot-$stage.txt" $((wrote_any ? 0 : 1))
+    wrote_any=1
+  done
+}
+
+# Take the snapshot now (into the RAM work dir); the writes wait for the gate.
+take() {
+  local stage=$1 snap="$work/snapshot-$1.txt"
+  snapshot "$snap" "$stage" 2>/dev/null
+  pending+=("$stage")
+  flush
+}
+
+# Sleep, then write whatever the gate now allows.
+wnap() { nap "$1"; flush; }
+
+kiosk_ready_at() {
+  # Prints the uptime second the kiosk became active, or nothing.
+  local info state ts
+  info=$(t 10 systemctl show -p ActiveState -p ActiveEnterTimestampMonotonic couchbox-kiosk.service 2>/dev/null) || return 0
+  state=$(sed -n 's/^ActiveState=//p' <<<"$info")
+  ts=$(sed -n 's/^ActiveEnterTimestampMonotonic=//p' <<<"$info")
+  if [[ $state == active && $ts =~ ^[0-9]+$ && $ts -gt 0 ]]; then echo $((ts / 1000000)); fi
+}
+
+# ---- Main loop ---------------------------------------------------------------------------------
+main() {
+  local i at
+
+  for ((i = 0; i < 3600 && $(up) < 15; i++)); do nap 1; done
+  take early
+
+  for ((i = 0; i < 2000; i++)); do
+    at=$(kiosk_ready_at)
+    if [[ -n $at ]]; then
+      while (( $(up) < at + 20 )); do wnap 1; done
+      break
+    fi
+    (( $(up) >= 90 )) && break
+    wnap 2
+  done
+  take kiosk
+
+  for ((i = 0; i < 60; i++)); do wnap 1; done
+  take late
+
+  # Anything still held waits for the page or the uptime cap (bounded; the cap alone ends it).
+  for ((i = 0; i < 1000 && ${#pending[@]} > 0; i++)); do wnap 1; done
+}
+
+main
+exit 0

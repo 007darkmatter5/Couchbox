@@ -1,0 +1,21 @@
+#!/usr/sbin/nft -f
+# Web settings (0.6.8): port 80 answers only the home network.
+# This file owns ONE table, couchbox_web. It never touches any other table (no "flush ruleset").
+# The rule is always loaded; port 80 only has a listener while Settings > Web settings is on.
+# Anything that is not loopback or a private address gets a TCP reset (not a silent drop), so a
+# browser that tried a public IPv6 address falls back to IPv4 at once.
+# 0.6.11: the home rules never match tailscale0 (Tailscale's IPv6 range fd7a:115c:a1e0::/48 sits inside fc00::/7).
+# Port 80 on tailscale0 is let through here only because couchbox_tailnet (priority -20, tailnet-firewall.nft) has
+# already decided it: it is open there only while "Reach this page over Tailscale" is on. The launcher checks again.
+table inet couchbox_web
+delete table inet couchbox_web
+
+table inet couchbox_web {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname != "tailscale0" tcp dport 80 ip saddr { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+        iifname != "tailscale0" tcp dport 80 ip6 saddr { ::1, fc00::/7, fe80::/10 } accept
+        iifname "tailscale0" tcp dport 80 accept
+        tcp dport 80 reject with tcp reset
+    }
+}

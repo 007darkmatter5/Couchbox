@@ -1,0 +1,149 @@
+@page "/settings/tailscale"
+@inject LauncherNavigation Nav
+@inject ITailscaleClient Client
+@inject PinStore Pins
+@inject WebSettingsService Web
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Tailscale</PageTitle>
+
+<h1 class="settings-title consent-title">Settings</h1>
+
+@if (_model.View == TailscaleView.Pin && _model.Pin is { } pin)
+{
+    <PinPad Model="pin" OwnsKeys="false" />
+}
+else
+{
+    <div class="net-scroll">
+    <section class="settings-panel consent-panel" aria-label="Tailscale">
+        <h2 class="settings-heading">@_model.Heading</h2>
+        @if (_model.View == TailscaleView.SignIn)
+        {
+            <div class="ts-signin">
+                @if (!_model.Failed && _model.Qr is { } qr && _model.LoginAddress is { } address)
+                {
+                    <img class="ts-qr" src="@qr" alt="QR code to sign in to Tailscale" />
+                    <div class="ts-side">
+                        <p class="consent-text ts-address">@address</p>
+                        <p class="consent-text">@TailscalePageModel.ScanText</p>
+                        <p class="settings-status" role="status" aria-live="polite">@_model.StatusLine</p>
+                        @ButtonRow
+                    </div>
+                }
+                else
+                {
+                    <div class="ts-side">
+                        <p class="settings-status" role="status" aria-live="polite">@_model.StatusLine</p>
+                        @ButtonRow
+                    </div>
+                }
+            </div>
+        }
+        else if (_model.View == TailscaleView.ConfirmSignOut)
+        {
+            <p class="consent-text">@_model.ConfirmText</p>
+        }
+        else
+        {
+            <p class="consent-text" role="status" aria-live="polite">@_model.StatusLine</p>
+            @if (_model.SignedInLine is { } signedIn)
+            {
+                <p class="consent-text">@signedIn</p>
+            }
+
+            @if (_model.DeviceLine is { } device)
+            {
+                <p class="consent-text">@device</p>
+            }
+
+            @if (_model.NameAddress is { } nameAddress)
+            {
+                <p class="consent-text">From your other devices: @nameAddress</p>
+            }
+
+            @if (_model.BackupAddress is { } backup)
+            {
+                <p class="consent-text">If that doesn't work, use: @backup</p>
+            }
+
+            @if (_model.ShowCard && _model.Status?.State != TailscaleStates.Off)
+            {
+                <p class="consent-text consent-quiet">@TailscalePageModel.WebDoorHelp</p>
+            }
+
+            @if (_model.Notice is { } notice)
+            {
+                <p class="settings-status" role="alert">@notice</p>
+            }
+        }
+
+        @if (_model.View != TailscaleView.SignIn)
+        {
+            @ButtonRow
+        }
+    </section>
+    </div>
+}
+
+@code {
+    private TailscalePageModel _model = null!;
+    private CancellationTokenSource? _stop;
+    private string? _revealed;
+
+    private RenderFragment ButtonRow => @<div class="settings-buttons">
+        @foreach (var button in _model.Buttons)
+        {
+            var id = button.Id;
+            <button type="button" @key="id" disabled="@_model.Busy"
+                    class="setting-button @(_model.FocusId == id ? "focused" : null)"
+                    @onclick="() => _model.Activate(id)">
+                @button.Label
+            </button>
+        }
+    </div>;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = $"{_model.View}/{_model.FocusId}";
+        if (key == _revealed)
+        {
+            return;
+        }
+
+        _revealed = key;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _model = new TailscalePageModel(Client, Pins, Web.RefreshTailnetAsync);
+        _model.Changed += OnChanged;
+        Nav.Changed += OnChanged;
+        Nav.Page = _model;
+        // Every 2 seconds, and only while this page is showing: leaving stops it.
+        _stop = new CancellationTokenSource();
+        _ = PagePoll.RunAsync(ct => _model.RefreshAsync(ct), TimeSpan.FromSeconds(2), _stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Nav.Changed -= OnChanged;
+        _stop?.Cancel();
+        _stop?.Dispose();
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

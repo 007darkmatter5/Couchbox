@@ -1,0 +1,13 @@
+[Unit]
+Description=Play a short test sound on the chosen output (Status, Play test sound)
+Documentation=https://github.com/007darkmatter5/Couchbox
+After=sound.target
+
+[Service]
+Type=oneshot
+# The request file belongs to the launcher user. Never act on its contents.
+ExecStartPre=-/bin/rm -f /run/couchbox/sound-request
+ExecStart=/usr/lib/couchbox/couchbox-sound test
+TimeoutStartSec=40
+StandardOutput=journal
+StandardError=journal

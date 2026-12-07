@@ -1,0 +1,24 @@
+[Unit]
+Description=Couchbox launcher
+After=couchbox-grow-root.service local-fs.target var-lib-couchbox.mount
+Wants=couchbox-grow-root.service
+
+[Service]
+Type=simple
+User=couch
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+Group=couch
+WorkingDirectory=/usr/lib/couchbox/launcher
+Environment=ASPNETCORE_URLS=http://127.0.0.1:8080
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher
+# Records a crash for Help improve Couchbox, only if sharing is on. Runs as root; always exits 0.
+ExecStopPost=+/usr/lib/couchbox/launcher/Couchbox.Launcher --report-exit launcher
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

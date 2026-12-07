@@ -1,0 +1,16 @@
+[Unit]
+Description=Couchbox Tailscale firewall (the tailnet table, and its open ports)
+Before=couchbox-launcher.service
+After=couchbox-web-firewall.service local-fs.target
+RequiresMountsFor=/var/lib/couchbox
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The leading "-" means a failure here never blocks boot. The table comes first and starts with no open ports;
+# the script then opens 80 and 22 only if Tailscale's web switch or Diagnostic mode is on.
+ExecStart=-/usr/sbin/nft -f /usr/lib/couchbox/tailscale/tailnet-firewall.nft
+ExecStart=-/usr/lib/couchbox/couchbox-tailnet-firewall
+
+[Install]
+WantedBy=multi-user.target

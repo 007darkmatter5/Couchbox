@@ -1,0 +1,46 @@
+namespace Couchbox.Launcher.Focus;
+
+/// <summary>
+/// Xbox-style standard gamepad mapping. A is button 0, B is button 1,
+/// the d-pad is buttons 12-15, and the left stick is axes 0 and 1.
+/// </summary>
+public static class GamepadMap
+{
+    public const double StickDeadzone = 0.5;
+
+    public static NavCommand? FromButton(int index) => index switch
+    {
+        0 => NavCommand.Select,
+        1 => NavCommand.Back,
+        12 => NavCommand.Up,
+        13 => NavCommand.Down,
+        14 => NavCommand.Left,
+        15 => NavCommand.Right,
+        _ => null,
+    };
+
+    public static NavCommand? FromStick(double x, double y)
+    {
+        if (x <= -StickDeadzone)
+        {
+            return NavCommand.Left;
+        }
+
+        if (x >= StickDeadzone)
+        {
+            return NavCommand.Right;
+        }
+
+        if (y <= -StickDeadzone)
+        {
+            return NavCommand.Up;
+        }
+
+        if (y >= StickDeadzone)
+        {
+            return NavCommand.Down;
+        }
+
+        return null;
+    }
+}

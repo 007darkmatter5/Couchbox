@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for a Play test sound request from Status
+
+[Path]
+PathExists=/run/couchbox/sound-request
+Unit=couchbox-sound-test.service
+
+[Install]
+WantedBy=paths.target

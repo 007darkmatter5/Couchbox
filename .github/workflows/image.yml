@@ -1,0 +1,221 @@
+name: image
+
+on:
+  push:
+    branches: [restart/minimal]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# This workflow builds artifacts. It never creates a release; releases are
+# made by hand from these files (see "Releasing" in the README).
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Launcher tests
+        run: dotnet test tests/Couchbox.Tests/Couchbox.Tests.csproj -c Release
+      - name: Update list tool tests
+        run: python3 scripts/test_update_list.py
+      - name: Sound firmware tool tests
+        run: |
+          python3 scripts/test_audio_firmware.py
+          bash -n image/mkosi.prepare
+      - name: Sound output tool tests
+        run: |
+          python3 scripts/test_make_chime.py
+          bash -n image/mkosi.extra/usr/lib/couchbox/couchbox-sound
+      - name: Store feed tool tests and catalog checks
+        run: |
+          python3 scripts/test_store_feed.py
+          python3 scripts/store-feed.py check store/catalog.json
+          python3 scripts/store-feed.py check image/mkosi.extra/usr/lib/couchbox/store/catalog.json
+          python3 - <<'PY'
+          import json, sys
+          built = json.load(open("image/mkosi.extra/usr/lib/couchbox/store/catalog.json"))["serial"]
+          feed = json.load(open("store/catalog.json"))["serial"]
+          if built > feed:
+              sys.exit(f"built-in catalog serial {built} is higher than store/catalog.json serial {feed}")
+          print(f"built-in serial {built} <= feed source serial {feed}")
+          PY
+      - name: Partition table self-test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosfstools e2fsprogs fdisk mtools python3
+          python3 scripts/assemble.py --self-test
+
+  pc:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^ImageVersion=//p' image/mkosi.conf | head -n1)" >> "$GITHUB_ENV"
+      - name: Host tools
+        run: ./scripts/ci-host-setup.sh
+      - name: Build the PC image
+        run: ./build.sh pc
+      - name: Sound firmware check
+        run: |
+          sudo python3 image/audio-firmware/audio-firmware.py verify --root out/mkosi-x86-64/rootfs --profiles image/audio-firmware/profiles.json
+          sudo ls -lL out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
+          sudo sha256sum out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
+      - name: Sound output check
+        run: |
+          R=out/mkosi-x86-64/rootfs
+          if ! sudo test -f "$R/var/lib/dpkg/status"; then
+            echo "root not found at $R, so this check cannot run" >&2
+            exit 1
+          fi
+          sudo test -x "$R/usr/bin/aplay"
+          sudo test -x "$R/usr/bin/amixer"
+          sudo test -x "$R/usr/lib/couchbox/couchbox-sound"
+          sudo test -s "$R/usr/share/couchbox/chime.wav"
+          sudo test -s "$R/etc/asound.conf"
+          sudo test -s "$R/etc/tmpfiles.d/couchbox.conf"
+          sudo grep -q 'couchbox-sound' "$R/etc/tmpfiles.d/couchbox.conf"
+          for f in usr/lib/udev/rules.d/61-couchbox-sound.rules etc/systemd/system/couchbox-sound-pick.service etc/systemd/system/couchbox-sound-test.path etc/systemd/system/couchbox-sound-test.service; do
+            sudo test -s "$R/$f" || { echo "missing $f" >&2; exit 1; }
+          done
+          sudo ls -lL "$R/usr/bin/aplay" "$R/usr/bin/amixer" "$R/usr/share/couchbox/chime.wav" "$R/etc/asound.conf"
+      - name: Boot-file check
+        run: python3 scripts/check_boot.py "out/couchbox-${VERSION}-pc.img" --kind pc
+      - name: QEMU smoke
+        run: ./scripts/qemu-smoke.sh "out/couchbox-${VERSION}-pc.img"
+      - name: Upload the PC image and update
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-pc
+          path: |
+            out/couchbox-${{ env.VERSION }}-pc.img.xz
+            out/couchbox-${{ env.VERSION }}-pc-update.ext4.xz
+            out/SHA256SUMS
+      - name: Upload the QEMU screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-smoke
+          if-no-files-found: warn
+          path: |
+            out/qemu-launcher.png
+            out/qemu-serial.log
+
+  pi:
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Version
+        run: echo "VERSION=$(sed -n 's/^ImageVersion=//p' image/mkosi.conf | head -n1)" >> "$GITHUB_ENV"
+      - name: Host tools
+        run: ./scripts/ci-host-setup.sh
+      - name: Build the Pi images
+        run: ./build.sh pi
+      - name: No PC sound firmware in the Pi image
+        run: |
+          R=out/mkosi-arm64/rootfs
+          if ! sudo test -f "$R/var/lib/dpkg/status"; then
+            echo "Pi root not found at $R, so this check cannot run" >&2
+            exit 1
+          fi
+          for p in usr/lib/firmware/intel/sof-ipc4 usr/lib/firmware/intel/sof-ace-tplg; do
+            if sudo test -e "$R/$p" || sudo test -L "$R/$p"; then
+              echo "Pi image contains $p" >&2
+              exit 1
+            fi
+          done
+          if sudo grep -q '^Package: firmware-sof-signed$' "$R/var/lib/dpkg/status"; then
+            echo "Pi image has firmware-sof-signed installed" >&2
+            exit 1
+          fi
+          echo "no PC sound firmware in the Pi image"
+      - name: Sound output check
+        run: |
+          R=out/mkosi-arm64/rootfs
+          if ! sudo test -f "$R/var/lib/dpkg/status"; then
+            echo "root not found at $R, so this check cannot run" >&2
+            exit 1
+          fi
+          sudo test -x "$R/usr/bin/aplay"
+          sudo test -x "$R/usr/bin/amixer"
+          sudo test -x "$R/usr/lib/couchbox/couchbox-sound"
+          sudo test -s "$R/usr/share/couchbox/chime.wav"
+          sudo test -s "$R/etc/asound.conf"
+          sudo test -s "$R/etc/tmpfiles.d/couchbox.conf"
+          sudo grep -q 'couchbox-sound' "$R/etc/tmpfiles.d/couchbox.conf"
+          for f in usr/lib/udev/rules.d/61-couchbox-sound.rules etc/systemd/system/couchbox-sound-pick.service etc/systemd/system/couchbox-sound-test.path etc/systemd/system/couchbox-sound-test.service; do
+            sudo test -s "$R/$f" || { echo "missing $f" >&2; exit 1; }
+          done
+          sudo ls -lL "$R/usr/bin/aplay" "$R/usr/bin/amixer" "$R/usr/share/couchbox/chime.wav" "$R/etc/asound.conf"
+      - name: MBR and boot-file check
+        run: |
+          python3 scripts/check_boot.py "out/couchbox-${VERSION}-pi4.img" --kind pi4
+          python3 scripts/check_boot.py "out/couchbox-${VERSION}-pi5.img" --kind pi5
+      - name: The two Pi update payloads are the same file
+        run: cmp "out/couchbox-${VERSION}-pi4-update.ext4.xz" "out/couchbox-${VERSION}-pi5-update.ext4.xz"
+      - name: Upload the Pi 4 image and update
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-pi4
+          path: |
+            out/couchbox-${{ env.VERSION }}-pi4.img.xz
+            out/couchbox-${{ env.VERSION }}-pi4-update.ext4.xz
+            out/SHA256SUMS
+      - name: Upload the Pi 5 image and update
+        uses: actions/upload-artifact@v4
+        with:
+          name: couchbox-pi5
+          path: |
+            out/couchbox-${{ env.VERSION }}-pi5.img.xz
+            out/couchbox-${{ env.VERSION }}-pi5-update.ext4.xz
+            out/SHA256SUMS
+
+  checksums:
+    needs: [pc, pi]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: images
+          pattern: couchbox-*
+          merge-multiple: false
+      - name: Combined SHA256SUMS.txt
+        # Bare file names, one hash line per image and update payload. This is the
+        # file a release carries and the updater verifies against. Each update
+        # payload also gets a "# uncompressed-size <name> <bytes>" comment line
+        # (from xz itself) so the launcher can show a real write percent. Old
+        # updaters and "sha256sum -c" ignore comment lines.
+        run: |
+          find images -type f \( -name '*.img.xz' -o -name '*-update.ext4.xz' \) -print
+          find images -type f \( -name '*.img.xz' -o -name '*-update.ext4.xz' \) -print | sort |
+            while read -r file; do
+              (cd "$(dirname "$file")" && sha256sum "$(basename "$file")")
+            done > SHA256SUMS.txt
+          find images -type f -name '*-update.ext4.xz' -print | sort |
+            while read -r file; do
+              size="$(xz --robot --list "$file" | awk -F'\t' '$1 == "totals" { print $5 }')"
+              [ "${size:-0}" -gt 0 ] || { echo "no uncompressed size for $file" >&2; exit 1; }
+              echo "# uncompressed-size $(basename "$file") $size"
+            done >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          test "$(grep -cE '^[0-9a-f]{64}  ' SHA256SUMS.txt)" -eq 6
+          test "$(grep -c '^# uncompressed-size ' SHA256SUMS.txt)" -eq 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: SHA256SUMS.txt

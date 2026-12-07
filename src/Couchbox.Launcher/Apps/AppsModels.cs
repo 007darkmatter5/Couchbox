@@ -1,0 +1,240 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Couchbox.Launcher.Network;
+
+namespace Couchbox.Launcher.Apps;
+
+/// <summary>Where the Store helper reads and writes. Tests point these at a temp directory.</summary>
+public sealed record AppsPaths
+{
+    /// <summary>
+    /// The list that ships in the image: a plain catalog (with its "serial"). It has no signature because it is part
+    /// of the read-only image, which is as trusted as the code that reads it.
+    /// </summary>
+    public string BuiltinCatalogFile { get; init; } = "/usr/lib/couchbox/store/catalog.json";
+
+    /// <summary>TEST-ONLY extra keys dir (store.conf TestKeysDir): is this dir/file root-owned and not group/other-writable? Injectable for tests.</summary>
+    public Func<string, bool> IsRootOwnedAndTight { get; init; } = TestKeys.RootOwnedAndTight;
+
+    /// <summary>The public keys a feed may be signed with: one NAME.pub.pem per key, NAME = the key id.</summary>
+    public string KeysDir { get; init; } = "/usr/lib/couchbox/store/keys";
+
+    /// <summary>Root-owned, on the data partition: the last accepted feed and the state of the last refresh.</summary>
+    public string StoreDir { get; init; } = "/var/lib/couchbox/store";
+
+    public string FeedDir => Path.Combine(StoreDir, "feed");
+
+    public string LastGoodFile => Path.Combine(FeedDir, "last-good.json");
+
+    public string FeedStateFile => Path.Combine(FeedDir, "state.json");
+
+    /// <summary>Optional root-owned override (FeedBase=...), for the test harness.</summary>
+    public string StoreConfFile => Path.Combine(StoreDir, "store.conf");
+
+    /// <summary>Held while a feed refresh runs (the helper and the updater both take it).</summary>
+    public string FeedLockFile => Path.Combine(RunDir, "feed.lock");
+
+    public string RepoFile { get; init; } = "/usr/lib/couchbox/store/flathub.flatpakrepo";
+
+    /// <summary>The data partition: the free-space rule looks at this one.</summary>
+    public string DataDir { get; init; } = "/var/lib/couchbox";
+
+    /// <summary>Everything the helper installs lives here. Survives OS updates.</summary>
+    public string AppsDir { get; init; } = "/var/lib/couchbox/apps";
+
+    public string RunDir { get; init; } = "/run/couchbox-apps";
+
+    /// <summary>The user and group that play games and own the saves.</summary>
+    public string PlayUser { get; init; } = "couch";
+
+    public string SocketPath => Path.Combine(RunDir, "apps.sock");
+
+    public string LockFile => Path.Combine(RunDir, "job.lock");
+
+    public string StagingDir => Path.Combine(AppsDir, ".staging");
+
+    public string InstalledFile => Path.Combine(AppsDir, "installed.json");
+
+    /// <summary>The Flatpak installation named "couchbox" (see /etc/flatpak/installations.d/couchbox.conf).</summary>
+    public string FlatpakDir => Path.Combine(AppsDir, "flatpak");
+
+    /// <summary>System apps: SYSTEMDIR/ID/app (the payload) and SYSTEMDIR/ID/state (kept across updates).</summary>
+    public string SystemDir => Path.Combine(AppsDir, "system");
+
+    /// <summary>Where the helper writes the units of system apps. /run, so it is gone at every boot and rebuilt by couchbox-system-apps.</summary>
+    public string UnitDir { get; init; } = "/run/systemd/system";
+
+    /// <summary>Where a system app's RuntimeDirectory lives (couchbox-app-ID). Tests point it at a temp directory.</summary>
+    public string SystemRunRoot { get; init; } = "/run";
+
+    /// <summary>The root script that opens and closes the tailnet ports (80, 22) from what is installed and switched on.</summary>
+    public string TailnetFirewallScript { get; init; } = "/usr/lib/couchbox/couchbox-tailnet-firewall";
+
+    /// <summary>The tun device Tailscale needs.</summary>
+    public string TunDevice { get; init; } = "/dev/net/tun";
+
+    public string GamesDir => Path.Combine(AppsDir, "games");
+
+    public string CoresDir => Path.Combine(GamesDir, "cores");
+
+    public string SavesDir => Path.Combine(GamesDir, "saves");
+
+    public static AppsPaths Default { get; } = new();
+}
+
+public static class AppsCodes
+{
+    public const string Ok = "ok";
+    public const string Invalid = "invalid";
+    public const string Busy = "busy";
+    public const string Arch = "arch";
+    public const string Space = "space";
+    public const string Offline = "offline";
+    public const string Failed = "failed";
+}
+
+/// <summary>The sentences the helper itself says. The page shows these as they are.</summary>
+public static class AppsSentences
+{
+    public const string NotEnoughRoom = "Not enough room. Games needs about 3 GB free.";
+    public const string NoNetwork = "Can't install right now. This needs a network connection.";
+    public const string PcsOnly = "Games works on PCs for now.";
+    public const string Busy = "Something else is being installed. Try again in a little while.";
+    public const string CouldNotInstall = "Couldn't finish installing Games. Nothing on your box changed. Try again.";
+    public const string CouldNotRemove = "Couldn't finish removing Games. Try again.";
+    public const string Unavailable = "The Store isn't available right now.";
+
+    /// <summary>The one line the Store page shows when the online list could not be refreshed.</summary>
+    public const string FeedNotRefreshed = "Couldn't refresh the Store list. Showing the last good one.";
+
+    public static string CouldNotInstallApp(string name) => $"Couldn't finish installing {name}. Nothing on your box changed. Try again.";
+
+    public static string CouldNotRemoveApp(string name) => $"Couldn't finish removing {name}. Try again.";
+
+    public static string NotEnoughRoomFor(string name, string? size) => $"Not enough room. {name} needs about {size} free.";
+
+    public static string NotForThisBox(string name) => $"{name} isn't available for this box.";
+}
+
+/// <summary>The words the progress screen can show.</summary>
+public static class AppsPhases
+{
+    public const string Downloading = "Downloading";
+    public const string Checking = "Checking";
+    public const string Installing = "Installing";
+    public const string Starting = "Starting";
+    public const string SettingUp = "Setting up";
+    public const string Removing = "Removing";
+}
+
+public static class AppsJobStates
+{
+    public const string Idle = "idle";
+    public const string Running = "running";
+    public const string Done = "done";
+    public const string Failed = "failed";
+}
+
+public static class AppsJobKinds
+{
+    public const string Install = "install";
+    public const string Remove = "remove";
+}
+
+/// <summary>What the helper is doing now, or did last. Never holds a path, a URL or a game name.</summary>
+public sealed record AppsJobStatus(
+    string State,
+    string? Job = null,
+    string? Id = null,
+    string? Phase = null,
+    int Percent = 0,
+    string? Message = null,
+    DateTimeOffset? FinishedAt = null)
+{
+    public static AppsJobStatus Idle { get; } = new(AppsJobStates.Idle);
+
+    public bool Running => State == AppsJobStates.Running;
+}
+
+/// <summary>One request line. Unknown fields are ignored; only "op" and "id" are ever read.</summary>
+public sealed record AppsRequest(string Op = "", string? Id = null);
+
+/// <summary>Which Store list is in use: its serial, where it came from (builtin or feed) and how the last refresh went.</summary>
+public sealed record AppsFeedInfo(int Serial, string Source, string? LastResult);
+
+public sealed record AppsResult(bool Ok, string Code, string? Message = null, AppsJobStatus? Status = null, AppsFeedInfo? Feed = null, TailscaleStatus? Tailscale = null)
+{
+    public static AppsResult WithTailscale(TailscaleStatus status) => new(true, AppsCodes.Ok, null, null, null, status);
+
+    public static AppsResult Success(AppsJobStatus? status = null) => new(true, AppsCodes.Ok, null, status);
+
+    public static AppsResult WithFeed(AppsFeedInfo feed) => new(true, AppsCodes.Ok, null, null, feed);
+
+    public static AppsResult Fail(string code, string message) => new(false, code, message);
+}
+
+public static class AppsJson
+{
+    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+}
+
+/// <summary>One installed app, as it is written to installed.json.</summary>
+public sealed record InstalledCore(string File, string Sha256);
+
+/// <summary>A file of an installed system app, as it was checked at install (the boot step checks it again).</summary>
+public sealed record InstalledFile(string Name, string Sha256, bool Executable);
+
+/// <summary>
+/// The last five fields are only there for kind "system" (the others leave them out, so a Games entry is written
+/// as before, and an installed.json from an older version still reads).
+/// </summary>
+public sealed record InstalledApp(
+    string Id,
+    string Version,
+    string Kind,
+    string Ref,
+    string Commit,
+    List<InstalledCore> Cores,
+    DateTimeOffset InstalledAt,
+    string? Arch = null,
+    List<InstalledFile>? Files = null,
+    string? Name = null,
+    string? Exec = null,
+    List<string>? Args = null);
+
+/// <summary>/var/lib/couchbox/apps/installed.json. Written whole and renamed into place; root writes, anyone reads.</summary>
+public static class InstalledStore
+{
+    private sealed record Doc(int Version, List<InstalledApp> Apps);
+
+    public const UnixFileMode FileMode =
+        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+
+    /// <summary>The installed apps. A missing, empty or damaged file means none.</summary>
+    public static List<InstalledApp> Read(AppsPaths paths)
+    {
+        try
+        {
+            if (!File.Exists(paths.InstalledFile))
+            {
+                return [];
+            }
+
+            var doc = JsonSerializer.Deserialize<Doc>(File.ReadAllText(paths.InstalledFile), AppsJson.Options);
+            return (doc?.Apps ?? []).Where(a => a is not null && !string.IsNullOrEmpty(a.Id)).ToList();
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    public static bool IsInstalled(AppsPaths paths, string id) => Read(paths).Any(a => a.Id == id);
+
+    /// <summary>Temp file, flushed to disk, then renamed over the real one: a power cut leaves the old file or the new one.</summary>
+    public static void Write(AppsPaths paths, IReadOnlyList<InstalledApp> apps) =>
+        AtomicFile.Write(paths.InstalledFile, JsonSerializer.Serialize(new Doc(1, apps.ToList()), AppsJson.Options), FileMode);
+}

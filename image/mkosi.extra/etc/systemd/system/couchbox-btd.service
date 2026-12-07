@@ -1,0 +1,26 @@
+[Unit]
+Description=Couchbox Bluetooth service (Settings, Bluetooth)
+Documentation=https://github.com/007darkmatter5/Couchbox
+Requires=couchbox-btd.socket
+After=couchbox-btd.socket bluetooth.service dbus.socket
+Wants=bluetooth.service dbus.socket
+# No ordering on the network: Bluetooth has nothing to do with it.
+
+[Service]
+Type=simple
+# Root, because it talks to BlueZ on the system bus. It only answers the few requests the Bluetooth page
+# needs (status, list, pairing, forget), from group couch on /run/couchbox-bt/bt.sock. At every start and
+# stop it leaves the radio on and pairing mode off, so a restart never leaves the box discoverable.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --btd serve
+Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,79 @@
+@implements IDisposable
+@inject IServiceProvider Services
+
+@if (_text is not null)
+{
+    <div class="remote-banner" role="status" aria-live="off" tabindex="-1">@_text</div>
+}
+
+@code {
+    private string? _text;
+    private System.Threading.Timer? _timer;
+    private RemoteMode? _remote;
+    private volatile bool _disposed;
+
+    protected override void OnInitialized()
+    {
+        Update();
+        if (Services.GetService(typeof(RemoteMode)) is not null)
+        {
+            _remote = (RemoteMode)Services.GetService(typeof(RemoteMode))!;
+            _remote.StatusChanged += OnStatusChanged;
+            _timer = new System.Threading.Timer(_ => OnStatusChanged(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        }
+    }
+
+    private void OnStatusChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = InvokeAsync(() =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                var before = _text;
+                Update();
+                if (before != _text)
+                {
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (Exception)
+        {
+            // Circuit already gone.
+        }
+    }
+
+    private void Update()
+    {
+        _text = null;
+        if (Services.GetService(typeof(RemoteMode)) is RemoteMode remote)
+        {
+            var status = remote.ReadStatus();
+            if (status.IsActive(remote.Now))
+            {
+                _text = RemoteMode.BannerText(status.TimeLeft(remote.Now));
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_remote is not null)
+        {
+            _remote.StatusChanged -= OnStatusChanged;
+        }
+
+        _timer?.Dispose();
+    }
+}

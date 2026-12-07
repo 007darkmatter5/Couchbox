@@ -1,0 +1,217 @@
+#!/bin/bash
+# Runs inside the image after packages are installed.
+set -euo pipefail
+
+# Some mkosi builds ask systemd-firstboot for this path. The login package
+# that normally ships it is not installed.
+if [[ ! -e /usr/sbin/nologin ]]; then
+  mkdir -p /usr/sbin
+  cat >/usr/sbin/nologin <<'EOF'
+#!/bin/sh
+echo "This account is not available." >&2
+exit 1
+EOF
+  chmod 755 /usr/sbin/nologin
+fi
+
+# The updater compares against this file. mkosi passes ImageVersion as
+# $IMAGE_VERSION; os-release carries it too.
+version=${IMAGE_VERSION:-}
+if [[ -z $version ]]; then
+  version=$(sed -n 's/^IMAGE_VERSION=//p' /usr/lib/os-release | tr -d "\"'" | head -n1)
+fi
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "couchbox: ImageVersion must be MAJOR.MINOR.PATCH, got '${version}'" >&2
+  exit 1
+fi
+mkdir -p /usr/lib/couchbox
+printf '%s\n' "$version" >/usr/lib/couchbox/version
+# Mount points for the boot partition and the data partition.
+mkdir -p /boot/firmware /var/lib/couchbox
+
+# Make the scripts executable and turn the updater units on. The presets in
+# mkosi.extra say the same; this does not depend on a preset pass having run.
+chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
+  /usr/lib/couchbox/kiosk /usr/lib/couchbox/kiosk-session /usr/lib/couchbox/couchbox-diag \
+  /usr/lib/couchbox/couchbox-bootlog /usr/lib/couchbox/couchbox-splash \
+  /usr/lib/couchbox/couchbox-prefetch /usr/lib/couchbox/couchbox-wait-page \
+  /usr/lib/systemd/system-generators/couchbox-disk-generator /usr/lib/couchbox/install-disk \
+  /usr/lib/couchbox/install-bootentry
+chmod 755 /usr/lib/couchbox/sata-quiesce /usr/lib/systemd/system-shutdown/couchbox-sata.shutdown
+chmod 755 /usr/lib/couchbox/couchbox-remote /usr/lib/couchbox/couchbox-tailnet-firewall
+chmod 755 /usr/lib/couchbox/couchbox-sound
+bash -n /usr/lib/couchbox/couchbox-sound
+bash -n /usr/lib/couchbox/couchbox-remote
+bash -n /usr/lib/couchbox/couchbox-diag
+bash -n /usr/lib/couchbox/couchbox-bootlog
+bash -n /usr/lib/couchbox/couchbox-prefetch
+bash -n /usr/lib/couchbox/couchbox-wait-page
+bash -n /usr/lib/couchbox/kiosk
+bash -n /usr/lib/couchbox/kiosk-session
+bash -n /usr/lib/couchbox/couchbox-splash
+bash -n /usr/lib/couchbox/install-disk
+bash -n /usr/lib/couchbox/install-bootentry
+bash -n /usr/lib/couchbox/sata-quiesce
+sh -n /usr/lib/systemd/system-shutdown/couchbox-sata.shutdown
+bash -n /usr/lib/systemd/system-generators/couchbox-disk-generator
+systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-trial.service \
+  couchbox-update.path couchbox-update.timer couchbox-update-list.service couchbox-fix-entries.service
+# Settings > Network: connection files before networkd, the root service behind
+# its socket, and iwd for Wi-Fi sign-in.
+systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.service iwd.service
+# Settings > Network folders (0.5.1): the root service behind its socket, and the boot step that
+# writes the automount units. Neither waits for the network, so a NAS that is off never slows boot.
+systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-mountd.service
+# Settings > Bluetooth: BlueZ, and the root service behind its socket. Starts at boot so pairing mode is off.
+systemctl enable bluetooth.service couchbox-btd.socket couchbox-btd.service
+# Store and Games (0.6.0): only the socket is enabled. The root service starts the first time the Store
+# talks to it and nothing waits for it, so it can never delay the boot or the splash.
+systemctl enable couchbox-appsd.socket
+# Store system apps (0.6.9): their units live in /run, so this one-shot writes them again and starts them at every
+# boot. It waits for nothing but the data partition and never fails the boot.
+systemctl enable couchbox-system-apps.service
+# nfs-common brings rpcbind, rpc.statd and the nfs-client target, which the boot does not need:
+# NFSv4 needs no rpcbind, and NFSv3 folders are mounted with nolock. Masked so none of them
+# starts at boot and adds time (or a listening port).
+systemctl mask rpcbind.service rpcbind.socket rpcbind.target nfs-client.target \
+  rpc-statd.service rpc-statd-notify.service nfs-blkmap.service
+# Status > hardware report: one at boot, and one whenever Refresh report is pressed.
+systemctl enable couchbox-diag-boot.service couchbox-diag.path
+# TV sound (0.6.16): pick the sound output once at boot (nothing waits for it), and watch for Status > Play test sound.
+# The udev rule 61-couchbox-sound.rules starts the pick again when a TV or a sound card comes or goes.
+systemctl enable couchbox-sound-pick.service couchbox-sound-test.path
+# 0.4.9: early page-cache prefetch, only does anything when booting from a USB stick.
+systemctl enable couchbox-prefetch.service
+# 0.4.5 boot debugging: durable boot logs on the boot partition.
+systemctl enable couchbox-bootlog.service
+# Settings > Install to this PC: the request and the restart after it.
+systemctl enable couchbox-install.path
+
+# Diagnostic mode (0.6.6): remote help over SSH, off by default. sshd never starts at boot and is never
+# enabled; only the request watcher and the boot check are (couchbox-remote-tick.timer is started by the helper). The helper starts and stops ssh.service.
+systemctl disable ssh.service || true
+systemctl mask ssh.socket
+for unit in sshd.service sshd.socket ssh@.service sshd-keygen.service; do
+  if [[ -e /usr/lib/systemd/system/$unit || -e /etc/systemd/system/$unit ]]; then
+    systemctl disable "$unit" || true
+    systemctl mask "$unit" || true
+  fi
+done
+# systemd 257's ssh generator would add vsock/unix sshd sockets in VMs; mask it.
+mkdir -p /etc/systemd/system-generators
+ln -sf /dev/null /etc/systemd/system-generators/systemd-ssh-generator
+# The host keys made at install are the same on every box. Each box makes its own on first use.
+rm -f /etc/ssh/ssh_host_*
+chmod 644 /usr/lib/couchbox/remote/authorized_keys
+chmod 440 /etc/sudoers.d/cbxadmin
+if command -v visudo >/dev/null; then visudo -cf /etc/sudoers.d/cbxadmin; fi
+systemctl enable couchbox-remote.path couchbox-remote-check.timer
+
+# Web settings (0.6.8): only our own firewall table is loaded at boot. Debian's nftables.service (which
+# loads /etc/nftables.conf and flushes the whole ruleset) must never run. It is masked (a preset pass
+# after this script would undo a plain disable), and the preset file also disables it.
+systemctl mask nftables.service
+systemctl enable couchbox-web-firewall.service
+# Tailscale (0.6.11): its own table (couchbox_tailnet) for what arrives on tailscale0, empty of open ports at boot, filled by
+# couchbox-tailnet-firewall. Also never blocks the boot. The path unit is a backstop that runs the same script when the
+# Tailscale web switch or Diagnostic mode's end time changes.
+systemctl enable couchbox-tailnet-firewall.service couchbox-tailnet.path
+
+echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
+for tool in sshd ssh-keygen sudo loginctl xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do
+  command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
+done
+command -v chromium >/dev/null
+command -v cage >/dev/null
+# Settings > Network needs these.
+for tool in ip busctl resolvectl networkctl; do
+  command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
+done
+test -x /usr/libexec/iwd || test -x /usr/lib/iwd/iwd || test -n "$(find /usr -name iwd -type f -perm -u+x -print -quit)"
+test -f /usr/lib/systemd/system/iwd.service
+# The Store installs Games with these: flatpak, and bsdtar (libarchive-tools) for the .7z of emulator files.
+for tool in flatpak bsdtar; do
+  command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
+done
+# TV sound (0.6.16): alsa-utils (aplay for the test, amixer for the picker), the chime, and the file that loads the choice.
+for f in /usr/bin/aplay /usr/bin/amixer; do
+  test -x "$f" || { echo "couchbox: missing $f (alsa-utils)" >&2; exit 1; }
+done
+for f in /usr/share/couchbox/chime.wav /etc/asound.conf /usr/lib/udev/rules.d/61-couchbox-sound.rules \
+  /etc/systemd/system/couchbox-sound-pick.service /etc/systemd/system/couchbox-sound-test.path \
+  /etc/systemd/system/couchbox-sound-test.service; do
+  test -s "$f" || { echo "couchbox: missing $f" >&2; exit 1; }
+done
+test -f /etc/flatpak/installations.d/couchbox.conf
+test -f /etc/chromium/policies/managed/couchbox.json
+# The Store list that ships in the image is a plain catalog (trusted because the image is read-only; it has no
+# signature), and at least one public key must be there to check online feeds. The build stops without them.
+test -f /usr/lib/couchbox/store/catalog.json || { echo "couchbox: /usr/lib/couchbox/store/catalog.json (the built-in Store list) is missing" >&2; exit 1; }
+find /usr/lib/couchbox/store/keys -maxdepth 1 -type f -name '*.pub.pem' 2>/dev/null | grep -Eq '/[0-9a-f]{16}\.pub\.pem$' || { echo "couchbox: no Store feed public key (a 16-hex-digit .pub.pem) in /usr/lib/couchbox/store/keys" >&2; exit 1; }
+test -f /usr/lib/couchbox/store/flathub.flatpakrepo
+# Settings > Network folders needs the two mount helpers.
+for tool in mount.cifs mount.nfs; do
+  command -v "$tool" >/dev/null || test -x "/usr/sbin/$tool" || { echo "couchbox: missing $tool" >&2; exit 1; }
+done
+# "Find on my network" lists a server's shares with smbclient (client only: no smbd, nmbd or winbind).
+command -v smbclient >/dev/null || test -x /usr/bin/smbclient || { echo "couchbox: missing smbclient" >&2; exit 1; }
+# The Network page and on-screen keyboard use ✓ ⇧ ⌫ ▮ ▯, which Liberation lacks.
+test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf || { echo "couchbox: DejaVu font missing" >&2; exit 1; }
+# Wi-Fi regulatory database (the kernel loads it from /lib/firmware).
+test -n "$(find /usr/lib/firmware /lib/firmware -name 'regulatory.db*' -print -quit 2>/dev/null)" \
+  || { echo "couchbox: wireless-regdb files missing" >&2; exit 1; }
+ls /boot/vmlinuz-* >/dev/null
+# Package setup can configure the kernel before initramfs-tools is available.
+if command -v update-initramfs >/dev/null; then
+  update-initramfs -c -k all || update-initramfs -u -k all
+fi
+ls /boot/initrd.img-* >/dev/null
+# The passwd binary is not installed. Lock the account in the shadow file.
+if [[ -f /etc/shadow ]]; then
+  sed -i 's/^root:[^:]*:/root:!:/' /etc/shadow
+fi
+
+if [[ ${DISTRIBUTION_ARCHITECTURE:-} == arm64 ]]; then
+  # A CMA setting from raspi-firmware makes a Pi 4 unbootable.
+  for f in /etc/default/raspi-firmware /boot/firmware/cmdline.txt; do
+    if [[ -f $f ]]; then sed -i -E 's/(^|[[:space:]])cma=[^[:space:]"]*//g' "$f"; fi
+  done
+  test -n "$(find /usr /boot -name start4.elf -print -quit)"
+  test -n "$(find /usr /boot -name fixup4.dat -print -quit)"
+  test -n "$(find /usr /boot -name bcm2711-rpi-4-b.dtb -print -quit)"
+  test -n "$(find /usr /boot -name bcm2712-rpi-5-b.dtb -print -quit)"
+  # Pi 4 and Pi 5 Wi-Fi (Cypress/Broadcom 43455, driver brcmfmac): firmware, regulatory
+  # blob, and the Raspberry Pi board nvram file, all from firmware-brcm80211.
+  for f in brcmfmac43455-sdio.bin brcmfmac43455-sdio.clm_blob; do
+    test -n "$(find /usr/lib/firmware /lib/firmware -path '*/brcm/*' -name "$f*" -print -quit 2>/dev/null)" \
+      || { echo "couchbox: Wi-Fi firmware $f missing" >&2; exit 1; }
+  done
+  test -n "$(find /usr/lib/firmware /lib/firmware -path '*/brcm/*' -iname 'brcmfmac43455-sdio.*4*model*b*.txt' -print -quit 2>/dev/null)" \
+    || { echo "couchbox: Wi-Fi board file for Pi 4 missing" >&2; exit 1; }
+  test -n "$(find /usr/lib/firmware /lib/firmware -path '*/brcm/*' -iname 'brcmfmac43455-sdio.*5*model*b*.txt' -print -quit 2>/dev/null)" \
+    || echo "couchbox: warning: no Pi 5 Wi-Fi board file; the Pi 5 will use the generic one" >&2
+  # The hardware watchdog reboots a hung trial boot. systemd feeds it
+  # (RuntimeWatchdogSec); the driver has to be loaded for that.
+  mkdir -p /etc/modules-load.d
+  echo bcm2835_wdt >/etc/modules-load.d/couchbox-watchdog.conf
+fi
+
+if [[ ${DISTRIBUTION_ARCHITECTURE:-} == amd64 || ${DISTRIBUTION_ARCHITECTURE:-} == x86-64 ]]; then
+  test -n "$(find /usr -name systemd-bootx64.efi -print -quit)"
+  # Install to this PC: boot entries (efibootmgr), the new ESP (mkfs.vfat), the loader (bootctl).
+  for tool in efibootmgr mkfs.vfat bootctl; do
+    command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
+  done
+  # Intel Wi-Fi (iwlwifi) firmware from firmware-iwlwifi.
+  test -n "$(find /usr/lib/firmware /lib/firmware -maxdepth 1 -name 'iwlwifi-*' -print -quit 2>/dev/null)" \
+    || { echo "couchbox: iwlwifi firmware missing" >&2; exit 1; }
+  # VA-API tools for the Quick Sync test in the hardware report. (i965 is not required.)
+  command -v vainfo >/dev/null \
+    || { echo "couchbox: vainfo missing" >&2; exit 1; }
+  test -n "$(find /usr/lib -name iHD_drv_video.so -print -quit 2>/dev/null)" \
+    || { echo "couchbox: iHD_drv_video.so (intel-media-va-driver-non-free) missing" >&2; exit 1; }
+  # Boot counting: systemd-bless-boot marks a boot good once boot-complete.target is reached.
+  test -n "$(find /usr -name systemd-bless-boot -type f -print -quit)"
+fi
+
+echo "couchbox: rootfs ok"

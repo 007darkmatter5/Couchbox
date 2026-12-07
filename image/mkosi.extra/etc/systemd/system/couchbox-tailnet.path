@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch the Tailscale web switch and Diagnostic mode's end time (a backstop for the firewall script)
+
+[Path]
+PathChanged=/var/lib/couchbox/apps/system/tailscale
+PathChanged=/var/lib/couchbox/remote
+Unit=couchbox-tailnet-refresh.service
+
+[Install]
+WantedBy=paths.target

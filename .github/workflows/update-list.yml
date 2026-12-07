@@ -1,0 +1,105 @@
+# Regenerates the Couchbox update list (updates.json on the fixed "update-list" release) whenever a version
+# release changes, so boxes can find updates without GitHub's rate-limited REST API.
+# It signs the list only when the STORE_FEED_SIGNING_KEY secret exists (same key as the Store feed; the box
+# accepts an unsigned list for now). By hand: Actions > Update list > Run workflow (also the way to backfill).
+# The "update-list" release must never be deleted or renamed: boxes download updates.json from its fixed URL.
+name: Update list
+
+on:
+  release:
+    types: [published, edited, deleted, prereleased, released, unpublished]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # creates the update-list release if missing and replaces its updates.json
+
+concurrency:
+  group: update-list
+  cancel-in-progress: false
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Only version releases (vX.Y.Z) matter
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] || printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping: '$TAG' is not a version release."
+          fi
+
+      - name: Tool tests
+        if: ${{ steps.gate.outputs.go == 'true' }}
+        run: python3 scripts/test_update_list.py
+
+      - name: Build the list
+        if: ${{ steps.gate.outputs.go == 'true' }}
+        run: |
+          set +x
+          mkdir -p out prev
+          # The serial never goes down: build above whatever is published now.
+          gh release download update-list --repo "$GITHUB_REPOSITORY" --pattern updates.json --dir prev || true
+          python3 scripts/update-list.py build --repo "$GITHUB_REPOSITORY" --out out/updates.json --prev prev/updates.json
+          python3 scripts/update-list.py check out/updates.json
+
+      - name: Sign the list (only if the signing key secret exists)
+        id: sign
+        if: ${{ steps.gate.outputs.go == 'true' }}
+        env:
+          KEY_PEM: ${{ secrets.STORE_FEED_SIGNING_KEY }}
+        run: |
+          set +x
+          if [ -z "$KEY_PEM" ]; then
+            echo "signed=no" >> "$GITHUB_OUTPUT"
+            echo "No STORE_FEED_SIGNING_KEY secret: publishing the list unsigned."
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$KEY_PEM" > "$RUNNER_TEMP/update-list-key.pem"
+          unset KEY_PEM
+          chmod 600 "$RUNNER_TEMP/update-list-key.pem"
+          KEY_ID=$(openssl pkey -in "$RUNNER_TEMP/update-list-key.pem" -pubout -outform DER | sha256sum | cut -c1-16)
+          python3 scripts/update-list.py sign out/updates.json --key "$RUNNER_TEMP/update-list-key.pem" --key-id "$KEY_ID"
+          python3 scripts/update-list.py check out/updates.json --keys image/mkosi.extra/usr/lib/couchbox/store/keys
+          echo "signed=yes" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        if: ${{ steps.gate.outputs.go == 'true' }}
+        run: python3 scripts/update-list.py publish out/updates.json --repo "$GITHUB_REPOSITORY"
+
+      - name: Summary
+        if: ${{ steps.gate.outputs.go == 'true' }}
+        env:
+          SIGNED: ${{ steps.sign.outputs.signed }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import base64, hashlib, json, os
+          raw = open("out/updates.json", "rb").read()
+          doc = json.loads(raw)
+          if doc.get("format") == "couchbox-updates-signed/1":
+              doc = json.loads(base64.b64decode(doc["list"]))
+          newest = doc["releases"][0]["version"] if doc["releases"] else "none"
+          print("## Update list")
+          print("- serial: %d" % doc["serial"])
+          print("- releases: %d" % len(doc["releases"]))
+          print("- newest version: %s" % newest)
+          print("- signed: %s" % (os.environ.get("SIGNED") or "no"))
+          print("- sha256: `%s`" % hashlib.sha256(raw).hexdigest())
+          PY
+
+      - name: Remove the key file
+        if: ${{ always() }}
+        run: |
+          f="$RUNNER_TEMP/update-list-key.pem"
+          if [ -e "$f" ]; then shred -u "$f" || rm -f "$f"; fi
