@@ -74,11 +74,11 @@
             break;
 
         case BluetoothView.Add:
-            <section class="net-card" aria-label="Add a device">
+            <section class="net-card bt-add-card" aria-label="Add a device">
                 <h2 class="net-card-title">@BluetoothViewModel.AddText</h2>
                 <p class="net-help">@BluetoothViewModel.AddHelp</p>
                 <p class="net-help fold-looking busy" role="status" aria-live="polite"><span class="fold-spinner" aria-hidden="true"></span>@BluetoothViewModel.LookingText</p>
-                <div class="net-list">
+                <div class="net-list bt-found-list">
                     @foreach (var found in _vm.Found)
                     {
                         <BluetoothButton Vm="_vm" Id="@(BluetoothViewModel.FoundPrefix + found.Id)" Class="net-network bt-row">

@@ -206,6 +206,33 @@ public class BluetoothUiTests : TestContext
     }
 
     [Fact]
+    public async Task Add_card_scrolls_only_the_found_list_and_keeps_cancel_outside_it()
+    {
+        var layout = Render(client: new MockBtClient { PollsPerDevice = 1 });
+        await Open(layout);
+        await Key(layout, "Enter");
+        await Vm.Work;
+        await Tick(layout, 5);
+
+        var card = layout.Find("section.bt-add-card");
+        var list = card.QuerySelector(".bt-found-list")!;
+        Assert.Equal(5, list.QuerySelectorAll("button").Length);
+        Assert.DoesNotContain("Cancel", Collapse(list.TextContent));
+        var cancel = card.QuerySelectorAll("button").Last();
+        Assert.Equal("Cancel", Collapse(cancel.TextContent));
+        Assert.False(list.Contains(cancel));
+    }
+
+    [Fact]
+    public async Task Add_a_device_row_sits_in_its_own_bt_add_block_above_the_list()
+    {
+        var layout = Render();
+        await Open(layout);
+        var add = layout.Find(".net-buttons.bt-add");
+        Assert.Equal("Add a device", Collapse(add.TextContent));
+    }
+
+    [Fact]
     public async Task Found_devices_appear_as_rows_with_their_kind_and_cancel_stays_last()
     {
         var layout = Render(client: new MockBtClient { PollsPerDevice = 1 });

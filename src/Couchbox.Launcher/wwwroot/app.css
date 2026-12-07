@@ -783,13 +783,36 @@ body {
     color: #ffd98e;
 }
 
-/* Space under "Add a device" (2vh like the Settings menu, plus room for the focus ring and scale). */
-.bt-add {
-    margin-bottom: 4vh;
+/* "Add a device" is the first thing on the page: no gap above (.net-buttons adds one), a section gap below. */
+.net-buttons.bt-add {
+    margin-top: 0;
+    margin-bottom: var(--space-section);
 }
 
-/* Bluetooth lists only: a looser gap so a focused row's ring clears its neighbours and the Cancel button below. */
+/* Bluetooth lists: same stack gap as every button column, a section gap below. */
 .net-list:has(.bt-row) {
-    gap: 2vh;
-    margin-bottom: 3vh;
+    gap: var(--space-stack);
+    margin-bottom: var(--space-section);
+}
+
+/* Add a device card: heading, help and "Looking for devices…" stay put; only the found list scrolls,
+   so Cancel is always visible. Fits inside .net-scroll (72vh) together with the card's bottom margin. */
+.net-card.bt-add-card {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-height: 68vh;
+}
+
+.net-card.bt-add-card > * {
+    flex: none;
+}
+
+.net-card.bt-add-card > .bt-found-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    /* like .net-scroll: padding for the ring and scale, cancelled by the negative margin */
+    padding: var(--focus-pad);
+    margin: calc(-1 * var(--focus-pad)) calc(-1 * var(--focus-pad)) 0;
 }
