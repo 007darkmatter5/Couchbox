@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using Couchbox.Launcher.Folders;
 using Couchbox.Launcher.Pin;
+using Couchbox.Launcher.Remote;
 using Couchbox.Launcher.Updates;
 using Couchbox.Launcher.Web;
 using Xunit;
@@ -53,7 +54,7 @@ public sealed class WebDoorTests : IDisposable
         };
         File.WriteAllText(_paths.VersionFile, "0.6.8\n");
         _updates = new UpdateService(_paths, _checker);
-        var door = new WebDoor(new WebShared(_pin, _folders, _updates, _changes));
+        var door = new WebDoor(new WebShared(_pin, _folders, _updates, _changes, new RemoteMode(new RemotePaths())));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(
             webPaths, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),
