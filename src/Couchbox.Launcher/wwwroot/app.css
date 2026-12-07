@@ -86,7 +86,7 @@ body {
 }
 
 .report-scroll {
-    height: 44vh;
+    height: 34vh;
     overflow-y: auto;
     box-sizing: border-box;
     padding: 2vh 2vw;
@@ -107,6 +107,16 @@ body {
 
 .report-scroll:focus {
     outline: none;
+}
+
+/* Status has three buttons (0.6.16): tighter, so the message, the report and all of them fit a 1280x800 screen */
+.report-buttons {
+    gap: 1.4vh;
+}
+
+.report-buttons .setting-button {
+    padding-top: 1.1vh;
+    padding-bottom: 1.1vh;
 }
 
 /* Status > What this box can run: same scroll box, taller (no buttons below), proportional font */

@@ -19,6 +19,12 @@ public class StatusUiTests : TestContext
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("couchbox-status-");
     private DiagnosticsPaths _paths = null!;
 
+    private SoundPaths Sound => new()
+    {
+        RunDir = Path.Combine(_dir.FullName, "run"),
+        SoundDir = Path.Combine(_dir.FullName, "sound"),
+    };
+
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
@@ -44,6 +50,7 @@ public class StatusUiTests : TestContext
         Services.AddScoped<LauncherNavigation>();
         Services.AddSingleton(_paths);
         Services.AddSingleton(new HardwareReportService(_paths));
+        Services.AddSingleton(new SoundTestService(Sound));
 
         // Arrive the way a person does: Status is highlighted on the tiles; press Enter.
         var tiles = Services.GetRequiredService<LauncherNavigation>();
@@ -106,11 +113,13 @@ public class StatusUiTests : TestContext
         var (layout, _, _) = RenderStatus();
 
         var buttons = layout.FindAll(".setting-button");
-        Assert.Equal(2, buttons.Count);
+        Assert.Equal(3, buttons.Count);
         Assert.Equal("Refresh report", buttons[0].TextContent.Trim());
         Assert.Contains("focused", buttons[0].ClassList);
-        Assert.Equal("What this box can run", buttons[1].TextContent.Trim());
+        Assert.Equal("Play test sound", buttons[1].TextContent.Trim());
         Assert.DoesNotContain("focused", buttons[1].ClassList);
+        Assert.Equal("What this box can run", buttons[2].TextContent.Trim());
+        Assert.DoesNotContain("focused", buttons[2].ClassList);
     }
 
     [Fact]
@@ -174,8 +183,9 @@ public class StatusUiTests : TestContext
     {
         var (layout, nav, tiles) = RenderStatus();
 
-        // Up on Refresh report scrolls; Down moves to the second button; Down there scrolls.
+        // Up on Refresh report scrolls; Down moves to Play test sound and then to the last button; Down there scrolls.
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowUp", false));
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowRight", false));
@@ -198,8 +208,10 @@ public class StatusUiTests : TestContext
         var (layout, _, tiles) = RenderStatus();
 
         await layout.InvokeAsync(() => layout.Instance.OnPadButton(13)); // d-pad down: moves the highlight
+        await layout.InvokeAsync(() => layout.Instance.OnPadButton(13)); // d-pad down: moves it to the last button
         await layout.InvokeAsync(() => layout.Instance.OnPadButton(15)); // d-pad right
         await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, 1)); // stick down: scrolls now
+        await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, -1)); // stick up: back one button, no scroll
         await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, -1)); // stick up: back to Refresh, no scroll
         await layout.InvokeAsync(() => layout.Instance.OnPadStick(0, -1)); // stick up: scrolls
 

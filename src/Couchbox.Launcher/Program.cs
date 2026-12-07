@@ -68,6 +68,8 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
 builder.Services.AddScoped<LauncherNavigation>();
 builder.Services.AddSingleton(DiagnosticsPaths.Default);
 builder.Services.AddSingleton<HardwareReportService>();
+builder.Services.AddSingleton(SoundPaths.Default);
+builder.Services.AddSingleton<SoundTestService>();
 builder.Services.AddSingleton(ShareChoicePaths.Default);
 builder.Services.AddSingleton<ShareChoiceService>();
 builder.Services.AddSingleton(PinPaths.Default);
