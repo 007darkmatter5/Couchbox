@@ -64,9 +64,9 @@ jobs:
         run: ./build.sh pc
       - name: Sound firmware check
         run: |
-          sudo python3 image/audio-firmware/audio-firmware.py verify --root out/mkosi-x86-64 --profiles image/audio-firmware/profiles.json
-          sudo ls -lL out/mkosi-x86-64/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
-          sudo sha256sum out/mkosi-x86-64/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
+          sudo python3 image/audio-firmware/audio-firmware.py verify --root out/mkosi-x86-64/rootfs --profiles image/audio-firmware/profiles.json
+          sudo ls -lL out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
+          sudo sha256sum out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
       - name: Boot-file check
         run: python3 scripts/check_boot.py "out/couchbox-${VERSION}-pc.img" --kind pc
       - name: QEMU smoke
@@ -106,13 +106,18 @@ jobs:
         run: ./build.sh pi
       - name: No PC sound firmware in the Pi image
         run: |
+          R=out/mkosi-arm64/rootfs
+          if ! sudo test -f "$R/var/lib/dpkg/status"; then
+            echo "Pi root not found at $R, so this check cannot run" >&2
+            exit 1
+          fi
           for p in usr/lib/firmware/intel/sof-ipc4 usr/lib/firmware/intel/sof-ace-tplg; do
-            if sudo test -e "out/mkosi-arm64/$p" || sudo test -L "out/mkosi-arm64/$p"; then
+            if sudo test -e "$R/$p" || sudo test -L "$R/$p"; then
               echo "Pi image contains $p" >&2
               exit 1
             fi
           done
-          if sudo grep -q '^Package: firmware-sof-signed$' out/mkosi-arm64/var/lib/dpkg/status; then
+          if sudo grep -q '^Package: firmware-sof-signed$' "$R/var/lib/dpkg/status"; then
             echo "Pi image has firmware-sof-signed installed" >&2
             exit 1
           fi
