@@ -137,6 +137,17 @@ public class BluetoothViewModelTests
     }
 
     [Fact]
+    public async Task The_highlight_stays_put_while_more_devices_turn_up()
+    {
+        await StartAdding();
+        await Ticks(2);
+        Press(NavCommand.Down);
+        Assert.Equal(BluetoothViewModel.FoundPrefix + MockBtClient.Headphones, _vm.FocusId);
+        await Ticks(3);
+        Assert.Equal(BluetoothViewModel.FoundPrefix + MockBtClient.Headphones, _vm.FocusId);
+    }
+
+    [Fact]
     public async Task A_keyboard_asks_for_a_typed_number_then_is_done()
     {
         await Pair(MockBtClient.Keyboard);

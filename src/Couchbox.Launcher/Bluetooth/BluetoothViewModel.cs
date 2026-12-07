@@ -219,6 +219,7 @@ public sealed class BluetoothViewModel : INavPage
     private void ApplyState(BtPairingState? state)
     {
         _state = state ?? BtPairingState.Idle;
+        var before = View;
         switch (_state.Phase)
         {
             case BtPhase.Looking:
@@ -243,7 +244,12 @@ public sealed class BluetoothViewModel : INavPage
                 break;
         }
 
-        _focusId = null;
+        // The highlight stays where the person put it while devices keep turning up; a new screen starts fresh.
+        if (View != before)
+        {
+            _focusId = null;
+        }
+
         Changed?.Invoke();
     }
 
