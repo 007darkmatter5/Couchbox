@@ -4,14 +4,22 @@
     --space-2: 2vh;
     --space-3: 3vh;
     --space-4: 4vh;
-    --focus-ring: 6px;
-    /* room for the ring plus the 1.03 scale, so a focused button never clips at a scroll edge */
-    --focus-pad: calc(var(--focus-ring) + 8px);
-    /* gap between stacked buttons: ring + scale must not touch the next one, even at 1280x720 */
-    --space-stack: var(--space-3);
+    /* the highlight is the background change plus the ring only: the focused item never grows */
+    --focus-scale: 1;
+    --focus-ring: 6px;       /* buttons, rows, app tiles */
+    --focus-ring-tile: 8px;  /* home tiles */
+    --focus-ring-key: 4px;   /* on-screen keyboard keys */
+    --focus-ring-pin: 5px;   /* PIN pad keys */
+    /* room for the ring at a scroll edge, so a focused button never clips */
+    --focus-pad: calc(var(--focus-ring) + 4px);
+    /* gap between stacked buttons: half of 3vh, never so small that a ring touches the next item */
+    --space-stack: max(1.5vh, calc(var(--focus-ring) + 4px));
     /* gap between a block (title, text, card, report) and a button or button row */
     --space-section: var(--space-3);
-    --space-inline: 1.5vw;
+    /* gap between side-by-side buttons (half of 1.5vw, same ring floor) */
+    --space-inline: max(0.75vw, calc(var(--focus-ring) + 4px));
+    /* gap between the home launcher tiles */
+    --space-tiles: max(1.5vw, calc(var(--focus-ring-tile) + 6px));
 }
 
 html,
@@ -45,7 +53,7 @@ body {
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 3vw;
+    gap: var(--space-tiles);
     /* Offset the wordmark so the cards sit at the screen's centre. */
     margin-top: -6vh;
 }
@@ -72,8 +80,8 @@ body {
 
 .tile.focused {
     background: #222a3b;
-    transform: scale(1.04);
-    box-shadow: 0 0 0 8px #8eb6ff;
+    transform: scale(var(--focus-scale));
+    box-shadow: 0 0 0 var(--focus-ring-tile) #8eb6ff;
 }
 
 .page-title {
@@ -110,6 +118,7 @@ body {
     overflow-y: auto;
     box-sizing: border-box;
     padding: 2vh 2vw;
+    scroll-padding: var(--focus-pad);
     margin-bottom: var(--space-section);
     background: #10141d;
     border-radius: clamp(12px, 1.2vw, 24px);
@@ -137,7 +146,7 @@ body {
 
 /* Status has three buttons (0.6.16): tighter, so the message, the report and all of them fit a 1280x800 screen */
 .report-buttons {
-    gap: 1.4vh;
+    gap: max(1.4vh, calc(var(--focus-ring) + 4px));
 }
 
 .report-buttons .setting-button {
@@ -276,7 +285,7 @@ body {
 
 .setting-button.focused {
     background: #222a3b;
-    transform: scale(1.03);
+    transform: scale(var(--focus-scale));
     box-shadow: 0 0 0 var(--focus-ring) #8eb6ff;
 }
 
@@ -326,6 +335,7 @@ body {
     overflow-y: auto;
     padding: var(--focus-pad);
     margin: calc(-1 * var(--focus-pad));
+    scroll-padding: var(--focus-pad);
 }
 
 /* Settings menu: a long stack of buttons; leaves room for the title, notice and the diagnostic banner */
@@ -538,8 +548,8 @@ body {
 .osk-row {
     display: flex;
     justify-content: center;
-    gap: 0.6vw;
-    margin-bottom: 0.8vh;
+    gap: max(0.6vw, calc(var(--focus-ring-key) + 4px));
+    margin-bottom: max(0.8vh, calc(var(--focus-ring-key) + 4px));
 }
 
 .osk-key {
@@ -568,7 +578,7 @@ body {
 
 .osk-key.focused {
     background: #222a3b;
-    box-shadow: 0 0 0 4px #8eb6ff;
+    box-shadow: 0 0 0 var(--focus-ring-key) #8eb6ff;
 }
 
 .osk-hint {
@@ -610,12 +620,12 @@ body {
 .pin-grid {
     display: flex;
     flex-direction: column;
-    gap: 1.2vh;
+    gap: max(1.2vh, calc(var(--focus-ring-pin) + 4px));
 }
 
 .pin-row {
     display: flex;
-    gap: 1vw;
+    gap: max(1vw, calc(var(--focus-ring-pin) + 4px));
     justify-content: center;
 }
 
@@ -642,15 +652,15 @@ body {
 
 .pin-key.focused {
     background: #222a3b;
-    box-shadow: 0 0 0 5px #8eb6ff;
+    box-shadow: 0 0 0 var(--focus-ring-pin) #8eb6ff;
 }
 
 /* Store and Games (0.6.0): a grid of big tiles, highlighted like the home tiles. */
 .app-grid {
     display: grid;
     grid-template-columns: repeat(var(--cols, 3), 1fr);
-    gap: 2.5vh 2vw;
-    padding: 10px;
+    gap: max(1.25vh, calc(var(--focus-ring) + 4px)) max(1vw, calc(var(--focus-ring) + 4px));
+    padding: max(10px, var(--focus-pad));
 }
 
 .app-tile {
@@ -673,8 +683,8 @@ body {
 
 .app-tile.focused {
     background: #222a3b;
-    transform: scale(1.03);
-    box-shadow: 0 0 0 6px #8eb6ff;
+    transform: scale(var(--focus-scale));
+    box-shadow: 0 0 0 var(--focus-ring) #8eb6ff;
 }
 
 .app-tile-name {
@@ -829,7 +839,8 @@ body {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    /* like .net-scroll: padding for the ring and scale, cancelled by the negative margin */
+    /* like .net-scroll: padding for the ring, cancelled by the negative margin */
     padding: var(--focus-pad);
     margin: calc(-1 * var(--focus-pad)) calc(-1 * var(--focus-pad)) 0;
+    scroll-padding: var(--focus-pad);
 }

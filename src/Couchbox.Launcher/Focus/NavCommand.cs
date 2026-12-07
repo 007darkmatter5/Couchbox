@@ -8,4 +8,6 @@ public enum NavCommand
     Down,
     Select,
     Back,
+    Home,
+    OpenSettings,
 }

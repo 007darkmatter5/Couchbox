@@ -1,7 +1,8 @@
 namespace Couchbox.Launcher.Focus;
 
 /// <summary>
-/// Keyboard mapping for the launcher. Arrows move, Enter selects, Esc goes back.
+/// Keyboard and remote mapping for the launcher. Arrows move, Enter selects, Esc and the remote's Back go back,
+/// the remote's Home goes to the tiles, and Menu (ContextMenu) opens Settings.
 /// </summary>
 public static class KeyMap
 {
@@ -12,7 +13,20 @@ public static class KeyMap
         "ArrowUp" => NavCommand.Up,
         "ArrowDown" => NavCommand.Down,
         "Enter" or "NumpadEnter" => NavCommand.Select,
-        "Escape" => NavCommand.Back,
+        "Escape" or "BrowserBack" or "GoBack" => NavCommand.Back,
+        "BrowserHome" or "GoHome" => NavCommand.Home,
+        "ContextMenu" => NavCommand.OpenSettings,
         _ => null,
     };
+
+    /// <summary>
+    /// Keys the launcher neither acts on nor lets Chromium act on (Chromium would search, go forward or reload).
+    /// Must match the swallow list in wwwroot/js/input.js.
+    /// </summary>
+    public static bool IsSwallowed(string? key) => key is "BrowserSearch" or "BrowserForward" or "BrowserRefresh"
+        or "BrowserStop" or "BrowserFavorites" or "GoForward";
+
+    /// <summary>A held key must not skip several levels; only the arrows repeat.</summary>
+    public static bool IgnoreRepeat(NavCommand command) => command is NavCommand.Select or NavCommand.Back
+        or NavCommand.Home or NavCommand.OpenSettings;
 }
