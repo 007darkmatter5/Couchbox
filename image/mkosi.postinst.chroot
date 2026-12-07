@@ -54,7 +54,7 @@ bash -n /usr/lib/couchbox/sata-quiesce
 sh -n /usr/lib/systemd/system-shutdown/couchbox-sata.shutdown
 bash -n /usr/lib/systemd/system-generators/couchbox-disk-generator
 systemctl enable couchbox-grow-root.service couchbox-health.service couchbox-trial.service \
-  couchbox-update.path couchbox-update.timer couchbox-fix-entries.service
+  couchbox-update.path couchbox-update.timer couchbox-update-list.service couchbox-fix-entries.service
 # Settings > Network: connection files before networkd, the root service behind
 # its socket, and iwd for Wi-Fi sign-in.
 systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.service iwd.service

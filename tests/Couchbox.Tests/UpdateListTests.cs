@@ -787,7 +787,7 @@ public sealed class UpdateListTests : IDisposable
     private string RootSavedBody() => File.ReadAllText(_paths.RootListCacheFile);
 
     [Fact]
-    public async Task Boot_check_refreshes_the_root_saved_list_and_the_boot_decision_is_unchanged()
+    public async Task Boot_check_no_longer_fetches_anything_and_the_boot_decision_is_unchanged()
     {
         var paths = WithSlotScript(GoodSlot);
         var router = ListHost(ListJson(700, Entry("0.2.1")));
@@ -797,15 +797,14 @@ public sealed class UpdateListTests : IDisposable
 
         Assert.Equal(0, code);
         Assert.Empty(reboots);
-        Assert.True(File.Exists(_paths.RootListCacheFile));
-        Assert.Empty(router.Api);
-        Assert.Equal([new Uri(DefaultUrl)], router.Requests);
+        Assert.False(File.Exists(_paths.RootListCacheFile)); // the list refresh has its own unit now
+        Assert.Empty(router.Requests);
         Assert.False(File.Exists(_paths.StatusFile)); // status.json is never touched
         Assert.False(File.Exists(_paths.LauncherListCacheFile));
     }
 
     [Fact]
-    public async Task Boot_check_with_the_list_unreachable_keeps_its_result_and_never_asks_the_api()
+    public async Task Boot_check_with_the_network_down_still_returns_0_and_asks_nobody()
     {
         var paths = WithSlotScript(GoodSlot);
         var router = new Router(_ => throw new HttpRequestException("down"));
@@ -813,20 +812,18 @@ public sealed class UpdateListTests : IDisposable
         var code = await UpdaterCli.RunAsync(["boot-check"], paths, new ShareContext { Update = paths }, null, RootSeams(router));
 
         Assert.Equal(0, code);
-        Assert.Empty(router.Api);
-        Assert.Equal([new Uri(DefaultUrl)], router.Requests);
+        Assert.Empty(router.Requests);
         Assert.False(File.Exists(_paths.RootListCacheFile));
     }
 
     [Fact]
-    public async Task Boot_check_that_cannot_commit_still_returns_1_and_one_that_is_unhealthy_reboots_without_refreshing()
+    public async Task Boot_check_that_cannot_commit_still_returns_1_and_one_that_is_unhealthy_reboots_without_fetching()
     {
         var failing = WithSlotScript("case \"$1\" in current) echo a ;; commit) exit 3 ;; esac\n");
         var router = ListHost(ListJson(700, Entry("0.2.1")));
         Assert.Equal(1, await UpdaterCli.RunAsync(["boot-check"], failing, new ShareContext { Update = failing }, null, RootSeams(router)));
-        Assert.True(File.Exists(_paths.RootListCacheFile)); // refresh still ran: no reboot was coming
+        Assert.False(File.Exists(_paths.RootListCacheFile));
 
-        File.Delete(_paths.RootListCacheFile);
         var requestsBefore = router.Requests.Count;
         Directory.CreateDirectory(_paths.StateDir);
         File.WriteAllText(_paths.ConfFile, "HealthTimeoutSec=1\n");

@@ -9,6 +9,7 @@ namespace Couchbox.Launcher.Updates;
 ///   now         the Settings "Update now" button: look, download, install, restart
 ///   auto        the overnight job: same, but only if nobody is around, and never a version that already failed
 ///   boot-check  once per boot: record a rollback, wait for the launcher, commit or reboot
+///   refresh-list  once per boot, in its own unit that waits for the network: keep the saved update list current
 /// </summary>
 public static class UpdaterCli
 {
@@ -40,7 +41,8 @@ public static class UpdaterCli
             {
                 "now" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: false, share, seams), storeRefresh),
                 "auto" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: true, share, seams), storeRefresh),
-                "boot-check" => await BootCheckAsync(paths, share, seams),
+                "boot-check" => await BootDecisionAsync(paths, share, seams, () => { }),
+                "refresh-list" => await RefreshListWithRetryAsync(paths, seams),
                 _ => Usage(),
             };
         }
@@ -100,6 +102,15 @@ public static class UpdaterCli
 
         /// <summary>For boot-check: the handler for the launcher's /health request.</summary>
         public HttpMessageHandler? HealthHandler { get; init; }
+
+        /// <summary>For refresh-list: the clock, the wait between tries, the jitter (0..1) and the total budget.</summary>
+        public TimeProvider? Time { get; init; }
+
+        public Func<TimeSpan, CancellationToken, Task>? Delay { get; init; }
+
+        public Func<double>? Jitter { get; init; }
+
+        public TimeSpan? ListRetryBudget { get; init; }
     }
 
     /// <summary>
@@ -120,9 +131,72 @@ public static class UpdaterCli
         }
     }
 
+    /// <summary>Waits before try 2, 3, 4 ... of the boot-time list refresh (try 1 goes at once); the last one repeats.</summary>
+    public static readonly TimeSpan[] ListRetryWaits =
+        [TimeSpan.Zero, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(40), TimeSpan.FromSeconds(60)];
+
+    /// <summary>About how long the boot-time refresh keeps trying before it gives up.</summary>
+    public static readonly TimeSpan ListRetryBudget = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The boot-time list refresh (<c>--updater refresh-list</c>). The network is often not up yet when the box has just
+    /// started, so a network failure is retried with a growing wait (0, 5, 10, 20, 40, 60, 60 ... seconds, each with a
+    /// little jitter) for about ten minutes. A list that arrived but is unusable or older is not retried. Same rules as
+    /// every refresh: the list only, never GitHub's API, never status.json. Always returns 0 (a refresh is only a bonus).
+    /// </summary>
+    public static async Task<int> RefreshListWithRetryAsync(UpdatePaths paths, UpdaterSeams? seams)
+    {
+        var feed = seams?.Feed ?? CreateFeed(paths);
+        var time = seams?.Time ?? TimeProvider.System;
+        Func<TimeSpan, CancellationToken, Task> delay = seams?.Delay ?? ((span, ct) => Task.Delay(span, ct));
+        Func<double> jitter = seams?.Jitter ?? Random.Shared.NextDouble;
+        var budget = seams?.ListRetryBudget ?? ListRetryBudget;
+        var started = time.GetTimestamp();
+        for (var attempt = 1; ; attempt++)
+        {
+            var result = FeedClient.ListRefresh.Retry;
+            try
+            {
+                result = await feed.RefreshSavedListDetailedAsync();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"couchbox-update: list refresh try {attempt} failed: {e.GetType().Name}");
+            }
+
+            switch (result)
+            {
+                case FeedClient.ListRefresh.Saved:
+                    Console.WriteLine($"couchbox-update: saved list refreshed (try {attempt})");
+                    return 0;
+                case FeedClient.ListRefresh.Older:
+                    Console.WriteLine("couchbox-update: the saved list is already newer than the one online; keeping it");
+                    return 0;
+                case FeedClient.ListRefresh.Off:
+                    Console.WriteLine("couchbox-update: the update list is turned off; nothing to refresh");
+                    return 0;
+                case FeedClient.ListRefresh.Rejected:
+                    Console.Error.WriteLine("couchbox-update: the online list was not usable; not trying again");
+                    return 0;
+            }
+
+            var next = ListRetryWaits[Math.Min(attempt, ListRetryWaits.Length - 1)];
+            // Up to 20 percent either way, so a house full of boxes does not all ask in the same second.
+            next *= 0.8 + (0.4 * Math.Clamp(jitter(), 0, 1));
+            if (time.GetElapsedTime(started) + next > budget)
+            {
+                Console.Error.WriteLine($"couchbox-update: saved list not refreshed after {attempt} tries; giving up until the next boot");
+                return 0;
+            }
+
+            Console.Error.WriteLine($"couchbox-update: list refresh try {attempt} failed (network); trying again in {(int)Math.Round(next.TotalSeconds)}s");
+            await delay(next, CancellationToken.None);
+        }
+    }
+
     private static int Usage()
     {
-        Console.Error.WriteLine("usage: Couchbox.Launcher --updater now|auto|boot-check");
+        Console.Error.WriteLine("usage: Couchbox.Launcher --updater now|auto|boot-check|refresh-list");
         return 2;
     }
 
@@ -244,19 +318,6 @@ public static class UpdaterCli
         Console.WriteLine($"couchbox-update: {version} is in slot {slot}; restarting");
         await (seams?.Reboot ?? Reboot)();
         return 0;
-    }
-
-    private static async Task<int> BootCheckAsync(UpdatePaths paths, ShareContext share, UpdaterSeams? seams)
-    {
-        var rebooting = false;
-        var code = await BootDecisionAsync(paths, share, seams, () => rebooting = true);
-        if (!rebooting)
-        {
-            // The decision is made and acted on. Only now: keep the saved update list current (best effort).
-            await RefreshListAsync(paths, seams);
-        }
-
-        return code;
     }
 
     private static async Task<int> BootDecisionAsync(UpdatePaths paths, ShareContext share, UpdaterSeams? seams, Action rebooting)

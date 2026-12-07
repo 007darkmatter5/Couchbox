@@ -1,0 +1,26 @@
+[Unit]
+Description=Keep the Couchbox update list current (waits for the network, retries)
+Documentation=https://github.com/007darkmatter5/Couchbox
+# The only unit in the image that orders itself after network-online.target, on purpose: the list
+# download needs the network, which is usually not up yet in the first seconds of a boot.
+# It has no Before= anything, nothing requires it and nothing is ordered after it, so it can never
+# delay boot, boot-complete.target, couchbox-health or the kiosk. With no network at all it just
+# keeps retrying (a growing wait, about ten minutes in all) in the background and then ends.
+# After=multi-user.target matters: multi-user.target would otherwise wait for this unit (it wants it),
+# and with it the whole boot would wait for the network. Ordered the other way round, boot reaches
+# multi-user.target first and this unit runs on its own afterwards.
+Wants=network-online.target
+After=multi-user.target network-online.target systemd-networkd.service var-lib-couchbox.mount
+
+[Service]
+Type=oneshot
+# The list only: never GitHub's API, never the update status. Always exits 0.
+ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --updater refresh-list
+# Records an updater crash for Help improve Couchbox, only if sharing is on. Always exits 0.
+ExecStopPost=+/usr/lib/couchbox/launcher/Couchbox.Launcher --report-exit updater
+TimeoutStartSec=15min
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

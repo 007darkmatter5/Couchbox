@@ -133,7 +133,39 @@ public sealed class FeedClient(
     /// touches status.json or any other cache, and never throws (a failure is one log line). With a FeedUrl and no
     /// ListUrl in update.conf the list step is off and so is this. True when the list host answered with a usable list.
     /// </summary>
-    public async Task<bool> RefreshSavedListAsync(CancellationToken cancellation = default)
+    public async Task<bool> RefreshSavedListAsync(CancellationToken cancellation = default) =>
+        await RefreshSavedListDetailedAsync(cancellation) is ListRefresh.Saved or ListRefresh.Older;
+
+    /// <summary>How one <see cref="RefreshSavedListDetailedAsync"/> try ended.</summary>
+    public enum ListRefresh
+    {
+        /// <summary>A usable list was fetched and saved.</summary>
+        Saved,
+
+        /// <summary>A list was fetched but is older than the saved one; the saved one stays. Not worth retrying.</summary>
+        Older,
+
+        /// <summary>The list step is off in update.conf. Nothing to do.</summary>
+        Off,
+
+        /// <summary>Nothing came back because of the network (no route, DNS, timeout, HTTP error). Worth another try.</summary>
+        Retry,
+
+        /// <summary>The host answered but the list was unusable (rejected, too large). Retrying will not change that.</summary>
+        Rejected,
+    }
+
+    /// <summary>Notes what went wrong while picking a list, so a caller can tell a network blip from a bad list.</summary>
+    private sealed class FetchNotes
+    {
+        public bool Transient;
+    }
+
+    /// <summary>
+    /// <see cref="RefreshSavedListAsync"/>, but says why it did not save (see <see cref="ListRefresh"/>). Same rules:
+    /// the list only, never GitHub's API, never status.json, never throws.
+    /// </summary>
+    public async Task<ListRefresh> RefreshSavedListDetailedAsync(CancellationToken cancellation = default)
     {
         try
         {
@@ -142,25 +174,31 @@ public sealed class FeedClient(
             IReadOnlyList<string> urls = listOverride ? conf.ListUrls! : conf.FeedUrl is null ? UpdateList.DefaultUrls : [];
             if (urls.Count == 0)
             {
-                return false;
+                return ListRefresh.Off;
             }
 
             using var cap = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             cap.CancelAfter(RefreshCap);
-            var picked = await PickListAsync(urls, listOverride, cap.Token);
-            return picked is { SavedAt: null };
+            var notes = new FetchNotes();
+            var picked = await PickListAsync(urls, listOverride, cap.Token, notes);
+            if (picked is { SavedAt: null })
+            {
+                return picked.Fetched ? ListRefresh.Saved : ListRefresh.Older;
+            }
+
+            return notes.Transient ? ListRefresh.Retry : ListRefresh.Rejected;
         }
         catch (Exception e)
         {
             _log($"couchbox-update: saved list not refreshed: {e.GetType().Name}");
-            return false;
+            return ListRefresh.Retry;
         }
     }
 
-    private sealed record Picked(ParsedList List, DateTimeOffset? SavedAt);
+    private sealed record Picked(ParsedList List, DateTimeOffset? SavedAt, bool Fetched = false);
 
     /// <summary>A fetched list, or the saved one (flagged), or null when there is neither.</summary>
-    private async Task<Picked?> PickListAsync(IReadOnlyList<string> urls, bool allowHttp, CancellationToken cancellation)
+    private async Task<Picked?> PickListAsync(IReadOnlyList<string> urls, bool allowHttp, CancellationToken cancellation, FetchNotes? notes = null)
     {
         var keys = TrustedKeys.Load(paths.KeysDir);
         var saved = BestSaved(LoadSavedList(listCachePath, keys, allowHttp), LoadRootSavedList(keys, allowHttp));
@@ -176,10 +214,15 @@ public sealed class FeedClient(
             {
                 cancellation.ThrowIfCancellationRequested();
                 _log($"couchbox-update: list failed from {url}: out of time");
+                if (notes is not null)
+                {
+                    notes.Transient = true;
+                }
+
                 continue;
             }
 
-            var got = await FetchListAsync(url, keys, allowHttp, phase.Token, cancellation);
+            var got = await FetchListAsync(url, keys, allowHttp, phase.Token, cancellation, notes);
             if (got is not null)
             {
                 (fetched, fetchedBytes) = (got.Value.List, got.Value.Bytes);
@@ -197,7 +240,7 @@ public sealed class FeedClient(
         if (fetched is not null)
         {
             SaveList(fetchedUrl!, fetchedBytes!);
-            return new Picked(fetched, null);
+            return new Picked(fetched, null, Fetched: true);
         }
 
         if (saved is not null)
@@ -210,7 +253,7 @@ public sealed class FeedClient(
     }
 
     private async Task<(ParsedList List, byte[] Bytes)?> FetchListAsync(
-        string url, TrustedKeys keys, bool allowHttp, CancellationToken phase, CancellationToken caller)
+        string url, TrustedKeys keys, bool allowHttp, CancellationToken phase, CancellationToken caller, FetchNotes? notes = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(phase);
         limit.CancelAfter(ListUrlTimeout);
@@ -225,6 +268,11 @@ public sealed class FeedClient(
             if (!response.IsSuccessStatusCode)
             {
                 _log($"couchbox-update: list failed from {url}: HTTP {(int)response.StatusCode}");
+                if (notes is not null)
+                {
+                    notes.Transient = true;
+                }
+
                 return null;
             }
 
@@ -248,6 +296,11 @@ public sealed class FeedClient(
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
         {
             caller.ThrowIfCancellationRequested();
+            if (notes is not null)
+            {
+                notes.Transient = true;
+            }
+
             var why = e is OperationCanceledException ? "timed out" : e.GetType().Name;
             _log($"couchbox-update: list failed from {url}: {why}");
             return null;
