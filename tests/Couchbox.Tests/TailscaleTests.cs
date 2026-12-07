@@ -10,6 +10,7 @@ using Couchbox.Launcher.Focus;
 using Couchbox.Launcher.Folders;
 using Couchbox.Launcher.Network;
 using Couchbox.Launcher.Pin;
+using Couchbox.Launcher.Remote;
 using Couchbox.Launcher.Updates;
 using Couchbox.Launcher.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -1835,7 +1836,7 @@ public class TailnetWebOverHttpTests : IDisposable
             RunDir = Path.Combine(_dir.FullName, "run"),
         };
         File.WriteAllText(updatePaths.VersionFile, "0.6.11\n");
-        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier()));
+        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier(), new RemoteMode(new RemotePaths())));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(webPaths, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox"), accounts: new WebAccounts(webPaths, null, 100_000), tailnetWanted: () => _flag);
         _http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri($"http://127.0.0.1:{_port}"), Timeout = TimeSpan.FromSeconds(20) };

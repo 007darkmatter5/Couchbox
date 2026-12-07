@@ -157,7 +157,8 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<PinStore>(),
         sp.GetRequiredService<IFolderClient>(),
         sp.GetRequiredService<UpdateService>(),
-        sp.GetRequiredService<FolderChangeNotifier>())),
+        sp.GetRequiredService<FolderChangeNotifier>(),
+        sp.GetRequiredService<RemoteMode>())),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));

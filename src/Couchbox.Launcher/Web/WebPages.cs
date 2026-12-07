@@ -35,6 +35,7 @@ public static class WebPages
         "/folders/remove" or "/folders/access" => "/folders",
         "/updates/check" or "/updates/update" => "/updates",
         "/pin" => "/pin",
+        "/diagnostic/on" or "/diagnostic/off" => "/diagnostic",
         _ => null,
     };
 
@@ -167,6 +168,7 @@ public static class WebPages
                     {
                         ("status", "/status", "Status"), ("folders", "/folders", "Network folders"),
                         ("updates", "/updates", "Updates"), ("pin", "/pin", "Parental PIN"),
+                        ("diagnostic", "/diagnostic", "Diagnostic mode"),
                     })
                     {
                         page.Append("<a href=\"").Append(href).Append('"').Append(id == active ? " class=\"here\"" : "").Append('>')
@@ -457,7 +459,9 @@ public static class WebPages
                 body.Append("</tbody></table>");
             }
 
-            body.Append("</section>");
+            body.Append("</section><section><h2>Diagnostic mode</h2><p>")
+                .Append(shared.Remote.ReadStatus().IsActive(shared.Remote.Now) ? "Diagnostic mode is on." : "Diagnostic mode is off.")
+                .Append(" <a href=\"/diagnostic\">Open</a></p></section>");
             await Show(ctx, "Status", "status", body.ToString());
         });
 
@@ -1023,6 +1027,127 @@ public static class WebPages
                     await PinPage(ctx, "The PIN can't be changed right now.");
                     return;
             }
+        });
+
+        // ---- Diagnostic mode -------------------------------------------------------------------
+
+        // The same RemoteMode the TV page uses, so both always agree. Turning on needs the parental PIN again
+        // (same PinStore check and lockout as the PIN page); turning off needs only the sign-in.
+        static void SeeOther(HttpContext ctx, string target)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status303SeeOther;
+            ctx.Response.Headers.Location = target;
+        }
+
+        async Task DiagnosticPage(HttpContext ctx, string? message = null)
+        {
+            var remote = shared.Remote;
+            var status = remote.ReadStatus();
+            var on = status.IsActive(remote.Now);
+            var body = new StringBuilder();
+            if (message is not null)
+            {
+                body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(message)).Append("</p>");
+            }
+
+            // ?w=on / ?w=off only means "a request was just sent"; it is shown only while the helper has not yet caught up.
+            var waiting = ctx.Request.Query["w"].ToString();
+            if ((waiting == "on" && !on) || (waiting == "off" && on))
+            {
+                body.Append("<p class=\"note\" role=\"status\">").Append(waiting == "on" ? "Turning on..." : "Turning off...")
+                    .Append("</p><p><a class=\"button plain\" href=\"/diagnostic?w=").Append(waiting).Append("\">Check again</a></p>");
+            }
+
+            body.Append("<section><h2>").Append(on ? "Diagnostic mode is on" : "Diagnostic mode is off").Append("</h2>");
+            if (on)
+            {
+                body.Append("<p>Time left: ").Append(Enc(RemoteMode.FormatLeft(status.TimeLeft(remote.Now)))).Append("</p>");
+            }
+
+            body.Append("<p>").Append(Enc(RemoteMode.Explanation)).Append("</p>");
+            if (on)
+            {
+                body.Append("<form method=\"post\" action=\"/diagnostic/off\">").Append(Csrf(ctx))
+                    .Append("<button type=\"submit\" class=\"danger\">Turn off now</button></form>");
+            }
+            else
+            {
+                body.Append("<form method=\"post\" action=\"/diagnostic/on\" autocomplete=\"off\">").Append(Csrf(ctx))
+                    .Append("<label>How long<select name=\"hours\">");
+                foreach (var h in RemoteMode.Hours)
+                {
+                    body.Append(Option(h.ToString(), $"{h} hours", h == 12));
+                }
+
+                body.Append("</select></label>")
+                    .Append("<label>Parental PIN<input type=\"password\" name=\"pin\" inputmode=\"numeric\" maxlength=\"4\" autocomplete=\"off\" required></label>")
+                    .Append("<button type=\"submit\">Turn on</button></form>");
+            }
+
+            body.Append("</section>");
+            await Show(ctx, "Diagnostic mode", "diagnostic", body.ToString());
+        }
+
+        app.MapGet("/diagnostic", ctx => DiagnosticPage(ctx));
+
+        app.MapPost("/diagnostic/on", async ctx =>
+        {
+            var remote = shared.Remote;
+            // Already on: nothing is sent, so it can never shorten or extend the time that is running.
+            if (remote.ReadStatus().IsActive(remote.Now))
+            {
+                Flash(ctx, "Diagnostic mode is already on.");
+                SeeOther(ctx, "/diagnostic");
+                return;
+            }
+
+            var form = await ctx.Request.ReadFormAsync();
+            var typed = form["hours"].ToString();
+            if (typed.Length is 0 or > 2 || !typed.All(char.IsAsciiDigit) || !int.TryParse(typed, out var hours) || !RemoteMode.Hours.Contains(hours))
+            {
+                await DiagnosticPage(ctx, "Choose 2, 12 or 24 hours.");
+                return;
+            }
+
+            var pin = form["pin"].ToString();
+            if (!PinStore.IsValidPin(pin))
+            {
+                await DiagnosticPage(ctx, "A PIN is exactly 4 digits.");
+                return;
+            }
+
+            switch (shared.Pin.Verify(pin))
+            {
+                case PinResult.Correct:
+                    if (!remote.Request(hours))
+                    {
+                        await DiagnosticPage(ctx, "Could not send the request. Try again.");
+                        return;
+                    }
+
+                    SeeOther(ctx, "/diagnostic?w=on");
+                    return;
+                case PinResult.Wrong:
+                    await DiagnosticPage(ctx, "That PIN is not right.");
+                    return;
+                case PinResult.Locked:
+                    await DiagnosticPage(ctx, $"Too many tries. Try again in {PinFlowModel.Countdown(shared.Pin.Status().Remaining)}.");
+                    return;
+                default:
+                    await DiagnosticPage(ctx, "The PIN can't be checked right now.");
+                    return;
+            }
+        });
+
+        app.MapPost("/diagnostic/off", async ctx =>
+        {
+            if (!shared.Remote.Request(null))
+            {
+                await DiagnosticPage(ctx, "Could not send the request. Try again.");
+                return;
+            }
+
+            SeeOther(ctx, "/diagnostic?w=off");
         });
     }
 
