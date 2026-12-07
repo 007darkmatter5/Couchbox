@@ -102,7 +102,10 @@ body {
 }
 
 .report-scroll {
-    height: 44vh;
+    /* Fill leftover stage height so the two Status buttons (and their focus rings) always fit. */
+    flex: 1 1 auto;
+    min-height: 16vh;
+    height: auto;
     overflow-y: auto;
     box-sizing: border-box;
     padding: 2vh 2vw;
@@ -127,7 +130,14 @@ body {
 
 /* Status > What this box can run: same scroll box, taller (no buttons below), proportional font */
 .report-scroll.report-scroll-tall {
-    height: 65vh;
+    flex: 1 1 auto;
+    min-height: 30vh;
+    height: auto;
+}
+
+.settings-buttons.report-buttons {
+    flex: 0 0 auto;
+    padding-bottom: var(--focus-pad);
 }
 
 .canrun-text,
