@@ -39,6 +39,9 @@ public sealed class RemoteMode
 {
     public static readonly int[] Hours = [2, 12, 24];
 
+    /// <summary>The one-sentence explanation shown on the TV page and on the web settings page.</summary>
+    public const string Explanation = "Lets the Couchbox team connect to this box over your home network to look at problems and fix them. Turns itself off when the time runs out.";
+
     private readonly RemotePaths _paths;
     private readonly Func<DateTimeOffset> _clock;
 
