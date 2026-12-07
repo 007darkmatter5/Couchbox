@@ -1,0 +1,57 @@
+#!/bin/bash
+# Tailscale (0.6.11): open or close the two ports of the tailnet table (couchbox_tailnet, tailnet-firewall.nft).
+# Runs as root: at boot (couchbox-tailnet-firewall.service), from the Store helper after Tailscale is installed or
+# removed or its web switch or sign-out changes, and from couchbox-remote when Diagnostic mode turns on or off.
+#   80  only while Tailscale is installed AND the web-door flag exists (Settings > Tailscale > Reach this page over Tailscale)
+#   22  only while Diagnostic mode has a valid end time (the same test couchbox-remote uses)
+# It never touches any other table. Safe to run at any time and as often as you like.
+set -u
+
+APPS=${COUCHBOX_APPS_DIR:-/var/lib/couchbox/apps}
+REMOTE=${COUCHBOX_REMOTE_STATE:-/var/lib/couchbox/remote}
+RUN=${COUCHBOX_TAILNET_RUN:-/run/couchbox-tailnet}
+TABLE_FILE=${COUCHBOX_TAILNET_NFT:-/usr/lib/couchbox/tailscale/tailnet-firewall.nft}
+MAX_SECONDS=$((24 * 3600 + 300))
+
+log() { echo "couchbox-tailnet-firewall: $*" >&2; }
+
+tailscale_installed() {
+  [[ -f $APPS/installed.json ]] && grep -Eq '"id" *: *"tailscale"' "$APPS/installed.json"
+}
+
+web_door_on() {
+  [[ -f $APPS/system/tailscale/web-door && ! -L $APPS/system/tailscale/web-door ]]
+}
+
+# The same test as couchbox-remote's valid_until: a plain file with a plausible end time still in the future.
+diagnostic_on() {
+  local now u until=$REMOTE/until
+  [[ -f $until && ! -L $until ]] || return 1
+  now=$(date +%s)
+  u=$(head -c 32 -- "$until" | tr -d '[:space:]')
+  [[ $u =~ ^[0-9]{1,12}$ ]] || return 1
+  u=$((10#$u))
+  ((u > now && u <= now + MAX_SECONDS))
+}
+
+main() {
+  local ports=()
+  if tailscale_installed && web_door_on; then ports+=(80); fi
+  if diagnostic_on; then ports+=(22); fi
+
+  mkdir -p "$RUN" 2>/dev/null || true
+  exec 8>"$RUN/lock" 2>/dev/null && flock 8
+
+  if ! nft list table inet couchbox_tailnet >/dev/null 2>&1; then
+    nft -f "$TABLE_FILE" || { log "could not load the tailnet table"; return 1; }
+  fi
+  nft flush set inet couchbox_tailnet open_ports || { log "could not clear the open ports"; return 1; }
+  if ((${#ports[@]} > 0)); then
+    local list
+    list=$(IFS=,; echo "${ports[*]}")
+    nft add element inet couchbox_tailnet open_ports "{ ${list//,/, } }" || { log "could not open the ports"; return 1; }
+  fi
+  log "open on the tailnet: ${ports[*]:-nothing}"
+}
+
+main "$@"

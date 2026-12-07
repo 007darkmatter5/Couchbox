@@ -64,6 +64,15 @@ public sealed record AppsPaths
     /// <summary>Where the helper writes the units of system apps. /run, so it is gone at every boot and rebuilt by couchbox-system-apps.</summary>
     public string UnitDir { get; init; } = "/run/systemd/system";
 
+    /// <summary>Where a system app's RuntimeDirectory lives (couchbox-app-ID). Tests point it at a temp directory.</summary>
+    public string SystemRunRoot { get; init; } = "/run";
+
+    /// <summary>The root script that opens and closes the tailnet ports (80, 22) from what is installed and switched on.</summary>
+    public string TailnetFirewallScript { get; init; } = "/usr/lib/couchbox/couchbox-tailnet-firewall";
+
+    /// <summary>The tun device Tailscale needs.</summary>
+    public string TunDevice { get; init; } = "/dev/net/tun";
+
     public string GamesDir => Path.Combine(AppsDir, "games");
 
     public string CoresDir => Path.Combine(GamesDir, "cores");
@@ -153,8 +162,10 @@ public sealed record AppsRequest(string Op = "", string? Id = null);
 /// <summary>Which Store list is in use: its serial, where it came from (builtin or feed) and how the last refresh went.</summary>
 public sealed record AppsFeedInfo(int Serial, string Source, string? LastResult);
 
-public sealed record AppsResult(bool Ok, string Code, string? Message = null, AppsJobStatus? Status = null, AppsFeedInfo? Feed = null)
+public sealed record AppsResult(bool Ok, string Code, string? Message = null, AppsJobStatus? Status = null, AppsFeedInfo? Feed = null, TailscaleStatus? Tailscale = null)
 {
+    public static AppsResult WithTailscale(TailscaleStatus status) => new(true, AppsCodes.Ok, null, null, null, status);
+
     public static AppsResult Success(AppsJobStatus? status = null) => new(true, AppsCodes.Ok, null, status);
 
     public static AppsResult WithFeed(AppsFeedInfo feed) => new(true, AppsCodes.Ok, null, null, feed);

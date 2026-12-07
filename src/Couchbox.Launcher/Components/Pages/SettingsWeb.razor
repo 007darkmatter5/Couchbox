@@ -40,6 +40,13 @@
     }
     else
     {
+        @if (_model.ShowTailnetCode)
+        {
+            <p class="consent-text">This page is open over Tailscale. The first time, sign in there with your PIN and this code:</p>
+            <p class="consent-text web-code" aria-label="One-time code">@_model.CodeLine</p>
+            <p class="consent-text">@_model.TimeLine</p>
+        }
+
         <p class="consent-text">Change settings from a computer on your home network, with a real keyboard. The first time, you sign in with your PIN and a code shown here and make an account; after that you sign in with its username and password. Turn it off when you are done.</p>
     }
 

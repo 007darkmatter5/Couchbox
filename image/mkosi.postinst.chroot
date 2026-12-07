@@ -38,7 +38,7 @@ chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
   /usr/lib/systemd/system-generators/couchbox-disk-generator /usr/lib/couchbox/install-disk \
   /usr/lib/couchbox/install-bootentry
 chmod 755 /usr/lib/couchbox/sata-quiesce /usr/lib/systemd/system-shutdown/couchbox-sata.shutdown
-chmod 755 /usr/lib/couchbox/couchbox-remote
+chmod 755 /usr/lib/couchbox/couchbox-remote /usr/lib/couchbox/couchbox-tailnet-firewall
 bash -n /usr/lib/couchbox/couchbox-remote
 bash -n /usr/lib/couchbox/couchbox-diag
 bash -n /usr/lib/couchbox/couchbox-bootlog
@@ -107,6 +107,10 @@ systemctl enable couchbox-remote.path couchbox-remote-check.timer
 # after this script would undo a plain disable), and the preset file also disables it.
 systemctl mask nftables.service
 systemctl enable couchbox-web-firewall.service
+# Tailscale (0.6.11): its own table (couchbox_tailnet) for what arrives on tailscale0, empty of open ports at boot, filled by
+# couchbox-tailnet-firewall. Also never blocks the boot. The path unit is a backstop that runs the same script when the
+# Tailscale web switch or Diagnostic mode's end time changes.
+systemctl enable couchbox-tailnet-firewall.service couchbox-tailnet.path
 
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
 for tool in sshd ssh-keygen sudo loginctl xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do

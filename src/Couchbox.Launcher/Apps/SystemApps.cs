@@ -205,6 +205,11 @@ public sealed partial class AppsCore
             placed = true;
 
             Report(AppsPhases.Starting, 80);
+            if (id == TailscaleHelper.AppId)
+            {
+                await Tailscale.EnsureTunAsync();
+            }
+
             var args = service.Args ?? [];
             WriteUnit(id, app.Name!, service.Exec!, args);
             await SystemctlAsync(["daemon-reload"], "daemon-reload", required: true);
@@ -231,6 +236,10 @@ public sealed partial class AppsCore
                 service.Exec,
                 args.ToList()));
             InstalledStore.Write(_paths, apps);
+            if (id == TailscaleHelper.AppId)
+            {
+                await Tailscale.RefreshFirewallAsync();
+            }
         }
         catch
         {
@@ -342,6 +351,12 @@ public sealed partial class AppsCore
     {
         var id = app.Id!;
         Report(AppsPhases.Removing, 10);
+        if (id == TailscaleHelper.AppId)
+        {
+            // Sign out as well as we can, stop a sign-in that is waiting, and close the web door. None of it can fail the Remove.
+            await Tailscale.BeforeRemoveAsync();
+        }
+
         await SystemctlAsync(["stop", SystemUnit.UnitName(id)], "stop", required: false);
         Report(AppsPhases.Removing, 40);
         var unit = SystemUnit.UnitFile(_paths, id);
@@ -363,6 +378,11 @@ public sealed partial class AppsCore
         if (apps.Any(a => a.Id == id))
         {
             InstalledStore.Write(_paths, apps.Where(a => a.Id != id).ToList());
+        }
+
+        if (id == TailscaleHelper.AppId)
+        {
+            await Tailscale.RefreshFirewallAsync();
         }
     }
 
@@ -423,6 +443,11 @@ public sealed partial class AppsCore
                 _log($"couchbox-apps: boot: {id} files do not match what was installed; not started");
                 return false;
             }
+        }
+
+        if (id == TailscaleHelper.AppId)
+        {
+            await Tailscale.EnsureTunAsync();
         }
 
         WriteUnit(id, entry.Name ?? id, entry.Exec, entry.Args ?? []);

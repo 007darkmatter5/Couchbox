@@ -46,11 +46,14 @@ public sealed class LauncherNavigation
     public const string DiagnosticMenuId = "diagnostic";
     public const string WebMenuId = "web";
     public const string InstallMenuId = "install";
+    public const string TailscaleMenuId = "tailscale";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
     public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
 
     private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, InstallMenuId];
+    private static readonly string[] MenuWithTailscale = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId];
+    private static readonly string[] MenuWithBoth = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId, InstallMenuId];
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
     public const int FoldersMenuIndex = 2;
@@ -60,7 +63,11 @@ public sealed class LauncherNavigation
     public const int WebMenuIndex = 6;
     public const int InstallMenuIndex = 7;
 
+    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 8 then) follows it.</summary>
+    public const int TailscaleMenuIndex = 7;
+
     private bool _installOffered;
+    private bool _tailscaleInstalled;
     private readonly Pin.PinSession? _pin;
 
     // A new circuit (a reload, a reconnect) is a new visit: it never inherits an open Settings.
@@ -77,7 +84,7 @@ public sealed class LauncherNavigation
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
-            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts;
+            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -111,7 +118,23 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>The Settings menu as it is now: a fourth entry only when Install to this PC is offered.</summary>
-    public IReadOnlyList<string> Menu => _installOffered ? MenuWithInstall : MenuEntries;
+    public IReadOnlyList<string> Menu => (_installOffered, _tailscaleInstalled) switch
+    {
+        (true, true) => MenuWithBoth,
+        (true, false) => MenuWithInstall,
+        (false, true) => MenuWithTailscale,
+        _ => MenuEntries,
+    };
+
+    /// <summary>The index of a Settings menu entry now, or -1.</summary>
+    public int MenuIndexOf(string id) => ((IList<string>)Menu.ToArray()).IndexOf(id);
+
+    /// <summary>Set when Settings opens: the Tailscale entry shows only while the Tailscale app is installed.</summary>
+    public void SetTailscaleInstalled(bool installed)
+    {
+        _tailscaleInstalled = installed;
+        MenuIndex = Math.Clamp(MenuIndex, 0, Menu.Count - 1);
+    }
 
     /// <summary>Set when Settings opens (and once at startup) from the install detection.</summary>
     public void SetInstallOffered(bool offered)
@@ -229,6 +252,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Diagnostic => "/settings/diagnostic",
         LauncherScreen.WebSettings => "/settings/web",
         LauncherScreen.WebAccounts => "/settings/web/accounts",
+        LauncherScreen.Tailscale => "/settings/tailscale",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -251,6 +275,7 @@ public sealed class LauncherNavigation
             "/settings/diagnostic" => LauncherScreen.Diagnostic,
             "/settings/web" => LauncherScreen.WebSettings,
             "/settings/web/accounts" => LauncherScreen.WebAccounts,
+            "/settings/tailscale" => LauncherScreen.Tailscale,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -283,7 +308,13 @@ public sealed class LauncherNavigation
         {
             // The entry is only ever offered as the last one.
             _installOffered = true;
-            MenuIndex = InstallMenuIndex;
+            MenuIndex = MenuIndexOf(InstallMenuId);
+        }
+        else if (Screen == LauncherScreen.Tailscale)
+        {
+            // Only reachable once installed (Settings menu or the Store's Open), so the entry is there.
+            _tailscaleInstalled = true;
+            MenuIndex = MenuIndexOf(TailscaleMenuId);
         }
         else if (Screen == LauncherScreen.Pin)
         {
@@ -310,7 +341,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -378,6 +409,7 @@ public sealed class LauncherNavigation
                 break;
             case LauncherScreen.Diagnostic:
             case LauncherScreen.WebSettings:
+            case LauncherScreen.Tailscale:
                 // The page moves between its buttons and presses them; Back returns to the list.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
@@ -545,6 +577,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == WebMenuId)
                 {
                     Screen = LauncherScreen.WebSettings;
+                }
+                else if (MenuFocusId == TailscaleMenuId)
+                {
+                    Screen = LauncherScreen.Tailscale;
                 }
                 else if (MenuFocusId == InstallMenuId)
                 {

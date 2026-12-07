@@ -20,7 +20,7 @@ public class StoreImageTests
         var conf = Read("image/mkosi.conf");
         Assert.Contains("        flatpak\n", conf);
         Assert.Contains("        libarchive-tools\n", conf);
-        Assert.Contains("ImageVersion=0.6.10", conf);
+        Assert.Contains("ImageVersion=0.6.11", conf);
         Assert.DoesNotContain("flatpak", Read("image/mkosi.conf.d/10-pc.conf"));
         Assert.DoesNotContain("flatpak", Read("image/mkosi.conf.d/10-pi.conf"));
     }

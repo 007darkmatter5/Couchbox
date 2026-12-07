@@ -68,7 +68,8 @@ public sealed record WebSettingsSnapshot(
     TimeSpan CodeLeft,
     string? Ip,
     bool UseAccounts = false,
-    bool AccountsUnreadable = false);
+    bool AccountsUnreadable = false,
+    bool Tailnet = false);
 
 /// <summary>
 /// Web settings: the on/off choice (off unless saved as on), the door, the one-time TV code and the computer sign-ins.
@@ -99,6 +100,8 @@ public sealed class WebSettingsService
     private DoorState _state = DoorState.Stopped;
     private string? _error;
     private readonly IHostNameSource _hostName;
+    private readonly Func<bool> _tailnetWanted;
+    private bool _tailnet;
 
     public WebSettingsService(
         WebSettingsPaths paths,
@@ -108,8 +111,10 @@ public sealed class WebSettingsService
         int? port = null,
         Func<string?>? address = null,
         IHostNameSource? hostName = null,
-        WebAccounts? accounts = null)
+        WebAccounts? accounts = null,
+        Func<bool>? tailnetWanted = null)
     {
+        _tailnetWanted = tailnetWanted ?? (() => false);
         _hostName = hostName ?? new HostNameSource();
         _paths = paths;
         _pin = pin;
@@ -139,7 +144,40 @@ public sealed class WebSettingsService
     /// <summary>Raised when something the TV page shows changed. May come from any thread.</summary>
     public event Action? Changed;
 
+    /// <summary>The home-network Web settings switch. It never opens the tailnet.</summary>
     public bool IsOn => _on;
+
+    /// <summary>The door is open for someone: the home switch is on, or the Tailscale web switch is on.</summary>
+    public bool IsOpen => _on || _tailnet;
+
+    /// <summary>The Tailscale web switch (with Tailscale installed) is what is keeping the door open, as last looked at.</summary>
+    public bool TailnetOpen => _tailnet;
+
+    /// <summary>
+    /// Who may talk to the page. A tailnet address (100.64.0.0/10, fd7a:115c:a1e0::/48) only while the Tailscale web switch
+    /// is on, looked at now; a home address only while the home switch is on. Anything else, never.
+    /// </summary>
+    public bool Admits(System.Net.IPAddress? remote)
+    {
+        if (TailnetAddress.IsTailnet(remote))
+        {
+            return SafeTailnetWanted();
+        }
+
+        return _on && PrivateAddress.IsPrivate(remote);
+    }
+
+    private bool SafeTailnetWanted()
+    {
+        try
+        {
+            return _tailnetWanted();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     public DoorState Door => _state;
 
@@ -164,9 +202,102 @@ public sealed class WebSettingsService
     /// <summary>At launcher start: open the door if it was left on. Never throws.</summary>
     public async Task StartupAsync()
     {
+        _tailnet = SafeTailnetWanted();
         if (ReadSavedState())
         {
             await TurnOnCoreAsync(save: false);
+        }
+        else if (_tailnet)
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                await StartListenerAsync();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Looks at the Tailscale web switch again and opens or closes the door for it. Called every couple of seconds by the
+    /// launcher and at once when the TV page changes the switch. Closing it ends every sign-in, so a tailnet sign-in
+    /// can not come back to life if the door is opened again within the half hour.
+    /// </summary>
+    public async Task RefreshTailnetAsync()
+    {
+        var wanted = SafeTailnetWanted();
+        if (wanted == _tailnet)
+        {
+            return;
+        }
+
+        await _gate.WaitAsync();
+        try
+        {
+            if (wanted == _tailnet)
+            {
+                return;
+            }
+
+            _tailnet = wanted;
+            if (wanted)
+            {
+                if (_state != DoorState.Running)
+                {
+                    await StartListenerAsync();
+                }
+            }
+            else
+            {
+                Sessions.EndAll();
+                Code.Discard();
+                if (!_on)
+                {
+                    await StopDoorAsync();
+                    _state = DoorState.Stopped;
+                    _error = null;
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        Changed?.Invoke();
+    }
+
+    // Opens the listener. Held under the gate by the caller.
+    private async Task StartListenerAsync()
+    {
+        _state = DoorState.Starting;
+        _error = null;
+        Changed?.Invoke();
+        string? failure;
+        try
+        {
+            failure = await _door.StartAsync(Port, this);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"couchbox-launcher: web settings could not start: {e.GetType().Name}: {e.Message}");
+            failure = BindFailed;
+        }
+
+        if (failure is null)
+        {
+            _state = DoorState.Running;
+        }
+        else
+        {
+            Console.Error.WriteLine($"couchbox-launcher: web settings: {failure}");
+            _state = DoorState.Failed;
+            _error = failure;
         }
     }
 
@@ -188,29 +319,10 @@ public sealed class WebSettingsService
                 SaveState("on");
             }
 
-            _state = DoorState.Starting;
-            _error = null;
-            Changed?.Invoke();
-            string? failure;
-            try
+            // Already listening because of the tailnet switch: nothing to restart.
+            if (_state != DoorState.Running)
             {
-                failure = await _door.StartAsync(Port, this);
-            }
-            catch (Exception e)
-            {
-                Console.Error.WriteLine($"couchbox-launcher: web settings could not start: {e.GetType().Name}: {e.Message}");
-                failure = BindFailed;
-            }
-
-            if (failure is null)
-            {
-                _state = DoorState.Running;
-            }
-            else
-            {
-                Console.Error.WriteLine($"couchbox-launcher: web settings: {failure}");
-                _state = DoorState.Failed;
-                _error = failure;
+                await StartListenerAsync();
             }
         }
         finally
@@ -233,9 +345,13 @@ public sealed class WebSettingsService
         {
             _on = false;
             SaveState("off");
-            await StopDoorAsync();
-            _state = DoorState.Stopped;
-            _error = null;
+            if (!_tailnet)
+            {
+                await StopDoorAsync();
+                _state = DoorState.Stopped;
+                _error = null;
+            }
+
             Sessions.EndAll();
             Code.Discard();
         }
@@ -293,24 +409,26 @@ public sealed class WebSettingsService
     public WebSettingsSnapshot Snapshot()
     {
         var accounts = Accounts.State();
-        if (!_on)
+        if (!IsOpen)
         {
             return new WebSettingsSnapshot(false, _state, null, null, TimeSpan.Zero, null);
         }
 
+        // The address line is for the home switch; the tailnet switch has its own addresses on the Tailscale page.
+        var ip = _on ? _address() : null;
         if (_state != DoorState.Running)
         {
-            return new WebSettingsSnapshot(true, _state, _error, null, TimeSpan.Zero, _address());
+            return new WebSettingsSnapshot(_on, _state, _error, null, TimeSpan.Zero, ip, Tailnet: _tailnet);
         }
 
         if (accounts != AccountsState.None)
         {
             // No code once there is an account: the people who sign in use a username and password.
-            return new WebSettingsSnapshot(true, _state, null, null, TimeSpan.Zero, _address(), true, accounts == AccountsState.Unreadable);
+            return new WebSettingsSnapshot(_on, _state, null, null, TimeSpan.Zero, ip, true, accounts == AccountsState.Unreadable, _tailnet);
         }
 
         var (code, left) = Code.Current();
-        return new WebSettingsSnapshot(true, _state, null, code, left, _address());
+        return new WebSettingsSnapshot(_on, _state, null, code, left, ip, Tailnet: _tailnet);
     }
 
     public string? Address() => _address();
@@ -321,7 +439,7 @@ public sealed class WebSettingsService
     /// <summary>PIN and TV code. The PIN goes through the TV's own <see cref="PinStore.Verify"/> and lockout.</summary>
     public SignInResult SignIn(string? pin, string? code)
     {
-        if (!_on || _state != DoorState.Running)
+        if (!IsOpen || _state != DoorState.Running)
         {
             return new SignInResult(SignInOutcome.Off);
         }
@@ -393,7 +511,7 @@ public sealed class WebSettingsService
     /// <summary>Username and password: the only sign-in once any account exists.</summary>
     public SignInResult SignInAccount(string? username, string? password)
     {
-        if (!_on || _state != DoorState.Running)
+        if (!IsOpen || _state != DoorState.Running)
         {
             return new SignInResult(SignInOutcome.Off);
         }
@@ -418,7 +536,7 @@ public sealed class WebSettingsService
     /// </summary>
     public FirstAccountResult CreateFirstAccount(string? setupToken, string? username, string? password)
     {
-        if (!_on || _state != DoorState.Running)
+        if (!IsOpen || _state != DoorState.Running)
         {
             return new FirstAccountResult(FirstAccountOutcome.Off);
         }

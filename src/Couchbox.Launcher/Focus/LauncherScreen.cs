@@ -38,6 +38,9 @@ public enum LauncherScreen
     /// <summary>Settings, Web settings, Accounts (the usernames that sign in on a computer).</summary>
     WebAccounts,
 
+    /// <summary>Settings, Tailscale (only once the Tailscale app is installed from the Store).</summary>
+    Tailscale,
+
     /// <summary>The Store: a grid of things to install.</summary>
     Store,
 

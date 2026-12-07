@@ -250,7 +250,7 @@ public sealed class AppPageViewModel : INavPage
     /// <summary>Raised when the page should close: the app was removed (back to the Store grid).</summary>
     public event Action? Removed;
 
-    /// <summary>Raised when Open is pressed.</summary>
+    /// <summary>Raised when Open is pressed (the Games grid, or the Tailscale page for Tailscale).</summary>
     public event Action? OpenRequested;
 
     public string Name => _app.Name!;
@@ -258,7 +258,12 @@ public sealed class AppPageViewModel : INavPage
     /// <summary>A system app (a background service): no Home tile and no Open button.</summary>
     public bool IsSystem => _app.IsSystem;
 
-    public string ConfirmText => IsSystem ? "Its saved settings on this box are deleted too." : "Your game files are not touched.";
+    /// <summary>The one system app with a page of its own (Settings, Tailscale): it gets an Open button.</summary>
+    public bool HasPage => IsSystem && _app.Id == TailscaleHelper.AppId;
+
+    public string ConfirmText => HasPage
+        ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
+        : IsSystem ? "Its saved settings on this box are deleted too." : "Your game files are not touched.";
 
     public string UnsupportedText => IsSystem ? AppsSentences.NotForThisBox(Name) : AppsSentences.PcsOnly;
 
@@ -305,10 +310,12 @@ public sealed class AppPageViewModel : INavPage
     public IReadOnlyList<AppButton> Buttons => View switch
     {
         AppView.Details when !Supported => [],
+        AppView.Details when Installed && HasPage => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details when Installed && IsSystem => [new(RemoveId, "Remove")],
         AppView.Details when Installed => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details => [new(InstallId, "Install")],
         AppView.Confirm => [new(KeepId, "Keep"), new(ConfirmRemoveId, "Remove")],
+        AppView.Done when HasPage => [new(OpenId, "Open"), new(DoneId, "Done")],
         AppView.Done when IsSystem => [new(DoneId, "Done")],
         AppView.Done => [new(OpenId, "Open")],
         AppView.Failed => [new(TryAgainId, "Try again"), new(BackId, "Back")],

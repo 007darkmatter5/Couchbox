@@ -21,7 +21,7 @@ public class WebImageTests
     {
         var conf = Read("image/mkosi.conf");
         Assert.Matches(@"(?m)^\s+nftables\s*$", conf);
-        Assert.Contains("ImageVersion=0.6.10", conf);
+        Assert.Contains("ImageVersion=0.6.11", conf);
     }
 
     [Fact]
@@ -47,14 +47,14 @@ public class WebImageTests
     public void The_ruleset_lets_loopback_and_the_private_ranges_reach_port_80_and_resets_everyone_else()
     {
         var lines = Lines(Ruleset);
-        var v4 = lines.Single(l => l.StartsWith("tcp dport 80 ip saddr"));
+        var v4 = lines.Single(l => l.StartsWith("iifname != \"tailscale0\" tcp dport 80 ip saddr"));
         foreach (var range in new[] { "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16" })
         {
             Assert.Contains(range, v4);
         }
 
         Assert.EndsWith("accept", v4);
-        var v6 = lines.Single(l => l.StartsWith("tcp dport 80 ip6 saddr"));
+        var v6 = lines.Single(l => l.StartsWith("iifname != \"tailscale0\" tcp dport 80 ip6 saddr"));
         foreach (var range in new[] { "::1", "fc00::/7", "fe80::/10" })
         {
             Assert.Contains(range, v6);

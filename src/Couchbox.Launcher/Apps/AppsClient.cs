@@ -18,7 +18,24 @@ public interface IAppsClient
     Task RefreshFeedAsync(CancellationToken ct = default);
 }
 
-public sealed class SocketAppsClient : IAppsClient
+/// <summary>What the Tailscale page talks to: the root helper over the same socket, or a fake. Every call has its own time limit.</summary>
+public interface ITailscaleClient
+{
+    /// <summary>The helper's view of Tailscale. Null when the helper can't be reached.</summary>
+    Task<TailscaleStatus?> StatusAsync(CancellationToken ct = default);
+
+    Task<AppsResult> SignInAsync(CancellationToken ct = default);
+
+    Task<AppsResult> CancelSignInAsync(CancellationToken ct = default);
+
+    Task<AppsResult> SetOnAsync(bool on, CancellationToken ct = default);
+
+    Task<AppsResult> SignOutAsync(CancellationToken ct = default);
+
+    Task<AppsResult> SetWebDoorAsync(bool on, CancellationToken ct = default);
+}
+
+public sealed class SocketAppsClient : IAppsClient, ITailscaleClient
 {
     private readonly string _socketPath;
 
@@ -35,6 +52,24 @@ public sealed class SocketAppsClient : IAppsClient
 
     public async Task RefreshFeedAsync(CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("refresh"), TimeSpan.FromSeconds(8), ct);
+
+    async Task<TailscaleStatus?> ITailscaleClient.StatusAsync(CancellationToken ct) =>
+        (await CallAsync(new AppsRequest("ts-status"), TimeSpan.FromSeconds(15), ct))?.Tailscale;
+
+    async Task<AppsResult> ITailscaleClient.SignInAsync(CancellationToken ct) =>
+        await CallAsync(new AppsRequest("ts-signin"), TimeSpan.FromSeconds(50), ct) ?? Unavailable();
+
+    async Task<AppsResult> ITailscaleClient.CancelSignInAsync(CancellationToken ct) =>
+        await CallAsync(new AppsRequest("ts-cancel"), TimeSpan.FromSeconds(20), ct) ?? Unavailable();
+
+    async Task<AppsResult> ITailscaleClient.SetOnAsync(bool on, CancellationToken ct) =>
+        await CallAsync(new AppsRequest(on ? "ts-on" : "ts-off"), TimeSpan.FromSeconds(60), ct) ?? Unavailable();
+
+    async Task<AppsResult> ITailscaleClient.SignOutAsync(CancellationToken ct) =>
+        await CallAsync(new AppsRequest("ts-signout"), TimeSpan.FromSeconds(40), ct) ?? Unavailable();
+
+    async Task<AppsResult> ITailscaleClient.SetWebDoorAsync(bool on, CancellationToken ct) =>
+        await CallAsync(new AppsRequest(on ? "ts-webdoor-on" : "ts-webdoor-off"), TimeSpan.FromSeconds(60), ct) ?? Unavailable();
 
     private static AppsResult Unavailable() => AppsResult.Fail(AppsCodes.Failed, AppsSentences.Unavailable);
 
@@ -154,6 +189,58 @@ public sealed class MockAppsClient : IAppsClient
         lock (_gate)
         {
             _status = new AppsJobStatus(AppsJobStates.Running, job, id, phase, percent);
+        }
+    }
+}
+
+/// <summary>An in-process stand-in for the Tailscale half of the helper (COUCHBOX_APPS_MOCK=1, and the page tests).</summary>
+public sealed class MockTailscaleClient : ITailscaleClient
+{
+    private readonly object _gate = new();
+
+    public TailscaleStatus? Current { get; set; } = new(TailscaleStates.NotSignedIn);
+
+    /// <summary>The next change is refused with this sentence.</summary>
+    public string? Refuse { get; set; }
+
+    public List<string> Calls { get; } = [];
+
+    public int StatusCalls { get; private set; }
+
+    public Task<TailscaleStatus?> StatusAsync(CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            StatusCalls++;
+            return Task.FromResult(Current);
+        }
+    }
+
+    public Task<AppsResult> SignInAsync(CancellationToken ct = default) => Change("sign-in", s =>
+        new TailscaleStatus(TailscaleStates.Waiting, AuthUrl: "https://login.tailscale.com/a/abc123", Qr: TailscaleSignIn.QrPrefix + "iVBORw0KGgo=", WebDoor: s.WebDoor));
+
+    public Task<AppsResult> CancelSignInAsync(CancellationToken ct = default) => Change("cancel", s => new TailscaleStatus(TailscaleStates.NotSignedIn, WebDoor: s.WebDoor));
+
+    public Task<AppsResult> SetOnAsync(bool on, CancellationToken ct = default) =>
+        Change(on ? "on" : "off", s => s with { State = on ? TailscaleStates.SignedIn : TailscaleStates.Off });
+
+    public Task<AppsResult> SignOutAsync(CancellationToken ct = default) => Change("sign-out", _ => new TailscaleStatus(TailscaleStates.NotSignedIn));
+
+    public Task<AppsResult> SetWebDoorAsync(bool on, CancellationToken ct = default) =>
+        Change(on ? "web-on" : "web-off", s => s with { WebDoor = on });
+
+    private Task<AppsResult> Change(string call, Func<TailscaleStatus, TailscaleStatus> change)
+    {
+        lock (_gate)
+        {
+            Calls.Add(call);
+            if (Refuse is { } sentence)
+            {
+                return Task.FromResult(AppsResult.Fail(AppsCodes.Failed, sentence));
+            }
+
+            Current = change(Current ?? new TailscaleStatus(TailscaleStates.NotSignedIn));
+            return Task.FromResult(AppsResult.WithTailscale(Current));
         }
     }
 }
