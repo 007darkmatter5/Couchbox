@@ -243,7 +243,7 @@ public sealed class MockFolderClient : IFolderClient
     /// <summary>Every share request: server, user, password.</summary>
     public List<(string Server, string? User, string? Password)> ShareCalls { get; } = [];
 
-    public sealed record MockShares(string[] Names, string? User = null, string? Password = null);
+    public sealed record MockShares(string[] Names, string? User = null, string? Password = null, bool DeniedForUser = false);
 
     public Task<FolderResult> DiscoverAsync(CancellationToken ct = default)
     {
@@ -271,6 +271,11 @@ public sealed class MockFolderClient : IFolderClient
             return Task.FromResult(FolderResult.Fail(
                 FolderCodes.WrongPassword,
                 string.IsNullOrEmpty(user) ? "This server needs a user name and password." : FolderSentences.SignInFailed));
+        }
+
+        if (entry.DeniedForUser && !string.IsNullOrEmpty(user))
+        {
+            return Task.FromResult(FolderResult.Fail(FolderCodes.AccessDenied, FolderSentences.AccessDenied));
         }
 
         return Task.FromResult(entry.Names.Length == 0

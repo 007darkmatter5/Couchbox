@@ -528,6 +528,22 @@ public class BrowseFlowTests
     }
 
     [Fact]
+    public async Task A_folder_the_signed_in_user_may_not_open_says_so_and_never_asks_for_the_password_again()
+    {
+        await _vm.RefreshAsync();
+        await Choose(FoldersViewModel.FindId);
+        await _vm.Work;
+        await Choose("srv:192.168.1.20");
+        await Type("mark");
+        await Type("pw");
+        _client.BrowseFailures["192.168.1.20/Media"] = FolderResult.Fail(FolderCodes.AccessDenied, SmbBrowse.AccessDeniedText);
+        await Choose("share:0");
+        Assert.Equal(FoldersView.Browse, _vm.View);
+        Assert.Equal(SmbBrowse.AccessDeniedText, _vm.StatusLine);
+        Assert.Equal(["back"], _vm.Items.Select(i => i.Id));
+    }
+
+    [Fact]
     public async Task A_long_list_says_only_the_first_are_shown_and_manual_entry_is_still_there()
     {
         _client.BrowseMore = true;

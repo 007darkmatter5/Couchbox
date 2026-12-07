@@ -25,6 +25,9 @@ public enum FolderState
     Offline,
     Checking,
     WrongPassword,
+
+    /// <summary>Added last on purpose (saved states are read by name, but keep the numbers stable too).</summary>
+    AccessDenied,
 }
 
 /// <summary>
@@ -58,6 +61,7 @@ public static class FolderCodes
     public const string Ok = "ok";
     public const string NotFound = "not-found";
     public const string WrongPassword = "wrong-password";
+    public const string AccessDenied = "access-denied";
     public const string NoFolder = "no-folder";
     public const string Timeout = "timeout";
     public const string TooNew = "too-new";
@@ -121,6 +125,7 @@ public static class FolderSentences
 {
     public const string NotFound = "Can't find that server.";
     public const string WrongPassword = "Wrong user name or password.";
+    public const string AccessDenied = "The server signed this user in, but won't let it open that folder. Check this user's permissions on the NAS.";
     public const string NoFolder = "That folder isn't shared by the server.";
     public const string Timeout = "The server didn't answer in time.";
     public const string TooNew = "This server needs a newer sign-in type than Couchbox supports.";
@@ -132,6 +137,7 @@ public static class FolderSentences
     {
         FolderCodes.NotFound => NotFound,
         FolderCodes.WrongPassword => WrongPassword,
+        FolderCodes.AccessDenied => AccessDenied,
         FolderCodes.NoFolder => NoFolder,
         FolderCodes.Timeout => Timeout,
         FolderCodes.TooNew => TooNew,

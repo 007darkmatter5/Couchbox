@@ -1162,6 +1162,7 @@ public static class WebPages
         FolderState.Online => "Online",
         FolderState.Checking => "Checking",
         FolderState.WrongPassword => "Offline (wrong password)",
+        FolderState.AccessDenied => "Offline (no permission)",
         _ => "Offline",
     };
 

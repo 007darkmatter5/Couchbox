@@ -346,7 +346,8 @@ body {
     color: #9aa6ba;
 }
 
-.net-state.fold-wrongpassword {
+.net-state.fold-wrongpassword,
+.net-state.fold-accessdenied {
     color: #ff9e9e;
 }
 
