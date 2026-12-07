@@ -1,0 +1,56 @@
+#!/bin/bash
+# mkosi runs this with "final" right after the packages from mkosi.conf are installed, with network
+# access. 0.6.15: PC images get the sound firmware their boards need (see image/audio-firmware/ and
+# the README section "Sound firmware (PCs)"). Pi (arm64) images are not touched at all.
+set -euo pipefail
+
+if [[ ${1:-} != final ]]; then
+  exit 0
+fi
+if [[ ${ARCHITECTURE:-} != x86-64 ]]; then
+  echo "couchbox: sound firmware step skipped (architecture ${ARCHITECTURE:-unknown}, only x86-64 PCs get it)"
+  exit 0
+fi
+
+src=${SRCDIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
+tool=$src/audio-firmware/audio-firmware.py
+profiles=$src/audio-firmware/profiles.json
+root=${BUILDROOT:?mkosi did not set BUILDROOT}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+echo "couchbox: sound firmware: planning (release ${RELEASE:-trixie})"
+# plan downloads the Debian Contents indexes with retries. If that fails completely it says so and falls
+# back to the package hints in the profiles plus the generic families; verify below is still fatal.
+python3 -I "$tool" plan --root "$root" --profiles "$profiles" --json "$work/plan.json"
+
+mapfile -t pkgs < <(python3 -I -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["packages"]))' "$work/plan.json")
+if [[ ${#pkgs[@]} -eq 0 ]]; then
+  echo "couchbox: sound firmware: the plan lists no packages" >&2
+  exit 1
+fi
+echo "couchbox: sound firmware: installing ${pkgs[*]}"
+mkosi-install "${pkgs[@]}"
+
+echo "couchbox: sound firmware: verifying"
+python3 -I "$tool" verify --root "$root" --profiles "$profiles" | tee "$work/verify.txt"
+
+# A short human-readable record for support. Its own file: nothing else writes here.
+mkdir -p "$root/etc/couchbox"
+python3 -I - "$work/plan.json" "$work/verify.txt" >"$root/etc/couchbox/audio-firmware.txt" <<'PY'
+import json, sys
+plan = json.load(open(sys.argv[1]))
+print("Couchbox sound firmware (chosen when this image was built)")
+print("Profiles: " + ", ".join(p["id"] for p in plan["profiles"]))
+print("Packages installed for sound: " + " ".join(plan["packages"]))
+print("Package index used: " + plan["contents"])
+for p in plan["profiles"]:
+    print(f"Profile {p['id']}: modules {', '.join(p['modules'])}")
+    for f in p["files"]:
+        print(f"  {'needed' if f['needed'] else 'optional'} {f['path']} <- {', '.join(f['sources'])}; {f['package'] or 'no package'}")
+print("Checked in the finished image:")
+for line in open(sys.argv[2]):
+    if line.startswith("  ok"):
+        print(line.rstrip())
+PY
+chmod 644 "$root/etc/couchbox/audio-firmware.txt"
