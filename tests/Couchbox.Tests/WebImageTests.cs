@@ -21,7 +21,7 @@ public class WebImageTests
     {
         var conf = Read("image/mkosi.conf");
         Assert.Matches(@"(?m)^\s+nftables\s*$", conf);
-        Assert.Contains("ImageVersion=0.6.15", conf);
+        Assert.Contains("ImageVersion=0.6.16", conf);
     }
 
     [Fact]

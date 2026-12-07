@@ -28,6 +28,10 @@ jobs:
         run: |
           python3 scripts/test_audio_firmware.py
           bash -n image/mkosi.prepare
+      - name: Sound output tool tests
+        run: |
+          python3 scripts/test_make_chime.py
+          bash -n image/mkosi.extra/usr/lib/couchbox/couchbox-sound
       - name: Store feed tool tests and catalog checks
         run: |
           python3 scripts/test_store_feed.py
@@ -67,6 +71,24 @@ jobs:
           sudo python3 image/audio-firmware/audio-firmware.py verify --root out/mkosi-x86-64/rootfs --profiles image/audio-firmware/profiles.json
           sudo ls -lL out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
           sudo sha256sum out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
+      - name: Sound output check
+        run: |
+          R=out/mkosi-x86-64/rootfs
+          if ! sudo test -f "$R/var/lib/dpkg/status"; then
+            echo "root not found at $R, so this check cannot run" >&2
+            exit 1
+          fi
+          sudo test -x "$R/usr/bin/aplay"
+          sudo test -x "$R/usr/bin/amixer"
+          sudo test -x "$R/usr/lib/couchbox/couchbox-sound"
+          sudo test -s "$R/usr/share/couchbox/chime.wav"
+          sudo test -s "$R/etc/asound.conf"
+          sudo test -s "$R/etc/tmpfiles.d/couchbox.conf"
+          sudo grep -q 'couchbox-sound' "$R/etc/tmpfiles.d/couchbox.conf"
+          for f in usr/lib/udev/rules.d/61-couchbox-sound.rules etc/systemd/system/couchbox-sound-pick.service etc/systemd/system/couchbox-sound-test.path etc/systemd/system/couchbox-sound-test.service; do
+            sudo test -s "$R/$f" || { echo "missing $f" >&2; exit 1; }
+          done
+          sudo ls -lL "$R/usr/bin/aplay" "$R/usr/bin/amixer" "$R/usr/share/couchbox/chime.wav" "$R/etc/asound.conf"
       - name: Boot-file check
         run: python3 scripts/check_boot.py "out/couchbox-${VERSION}-pc.img" --kind pc
       - name: QEMU smoke
@@ -122,6 +144,24 @@ jobs:
             exit 1
           fi
           echo "no PC sound firmware in the Pi image"
+      - name: Sound output check
+        run: |
+          R=out/mkosi-arm64/rootfs
+          if ! sudo test -f "$R/var/lib/dpkg/status"; then
+            echo "root not found at $R, so this check cannot run" >&2
+            exit 1
+          fi
+          sudo test -x "$R/usr/bin/aplay"
+          sudo test -x "$R/usr/bin/amixer"
+          sudo test -x "$R/usr/lib/couchbox/couchbox-sound"
+          sudo test -s "$R/usr/share/couchbox/chime.wav"
+          sudo test -s "$R/etc/asound.conf"
+          sudo test -s "$R/etc/tmpfiles.d/couchbox.conf"
+          sudo grep -q 'couchbox-sound' "$R/etc/tmpfiles.d/couchbox.conf"
+          for f in usr/lib/udev/rules.d/61-couchbox-sound.rules etc/systemd/system/couchbox-sound-pick.service etc/systemd/system/couchbox-sound-test.path etc/systemd/system/couchbox-sound-test.service; do
+            sudo test -s "$R/$f" || { echo "missing $f" >&2; exit 1; }
+          done
+          sudo ls -lL "$R/usr/bin/aplay" "$R/usr/bin/amixer" "$R/usr/share/couchbox/chime.wav" "$R/etc/asound.conf"
       - name: MBR and boot-file check
         run: |
           python3 scripts/check_boot.py "out/couchbox-${VERSION}-pi4.img" --kind pi4

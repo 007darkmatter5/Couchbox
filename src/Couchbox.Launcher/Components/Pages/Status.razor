@@ -2,6 +2,7 @@
 @inject LauncherNavigation Nav
 @inject NavigationManager Navigation
 @inject HardwareReportService Reports
+@inject SoundTestService Sound
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -21,6 +22,11 @@
             @onfocus="() => OnDomFocus(StatusButton.Refresh)" @onclick="Press">
         Refresh report
     </button>
+    <button type="button" @ref="_playSound"
+            class="setting-button @(Focused(StatusButton.PlaySound))"
+            @onfocus="() => OnDomFocus(StatusButton.PlaySound)" @onclick="PressSound">
+        Play test sound
+    </button>
     <button type="button" @ref="_canRun"
             class="setting-button @(Focused(StatusButton.CanRun))"
             @onfocus="() => OnDomFocus(StatusButton.CanRun)" @onclick="OpenCanRun">
@@ -31,13 +37,14 @@
 @code {
     private StatusReportModel _model = null!;
     private ElementReference _refresh;
+    private ElementReference _playSound;
     private ElementReference _canRun;
     private CancellationTokenSource? _stop;
     private StatusButton? _domFocused;
 
     protected override void OnInitialized()
     {
-        _model = new StatusReportModel(Reports);
+        _model = new StatusReportModel(Reports, sound: Sound);
         _model.Changed += OnChanged;
         _model.ScrollRequested += OnScroll;
         Nav.Page = _model;
@@ -60,7 +67,7 @@
         }
     });
 
-    // Only does anything while a refresh is running, and never blocks the page.
+    // Only does anything while a refresh or a test sound is running, and never blocks the page.
     private async Task Poll(CancellationToken token)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -68,7 +75,7 @@
         {
             while (await timer.WaitForNextTickAsync(token))
             {
-                if (_model.Collecting)
+                if (_model.Busy)
                 {
                     _model.Tick();
                 }
@@ -80,6 +87,8 @@
     }
 
     private void Press() => _model.Refresh();
+
+    private void PressSound() => _model.PlaySound();
 
     private void OpenCanRun()
     {
@@ -106,7 +115,13 @@
         }
 
         _domFocused = _model.Focus;
-        await (_model.Focus == StatusButton.CanRun ? _canRun : _refresh).FocusAsync();
+        var target = _model.Focus switch
+        {
+            StatusButton.CanRun => _canRun,
+            StatusButton.PlaySound => _playSound,
+            _ => _refresh,
+        };
+        await target.FocusAsync();
     }
 
     public void Dispose()

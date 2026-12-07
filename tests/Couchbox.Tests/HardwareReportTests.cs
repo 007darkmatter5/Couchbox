@@ -914,7 +914,7 @@ public class RefreshPathTests : IDisposable
         Assert.Contains("d /run/couchbox-diag 0755 root root -", tmpfiles);
         Assert.Contains("d /run/couchbox 0755 couch couch -", tmpfiles);
 
-        Assert.Contains("ImageVersion=0.6.15", File.ReadAllText(Path.Combine(root, "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.16", File.ReadAllText(Path.Combine(root, "image/mkosi.conf")));
     }
 
     [Fact]
@@ -1183,6 +1183,8 @@ public class StatusReportModelTests : IDisposable
 
         Assert.True(model.Handle(NavCommand.Up)); // on Refresh report: scrolls
         Assert.True(model.Handle(NavCommand.Down)); // moves the highlight, no scroll
+        Assert.Equal(StatusButton.PlaySound, model.Focus);
+        Assert.True(model.Handle(NavCommand.Down)); // and again
         Assert.Equal(StatusButton.CanRun, model.Focus);
         Assert.True(model.Handle(NavCommand.Right));
         Assert.True(model.Handle(NavCommand.Left));
@@ -1194,6 +1196,8 @@ public class StatusReportModelTests : IDisposable
         Assert.Equal(3, model.ScrollCount);
         Assert.False(model.Collecting);
 
+        Assert.True(model.Handle(NavCommand.Up)); // back to Play test sound, no scroll
+        Assert.Equal(StatusButton.PlaySound, model.Focus);
         Assert.True(model.Handle(NavCommand.Up)); // back to Refresh report, no scroll
         Assert.Equal(StatusButton.Refresh, model.Focus);
         Assert.Equal(3, model.ScrollCount);

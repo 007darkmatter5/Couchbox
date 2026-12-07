@@ -1,0 +1,669 @@
+#!/bin/bash
+# Couchbox TV sound output (0.6.16).
+#
+#   couchbox-sound pick   choose ONE sound output and write it where ALSA's "default" looks
+#   couchbox-sound test   pick again, then play a short chime on the chosen output
+#
+# Runs as root: at boot (couchbox-sound-pick.service), when a screen or sound card appears or goes
+# (udev rule 61-couchbox-sound.rules) and when Status > "Play test sound" asks (couchbox-sound-test.path).
+#
+# WHY PLAIN ALSA AND NOT PIPEWIRE. Nothing in the image needs a sound server today. Chromium (the apps)
+# falls back to ALSA's "default" device when there is no server, and this helper decides what that
+# device is. alsa-utils adds about 7 MB of packages (2.7 MB of tools plus the fftw and samplerate libraries it needs); PipeWire plus WirePlumber would add tens of MB and
+# a daemon that has to start before the first video. When Bluetooth audio arrives (design-bluetooth.md,
+# section 6.3), PipeWire/WirePlumber (or bluez-alsa) can replace this picker; the Status page, the test
+# button and the hardware-report line keep working because they only read the two files below.
+#
+# Files, all in /run/couchbox-sound (root-owned, world-readable, always written atomically):
+#   asound.conf    pcm.!default and ctl.!default for the chosen output (/etc/asound.conf loads it)
+#   output         key=value lines: what was chosen and why (the Status page reads "label")
+#   candidates.tsv every output considered, in the order they are tried (the test uses it)
+#   test-status    key=value lines: how the last test went
+#
+# Choice order: (1) an HDMI/DisplayPort output with a monitor connected, (2) any other HDMI/DisplayPort
+# output, (3) an analog output, (4) nothing. A monitor counts as connected when the card's Jack control
+# is on, or its ELD (the monitor's own description) is not empty, or, for the Raspberry Pi's vc4-hdmi
+# cards, the matching /sys/class/drm connector says "connected".
+#
+# The pick never fails the boot or a udev event: it always exits 0, "no sound output" is a normal
+# result, every outside command has a time limit, and a lock serialises runs.
+#
+# The COUCHBOX_SOUND_* variables exist so the tests can point the script at a fixture tree and fake
+# amixer/aplay programs; systemd never sets them.
+set -u
+PATH=${COUCHBOX_SOUND_PATH:-"/usr/sbin:/usr/bin:/sbin:/bin:$PATH"}
+umask 022
+shopt -s nocasematch
+
+ROOT=${COUCHBOX_SOUND_ROOT:-}
+run=${COUCHBOX_SOUND_RUN:-/run/couchbox-sound}
+chime=${COUCHBOX_SOUND_CHIME:-/usr/share/couchbox/chime.wav}
+cmd_timeout=${COUCHBOX_SOUND_TIMEOUT:-5}
+play_timeout=${COUCHBOX_SOUND_PLAY_TIMEOUT:-8}
+[[ $cmd_timeout =~ ^[0-9]+$ ]] || cmd_timeout=5
+[[ $play_timeout =~ ^[0-9]+$ ]] || play_timeout=8
+
+US=$'\x1f'
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# t SECONDS COMMAND...: run with a time limit (and kill what it started); 124/137 mean it was cut off.
+t() {
+  local secs=$1
+  shift
+  timeout --kill-after=1 "$secs" "$@"
+}
+
+one_line() {
+  local s=${1//$'\n'/ }
+  s=${s//$'\r'/ }
+  printf '%s' "$s"
+}
+
+# atomic_write NAME TEXT: temp file in the same directory, then rename. A half-written file is never seen.
+atomic_write() {
+  local name=$1 text=$2 tmp
+  mkdir -p "$run" 2>/dev/null || return 1
+  tmp="$run/.$name.$$"
+  printf '%s\n' "$text" >"$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  chmod 644 "$tmp" 2>/dev/null
+  mv -f "$tmp" "$run/$name" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  return 0
+}
+
+# ---- amixer -------------------------------------------------------------------------------------
+# amix CARD CONTROL: runs "amixer -c CARD cget CONTROL" and leaves the text in AMIX_OUT. If amixer is
+# missing or runs out of time once, it is not asked again in this run (a hung amixer must not add
+# five seconds per question).
+amixer_dead=0
+amixer_note=""
+AMIX_OUT=""
+amix() {
+  AMIX_OUT=""
+  ((amixer_dead)) && return 1
+  if ! have amixer; then
+    amixer_dead=1
+    amixer_note="amixer is not installed"
+    return 1
+  fi
+  local out rc
+  out=$(t "$cmd_timeout" amixer -c "$1" cget "$2" 2>/dev/null)
+  rc=$?
+  if ((rc == 124 || rc == 137)); then
+    amixer_dead=1
+    amixer_note="amixer did not answer in time"
+    return 1
+  fi
+  ((rc == 0)) || return 1
+  AMIX_OUT=$out
+  return 0
+}
+
+# Jack control text ("  : values=on") -> JACK=on|off
+JACK=""
+parse_jack() {
+  JACK=""
+  local line v
+  while IFS= read -r line; do
+    if [[ $line =~ ^[[:space:]]*:[[:space:]]*values=(.*)$ ]]; then
+      v=${BASH_REMATCH[1]}
+      v=${v%%,*}
+      v=${v// /}
+      case ${v,,} in
+        on | 1 | true) JACK=on; return 0 ;;
+        off | 0 | false) JACK=off; return 0 ;;
+      esac
+    fi
+  done <<<"$AMIX_OUT"
+  return 1
+}
+
+# ELD control text -> ELD_LEN (0 = nothing connected), ELD_NAME (the monitor name), ELD_CONN (hdmi|dp).
+# The bytes may be printed as 0x1f or 1f, comma separated, and may wrap onto more lines; the
+# "; type=BYTES,...,values=N" line is only the byte count and is ignored. ELD layout (CEA-861):
+# byte 4 = EDID version (bits 7:5) and monitor name length (bits 4:0); byte 5 = SAD count (7:4),
+# connection type (3:2, 0 = HDMI, 1 = DisplayPort); the monitor name is bytes 20 and up.
+ELD_LEN=0
+ELD_NAME=""
+ELD_CONN=""
+parse_eld() {
+  ELD_LEN=0
+  ELD_NAME=""
+  ELD_CONN=""
+  local line vals="" tok
+  local -a toks=() bytes=()
+  while IFS= read -r line; do
+    [[ $line =~ ^numid= ]] && continue
+    [[ $line =~ ^[[:space:]]*\; ]] && continue
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line#:}
+    line=${line//values=/}
+    vals+=" ${line//,/ }"
+  done <<<"$AMIX_OUT"
+  read -ra toks <<<"$vals"
+  local any=0
+  for tok in "${toks[@]}"; do
+    tok=${tok#0[xX]}
+    [[ $tok =~ ^[0-9a-fA-F]{1,2}$ ]] || continue
+    bytes+=("$((16#$tok))")
+    ((16#$tok != 0)) && any=1
+  done
+  # An all-zero or tiny blob is no monitor. A real one has at least the 4-byte header and 16 bytes of baseline.
+  ((any == 1 && ${#bytes[@]} >= 6)) || return 0
+  ELD_LEN=${#bytes[@]}
+  local mnl=$((bytes[4] & 31)) conn=$(((bytes[5] >> 2) & 3)) i b name="" ch
+  ((conn == 1)) && ELD_CONN=dp || ELD_CONN=hdmi
+  for ((i = 20; i < 20 + mnl && i < ${#bytes[@]}; i++)); do
+    b=${bytes[i]}
+    ((b >= 32 && b <= 126)) || continue
+    printf -v ch '\\x%02x' "$b"
+    # shellcheck disable=SC2059
+    printf -v ch "$ch"
+    name+=$ch
+  done
+  name=${name//[^A-Za-z0-9 ._+-]/}
+  name=${name#"${name%%[![:space:]]*}"}
+  name=${name%"${name##*[![:space:]]}"}
+  ELD_NAME=$name
+  return 0
+}
+
+# ---- what is there ------------------------------------------------------------------------------
+declare -A card_id=() card_text=()
+card_order=()
+read_cards() {
+  card_id=()
+  card_text=()
+  card_order=()
+  local line idx id text d
+  if [[ -r $ROOT/proc/asound/cards ]]; then
+    while IFS= read -r line; do
+      if [[ $line =~ ^[[:space:]]*([0-9]+)[[:space:]]+\[([^]]*)\][[:space:]]*:[[:space:]]*(.*)$ ]]; then
+        idx=$((10#${BASH_REMATCH[1]}))
+        id=${BASH_REMATCH[2]}
+        text=${BASH_REMATCH[3]}
+        id=${id%"${id##*[![:space:]]}"}
+        id=${id#"${id%%[![:space:]]*}"}
+        [[ -n $id ]] || id=$idx
+        card_id[$idx]=$id
+        card_text[$idx]=$text
+        card_order+=("$idx")
+      fi
+    done <"$ROOT/proc/asound/cards"
+  fi
+  if ((${#card_order[@]} == 0)); then
+    for d in "$ROOT"/proc/asound/card[0-9]*; do
+      [[ -d $d ]] || continue
+      idx=${d##*/card}
+      [[ $idx =~ ^[0-9]+$ ]] || continue
+      idx=$((10#$idx))
+      id=$(cat "$d/id" 2>/dev/null)
+      [[ -n $id ]] || id=$idx
+      card_id[$idx]=$id
+      card_text[$idx]=$id
+      card_order+=("$idx")
+    done
+  fi
+}
+
+# One line per playback PCM: card, device, id, name.
+p_card=()
+p_dev=()
+p_id=()
+p_name=()
+read_pcms() {
+  p_card=()
+  p_dev=()
+  p_id=()
+  p_name=()
+  local line rest c d id name
+  local -a fields
+  if [[ -r $ROOT/proc/asound/pcm ]]; then
+    while IFS= read -r line; do
+      [[ $line =~ ^([0-9]+)-([0-9]+):[[:space:]]*(.*)$ ]] || continue
+      c=$((10#${BASH_REMATCH[1]}))
+      d=$((10#${BASH_REMATCH[2]}))
+      # Fields are "id : name : playback N : capture N"; the name may be empty, so split on a
+      # non-blank separator (a blank one would swallow the empty field).
+      rest=${BASH_REMATCH[3]// : /$US}
+      IFS=$US read -ra fields <<<"$rest"
+      id=${fields[0]:-}
+      name=${fields[1]:-}
+      [[ $rest =~ (^|$US)[[:space:]]*playback[[:space:]]+[0-9]+ ]] || continue
+      id=${id%"${id##*[![:space:]]}"}
+      name=${name%"${name##*[![:space:]]}"}
+      p_card+=("$c")
+      p_dev+=("$d")
+      p_id+=("$id")
+      p_name+=("$name")
+    done <"$ROOT/proc/asound/pcm"
+  fi
+  if ((${#p_card[@]} == 0)); then
+    # No pcm list: use the per-device info files.
+    local info
+    for info in "$ROOT"/proc/asound/card[0-9]*/pcm[0-9]*p/info; do
+      [[ -r $info ]] || continue
+      [[ $info =~ /card([0-9]+)/pcm([0-9]+)p/info$ ]] || continue
+      c=$((10#${BASH_REMATCH[1]}))
+      d=$((10#${BASH_REMATCH[2]}))
+      id=""
+      name=""
+      while IFS= read -r line; do
+        [[ $line =~ ^id:[[:space:]]*(.*)$ ]] && id=${BASH_REMATCH[1]}
+        [[ $line =~ ^name:[[:space:]]*(.*)$ ]] && name=${BASH_REMATCH[1]}
+      done <"$info"
+      p_card+=("$c")
+      p_dev+=("$d")
+      p_id+=("$id")
+      p_name+=("$name")
+    done
+  fi
+}
+
+# The id and name a PCM gives itself in its own info file (the same words, plus anything the list leaves out).
+pcm_info_text() {
+  local f="$ROOT/proc/asound/card$1/pcm$2p/info" line out=""
+  [[ -r $f ]] || return 0
+  while IFS= read -r line; do
+    [[ $line =~ ^(id|name):[[:space:]]*(.*)$ ]] && out+=" ${BASH_REMATCH[2]}"
+  done <"$f"
+  printf '%s' "$out"
+}
+
+# The Raspberry Pi's DRM connector status for card id vc4hdmiN / vc4-hdmi-N: N 0 -> HDMI-A-1, 1 -> HDMI-A-2.
+drm_status() {
+  local id=$1 n s f
+  [[ $id =~ ([0-9]+)$ ]] || return 1
+  n=$((10#${BASH_REMATCH[1]} + 1))
+  for f in "$ROOT"/sys/class/drm/card*-HDMI-A-"$n"/status; do
+    [[ -r $f ]] || continue
+    s=$(cat "$f" 2>/dev/null)
+    s=${s//[[:space:]]/}
+    case ${s,,} in
+      connected) return 0 ;;
+    esac
+    DRM_SEEN=disconnected
+  done
+  return 1
+}
+DRM_SEEN=""
+
+hdmi_re='HDMI|DisplayPort|(^|[^[:alpha:]])DP-?[0-9]'
+dp_re='DisplayPort|(^|[^[:alpha:]])DP-?[0-9]'
+skip_re='Deepbuffer|Echo|Loopback|Dummy'
+analog_re='Analog|Headphones|Speaker'
+
+make_label() { # kind connected monitor ordinal pcm_text
+  local kind=$1 conn=$2 mon=$3 ord=$4 text=$5
+  case $kind in
+    hdmi)
+      if [[ $conn == yes ]]; then
+        if [[ -n $mon ]]; then printf 'TV (%s) over HDMI' "$mon"; else printf 'TV over HDMI'; fi
+      else
+        printf 'HDMI port %s (no TV detected)' "$ord"
+      fi
+      ;;
+    dp)
+      if [[ $conn == yes ]]; then
+        if [[ -n $mon ]]; then printf 'Screen (%s) over DisplayPort' "$mon"; else printf 'Screen over DisplayPort'; fi
+      else
+        printf 'DisplayPort %s (no screen detected)' "$ord"
+      fi
+      ;;
+    analog)
+      if [[ $text =~ Headphones ]]; then printf 'Headphones'; else printf 'Analog audio'; fi
+      ;;
+    *) printf 'Audio output' ;;
+  esac
+}
+
+# ---- results of one pick (read by "test" too) ----------------------------------------------------
+c_card=()    # card id
+c_index=()   # card index
+c_dev=()
+c_kind=()
+c_conn=()
+c_mon=()
+c_label=()
+c_why=()
+chosen_state=none
+chosen_label="No sound output found"
+chosen_reason=""
+
+do_pick() {
+  local i c d id ctext text kind conn mon why ord info nsig
+  local -a recs=() ord_of=() cnt_of=()
+  local -A hdmi_count=()
+  c_card=(); c_index=(); c_dev=(); c_kind=(); c_conn=(); c_mon=(); c_label=(); c_why=()
+  amixer_dead=0
+  amixer_note=""
+  read_cards
+  read_pcms
+
+  # Pass 1: which PCMs are HDMI/DisplayPort, and which one it is on its card.
+  local -a is_hdmi=()
+  for i in "${!p_card[@]}"; do
+    c=${p_card[i]}
+    info=$(pcm_info_text "$c" "${p_dev[i]}")
+    text="${p_id[i]} ${p_name[i]}$info"
+    is_hdmi[i]=0
+    ord_of[i]=0
+    if [[ $text =~ $hdmi_re || ${card_id[$c]:-} =~ hdmi || ${card_text[$c]:-} =~ hdmi ]]; then
+      is_hdmi[i]=1
+      hdmi_count[$c]=$((${hdmi_count[$c]:-0} + 1))
+      ord_of[i]=${hdmi_count[$c]}
+    fi
+  done
+
+  # Pass 2: look at each one.
+  for i in "${!p_card[@]}"; do
+    c=${p_card[i]}
+    d=${p_dev[i]}
+    id=${card_id[$c]:-$c}
+    ctext=${card_text[$c]:-}
+    info=$(pcm_info_text "$c" "$d")
+    text="${p_id[i]} ${p_name[i]}$info"
+    why=""
+    mon=""
+    if ((is_hdmi[i])); then
+      kind=hdmi
+      [[ $text =~ $dp_re ]] && kind=dp
+      conn=unknown
+      nsig=0
+      local positive=0 negative=0
+      # 1. the Jack control: "HDMI/DP,pcm=N Jack" on PC cards, "HDMI Jack" on the Pi.
+      if amix "$c" "iface=CARD,name='HDMI/DP,pcm=$d Jack'" || amix "$c" "iface=CARD,name='HDMI Jack'"; then
+        if parse_jack; then
+          nsig=$((nsig + 1))
+          if [[ $JACK == on ]]; then positive=1; why+="jack on, "; else negative=1; fi
+        fi
+      fi
+      # 2. the ELD: the monitor's own description. Not empty means a monitor.
+      if amix "$c" "iface=PCM,name='ELD',device=$d"; then
+        parse_eld
+        nsig=$((nsig + 1))
+        if ((ELD_LEN > 0)); then
+          positive=1
+          why+="ELD present, "
+          mon=$ELD_NAME
+          [[ $ELD_CONN == dp ]] && kind=dp
+        else
+          negative=1
+        fi
+      fi
+      # 3. last signal, for the Pi's vc4-hdmi cards: the matching DRM connector.
+      if [[ $id =~ hdmi || $ctext =~ hdmi ]]; then
+        DRM_SEEN=""
+        if drm_status "$id"; then
+          positive=1
+          nsig=$((nsig + 1))
+          why+="DRM connector connected, "
+        elif [[ -n $DRM_SEEN ]]; then
+          nsig=$((nsig + 1))
+          negative=1
+        fi
+      fi
+      if ((positive)); then conn=yes; elif ((nsig > 0 && negative)); then conn=no; fi
+      why=${why%, }
+      # A card with one HDMI output that is named ...N is port N+1 (vc4hdmi1 is HDMI 2); otherwise count on the card.
+      ord=${ord_of[i]}
+      if [[ ${hdmi_count[$c]:-0} == 1 && $id =~ hdmi && $id =~ ([0-9]+)$ ]]; then
+        ord=$((10#${BASH_REMATCH[1]} + 1))
+      fi
+    else
+      # Not HDMI: analog or something else. Skip what is not a real output.
+      if [[ $text =~ $skip_re || $ctext =~ Loopback || $ctext =~ Dummy || ${card_id[$c]:-} =~ Loopback || ${card_id[$c]:-} =~ Dummy ]]; then
+        continue
+      fi
+      conn=unknown
+      ord=0
+      if [[ $text$ctext =~ $analog_re ]]; then kind=analog; else kind=other; fi
+    fi
+
+    local group sub
+    if [[ $kind == hdmi || $kind == dp ]]; then
+      if [[ $conn == yes ]]; then
+        group=1
+        if [[ -n $mon ]]; then sub=0; else sub=1; fi
+      else
+        group=2
+        sub=0
+      fi
+    else
+      group=3
+      if [[ $kind == analog ]]; then sub=0; else sub=1; fi
+    fi
+    local key label
+    printf -v key '%d%d%03d%03d' "$group" "$sub" "$c" "$d"
+    label=$(make_label "$kind" "$conn" "$mon" "$ord" "$text$ctext")
+    recs+=("$key$US$c$US$id$US$d$US$kind$US$conn$US$mon$US$label$US$why")
+  done
+
+  if ((${#recs[@]} > 0)); then
+    local sorted line rest
+    sorted=$(printf '%s\n' "${recs[@]}" | LC_ALL=C sort)
+    local f_key f_c f_id f_d f_kind f_conn f_mon f_label f_why
+    while IFS= read -r line; do
+      [[ -n $line ]] || continue
+      IFS=$US read -r f_key f_c f_id f_d f_kind f_conn f_mon f_label f_why <<<"$line"
+      c_index+=("$f_c")
+      c_card+=("$f_id")
+      c_dev+=("$f_d")
+      c_kind+=("$f_kind")
+      c_conn+=("$f_conn")
+      c_mon+=("$f_mon")
+      c_label+=("$f_label")
+      c_why+=("$f_why")
+    done <<<"$sorted"
+  fi
+
+  # Write the results.
+  local conf out cand="" tsv="" n
+  if ((${#c_card[@]} > 0)); then
+    chosen_state=ok
+    chosen_label=${c_label[0]}
+    case ${c_kind[0]}.${c_conn[0]} in
+      hdmi.yes | dp.yes) chosen_reason="A monitor is connected to the HDMI/DisplayPort output of card ${c_card[0]} device ${c_dev[0]} (${c_why[0]})." ;;
+      hdmi.* | dp.*)
+        chosen_reason="No monitor was detected on any HDMI/DisplayPort output; using the first one (card ${c_card[0]} device ${c_dev[0]})."
+        [[ -n $amixer_note ]] && chosen_reason+=" Note: $amixer_note."
+        ;;
+      *) chosen_reason="No HDMI/DisplayPort output was found; using the ${c_kind[0]} output of card ${c_card[0]} device ${c_dev[0]}." ;;
+    esac
+    conf=$'# Written by couchbox-sound. /etc/asound.conf loads this file.\n'
+    conf+="pcm.!default {"$'\n'
+    conf+="    type plug"$'\n'
+    conf+="    slave.pcm \"hw:CARD=${c_card[0]},DEV=${c_dev[0]}\""$'\n'
+    conf+="}"$'\n'
+    conf+="ctl.!default {"$'\n'
+    conf+="    type hw"$'\n'
+    conf+="    card \"${c_card[0]}\""$'\n'
+    conf+="}"
+  else
+    chosen_state=none
+    chosen_label="No sound output found"
+    if ((${#card_order[@]} == 0)); then
+      chosen_reason="No sound card is listed."
+    else
+      chosen_reason="Sound cards are listed but none has a playback device that can be used."
+    fi
+    conf="# Written by couchbox-sound: no sound output was found, so ALSA keeps its own default."
+  fi
+  for n in "${!c_card[@]}"; do
+    [[ -n $cand ]] && cand+="; "
+    cand+="${c_card[n]}:${c_dev[n]} ${c_kind[n]} ${c_conn[n]}"
+    [[ -n ${c_mon[n]} ]] && cand+=" ${c_mon[n]}"
+    tsv+="hw:CARD=${c_card[n]},DEV=${c_dev[n]}$US${c_label[n]}$US${c_kind[n]}$US${c_conn[n]}"$'\n'
+  done
+
+  if ((${#c_card[@]} > 0)); then
+    out="state=ok"$'\n'
+    out+="card=$(one_line "${c_card[0]}")"$'\n'
+    out+="card_index=${c_index[0]}"$'\n'
+    out+="device=${c_dev[0]}"$'\n'
+    out+="kind=${c_kind[0]}"$'\n'
+    out+="connected=${c_conn[0]}"$'\n'
+    out+="monitor=$(one_line "${c_mon[0]}")"$'\n'
+    out+="pcm=hw:CARD=${c_card[0]},DEV=${c_dev[0]}"$'\n'
+  else
+    out="state=none"$'\n'
+    out+="card="$'\n'"card_index="$'\n'"device="$'\n'"kind="$'\n'"connected=unknown"$'\n'"monitor="$'\n'"pcm="$'\n'
+  fi
+  out+="label=$(one_line "$chosen_label")"$'\n'
+  out+="reason=$(one_line "$chosen_reason")"$'\n'
+  out+="candidates=$(one_line "$cand")"$'\n'
+  out+="at=$(date +%s)"
+
+  # Order matters a little: the conf first, so a reader that sees the new "output" sees the new conf.
+  atomic_write candidates.tsv "${tsv%$'\n'}"
+  atomic_write asound.conf "$conf"
+  atomic_write output "$out"
+}
+
+# pick under the lock. Never fails.
+cmd_pick() {
+  mkdir -p "$run" 2>/dev/null || return 0
+  if have flock && { exec 9>"$run/lock"; } 2>/dev/null; then
+    if ! flock -w 30 9; then
+      echo "couchbox-sound: another pick is still running" >&2
+      return 0
+    fi
+  fi
+  do_pick
+  flock -u 9 2>/dev/null
+  return 0
+}
+
+# ---- test ---------------------------------------------------------------------------------------
+test_started=0
+test_finished=0
+play_pid=""
+
+write_test() { # state label message detail
+  local text
+  text="state=$1"$'\n'
+  text+="at=$(date +%s)"$'\n'
+  text+="label=$(one_line "$2")"$'\n'
+  text+="message=$(one_line "$3")"$'\n'
+  text+="detail=$(one_line "$4")"
+  atomic_write test-status "$text"
+}
+
+on_signal() {
+  [[ -n $play_pid ]] && kill "$play_pid" 2>/dev/null
+  exit 143
+}
+
+on_exit() {
+  if ((test_started && !test_finished)); then
+    test_finished=1
+    write_test failed "$chosen_label" "Couldn't play the test sound." "the test was interrupted"
+  fi
+}
+
+finish_test() { # state label message detail
+  test_finished=1
+  write_test "$@"
+}
+
+first_line() {
+  local line
+  while IFS= read -r line; do
+    if [[ -n ${line//[[:space:]]/} ]]; then
+      printf '%s' "$line"
+      return 0
+    fi
+  done <"$1"
+}
+
+cmd_test() {
+  mkdir -p "$run" 2>/dev/null || exit 0
+  trap on_exit EXIT
+  trap on_signal TERM INT HUP
+  test_started=1
+  if have flock && { exec 8>"$run/test-lock"; } 2>/dev/null; then
+    flock -w 60 8 || { finish_test failed "" "Couldn't play the test sound." "another test is still running"; return 0; }
+  fi
+  write_test running "" "Playing a short test sound..." ""
+
+  cmd_pick
+  if [[ $chosen_state != ok ]]; then
+    finish_test failed "" "No sound output was found on this box." "$chosen_reason"
+    return 0
+  fi
+  write_test running "$chosen_label" "Playing a short test sound..." ""
+
+  if ! have aplay; then
+    finish_test failed "$chosen_label" "Couldn't play the test sound on $chosen_label." "aplay is not installed"
+    return 0
+  fi
+  if [[ ! -s $chime ]]; then
+    finish_test failed "$chosen_label" "The test sound file is missing on this box." "no chime file at $chime"
+    return 0
+  fi
+
+  # Which outputs to try: the chosen one first, then the others in order, but an HDMI/DisplayPort
+  # output with no monitor is not a fallback (it would "play" into nothing). At most three tries.
+  local -a try=()
+  local n
+  for n in "${!c_card[@]}"; do
+    if ((n == 0)) || [[ ${c_conn[n]} == yes || ( ${c_kind[n]} != hdmi && ${c_kind[n]} != dp ) ]]; then
+      try+=("$n")
+    fi
+    ((${#try[@]} >= 3)) && break
+  done
+
+  local err first_detail="" first_failed_label="" rc idx errfile
+  errfile=$(mktemp "${TMPDIR:-/tmp}/couchbox-sound.XXXXXX") || errfile=/dev/null
+  for idx in "${try[@]}"; do
+    : >"$errfile" 2>/dev/null
+    timeout --kill-after=1 "$play_timeout" aplay -q -D "plughw:CARD=${c_card[idx]},DEV=${c_dev[idx]}" "$chime" >/dev/null 2>"$errfile" &
+    play_pid=$!
+    wait "$play_pid"
+    rc=$?
+    play_pid=""
+    if ((rc == 0)); then
+      rm -f "$errfile"
+      if [[ -z $first_failed_label ]]; then
+        finish_test done "${c_label[idx]}" "Played on ${c_label[idx]}." "played on card ${c_card[idx]} device ${c_dev[idx]}"
+      else
+        finish_test done "${c_label[idx]}" "Played on ${c_label[idx]}. $first_failed_label didn't respond." "first output failed: $first_detail"
+      fi
+      return 0
+    fi
+    err=$(first_line "$errfile")
+    if ((rc == 124 || rc == 137)); then err="aplay did not finish in ${play_timeout} s"; fi
+    [[ -n $err ]] || err="aplay exited with status $rc"
+    if [[ $err =~ busy ]]; then
+      rm -f "$errfile"
+      finish_test failed "${c_label[idx]}" "Another program is using the sound right now. Try again in a moment." "$err"
+      return 0
+    fi
+    if [[ -z $first_failed_label ]]; then
+      first_failed_label=${c_label[idx]}
+      first_detail=$err
+    fi
+  done
+  rm -f "$errfile"
+  if ((${#try[@]} == 1)); then
+    finish_test failed "$first_failed_label" "Couldn't play the test sound on $first_failed_label." "$first_detail"
+  else
+    finish_test failed "$first_failed_label" "Couldn't play the test sound on any output." "$first_detail"
+  fi
+  return 0
+}
+
+case ${1:-} in
+  pick)
+    cmd_pick
+    exit 0
+    ;;
+  test)
+    cmd_test
+    exit 0
+    ;;
+  *)
+    echo "usage: couchbox-sound pick|test" >&2
+    exit 2
+    ;;
+esac

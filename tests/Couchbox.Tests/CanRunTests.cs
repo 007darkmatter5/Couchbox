@@ -341,6 +341,11 @@ public class StatusButtonsTests : TestContext
         Services.AddScoped<LauncherNavigation>();
         Services.AddSingleton(_paths);
         Services.AddSingleton(new HardwareReportService(_paths));
+        Services.AddSingleton(new SoundTestService(new SoundPaths
+        {
+            RunDir = Path.Combine(_dir.FullName, "run"),
+            SoundDir = Path.Combine(_dir.FullName, "sound"),
+        }));
 
         var tiles = Services.GetRequiredService<LauncherNavigation>();
         tiles.Apply(NavCommand.Select);
@@ -370,6 +375,8 @@ public class StatusButtonsTests : TestContext
 
         Assert.Equal(StatusButton.Refresh, model.Focus);
         Assert.True(model.Handle(NavCommand.Down));
+        Assert.Equal(StatusButton.PlaySound, model.Focus);
+        Assert.True(model.Handle(NavCommand.Down));
         Assert.Equal(StatusButton.CanRun, model.Focus);
         Assert.Empty(scrolls);
 
@@ -381,6 +388,8 @@ public class StatusButtonsTests : TestContext
         Assert.True(model.Handle(NavCommand.Down));
         Assert.Equal(new ReportScroll(1, false), scrolls[^1]);
 
+        Assert.True(model.Handle(NavCommand.Up));
+        Assert.Equal(StatusButton.PlaySound, model.Focus);
         Assert.True(model.Handle(NavCommand.Up));
         Assert.Equal(StatusButton.Refresh, model.Focus);
         Assert.Equal(3, scrolls.Count);
@@ -397,13 +406,17 @@ public class StatusButtonsTests : TestContext
         Assert.Equal("Refresh report", Focused(layout));
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
+        Assert.Equal("Play test sound", Focused(layout));
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         Assert.Equal("What this box can run", Focused(layout));
         Assert.Equal(0, Scrolls());
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowUp", false));
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowUp", false));
         Assert.Equal("Refresh report", Focused(layout));
         Assert.Equal(0, Scrolls());
 
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("Enter", false));
         Assert.False(File.Exists(_paths.RequestFile), "the second button must not refresh");
@@ -425,6 +438,7 @@ public class StatusButtonsTests : TestContext
         var (layout, _, tiles) = RenderStatus();
 
         await layout.InvokeAsync(() => layout.Instance.OnPadButton(13));
+        await layout.InvokeAsync(() => layout.Instance.OnPadButton(13));
         await layout.InvokeAsync(() => layout.Instance.OnPadButton(0));
 
         Assert.Equal(LauncherScreen.CanRun, tiles.Screen);
@@ -436,8 +450,11 @@ public class StatusButtonsTests : TestContext
         var (layout, _, _) = RenderStatus();
         var buttons = layout.FindAll(".setting-button");
 
-        buttons[1].Focus();
+        buttons[2].Focus();
         Assert.Equal("What this box can run", Focused(layout));
+
+        layout.FindAll(".setting-button")[1].Focus();
+        Assert.Equal("Play test sound", Focused(layout));
 
         layout.FindAll(".setting-button")[0].Focus();
         Assert.Equal("Refresh report", Focused(layout));
@@ -448,7 +465,7 @@ public class StatusButtonsTests : TestContext
     {
         var (layout, nav, tiles) = RenderStatus();
 
-        layout.FindAll(".setting-button")[1].Click();
+        layout.FindAll(".setting-button")[2].Click();
 
         Assert.Equal(LauncherScreen.CanRun, tiles.Screen);
         Assert.Equal("/status/can-run", new Uri(nav.Uri).AbsolutePath);

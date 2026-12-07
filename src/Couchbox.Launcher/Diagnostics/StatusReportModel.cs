@@ -5,19 +5,22 @@ namespace Couchbox.Launcher.Diagnostics;
 /// <summary>One scroll request: a comfortable chunk (line) or nearly a screen (page), up (-1) or down (+1).</summary>
 public readonly record struct ReportScroll(int Direction, bool Page);
 
-/// <summary>The two buttons under the report, top to bottom.</summary>
+/// <summary>The three buttons under the report, top to bottom.</summary>
 public enum StatusButton
 {
     Refresh,
+    PlaySound,
     CanRun,
 }
 
 /// <summary>
-/// What the Status page shows and how the remote drives it. Left and Right always move a page. Down on
-/// Refresh report moves the highlight to "What this box can run" and Up on that button moves it back;
-/// otherwise Up and Down scroll a chunk. Select presses Refresh report (the launcher opens the new screen
-/// for the other button). Back is left to the launcher (it returns to the tiles).
-/// Opening the page only reads latest.txt; a new report is collected only when Refresh report is pressed.
+/// What the Status page shows and how the remote drives it. Left and Right always move a page. Down moves
+/// the highlight Refresh report -> Play test sound -> What this box can run and Up moves it back;
+/// Down on the last button and Up on the first scroll a chunk. Select presses Refresh report or Play test sound
+/// (the launcher opens the new screen for the last button). Back is left to the launcher (it returns to the tiles).
+/// Opening the page only reads latest.txt; a new report is collected only when Refresh report is pressed,
+/// and the test sound plays only when Play test sound is pressed. The two never run at the same time:
+/// a press while the other is busy says so in the one message line above the report.
 /// </summary>
 public sealed class StatusReportModel : INavPage
 {
@@ -37,16 +40,42 @@ public sealed class StatusReportModel : INavPage
     public const string DidNotStartMessage = "The new hardware report didn't start. Try again in a moment.";
     public const string TooSlowMessage = "The new hardware report is taking too long. Try again in a minute.";
 
+    /// <summary>How long the sound request may sit unclaimed before the page says it did not start.</summary>
+    public static readonly TimeSpan SoundStartTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long the test sound may take before the page gives up waiting.</summary>
+    public static readonly TimeSpan SoundTimeout = TimeSpan.FromSeconds(30);
+
+    public const string SoundStartingMessage = "Playing a short test sound...";
+    public const string SoundStillPlayingMessage = "The test sound is still playing.";
+    public const string SoundCouldNotAskMessage = "Couldn't start the test sound right now. Try again in a moment.";
+    public const string SoundDidNotStartMessage = "The test sound didn't start. Try again in a moment.";
+    public const string SoundTooSlowMessage = "The test sound is taking too long. Try again in a minute.";
+    public const string SoundDoneMessage = "Played the test sound.";
+    public const string SoundFailedMessage = "Couldn't play the test sound.";
+    public const string SoundWhileCollectingMessage = "A new hardware report is being collected. Try the test sound in a moment.";
+    public const string CollectWhileSoundMessage = "The test sound is still playing. Try again in a moment.";
+
     private readonly HardwareReportService _reports;
+    private readonly SoundTestService _sound;
     private readonly TimeProvider _time;
     private long _startedAt;
     private DateTimeOffset _startedTime;
+    private long _soundStartedAt;
+    private DateTimeOffset _soundStartedTime;
 
-    public StatusReportModel(HardwareReportService reports, TimeProvider? time = null)
+    public StatusReportModel(HardwareReportService reports, TimeProvider? time = null, SoundTestService? sound = null)
     {
         _reports = reports;
         _time = time ?? TimeProvider.System;
+        _sound = sound ?? new SoundTestService(SoundPaths.Default);
     }
+
+    /// <summary>True while a test sound has been asked for and has not finished.</summary>
+    public bool SoundRunning { get; private set; }
+
+    /// <summary>True while the page has something to poll for (a report or a test sound).</summary>
+    public bool Busy => Collecting || SoundRunning;
 
     /// <summary>The report text, or null when there is none to show.</summary>
     public string? Text { get; private set; }
@@ -100,6 +129,13 @@ public sealed class StatusReportModel : INavPage
             return;
         }
 
+        if (SoundRunning)
+        {
+            Message = CollectWhileSoundMessage;
+            Changed?.Invoke();
+            return;
+        }
+
         var now = _time.GetUtcNow();
         if (!_reports.RequestRefresh())
         {
@@ -118,6 +154,11 @@ public sealed class StatusReportModel : INavPage
     /// <summary>Called about once a second while collecting. Never blocks.</summary>
     public void Tick()
     {
+        if (SoundRunning)
+        {
+            TickSound();
+        }
+
         if (!Collecting)
         {
             return;
@@ -166,6 +207,88 @@ public sealed class StatusReportModel : INavPage
         Changed?.Invoke();
     }
 
+    private static string Playing(string? label) =>
+        string.IsNullOrWhiteSpace(label) ? SoundStartingMessage : $"Playing a short test sound on {label}...";
+
+    /// <summary>Ask the root helper to play the chime on the chosen output. Returns at once; <see cref="Tick"/> picks up the result.</summary>
+    public void PlaySound()
+    {
+        if (SoundRunning)
+        {
+            Message = SoundStillPlayingMessage;
+            Changed?.Invoke();
+            return;
+        }
+
+        if (Collecting)
+        {
+            Message = SoundWhileCollectingMessage;
+            Changed?.Invoke();
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        if (!_sound.RequestTest())
+        {
+            Message = SoundCouldNotAskMessage;
+            Changed?.Invoke();
+            return;
+        }
+
+        _soundStartedAt = now.ToUnixTimeSeconds();
+        _soundStartedTime = now;
+        SoundRunning = true;
+        Message = Playing(_sound.ReadOutputLabel());
+        Changed?.Invoke();
+    }
+
+    private void TickSound()
+    {
+        var status = _sound.ReadStatus();
+        var elapsed = _time.GetUtcNow() - _soundStartedTime;
+
+        // Only a status written after the request counts; an older one is from an earlier test.
+        if (status is not null && status.At >= _soundStartedAt)
+        {
+            if (status.State == "running")
+            {
+                var message = Playing(string.IsNullOrEmpty(status.Label) ? _sound.ReadOutputLabel() : status.Label);
+                if (message != Message)
+                {
+                    Message = message;
+                    Changed?.Invoke();
+                }
+
+                if (elapsed < SoundTimeout)
+                {
+                    return;
+                }
+            }
+            else
+            {
+                var fallback = status.State == "done" ? SoundDoneMessage : SoundFailedMessage;
+                FinishSound(status.Message.Length > 0 ? status.Message : fallback);
+                return;
+            }
+        }
+
+        if (elapsed >= SoundTimeout)
+        {
+            FinishSound(SoundTooSlowMessage);
+        }
+        else if (elapsed >= SoundStartTimeout && _sound.RequestPending && (status is null || status.At < _soundStartedAt))
+        {
+            FinishSound(SoundDidNotStartMessage);
+        }
+    }
+
+    private void FinishSound(string message)
+    {
+        SoundRunning = false;
+        Message = message;
+        Changed?.Invoke();
+    }
+
     /// <summary>Move the highlight (also used when the browser focus moves, e.g. with Tab).</summary>
     public void FocusButton(StatusButton button)
     {
@@ -181,9 +304,9 @@ public sealed class StatusReportModel : INavPage
         switch (command)
         {
             case NavCommand.Up:
-                if (Focus == StatusButton.CanRun)
+                if (Focus != StatusButton.Refresh)
                 {
-                    FocusButton(StatusButton.Refresh);
+                    FocusButton(Focus == StatusButton.CanRun ? StatusButton.PlaySound : StatusButton.Refresh);
                 }
                 else
                 {
@@ -192,9 +315,9 @@ public sealed class StatusReportModel : INavPage
 
                 return true;
             case NavCommand.Down:
-                if (Focus == StatusButton.Refresh)
+                if (Focus != StatusButton.CanRun)
                 {
-                    FocusButton(StatusButton.CanRun);
+                    FocusButton(Focus == StatusButton.Refresh ? StatusButton.PlaySound : StatusButton.CanRun);
                 }
                 else
                 {
@@ -209,10 +332,14 @@ public sealed class StatusReportModel : INavPage
                 Scroll(new ReportScroll(1, true));
                 return true;
             case NavCommand.Select:
-                // On "What this box can run" the launcher opens the new screen; nothing to refresh.
+                // On "What this box can run" the launcher opens the new screen; nothing to do here.
                 if (Focus == StatusButton.Refresh)
                 {
                     Refresh();
+                }
+                else if (Focus == StatusButton.PlaySound)
+                {
+                    PlaySound();
                 }
 
                 return true;
