@@ -33,7 +33,7 @@ public static class BtNames
     /// <summary>The device's own name when it has a real one, cleaned up; null for empty or address-only names.</summary>
     public static string? RealName(string? name)
     {
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name) || BtAddress.IsAddress(name))
         {
             return null;
         }
