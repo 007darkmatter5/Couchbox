@@ -341,7 +341,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {

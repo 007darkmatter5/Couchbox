@@ -184,6 +184,12 @@ public sealed class TailscalePageModel : INavPage
     /// <summary>Called when the page opens and then every 2 seconds, only while the page is showing.</summary>
     public async Task RefreshAsync(CancellationToken ct = default)
     {
+        if (View == TailscaleView.Pin)
+        {
+            // The PIN pad is up: nothing redraws under the person's fingers until it is answered or left.
+            return;
+        }
+
         var status = await _client.StatusAsync(ct);
         Apply(status);
     }
