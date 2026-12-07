@@ -70,6 +70,12 @@ public sealed class CollectorHarness : IDisposable
 
     public string BootDirs { get; set; } = "";
 
+    /// <summary>The fake kernel log the collector reads (COUCHBOX_DIAG_KLOG); missing file means an empty log.</summary>
+    public string KernelLog => Path.Combine(_dir.FullName, "klog.txt");
+
+    /// <summary>More COUCHBOX_DIAG_* variables for one run.</summary>
+    public Dictionary<string, string> ExtraEnv { get; } = new();
+
     /// <summary>Where the script is told to write; defaults to <see cref="Out"/>.</summary>
     public string? OutOverride { get; set; }
 
@@ -99,6 +105,23 @@ public sealed class CollectorHarness : IDisposable
         var path = Path.Combine(Root, relative);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         File.WriteAllText(path, content);
+    }
+
+    /// <summary>A PCI audio device (class 0x0403 HDA by default) bound to a driver, or to none.</summary>
+    public void AudioPci(string address = "0000:00:1f.3", string? driver = "snd_hda_intel", string cls = "0x040380",
+        string vendor = "0x8086", string device = "0x7728")
+    {
+        var dir = Path.Combine(Root, "sys/bus/pci/devices", address);
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "class"), cls + "\n");
+        File.WriteAllText(Path.Combine(dir, "vendor"), vendor + "\n");
+        File.WriteAllText(Path.Combine(dir, "device"), device + "\n");
+        if (driver is not null)
+        {
+            var drivers = Path.Combine(Root, "sys/bus/pci/drivers", driver);
+            Directory.CreateDirectory(drivers);
+            File.CreateSymbolicLink(Path.Combine(dir, "driver"), drivers);
+        }
     }
 
     /// <summary>A DRM card whose device uses the given kernel driver.</summary>
@@ -136,7 +159,12 @@ public sealed class CollectorHarness : IDisposable
         info.Environment["COUCHBOX_DIAG_RUN"] = Run;
         info.Environment["COUCHBOX_DIAG_BOOT_DIRS"] = BootDirs.Length > 0 ? BootDirs : Boot;
         info.Environment["COUCHBOX_DIAG_BOOT_CHECK"] = "0";
+        info.Environment["COUCHBOX_DIAG_KLOG"] = KernelLog;
         info.Environment["TMPDIR"] = _dir.FullName;
+        foreach (var (key, value) in ExtraEnv)
+        {
+            info.Environment[key] = value;
+        }
         using var process = Process.Start(info)!;
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
@@ -169,6 +197,185 @@ public sealed class CollectorHarness : IDisposable
         catch (IOException)
         {
         }
+    }
+}
+
+/// <summary>The "TV sound:" line and the "Sound" details block (0.6.15).</summary>
+public class CollectorSoundTests : IDisposable
+{
+    private readonly CollectorHarness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    private const string FirmwareFailure =
+        "[    5.101] sof-audio-pci-intel-mtl 0000:00:1f.3: firmware: failed to load intel/sof-ipc4/arl/sof-arl.ri (-2)\n" +
+        "[    5.102] sof-audio-pci-intel-mtl 0000:00:1f.3: Topology file: intel/sof-ace-tplg/sof-hda-generic.tplg\n" +
+        "[    5.103] sof-audio-pci-intel-mtl 0000:00:1f.3: SOF firmware and/or topology file not found.\n" +
+        "[    5.104] sof-audio-pci-intel-mtl 0000:00:1f.3: sof_probe_work failed err: -2\n";
+
+    private const string NoCards = "--- no soundcards ---\n";
+
+    [Fact]
+    public void A_card_with_an_HDMI_device_is_ready()
+    {
+        _h.AudioPci();
+        _h.Write("proc/asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0x6000000000 irq 160\n");
+        _h.Write("proc/asound/pcm", "00-03: HDMI 0 : HDMI 0 : playback 1\n");
+
+        var report = _h.Collect();
+
+        Assert.Equal("ready.", CollectorHarness.Line(report, "TV sound"));
+        Assert.Contains("\nSound\nResult: TV sound: ready.", report);
+        Assert.Contains("0000:00:1f.3 8086:7728 class 0x040380 driver snd_hda_intel", report);
+        Assert.Contains("0 [PCH            ]: HDA-Intel - HDA Intel PCH", report);
+    }
+
+    [Fact]
+    public void A_card_without_any_HDMI_device_says_so()
+    {
+        _h.AudioPci();
+        _h.Write("proc/asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n");
+        _h.Write("proc/asound/pcm", "00-00: ALC892 Analog : ALC892 Analog : playback 1 : capture 1\n");
+
+        Assert.Equal("ready, but no HDMI output was found on this sound card.", CollectorHarness.Line(_h.Collect(), "TV sound"));
+    }
+
+    [Fact]
+    public void A_firmware_failure_with_no_card_says_the_firmware_is_missing()
+    {
+        _h.AudioPci(driver: "snd_sof_pci_intel_mtl");
+        _h.Write("proc/asound/cards", NoCards);
+        File.WriteAllText(_h.KernelLog, "[    1.0] i915 0000:00:02.0: firmware: failed to load i915/foo.bin (-2)\n" + FirmwareFailure);
+
+        var report = _h.Collect();
+
+        Assert.Equal("not ready. The sound firmware for this PC is missing.", CollectorHarness.Line(report, "TV sound"));
+        // Support details: the file names are allowed here, in the Details block only.
+        var summary = report[..report.IndexOf("Details\n-------", StringComparison.Ordinal)];
+        Assert.DoesNotContain("sof-arl.ri", summary);
+        var details = report[report.IndexOf("Details\n-------", StringComparison.Ordinal)..];
+        Assert.Contains("firmware: failed to load intel/sof-ipc4/arl/sof-arl.ri (-2)", details);
+        Assert.Contains("SOF firmware and/or topology file not found", details);
+        Assert.Contains("sof_probe_work failed err: -2", details);
+        Assert.Contains("driver snd_sof_pci_intel_mtl", details);
+        Assert.Contains("Sound cards: none listed", details);
+        Assert.DoesNotContain("i915/foo.bin", details.Split("\nSound\n")[1].Split("\nInput devices")[0]);
+    }
+
+    [Fact]
+    public void Missing_firmware_for_another_kind_of_device_is_not_a_sound_failure()
+    {
+        _h.AudioPci();
+        _h.Write("proc/asound/cards", NoCards);
+        File.WriteAllText(_h.KernelLog, "[    1.0] iwlwifi 0000:00:14.3: firmware: failed to load iwlwifi-ty-a0-gf-a0-89.ucode (-2)\n");
+
+        Assert.Equal("not ready. The sound hardware did not start.", CollectorHarness.Line(_h.Collect(), "TV sound"));
+    }
+
+    [Fact]
+    public void Audio_hardware_with_no_card_and_no_firmware_failure_did_not_start()
+    {
+        _h.AudioPci(driver: null);
+        _h.Write("proc/asound/cards", NoCards);
+        File.WriteAllText(_h.KernelLog, "[    1.0] nothing about sound\n");
+
+        var report = _h.Collect();
+
+        Assert.Equal("not ready. The sound hardware did not start.", CollectorHarness.Line(report, "TV sound"));
+        Assert.Contains("driver none (no driver bound)", report);
+        Assert.Contains("Kernel log lines about sound firmware: none", report);
+    }
+
+    [Fact]
+    public void A_machine_without_audio_hardware_says_so()
+    {
+        _h.Write("proc/asound/cards", NoCards);
+        // A PCI device that is not audio must not count.
+        _h.AudioPci("0000:00:02.0", "i915", cls: "0x030000", vendor: "0x8086", device: "0x7d55");
+
+        var report = _h.Collect();
+
+        Assert.Equal("no sound hardware found on this box.", CollectorHarness.Line(report, "TV sound"));
+        Assert.Contains("Audio devices (PCI class 0x0403 or 0x0401): none", report);
+    }
+
+    [Fact]
+    public void Without_any_proc_asound_the_report_still_works()
+    {
+        var report = _h.Collect();
+
+        Assert.Equal("no sound hardware found on this box.", CollectorHarness.Line(report, "TV sound"));
+    }
+
+    [Fact]
+    public void A_multimedia_audio_class_0401_counts_as_hardware()
+    {
+        _h.AudioPci(cls: "0x040100");
+        _h.Write("proc/asound/cards", NoCards);
+
+        Assert.Equal("not ready. The sound hardware did not start.", CollectorHarness.Line(_h.Collect(), "TV sound"));
+    }
+
+    [Fact]
+    public void The_TV_sound_line_comes_right_after_the_HDMI_audio_line_and_that_line_is_kept()
+    {
+        _h.Write("proc/asound/pcm", "00-03: HDMI 0 : HDMI 0 : playback 1\n");
+
+        var lines = _h.Collect().Split('\n').ToList();
+        var hdmi = lines.FindIndex(l => l.StartsWith("HDMI audio: ", StringComparison.Ordinal));
+
+        Assert.True(hdmi > 0);
+        Assert.StartsWith("TV sound: ", lines[hdmi + 1]);
+        Assert.Contains("HDMI or DisplayPort audio device is listed", lines[hdmi]);
+    }
+
+    [Fact]
+    public void A_journal_line_is_written_when_logger_exists()
+    {
+        _h.AudioPci();
+        _h.Write("proc/asound/cards", " 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n");
+        _h.Write("proc/asound/pcm", "00-03: HDMI 0 : HDMI 0 : playback 1\n");
+        var log = Path.Combine(_h.Path_, "logger.out");
+        _h.Fake("logger", $"echo \"$*\" >> '{log}'");
+
+        _h.Collect();
+
+        Assert.Equal("-t couchbox-diag TV sound ready", File.ReadAllText(log).Trim());
+    }
+
+    [Fact]
+    public void The_boot_run_waits_for_a_card_but_only_up_to_the_limit()
+    {
+        _h.AudioPci();
+        _h.Write("proc/asound/cards", NoCards);
+        _h.ExtraEnv["COUCHBOX_DIAG_SOUND_WAIT"] = "2";
+
+        var report = _h.Collect();
+
+        Assert.Equal("not ready. The sound hardware did not start.", CollectorHarness.Line(report, "TV sound"));
+        Assert.Contains("Waited 2 s for the sound card to appear.", report);
+    }
+
+    [Fact]
+    public void The_wait_does_not_happen_when_the_log_already_shows_the_firmware_failure()
+    {
+        _h.AudioPci();
+        _h.Write("proc/asound/cards", NoCards);
+        File.WriteAllText(_h.KernelLog, FirmwareFailure);
+        _h.ExtraEnv["COUCHBOX_DIAG_SOUND_WAIT"] = "30";
+
+        var report = _h.Collect();
+
+        Assert.DoesNotContain("Waited", report);
+    }
+
+    [Fact]
+    public void The_boot_unit_sets_a_short_sound_wait_inside_its_own_time_limit()
+    {
+        var unit = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/etc/systemd/system/couchbox-diag-boot.service"));
+
+        Assert.Contains("Environment=COUCHBOX_DIAG_SOUND_WAIT=10", unit);
+        Assert.Contains("TimeoutStartSec=420", unit);
     }
 }
 
