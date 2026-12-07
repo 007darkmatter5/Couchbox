@@ -124,6 +124,39 @@ public sealed class FeedClient(
         return new UpdateCheckResult(await FindFromApiAsync(skip, target, conf, left < ApiMinimum ? ApiMinimum : left, cancellation));
     }
 
+    /// <summary>The longest <see cref="RefreshSavedListAsync"/> may take.</summary>
+    public static readonly TimeSpan RefreshCap = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Fetches the update list the way <see cref="FindDetailedAsync"/> does (same addresses, timeouts, checks and serial
+    /// rule) and saves it to this client's own saved-list file, and nothing else: it never asks GitHub's API, never
+    /// touches status.json or any other cache, and never throws (a failure is one log line). With a FeedUrl and no
+    /// ListUrl in update.conf the list step is off and so is this. True when the list host answered with a usable list.
+    /// </summary>
+    public async Task<bool> RefreshSavedListAsync(CancellationToken cancellation = default)
+    {
+        try
+        {
+            var conf = UpdateConf.Load(paths.ConfFile);
+            var listOverride = conf.ListUrls is { Count: > 0 };
+            IReadOnlyList<string> urls = listOverride ? conf.ListUrls! : conf.FeedUrl is null ? UpdateList.DefaultUrls : [];
+            if (urls.Count == 0)
+            {
+                return false;
+            }
+
+            using var cap = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            cap.CancelAfter(RefreshCap);
+            var picked = await PickListAsync(urls, listOverride, cap.Token);
+            return picked is { SavedAt: null };
+        }
+        catch (Exception e)
+        {
+            _log($"couchbox-update: saved list not refreshed: {e.GetType().Name}");
+            return false;
+        }
+    }
+
     private sealed record Picked(ParsedList List, DateTimeOffset? SavedAt);
 
     /// <summary>A fetched list, or the saved one (flagged), or null when there is neither.</summary>

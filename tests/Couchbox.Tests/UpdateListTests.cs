@@ -762,6 +762,163 @@ public sealed class UpdateListTests : IDisposable
         Assert.EndsWith("saved on Dec 7.", service.Message);
     }
 
+    // ---- the root saved list is kept current at boot and on skipped overnight runs ----
+
+    private UpdaterCli.UpdaterSeams RootSeams(Router router, List<string>? reboots = null) => new()
+    {
+        Feed = UpdaterCli.CreateFeed(_paths, router),
+        HealthHandler = new Router(_ => new HttpResponseMessage(HttpStatusCode.OK)),
+        Reboot = () =>
+        {
+            reboots?.Add("reboot");
+            return Task.CompletedTask;
+        },
+    };
+
+    private UpdatePaths WithSlotScript(string body)
+    {
+        var script = Path.Combine(_dir, "slot");
+        File.WriteAllText(script, body);
+        return _paths with { SlotHelper = script };
+    }
+
+    private const string GoodSlot = "case \"$1\" in current) echo a ;; *) ;; esac\n";
+
+    private string RootSavedBody() => File.ReadAllText(_paths.RootListCacheFile);
+
+    [Fact]
+    public async Task Boot_check_refreshes_the_root_saved_list_and_the_boot_decision_is_unchanged()
+    {
+        var paths = WithSlotScript(GoodSlot);
+        var router = ListHost(ListJson(700, Entry("0.2.1")));
+        var reboots = new List<string>();
+
+        var code = await UpdaterCli.RunAsync(["boot-check"], paths, new ShareContext { Update = paths }, null, RootSeams(router, reboots));
+
+        Assert.Equal(0, code);
+        Assert.Empty(reboots);
+        Assert.True(File.Exists(_paths.RootListCacheFile));
+        Assert.Empty(router.Api);
+        Assert.Equal([new Uri(DefaultUrl)], router.Requests);
+        Assert.False(File.Exists(_paths.StatusFile)); // status.json is never touched
+        Assert.False(File.Exists(_paths.LauncherListCacheFile));
+    }
+
+    [Fact]
+    public async Task Boot_check_with_the_list_unreachable_keeps_its_result_and_never_asks_the_api()
+    {
+        var paths = WithSlotScript(GoodSlot);
+        var router = new Router(_ => throw new HttpRequestException("down"));
+
+        var code = await UpdaterCli.RunAsync(["boot-check"], paths, new ShareContext { Update = paths }, null, RootSeams(router));
+
+        Assert.Equal(0, code);
+        Assert.Empty(router.Api);
+        Assert.Equal([new Uri(DefaultUrl)], router.Requests);
+        Assert.False(File.Exists(_paths.RootListCacheFile));
+    }
+
+    [Fact]
+    public async Task Boot_check_that_cannot_commit_still_returns_1_and_one_that_is_unhealthy_reboots_without_refreshing()
+    {
+        var failing = WithSlotScript("case \"$1\" in current) echo a ;; commit) exit 3 ;; esac\n");
+        var router = ListHost(ListJson(700, Entry("0.2.1")));
+        Assert.Equal(1, await UpdaterCli.RunAsync(["boot-check"], failing, new ShareContext { Update = failing }, null, RootSeams(router)));
+        Assert.True(File.Exists(_paths.RootListCacheFile)); // refresh still ran: no reboot was coming
+
+        File.Delete(_paths.RootListCacheFile);
+        var requestsBefore = router.Requests.Count;
+        Directory.CreateDirectory(_paths.StateDir);
+        File.WriteAllText(_paths.ConfFile, "HealthTimeoutSec=1\n");
+        File.WriteAllText(_paths.StateFile, "{\"pending\":{\"slot\":\"a\",\"version\":\"0.2.0\"}}");
+        var reboots = new List<string>();
+        var seams = new UpdaterCli.UpdaterSeams
+        {
+            Feed = UpdaterCli.CreateFeed(_paths, router),
+            HealthHandler = new Router(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
+            Reboot = () =>
+            {
+                reboots.Add("reboot");
+                return Task.CompletedTask;
+            },
+        };
+        var code = await UpdaterCli.RunAsync(["boot-check"], failing, new ShareContext { Update = failing }, null, seams);
+
+        Assert.Equal(1, code);
+        Assert.Equal(["reboot"], reboots);
+        Assert.Equal(requestsBefore, router.Requests.Count);
+        Assert.False(File.Exists(_paths.RootListCacheFile));
+    }
+
+    [Fact]
+    public async Task The_auto_run_that_skips_because_someone_is_watching_refreshes_the_list_only()
+    {
+        Directory.CreateDirectory(_paths.RunDir);
+        File.WriteAllText(_paths.LastInputFile, "");
+        File.SetLastWriteTimeUtc(_paths.LastInputFile, DateTime.UtcNow);
+        var router = ListHost(ListJson(700, Entry("0.2.1")));
+        var installed = false;
+        var seams = new UpdaterCli.UpdaterSeams
+        {
+            Feed = UpdaterCli.CreateFeed(_paths, router),
+            Install = (_, _, _, _) =>
+            {
+                installed = true;
+                return Task.FromResult("b");
+            },
+        };
+
+        var code = await UpdaterCli.RunAsync(["auto"], _paths, new ShareContext { Update = _paths }, null, seams);
+
+        Assert.Equal(0, code);
+        Assert.False(installed);
+        Assert.True(File.Exists(_paths.RootListCacheFile));
+        Assert.Empty(router.Api);
+        Assert.False(File.Exists(_paths.StatusFile));
+    }
+
+    [Fact]
+    public async Task A_feed_url_only_override_makes_the_refresh_do_nothing()
+    {
+        Directory.CreateDirectory(_paths.StateDir);
+        File.WriteAllText(_paths.ConfFile, "FeedUrl=http://feed.test/releases.json\n");
+        var router = ListHost(ListJson(700, Entry("0.2.1")));
+
+        Assert.False(await UpdaterCli.CreateFeed(_paths, router).RefreshSavedListAsync());
+        var paths = WithSlotScript(GoodSlot);
+        Assert.Equal(0, await UpdaterCli.RunAsync(["boot-check"], paths, new ShareContext { Update = paths }, null, RootSeams(router)));
+
+        Assert.Empty(router.Requests);
+        Assert.False(File.Exists(_paths.RootListCacheFile));
+    }
+
+    [Fact]
+    public async Task The_refresh_follows_a_list_url_override_and_never_uses_the_api_even_when_nothing_answers()
+    {
+        Directory.CreateDirectory(_paths.StateDir);
+        File.WriteAllText(_paths.ConfFile, "ListUrl=http://lists.test/u.json\nFeedUrl=http://feed.test/r.json\n");
+        var router = new Router(_ => throw new HttpRequestException("down"));
+        var log = new List<string>();
+        var feed = new FeedClient(_paths, router, null, _clock, log.Add, _paths.RootListCacheFile);
+
+        Assert.False(await feed.RefreshSavedListAsync());
+
+        Assert.Equal([new Uri("http://lists.test/u.json")], router.Requests);
+        Assert.DoesNotContain(log, l => l.Contains("GitHub API"));
+        Assert.Contains(log, l => l.StartsWith("couchbox-update: list failed from http://lists.test/u.json"));
+    }
+
+    [Fact]
+    public async Task The_refresh_obeys_the_serial_rule_and_leaves_a_newer_saved_list_alone()
+    {
+        await SaveRootListAsync(900, "0.2.9");
+        var before = RootSavedBody();
+
+        await UpdaterCli.CreateFeed(_paths, ListHost(ListJson(100, Entry("0.2.1")))).RefreshSavedListAsync();
+
+        Assert.Equal(before, RootSavedBody());
+    }
+
     // ---- status wording ----
 
     [Fact]

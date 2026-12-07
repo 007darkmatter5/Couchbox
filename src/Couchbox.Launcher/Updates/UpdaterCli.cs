@@ -40,7 +40,7 @@ public static class UpdaterCli
             {
                 "now" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: false, share, seams), storeRefresh),
                 "auto" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: true, share, seams), storeRefresh),
-                "boot-check" => await BootCheckAsync(paths, share),
+                "boot-check" => await BootCheckAsync(paths, share, seams),
                 _ => Usage(),
             };
         }
@@ -97,6 +97,27 @@ public static class UpdaterCli
         public Func<UpdateOffer, bool, Action<string>, CancellationToken, Task<string>>? Install { get; init; }
 
         public Func<Task>? Reboot { get; init; }
+
+        /// <summary>For boot-check: the handler for the launcher's /health request.</summary>
+        public HttpMessageHandler? HealthHandler { get; init; }
+    }
+
+    /// <summary>
+    /// Keeps the root saved update list current: the list only, never GitHub's API, never status.json. At most
+    /// 20 seconds and it swallows everything, so it can never change what the caller returns.
+    /// </summary>
+    private static async Task RefreshListAsync(UpdatePaths paths, UpdaterSeams? seams)
+    {
+        try
+        {
+            var feed = seams?.Feed ?? CreateFeed(paths);
+            using var cap = new CancellationTokenSource(FeedClient.RefreshCap);
+            await feed.RefreshSavedListAsync(cap.Token).WaitAsync(cap.Token);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"couchbox-update: saved list not refreshed: {e.GetType().Name}");
+        }
     }
 
     private static int Usage()
@@ -158,6 +179,7 @@ public static class UpdaterCli
         if (automatic && RecentInput(paths, DateTimeOffset.UtcNow))
         {
             Console.WriteLine("couchbox-update: someone is using the box; skipping tonight");
+            await RefreshListAsync(paths, seams);
             return 0;
         }
 
@@ -224,7 +246,20 @@ public static class UpdaterCli
         return 0;
     }
 
-    private static async Task<int> BootCheckAsync(UpdatePaths paths, ShareContext share)
+    private static async Task<int> BootCheckAsync(UpdatePaths paths, ShareContext share, UpdaterSeams? seams)
+    {
+        var rebooting = false;
+        var code = await BootDecisionAsync(paths, share, seams, () => rebooting = true);
+        if (!rebooting)
+        {
+            // The decision is made and acted on. Only now: keep the saved update list current (best effort).
+            await RefreshListAsync(paths, seams);
+        }
+
+        return code;
+    }
+
+    private static async Task<int> BootDecisionAsync(UpdatePaths paths, ShareContext share, UpdaterSeams? seams, Action rebooting)
     {
         var helper = new SlotHelper(paths);
         var state = UpdateRecord.Load(paths.StateFile);
@@ -250,7 +285,7 @@ public static class UpdaterCli
 
         var seconds = UpdateConf.Load(paths.ConfFile).HealthTimeoutSec ?? DefaultHealthSeconds;
         Console.WriteLine($"couchbox-health: slot {slot} version {version}{(trial ? " (trial boot)" : string.Empty)}; waiting up to {seconds}s for the launcher");
-        if (await WaitHealthyAsync(paths.HealthUrl, TimeSpan.FromSeconds(seconds)))
+        if (await WaitHealthyAsync(paths.HealthUrl, TimeSpan.FromSeconds(seconds), seams?.HealthHandler))
         {
             try
             {
@@ -277,7 +312,8 @@ public static class UpdaterCli
         {
             // Only a version on trial restarts the box. A committed slot never loops.
             Console.Error.WriteLine("couchbox-health: restarting so the box can go back");
-            await Reboot();
+            rebooting();
+            await (seams?.Reboot ?? Reboot)();
         }
 
         return 1;
