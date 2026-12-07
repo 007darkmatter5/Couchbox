@@ -38,6 +38,12 @@ if (args.Length >= 1 && args[0] == "--mountd")
     return await MountdCli.RunAsync(args[1..]);
 }
 
+// The root half of Settings > Bluetooth, also this binary: --btd serve.
+if (args.Length >= 1 && args[0] == "--btd")
+{
+    return await Couchbox.Launcher.Bluetooth.BtdCli.RunAsync(args[1..]);
+}
+
 // The root half of the Store, also this binary: --appsd serve.
 if (args.Length >= 1 && args[0] == "--appsd")
 {
