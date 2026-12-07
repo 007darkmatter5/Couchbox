@@ -44,6 +44,15 @@ public sealed record UpdatePaths
     /// <summary>The root updater's feed cache. Root-owned; the root updater never reads the one in RunDir.</summary>
     public string RootFeedCacheFile => Path.Combine(StatusDir, "feed-cache.json");
 
+    /// <summary>The launcher's saved update list. Couch-writable, so only the launcher's own check may read it.</summary>
+    public string LauncherListCacheFile => Path.Combine(RunDir, "update-list-cache.json");
+
+    /// <summary>The root updater's saved update list. Root-owned; the root updater never reads the one in RunDir.</summary>
+    public string RootListCacheFile => Path.Combine(StatusDir, "update-list-cache.json");
+
+    /// <summary>The shipped public keys (the Store's): an update list envelope is checked against these.</summary>
+    public string KeysDir { get; init; } = "/usr/lib/couchbox/store/keys";
+
     public static UpdatePaths Default { get; } = new();
 
     /// <summary>pc, pi4 or pi5. Null when the machine cannot be told.</summary>

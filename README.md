@@ -444,6 +444,14 @@ SHA256SUMS.txt
 
 `SHA256SUMS.txt` is the `SHA256SUMS.txt` artifact of the CI `checksums` job (all six files, bare names). Bump `ImageVersion` in `image/mkosi.conf` first: the box compares against the version baked into the image. A root filesystem has to fit in a 3 GiB slot.
 
+**The update list (0.6.13).** Boxes no longer ask GitHub's REST API for the newest version (anonymous callers get only 60 requests an hour per public IP, shared by the whole house, and that once blocked Update now). They download one small file, `updates.json` (format `couchbox-updates/1`), from the fixed release `update-list`: `https://github.com/007darkmatter5/Couchbox/releases/download/update-list/updates.json`. Release downloads are not counted against the API limit. The list names every `vX.Y.Z` release, each target's payload (url, size, sha256) and the sha256 of `SHA256SUMS.txt`. The installer holds the download to those pins and to the `SHA256SUMS.txt` line: all of them must agree or nothing is installed.
+
+- **Nothing to do when you release.** `.github/workflows/update-list.yml` regenerates and republishes the list whenever a `vX.Y.Z` release is published, edited, deleted, unpublished or turned into a pre-release or release (other tags are ignored). Upload `SHA256SUMS.txt` and the payloads to the release as before; the list picks up the release once `SHA256SUMS.txt` is there, so edit the release (or run the workflow) after the last upload if the first run came too early.
+- **By hand** (also how to backfill): Actions > Update list > Run workflow, or locally with `GITHUB_TOKEN` set: `python3 scripts/update-list.py build --repo 007darkmatter5/Couchbox --out updates.json --prev <the published file, if you have it>`, then `python3 scripts/update-list.py check updates.json`, then `python3 scripts/update-list.py publish updates.json --repo 007darkmatter5/Couchbox`. `build` cross-checks every sha256 against the SHA256SUMS file and GitHub's asset digest and size, and writes nothing if anything disagrees.
+- **Signing.** If the `STORE_FEED_SIGNING_KEY` Actions secret exists, the workflow signs the list with it (`update-list.py sign`, the same keys as the Store feed, signed message prefix `couchbox-updates/1\n`), and the published `updates.json` is then the signed envelope (`couchbox-updates-signed/1`). Boxes accept both a plain list and an envelope at that URL; a signed list whose signature does not verify is rejected. Unsigned lists are accepted until a later release sets `UpdateList.RequireSignature` to true.
+- **Never delete, rename or retag the `update-list` release.** Only its `updates.json` asset is replaced (for a few seconds the file is missing; boxes use the list they saved). Older boxes (0.6.12 and before) ignore it, because its tag is not `vX.Y.Z`.
+- **Box order.** The list (each address in order), then the list the box saved last time (the screen says so: "Couldn't reach the update list, so this uses the one saved on Dec 6."), then the old GitHub API only if neither exists. A list with a lower serial than the saved one is ignored. The launcher and the root updater each keep their own saved copy (`/run/couchbox/update-list-cache.json`, `/run/couchbox-update/update-list-cache.json`); the root updater never reads the launcher's.
+
 ### How it works
 
 - **Privilege split.** The launcher runs as `couch` and never gets root. "Check for updates" runs inside the launcher. "Update now" writes `/run/couchbox/update-request`; a systemd path unit (`couchbox-update.path`) starts `couchbox-update.service`, which runs the same binary as root: `Couchbox.Launcher --updater now`. The overnight timer (`couchbox-update.timer`) runs `--updater auto`. Progress is published as `/run/couchbox-update/status.json`, which the Settings screen polls. The contents of the request file are never used.
@@ -471,14 +479,16 @@ An update writes the other slot's folder, then a trial file `couchbox-trial` (`s
 If the root-owned file `/var/lib/couchbox/update/update.conf` exists it overrides the defaults. It is `KEY=VALUE` lines (`#` comments allowed):
 
 ```
-FeedUrl=http://10.0.2.2:8000/releases.json
+ListUrl=http://10.0.2.2:8000/updates.json
+# or, the old way (turns the list off): FeedUrl=http://10.0.2.2:8000/releases.json
 HealthTimeoutSec=60
 ```
 
-- `FeedUrl`: a URL that returns JSON in the same shape as the GitHub releases API (`tag_name`, `draft`, `prerelease`, `assets[].name`, `assets[].browser_download_url`). Plain `http://` is accepted only from this file; the default feed and its downloads are HTTPS only.
+- `ListUrl`: a full URL of an update list (`couchbox-updates/1`, plain or signed). It may be given more than once; the addresses are tried in order and replace the built-in one. Plain `http://` is accepted only from this file; the built-in list and its downloads are HTTPS only. `ListUrl` entries and the saved list also work with `FeedUrl` set: the list is tried first and `FeedUrl` is the fallback.
+- `FeedUrl`: a URL that returns JSON in the same shape as the GitHub releases API (`tag_name`, `draft`, `prerelease`, `assets[].name`, `assets[].browser_download_url`). With no `ListUrl`, it also turns the update list off (the 0.6.12 behaviour, so old test setups keep working). Plain `http://` is accepted only from this file; the default feed and its downloads are HTTPS only.
 - `HealthTimeoutSec`: how long a new version gets to answer `/health` (default 300, allowed 1–3600). A small value makes a rollback test quick.
 
-For an end-to-end test in QEMU, serve a feed and the release files from the host, write `update.conf` into the data partition, and press **Update now**. To test a rollback, serve a payload whose launcher does not start and set a short `HealthTimeoutSec`.
+For an end-to-end test in QEMU, serve an update list (or an API-shaped feed) and the release files from the host, write `update.conf` into the data partition, and press **Update now**. To test a rollback, serve a payload whose launcher does not start and set a short `HealthTimeoutSec`.
 
 ## Install to this PC
 

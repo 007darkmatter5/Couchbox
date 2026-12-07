@@ -2,11 +2,25 @@ using System.Text.Json;
 
 namespace Couchbox.Launcher.Updates;
 
-public sealed record ReleaseAsset(string Name, string Url);
+public sealed record ReleaseAsset(string Name, string Url, string? Sha256 = null, long Size = 0);
 
 public sealed record Release(string Tag, SemVer Version, bool Prerelease, IReadOnlyList<ReleaseAsset> Assets);
 
-public sealed record UpdateOffer(SemVer Version, string PayloadName, string PayloadUrl, string SumsUrl);
+/// <summary>
+/// A release to install. The pins (set when the offer came from the update list, null from the GitHub API) are
+/// what the list promised: the sha256 of the payload and of SHA256SUMS.txt, and the payload's download size.
+/// </summary>
+public sealed record UpdateOffer(
+    SemVer Version,
+    string PayloadName,
+    string PayloadUrl,
+    string SumsUrl,
+    string? PayloadSha256 = null,
+    long PayloadSize = 0,
+    string? SumsSha256 = null)
+{
+    public bool Pinned => PayloadSha256 is not null && SumsSha256 is not null;
+}
 
 /// <summary>
 /// Reads the GitHub releases API shape (tag_name, draft, prerelease,
@@ -89,7 +103,8 @@ public static class ReleaseFeed
                 continue;
             }
 
-            return new UpdateOffer(release.Version, payloadName, payload.Url, sums.Url);
+            return new UpdateOffer(
+                release.Version, payloadName, payload.Url, sums.Url, payload.Sha256, payload.Size, sums.Sha256);
         }
 
         return null;

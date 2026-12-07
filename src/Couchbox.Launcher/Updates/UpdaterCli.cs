@@ -28,7 +28,7 @@ public static class UpdaterCli
     /// <paramref name="storeRefresh"/> runs after the update check of "now" and "auto". Left out, a real one runs, but
     /// only for the real <see cref="UpdatePaths.Default"/> (a test that passes its own paths never reaches the network).
     /// </summary>
-    public static async Task<int> RunAsync(string[] args, UpdatePaths? paths = null, ShareContext? share = null, Func<CancellationToken, Task>? storeRefresh = null)
+    public static async Task<int> RunAsync(string[] args, UpdatePaths? paths = null, ShareContext? share = null, Func<CancellationToken, Task>? storeRefresh = null, UpdaterSeams? seams = null)
     {
         storeRefresh ??= paths is null ? RefreshStoreAsync : null;
         paths ??= UpdatePaths.Default;
@@ -38,8 +38,8 @@ public static class UpdaterCli
         {
             return mode switch
             {
-                "now" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: false, share), storeRefresh),
-                "auto" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: true, share), storeRefresh),
+                "now" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: false, share, seams), storeRefresh),
+                "auto" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: true, share, seams), storeRefresh),
                 "boot-check" => await BootCheckAsync(paths, share),
                 _ => Usage(),
             };
@@ -82,12 +82,22 @@ public static class UpdaterCli
     }
 
     /// <summary>
-    /// The root updater's feed client. Its ETag cache lives in StatusDir (root-owned). It must NEVER read
-    /// a cache from RunDir or any other couch-writable folder: a compromised launcher could poison the
-    /// feed that this root process installs from.
+    /// The root updater's feed client. Its ETag cache and its saved update list live in StatusDir (root-owned). It
+    /// must NEVER read a cache from RunDir or any other couch-writable folder: a compromised launcher could poison
+    /// the feed that this root process installs from.
     /// </summary>
     public static FeedClient CreateFeed(UpdatePaths paths, HttpMessageHandler? handler = null) =>
-        new(paths, handler, cachePath: paths.RootFeedCacheFile);
+        new(paths, handler, cachePath: paths.RootFeedCacheFile, listCachePath: paths.RootListCacheFile);
+
+    /// <summary>TEST seams for the root apply path: the feed, the install step and the reboot.</summary>
+    public sealed class UpdaterSeams
+    {
+        public FeedClient? Feed { get; init; }
+
+        public Func<UpdateOffer, bool, Action<string>, CancellationToken, Task<string>>? Install { get; init; }
+
+        public Func<Task>? Reboot { get; init; }
+    }
 
     private static int Usage()
     {
@@ -112,7 +122,7 @@ public static class UpdaterCli
         }
     }
 
-    private static async Task<int> UpdateAsync(UpdatePaths paths, bool automatic, ShareContext share)
+    private static async Task<int> UpdateAsync(UpdatePaths paths, bool automatic, ShareContext share, UpdaterSeams? seams)
     {
         // The request is consumed here, before anything slow, so a second tap queues nothing.
         TryDelete(paths.RequestFile);
@@ -152,12 +162,12 @@ public static class UpdaterCli
         }
 
         status.Set(StatusFile.Checking);
-        var feed = CreateFeed(paths);
-        UpdateOffer? offer;
+        var feed = seams?.Feed ?? CreateFeed(paths);
+        UpdateCheckResult found;
         try
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-            offer = await feed.FindAsync(automatic ? state.FailedVersions() : null, cts.Token);
+            found = await feed.FindDetailedAsync(automatic ? state.FailedVersions() : null, cts.Token);
         }
         catch (FeedRateLimitedException e)
         {
@@ -173,21 +183,20 @@ public static class UpdaterCli
             return 1;
         }
 
-        if (offer is null)
+        if (found.Offer is not { } offer)
         {
             Console.WriteLine("couchbox-update: up to date");
-            status.Set(StatusFile.UpToDate);
+            status.Set(StatusFile.UpToDate, savedListAt: found.SavedListAt?.ToUnixTimeSeconds() ?? 0);
             return 0;
         }
 
         var version = offer.Version.ToString();
         Console.WriteLine($"couchbox-update: installing {version} ({offer.PayloadName})");
-        var helper = new SlotHelper(paths);
-        var installer = new Installer(helper, status);
+        var install = seams?.Install ?? new Installer(new SlotHelper(paths), status).InstallAsync;
         string slot;
         try
         {
-            slot = await installer.InstallAsync(
+            slot = await install(
                 offer,
                 feed.AllowHttp,
                 target =>
@@ -211,7 +220,7 @@ public static class UpdaterCli
 
         status.Set(StatusFile.Restarting, version);
         Console.WriteLine($"couchbox-update: {version} is in slot {slot}; restarting");
-        await Reboot();
+        await (seams?.Reboot ?? Reboot)();
         return 0;
     }
 

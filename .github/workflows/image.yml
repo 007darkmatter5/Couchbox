@@ -22,6 +22,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Launcher tests
         run: dotnet test tests/Couchbox.Tests/Couchbox.Tests.csproj -c Release
+      - name: Update list tool tests
+        run: python3 scripts/test_update_list.py
       - name: Store feed tool tests and catalog checks
         run: |
           python3 scripts/test_store_feed.py

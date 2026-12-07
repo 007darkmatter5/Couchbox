@@ -58,8 +58,21 @@ public sealed class UpdateCheckTests : IDisposable
 
     private string Cache => Path.Combine(_dir, "cache", "feed-cache.json");
 
-    private FeedClient Feed(Stub stub, List<string> log, TimeProvider? time = null, string? cache = "") =>
-        new(_paths, stub, cache == "" ? Cache : cache, time, log.Add);
+    /// <summary>
+    /// These tests are about the API-shaped feed and its ETag cache, so they say so: a FeedUrl in update.conf
+    /// (here the real API address) turns the update list step off, exactly as before 0.6.13.
+    /// The update list path has its own tests in UpdateListTests.
+    /// </summary>
+    private FeedClient Feed(Stub stub, List<string> log, TimeProvider? time = null, string? cache = "")
+    {
+        if (!File.Exists(_paths.ConfFile))
+        {
+            Directory.CreateDirectory(_paths.StateDir);
+            File.WriteAllText(_paths.ConfFile, $"FeedUrl={FeedClient.DefaultFeed}\n");
+        }
+
+        return new(_paths, stub, cache == "" ? Cache : cache, time, log.Add);
+    }
 
     // ---- 1. failures are logged ----
 

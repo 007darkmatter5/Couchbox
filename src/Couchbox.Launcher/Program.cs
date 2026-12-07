@@ -79,7 +79,7 @@ builder.Services.AddSingleton(UpdatePaths.Default);
 builder.Services.AddSingleton<IUpdateChecker>(sp =>
 {
     var updatePaths = sp.GetRequiredService<UpdatePaths>();
-    return new FeedClient(updatePaths, cachePath: updatePaths.LauncherFeedCacheFile);
+    return new FeedClient(updatePaths, cachePath: updatePaths.LauncherFeedCacheFile, listCachePath: updatePaths.LauncherListCacheFile);
 });
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton(RemotePaths.Default);

@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Couchbox.Launcher.Apps;
 
 namespace Couchbox.Launcher.Updates;
 
@@ -8,6 +9,15 @@ public interface IUpdateChecker
 {
     /// <summary>The newest usable newer release, or null when up to date. Throws when the feed cannot be read.</summary>
     Task<UpdateOffer?> CheckAsync(CancellationToken cancellation);
+}
+
+/// <summary>An answer plus where it came from: <see cref="SavedListAt"/> is set when every list URL failed and the saved list was used.</summary>
+public sealed record UpdateCheckResult(UpdateOffer? Offer, DateTimeOffset? SavedListAt = null);
+
+/// <summary>A checker that also says when its answer came from the saved update list.</summary>
+public interface IDetailedUpdateChecker : IUpdateChecker
+{
+    Task<UpdateCheckResult> CheckDetailedAsync(CancellationToken cancellation);
 }
 
 /// <summary>GitHub's anonymous request limit was hit. <see cref="RetryMinutes"/> is 1 to 60.</summary>
@@ -18,30 +28,44 @@ public sealed class FeedRateLimitedException(int retryMinutes)
 }
 
 /// <summary>
-/// Reads the release feed. Used by the launcher (no root) and by the root updater.
-/// <paramref name="cachePath"/> keeps the last good 200 answer and its ETag, so later requests are
+/// Finds the newest release. Used by the launcher (no root) and by the root updater.
+/// Since 0.6.13 the first source is the update list (<see cref="UpdateList"/>), a small file on a release-download
+/// URL that GitHub does not rate-limit. This process's own saved copy of the last good list comes next, and only
+/// when there is neither does it ask GitHub's releases API, as before.
+/// <paramref name="cachePath"/> keeps the last good API answer and its ETag, so later requests are
 /// conditional and a 304 reuses the cached body (less to download). For unauthenticated callers GitHub still
 /// counts every request, 304 included, against its 60 an hour, so the cache does not save budget; its value is
 /// that the cached copy keeps Settings working when GitHub rate-limits us.
-/// The root updater must pass a path in its own root-owned directory, never one the launcher can write.
+/// <paramref name="listCachePath"/> is the saved update list.
+/// The root updater must pass paths in its own root-owned directory, never ones the launcher can write.
 /// </summary>
 public sealed class FeedClient(
     UpdatePaths paths,
     HttpMessageHandler? handler = null,
     string? cachePath = null,
     TimeProvider? time = null,
-    Action<string>? log = null) : IUpdateChecker
+    Action<string>? log = null,
+    string? listCachePath = null) : IDetailedUpdateChecker
 {
     public const string DefaultFeed = "https://api.github.com/repos/007darkmatter5/Couchbox/releases?per_page=100";
 
     /// <summary>The whole-request backstop for the feed. The installer's download client has none.</summary>
     public static readonly TimeSpan FeedTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>The longest one list URL may take, and all of them together. Both inside <see cref="FeedTimeout"/>.</summary>
+    public static readonly TimeSpan ListUrlTimeout = TimeSpan.FromSeconds(10);
+
+    public static readonly TimeSpan ListPhaseTimeout = TimeSpan.FromSeconds(20);
+
+    private static readonly TimeSpan ApiMinimum = TimeSpan.FromSeconds(10);
+
     private readonly HttpClient _http = CreateHttp(handler, FeedTimeout);
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly Action<string> _log = log ?? Console.Error.WriteLine;
 
     public string? CachePath => cachePath;
+
+    public string? ListCachePath => listCachePath;
 
     /// <summary>The feed client has a timeout (<paramref name="timeout"/>); the default, none, is for the big download.</summary>
     public static HttpClient CreateHttp(HttpMessageHandler? handler = null, TimeSpan? timeout = null)
@@ -56,17 +80,241 @@ public sealed class FeedClient(
 
     public Task<UpdateOffer?> CheckAsync(CancellationToken cancellation) => FindAsync(skip: null, cancellation);
 
+    public Task<UpdateCheckResult> CheckDetailedAsync(CancellationToken cancellation) =>
+        FindDetailedAsync(skip: null, cancellation);
+
     /// <summary>The newest offer, leaving out versions in <paramref name="skip"/> (the overnight job passes failed ones).</summary>
-    public async Task<UpdateOffer?> FindAsync(IReadOnlySet<SemVer>? skip, CancellationToken cancellation)
+    public async Task<UpdateOffer?> FindAsync(IReadOnlySet<SemVer>? skip, CancellationToken cancellation) =>
+        (await FindDetailedAsync(skip, cancellation)).Offer;
+
+    /// <summary>
+    /// <see cref="FindAsync"/> plus where the answer came from. Order: the update list (each URL in turn), then the
+    /// list this process saved last time, then GitHub's API (as before 0.6.13). A FeedUrl in update.conf with no
+    /// ListUrl skips the list and uses only that feed.
+    /// </summary>
+    public async Task<UpdateCheckResult> FindDetailedAsync(IReadOnlySet<SemVer>? skip, CancellationToken cancellation)
     {
         var target = paths.DetectTarget() ?? throw new InvalidOperationException("unknown machine");
         var conf = UpdateConf.Load(paths.ConfFile);
+        var listOverride = conf.ListUrls is { Count: > 0 };
+        IReadOnlyList<string> listUrls = listOverride ? conf.ListUrls! : conf.FeedUrl is null ? UpdateList.DefaultUrls : [];
+        var started = _time.GetTimestamp();
+
+        if (listUrls.Count > 0)
+        {
+            var current = VersionInfo.Read(paths);
+            var picked = await PickListAsync(listUrls, listOverride, cancellation);
+            if (picked is not null)
+            {
+                var offer = ReleaseFeed.Select(picked.List.ToReleases(), current, target, skip, allowHttp: listOverride);
+                return new UpdateCheckResult(offer, picked.SavedAt);
+            }
+
+            _log("couchbox-update: falling back to GitHub API");
+        }
+
+        var left = FeedTimeout - _time.GetElapsedTime(started);
+        return new UpdateCheckResult(await FindFromApiAsync(skip, target, conf, left < ApiMinimum ? ApiMinimum : left, cancellation));
+    }
+
+    private sealed record Picked(ParsedList List, DateTimeOffset? SavedAt);
+
+    /// <summary>A fetched list, or the saved one (flagged), or null when there is neither.</summary>
+    private async Task<Picked?> PickListAsync(IReadOnlyList<string> urls, bool allowHttp, CancellationToken cancellation)
+    {
+        var keys = TrustedKeys.Load(paths.KeysDir);
+        var saved = LoadSavedList(keys, allowHttp);
+
+        ParsedList? fetched = null;
+        byte[]? fetchedBytes = null;
+        string? fetchedUrl = null;
+        using var phase = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        phase.CancelAfter(ListPhaseTimeout);
+        foreach (var url in urls)
+        {
+            if (phase.IsCancellationRequested)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                _log($"couchbox-update: list failed from {url}: out of time");
+                continue;
+            }
+
+            var got = await FetchListAsync(url, keys, allowHttp, phase.Token, cancellation);
+            if (got is not null)
+            {
+                (fetched, fetchedBytes) = (got.Value.List, got.Value.Bytes);
+                fetchedUrl = url;
+                break;
+            }
+        }
+
+        if (fetched is not null && saved is not null && fetched.Serial < saved.List.Serial)
+        {
+            _log($"couchbox-update: list serial {fetched.Serial} is older than the saved {saved.List.Serial}; using the saved list");
+            return new Picked(saved.List, null);
+        }
+
+        if (fetched is not null)
+        {
+            SaveList(fetchedUrl!, fetchedBytes!);
+            return new Picked(fetched, null);
+        }
+
+        if (saved is not null)
+        {
+            _log($"couchbox-update: using saved list (serial {saved.List.Serial}, saved {saved.At:yyyy-MM-dd'T'HH:mm:ss'Z'})");
+            return new Picked(saved.List, saved.At);
+        }
+
+        return null;
+    }
+
+    private async Task<(ParsedList List, byte[] Bytes)?> FetchListAsync(
+        string url, TrustedKeys keys, bool allowHttp, CancellationToken phase, CancellationToken caller)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(phase);
+        limit.CancelAfter(ListUrlTimeout);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Accept.Clear();
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream", 0.9));
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*", 0.8));
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                _log($"couchbox-update: list failed from {url}: HTTP {(int)response.StatusCode}");
+                return null;
+            }
+
+            var bytes = await ReadCappedAsync(response, limit.Token);
+            if (bytes is null)
+            {
+                _log($"couchbox-update: list failed from {url}: too large");
+                return null;
+            }
+
+            var check = UpdateList.Read(bytes, keys, allowHttp);
+            if (!check.Ok)
+            {
+                _log($"couchbox-update: list rejected from {url}: {check.Reason}");
+                return null;
+            }
+
+            _log($"couchbox-update: list 200 from {url} (serial {check.List!.Serial}, {check.List.Releases.Count} releases)");
+            return (check.List, bytes);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or IOException)
+        {
+            caller.ThrowIfCancellationRequested();
+            var why = e is OperationCanceledException ? "timed out" : e.GetType().Name;
+            _log($"couchbox-update: list failed from {url}: {why}");
+            return null;
+        }
+    }
+
+    private static async Task<byte[]?> ReadCappedAsync(HttpResponseMessage response, CancellationToken token)
+    {
+        if (response.Content.Headers.ContentLength is { } declared && declared > UpdateList.MaxBytes)
+        {
+            return null;
+        }
+
+        await using var body = await response.Content.ReadAsStreamAsync(token);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int n;
+        while ((n = await body.ReadAsync(chunk, token)) > 0)
+        {
+            buffer.Write(chunk, 0, n);
+            if (buffer.Length > UpdateList.MaxBytes)
+            {
+                return null;
+            }
+        }
+
+        return buffer.ToArray();
+    }
+
+    private sealed record SavedList(ParsedList List, DateTimeOffset At);
+
+    private SavedList? LoadSavedList(TrustedKeys keys, bool allowHttp)
+    {
+        if (listCachePath is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (!File.Exists(listCachePath))
+            {
+                return null;
+            }
+
+            var cache = JsonSerializer.Deserialize<ListCache>(File.ReadAllText(listCachePath));
+            if (cache?.Body is null)
+            {
+                return null;
+            }
+
+            // Read again as if fresh: a signed list must still verify, and a damaged file is no list at all.
+            var check = UpdateList.Read(Convert.FromBase64String(cache.Body), keys, allowHttp);
+            return check.Ok ? new SavedList(check.List!, DateTimeOffset.FromUnixTimeSeconds(cache.SavedAt)) : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void SaveList(string url, byte[] bytes)
+    {
+        if (listCachePath is null)
+        {
+            return;
+        }
+
+        try
+        {
+            AtomicFile.Write(
+                listCachePath,
+                JsonSerializer.Serialize(new ListCache
+                {
+                    Url = url,
+                    SavedAt = _time.GetUtcNow().ToUnixTimeSeconds(),
+                    Body = Convert.ToBase64String(bytes),
+                }));
+        }
+        catch (Exception)
+        {
+            // unwritable: the next check simply has no saved list
+        }
+    }
+
+    private sealed class ListCache
+    {
+        [JsonPropertyName("url")]
+        public string? Url { get; set; }
+
+        [JsonPropertyName("savedAt")]
+        public long SavedAt { get; set; }
+
+        [JsonPropertyName("body")]
+        public string? Body { get; set; }
+    }
+
+    /// <summary>The 0.6.12 way: GitHub's releases API with its ETag cache and rate-limit handling.</summary>
+    private async Task<UpdateOffer?> FindFromApiAsync(
+        IReadOnlySet<SemVer>? skip, string target, UpdateConf conf, TimeSpan budget, CancellationToken cancellation)
+    {
         var overridden = conf.FeedUrl is not null;
         var url = conf.FeedUrl ?? DefaultFeed;
         var cached = LoadCache(url);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(FeedTimeout);
+        timeout.CancelAfter(budget);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         if (!string.IsNullOrEmpty(cached?.Etag))
         {
@@ -110,7 +358,15 @@ public sealed class FeedClient(
         return offer;
     }
 
-    public bool AllowHttp => UpdateConf.Load(paths.ConfFile).FeedUrl is not null;
+    /// <summary>Plain http only for the root-owned test override (a FeedUrl or a ListUrl).</summary>
+    public bool AllowHttp
+    {
+        get
+        {
+            var conf = UpdateConf.Load(paths.ConfFile);
+            return conf.FeedUrl is not null || conf.ListUrls is { Count: > 0 };
+        }
+    }
 
     /// <summary>
     /// The wait in whole minutes (1 to 60) when this is GitHub's rate limit: a 403 or 429 that says the
