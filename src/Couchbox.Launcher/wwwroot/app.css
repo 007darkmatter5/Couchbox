@@ -732,3 +732,14 @@ body {
 .bt-lag {
     color: #ffd98e;
 }
+
+/* Space under "Add a device" (2vh like the Settings menu, plus room for the focus ring and scale). */
+.bt-add {
+    margin-bottom: 4vh;
+}
+
+/* Bluetooth lists only: a looser gap so a focused row's ring clears its neighbours and the Cancel button below. */
+.net-list:has(.bt-row) {
+    gap: 2vh;
+    margin-bottom: 3vh;
+}
