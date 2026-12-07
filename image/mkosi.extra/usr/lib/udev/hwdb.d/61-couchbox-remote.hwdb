@@ -1,0 +1,26 @@
+# Couchbox: make the OK and Menu buttons of Bluetooth TV remotes reach the launcher.
+#
+# The NVIDIA Shield remote sends the HID usages Menu Pick (0x0c0041) and Menu
+# (0x0c0040). The kernel turns them into KEY_SELECT and KEY_MENU, and Chromium has
+# no DOM key code for either, so the page never sees those presses. Remapping them
+# to KEY_ENTER and KEY_COMPOSE gives the page "Enter" and "ContextMenu".
+# CoreELEC and LibreELEC ship the same kind of remap for the same remote.
+#
+# Lines that start with one space are the rules; keep that space.
+
+# NVIDIA Shield remote (2015, 2017, 2019)
+evdev:input:b0005v0955p7212*
+ KEYBOARD_KEY_c0041=enter
+ KEYBOARD_KEY_c0040=compose
+
+evdev:input:b0005v0955p7213*
+ KEYBOARD_KEY_c0041=enter
+ KEYBOARD_KEY_c0040=compose
+
+evdev:input:b0005v0955p7217*
+ KEYBOARD_KEY_c0041=enter
+ KEYBOARD_KEY_c0040=compose
+
+# Other Bluetooth TV remotes: OK only (no keyboard sends this usage).
+evdev:input:b0005*
+ KEYBOARD_KEY_c0041=enter

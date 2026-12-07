@@ -29,6 +29,10 @@ printf '%s\n' "$version" >/usr/lib/couchbox/version
 # Mount points for the boot partition and the data partition.
 mkdir -p /boot/firmware /var/lib/couchbox
 
+# Bluetooth remote buttons (0.6.18): compile the hwdb so OK (usage c0041) becomes Enter. Without it OK silently does
+# nothing on a Shield remote, so a failure here stops the build. systemd-hwdb reads /usr/lib/udev/hwdb.d.
+systemd-hwdb update || { echo "couchbox: systemd-hwdb update failed" >&2; exit 1; }
+
 # Make the scripts executable and turn the updater units on. The presets in
 # mkosi.extra say the same; this does not depend on a preset pass having run.
 chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
@@ -138,6 +142,7 @@ for f in /usr/bin/aplay /usr/bin/amixer; do
   test -x "$f" || { echo "couchbox: missing $f (alsa-utils)" >&2; exit 1; }
 done
 for f in /usr/share/couchbox/chime.wav /etc/asound.conf /usr/lib/udev/rules.d/61-couchbox-sound.rules \
+  /usr/lib/udev/hwdb.d/61-couchbox-remote.hwdb \
   /etc/systemd/system/couchbox-sound-pick.service /etc/systemd/system/couchbox-sound-test.path \
   /etc/systemd/system/couchbox-sound-test.service; do
   test -s "$f" || { echo "couchbox: missing $f" >&2; exit 1; }
