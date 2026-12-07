@@ -1,0 +1,12 @@
+[Unit]
+Description=Open or close the tailnet ports again (the Tailscale web switch or Diagnostic mode changed)
+After=couchbox-tailnet-firewall.service
+RequiresMountsFor=/var/lib/couchbox
+
+[Service]
+Type=oneshot
+# Never fails the boot or anything else; the Store helper and couchbox-remote call the same script themselves.
+ExecStart=-/usr/lib/couchbox/couchbox-tailnet-firewall
+TimeoutStartSec=60
+StandardOutput=journal
+StandardError=journal

@@ -49,6 +49,14 @@
             @onclick="OpenWeb">
         Web settings
     </button>
+    @if (Nav.Menu.Contains(LauncherNavigation.TailscaleMenuId))
+    {
+        <button type="button" @ref="_tailscale"
+                class="setting-button @(Focused(LauncherNavigation.TailscaleMenuId))"
+                @onclick="OpenTailscale">
+            Tailscale
+        </button>
+    }
     @if (Nav.Menu.Contains(LauncherNavigation.InstallMenuId))
     {
         <button type="button" @ref="_install"
@@ -67,6 +75,7 @@
     private ElementReference _pin;
     private ElementReference _diagnostic;
     private ElementReference _web;
+    private ElementReference _tailscale;
     private ElementReference _install;
     private string? _focusedId;
 
@@ -75,6 +84,8 @@
         Nav.Changed += OnChanged;
         // Install to this PC shows only when the box is running from a USB disk and an internal disk exists.
         // Looked at again every time Settings opens. Without the service the menu is the usual three.
+        // Tailscale shows only while its app is installed (installed.json is a small file; looked at each time).
+        Nav.SetTailscaleInstalled(Couchbox.Launcher.Apps.InstalledStore.IsInstalled((Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) as Couchbox.Launcher.Apps.AppsPaths) ?? Couchbox.Launcher.Apps.AppsPaths.Default, Couchbox.Launcher.Apps.TailscaleHelper.AppId));
         Nav.SetInstallOffered((Services.GetService(typeof(InstallService)) as InstallService)?.Detect().Offered ?? false);
     }
 
@@ -100,6 +111,7 @@
             LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.DiagnosticMenuId => _diagnostic,
             LauncherNavigation.WebMenuId => _web,
+            LauncherNavigation.TailscaleMenuId => _tailscale,
             LauncherNavigation.InstallMenuId => _install,
             _ => _updates,
         }).FocusAsync();
@@ -128,5 +140,7 @@
 
     private void OpenWeb() => Open(LauncherNavigation.WebMenuIndex);
 
-    private void OpenInstall() => Open(LauncherNavigation.InstallMenuIndex);
+    private void OpenTailscale() => Open(LauncherNavigation.TailscaleMenuIndex);
+
+    private void OpenInstall() => Open(Nav.MenuIndexOf(LauncherNavigation.InstallMenuId));
 }

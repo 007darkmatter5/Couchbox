@@ -47,6 +47,12 @@ public sealed class WebSettingsPageModel : INavPage
 
     public bool ShowCode => Snapshot is { On: true, Door: DoorState.Running, Code: not null, UseAccounts: false };
 
+    /// <summary>
+    /// The home switch is off but the page is open over Tailscale and there is no account yet: the code is still needed
+    /// there for the first visit, so it shows here too.
+    /// </summary>
+    public bool ShowTailnetCode => Snapshot is { On: false, Tailnet: true, Door: DoorState.Running, Code: not null, UseAccounts: false };
+
     public string CodeLine => Snapshot.Code is { } code ? code : string.Empty;
 
     public string TimeLine => "Code ends in " + RemoteMode.FormatLeft(Snapshot.CodeLeft);

@@ -127,10 +127,13 @@ builder.Services.AddSingleton<ICatalogSource>(sp => Environment.GetEnvironmentVa
 if (Environment.GetEnvironmentVariable("COUCHBOX_APPS_MOCK") is { Length: > 0 } appsMock && appsMock != "0")
 {
     builder.Services.AddSingleton<IAppsClient>(new MockAppsClient());
+    builder.Services.AddSingleton<ITailscaleClient>(new MockTailscaleClient());
 }
 else
 {
-    builder.Services.AddSingleton<IAppsClient>(new SocketAppsClient());
+    var socketApps = new SocketAppsClient();
+    builder.Services.AddSingleton<IAppsClient>(socketApps);
+    builder.Services.AddSingleton<ITailscaleClient>(socketApps);
 }
 
 builder.Services.AddSingleton(sp => new GameLibrary(
@@ -154,7 +157,10 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<PinStore>(),
         sp.GetRequiredService<IFolderClient>(),
         sp.GetRequiredService<UpdateService>(),
-        sp.GetRequiredService<FolderChangeNotifier>()))));
+        sp.GetRequiredService<FolderChangeNotifier>())),
+    tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
+// The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
+builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));
 
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()

@@ -44,10 +44,10 @@ public static class WebPages
         // Sign-ins typed to look inside a server's folders; gone when the door closes (a new Map) or after 15 quiet minutes.
         var browseLogins = new WebBrowseSignIns();
 
-        // 1. Defense in depth: nothing but a home address gets any answer at all.
+        // 1. Defense in depth: nothing but a home address (home switch on) or a tailnet address (Tailscale web switch on) gets any answer at all.
         app.Use(async (ctx, next) =>
         {
-            if (!PrivateAddress.IsPrivate(ctx.Connection.RemoteIpAddress))
+            if (!web.Admits(ctx.Connection.RemoteIpAddress))
             {
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
@@ -69,7 +69,7 @@ public static class WebPages
                 return page;
             }
 
-            var info = web.IsOn ? web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) : null;
+            var info = web.IsOpen ? web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) : null;
             return info is { Setup: false } ? "/status" : "/signin";
         }
 
@@ -107,7 +107,7 @@ public static class WebPages
             }
 
             var token = ctx.Request.Cookies[SessionCookie];
-            var info = web.IsOn ? web.Sessions.Get(token) : null;
+            var info = web.IsOpen ? web.Sessions.Get(token) : null;
             if (info is null)
             {
                 ctx.Response.Redirect(Carry(ctx, "/signin"));
@@ -279,7 +279,7 @@ public static class WebPages
 
         app.MapGet("/signin", async ctx =>
         {
-            if (web.IsOn && web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) is { } existing)
+            if (web.IsOpen && web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) is { } existing)
             {
                 ctx.Response.Redirect(Carry(ctx, existing.Setup ? "/account/new" : "/status"));
                 return;

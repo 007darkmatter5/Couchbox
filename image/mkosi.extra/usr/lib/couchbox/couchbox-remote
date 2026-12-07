@@ -15,7 +15,17 @@ KEY=$STATE/hostkeys/ssh_host_ed25519_key
 UNTIL=$STATE/until
 MAX_SECONDS=$((24 * 3600 + 300))
 
+TAILNET_FIREWALL=${COUCHBOX_TAILNET_FIREWALL:-/usr/lib/couchbox/couchbox-tailnet-firewall}
+
 log() { echo "couchbox-remote: $*" >&2; }
+
+# Port 22 on the tailnet (tailscale0) is open only while Diagnostic mode is on. Called after every on, off and expiry.
+# Best effort: a problem there never stops Diagnostic mode from turning on or, above all, off.
+refresh_tailnet() {
+  if [[ -x $TAILNET_FIREWALL ]]; then
+    "$TAILNET_FIREWALL" || log "the tailnet firewall could not be updated"
+  fi
+}
 
 # Prints the normalized command for an accepted request text; fails for anything else.
 parse_request() {
@@ -82,6 +92,7 @@ turn_off() {
   loginctl terminate-user cbxadmin 2>/dev/null || true
   pkill -KILL -u cbxadmin 2>/dev/null || true
   rm -f "$UNTIL"
+  refresh_tailnet
   write_status
 }
 
@@ -95,6 +106,7 @@ turn_on() {
   mv -f "$UNTIL.tmp" "$UNTIL"
   sync "$STATE" 2>/dev/null || sync
   systemctl start ssh.service || log "ssh.service did not start"
+  refresh_tailnet
   tick_start
   write_status
 }

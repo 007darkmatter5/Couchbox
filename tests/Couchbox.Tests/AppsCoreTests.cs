@@ -96,6 +96,14 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public bool StagingExistedAtInstall { get; private set; }
 
+    public void ClearCalls()
+    {
+        lock (_calls)
+        {
+            _calls.Clear();
+        }
+    }
+
     public IReadOnlyList<string> Calls
     {
         get
@@ -208,6 +216,9 @@ public abstract class AppsTestBase : IDisposable
             DataDir = Tmp.FullName,
             AppsDir = Path.Combine(Tmp.FullName, "apps"),
             RunDir = Path.Combine(Tmp.FullName, "run"),
+            SystemRunRoot = Path.Combine(Tmp.FullName, "runroot"),
+            TunDevice = Path.Combine(Tmp.FullName, "tun"),
+            TailnetFirewallScript = "/test/couchbox-tailnet-firewall",
         };
         System.StagingToWatch = Paths.StagingDir;
         Directory.CreateDirectory(Paths.AppsDir);
@@ -262,11 +273,12 @@ public abstract class AppsTestBase : IDisposable
 public class CatalogTests
 {
     [Fact]
-    public void The_source_catalog_parses_and_offers_exactly_games()
+    public void The_source_catalog_parses_and_offers_games_and_tailscale()
     {
         var path = Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json");
         var catalog = Catalog.Load(path);
-        var games = Assert.Single(catalog.Apps);
+        Assert.Equal(["games", "tailscale"], catalog.Apps.Select(a => a.Id).ToArray());
+        var games = catalog.Apps[0];
         Assert.Equal("games", games.Id);
         Assert.Equal("Games", games.Name);
         Assert.Equal("Play your NES and SNES games", games.Short);

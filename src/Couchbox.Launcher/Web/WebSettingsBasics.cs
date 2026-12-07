@@ -46,12 +46,64 @@ public static class PrivateAddress
 
         if (address.AddressFamily == AddressFamily.InterNetworkV6)
         {
-            return IPAddress.IsLoopback(address)
-                || (b[0] & 0xFE) == 0xFC
-                || (b[0] == 0xFE && (b[1] & 0xC0) == 0x80);
+            // Tailscale's fd7a:115c:a1e0::/48 sits inside fc00::/7 but is the tailnet, never "home".
+            return !TailnetAddress.IsTailnet(address)
+                && (IPAddress.IsLoopback(address)
+                    || (b[0] & 0xFE) == 0xFC
+                    || (b[0] == 0xFE && (b[1] & 0xC0) == 0x80));
         }
 
         return false;
+    }
+}
+
+/// <summary>Tailscale addresses: 100.64.0.0/10 and fd7a:115c:a1e0::/48 (also as IPv4-mapped IPv6). Used for the tailnet door only.</summary>
+public static class TailnetAddress
+{
+    public static bool IsTailnet(IPAddress? address)
+    {
+        if (address is null)
+        {
+            return false;
+        }
+
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        var b = address.GetAddressBytes();
+        return address.AddressFamily switch
+        {
+            AddressFamily.InterNetwork => b[0] == 100 && (b[1] & 0xC0) == 64,
+            AddressFamily.InterNetworkV6 => b[0] == 0xFD && b[1] == 0x7A && b[2] == 0x11 && b[3] == 0x5C && b[4] == 0xA1 && b[5] == 0xE0,
+            _ => false,
+        };
+    }
+}
+
+/// <summary>
+/// Whether the web door is wanted on the tailnet: Tailscale is installed and the web-door flag (a root-owned file under
+/// the app's folder on the data partition, so Remove deletes it) is there. Cheap: two small files.
+/// </summary>
+public sealed class TailnetDoorFlag
+{
+    private readonly Apps.AppsPaths _paths;
+
+    public TailnetDoorFlag(Apps.AppsPaths? paths = null) => _paths = paths ?? Apps.AppsPaths.Default;
+
+    public string FlagFile => Path.Combine(_paths.SystemDir, Apps.TailscaleHelper.AppId, "web-door");
+
+    public bool IsWanted()
+    {
+        try
+        {
+            return File.Exists(FlagFile) && Apps.InstalledStore.IsInstalled(_paths, Apps.TailscaleHelper.AppId);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }
 

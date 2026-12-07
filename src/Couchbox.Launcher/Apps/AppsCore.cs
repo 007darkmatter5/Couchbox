@@ -82,7 +82,7 @@ public sealed partial class AppsCore
     private bool _busy;
     private FileStream? _lock;
 
-    public AppsCore(IAppsSystem system, AppsPaths paths, Catalog? catalog = null, AppsTimings? timings = null, Action<string>? log = null, TimeProvider? time = null)
+    public AppsCore(IAppsSystem system, AppsPaths paths, Catalog? catalog = null, AppsTimings? timings = null, Action<string>? log = null, TimeProvider? time = null, Func<string?>? hostName = null, TailscaleTimings? tailscaleTimings = null)
     {
         _system = system;
         _paths = paths;
@@ -91,7 +91,11 @@ public sealed partial class AppsCore
         _timings = timings ?? new AppsTimings();
         _log = log ?? (line => Console.Error.WriteLine(line));
         _time = time ?? TimeProvider.System;
+        Tailscale = new TailscaleHelper(system, paths, _log, _time, hostName, tailscaleTimings);
     }
+
+    /// <summary>The root half of the Tailscale app (status, sign-in, on and off, sign out, the web switch).</summary>
+    public TailscaleHelper Tailscale { get; }
 
     /// <summary>The last background job. Tests await it.</summary>
     public Task Work { get; private set; } = Task.CompletedTask;
