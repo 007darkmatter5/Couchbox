@@ -296,7 +296,14 @@ public sealed class BluezAdapter : IBtAdapter, IDisposable
     private static async Task<BluezObjects> ObjectsAsync(DBusConnection conn, CancellationToken ct)
     {
         var message = Build(conn, BluezWire.Service, "/", ObjectManager, "GetManagedObjects", null, null);
-        return await conn.CallMethodAsync(message, static (Message m, object? _) => ReadObjects(m), null).WaitAsync(ct);
+        try
+        {
+            return await conn.CallMethodAsync(message, static (Message m, object? _) => ReadObjects(m), null).WaitAsync(ct);
+        }
+        catch (DBusErrorReplyException e) when (e.ErrorName is "org.freedesktop.DBus.Error.ServiceUnknown" or "org.freedesktop.DBus.Error.NameHasNoOwner")
+        {
+            throw new BtNoAdapterException(); // bluetoothd is not running
+        }
     }
 
     private async Task<(DBusConnection Conn, string Adapter)> WithAdapterAsync(CancellationToken ct)
