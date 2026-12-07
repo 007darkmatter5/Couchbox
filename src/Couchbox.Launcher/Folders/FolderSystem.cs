@@ -29,6 +29,13 @@ public interface IFolderSystem
 
     /// <summary>The last few log lines of a mount unit that failed; empty if it did not fail. Never holds a password.</summary>
     Task<string> FailureTextAsync(string unit, CancellationToken ct);
+
+    /// <summary>
+    /// The CIFS lines from the kernel log of the last <paramref name="seconds"/> seconds that name an SMB status
+    /// (STATUS_ACCESS_DENIED, STATUS_LOGON_FAILURE ...). mount.cifs itself only prints "Permission denied"; the kernel's
+    /// own log is where the server's real answer shows. Empty when there is none or it can't be read.
+    /// </summary>
+    Task<string> KernelStatusTextAsync(int seconds, CancellationToken ct) => Task.FromResult(string.Empty);
 }
 
 public sealed class RealFolderSystem : IFolderSystem
@@ -97,7 +104,23 @@ public sealed class RealFolderSystem : IFolderSystem
 
         var log = await _run.RunAsync(
             "/usr/bin/journalctl", ["-u", unit, "-n", "8", "-o", "cat", "--no-pager"], TimeSpan.FromSeconds(5), ct);
-        return log.Ok ? log.Output : string.Empty;
+        var text = log.Ok ? log.Output : string.Empty;
+        return text.Length == 0 ? text : text + "\n" + await KernelStatusTextAsync(300, ct);
+    }
+
+    public async Task<string> KernelStatusTextAsync(int seconds, CancellationToken ct)
+    {
+        // Best effort: if the kernel log can't be read the plain mount error stays the only evidence.
+        var log = await _run.RunAsync(
+            "/usr/bin/journalctl", ["-k", "--since", $"-{seconds}s", "-n", "100", "-o", "cat", "--no-pager"], TimeSpan.FromSeconds(5), ct);
+        if (!log.Ok)
+        {
+            return string.Empty;
+        }
+
+        var lines = log.Output.Split('\n')
+            .Where(l => l.Contains("CIFS", StringComparison.OrdinalIgnoreCase) && l.Contains("STATUS_", StringComparison.Ordinal));
+        return string.Join('\n', lines);
     }
 
     /// <summary>Runs on a pool thread so that a file system that never answers only leaks that thread, not the helper.</summary>

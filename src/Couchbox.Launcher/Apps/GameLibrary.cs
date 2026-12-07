@@ -76,7 +76,7 @@ public sealed class GameLibrary
 
         foreach (var item in items)
         {
-            if (item.State is FolderState.Offline or FolderState.WrongPassword)
+            if (item.State is FolderState.Offline or FolderState.WrongPassword or FolderState.AccessDenied)
             {
                 continue;
             }

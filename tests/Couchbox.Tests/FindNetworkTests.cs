@@ -496,6 +496,22 @@ public class FindNetworkFlowTests
     }
 
     [Fact]
+    public async Task A_server_that_signs_the_user_in_but_refuses_the_folders_says_so_and_does_not_ask_for_a_password_again()
+    {
+        _client.Shares["192.168.1.20"] = new MockFolderClient.MockShares(["Movies"], "mark", "pw", DeniedForUser: true);
+        await Find();
+        await Choose("srv:192.168.1.20");
+        Assert.Equal(FoldersView.User, _vm.View);
+        await Type("mark");
+        await Type("pw");
+
+        Assert.Equal(FoldersView.Shares, _vm.View);
+        Assert.Equal(FolderSentences.AccessDenied, _vm.StatusLine);
+        Assert.DoesNotContain("password", _vm.StatusLine, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["back"], _vm.Items.Select(i => i.Id));
+    }
+
+    [Fact]
     public async Task The_whole_flow_from_find_to_the_test_step_asks_only_what_is_unknown()
     {
         await Find();

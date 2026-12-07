@@ -22,7 +22,7 @@ public sealed class FolderCore
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _testGate = new(1, 1);
     private readonly SemaphoreSlim _statusGate = new(1, 1);
-    private readonly ConcurrentDictionary<string, bool> _login = new();
+    private readonly ConcurrentDictionary<string, string> _login = new(); // folder id -> FolderCodes.WrongPassword or FolderCodes.AccessDenied
     private readonly ConcurrentDictionary<string, FolderStatusFile.Entry> _states = new();
     private readonly ICommandRunner _runner;
     private readonly ILanScanner _scanner;
@@ -251,7 +251,11 @@ public sealed class FolderCore
             {
                 if (FolderErrors.LooksLikeLoginError(text))
                 {
-                    _login[e.Id] = true;
+                    _login[e.Id] = FolderCodes.WrongPassword;
+                }
+                else if (FolderErrors.LooksLikeAccessDenied(text))
+                {
+                    _login[e.Id] = FolderCodes.AccessDenied;
                 }
                 else if (!_login.ContainsKey(e.Id))
                 {
@@ -260,7 +264,9 @@ public sealed class FolderCore
             }
         }
 
-        return _login.ContainsKey(e.Id) ? FolderState.WrongPassword : FolderState.Online;
+        return _login.TryGetValue(e.Id, out var why)
+            ? (why == FolderCodes.AccessDenied ? FolderState.AccessDenied : FolderState.WrongPassword)
+            : FolderState.Online;
     }
 
     // ---- test ---------------------------------------------------------------------------
@@ -381,6 +387,17 @@ public sealed class FolderCore
                 }
 
                 code = FolderErrors.Classify(e.Type, result);
+                if (e.Type == FolderTypes.Smb && code == FolderCodes.WrongPassword
+                    && !(result.Error + result.Output).Contains("status_", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A bare "Permission denied": the kernel log may say which SMB status the server really sent.
+                    var kernel = await _sys.KernelStatusTextAsync(30, limit.Token);
+                    if (kernel.Length > 0)
+                    {
+                        code = FolderErrors.Classify(e.Type, result.Error + "\n" + result.Output + "\n" + kernel);
+                    }
+                }
+
                 if (FolderErrors.IsVersionProblem(code) && FolderUnits.Fallback(e.Type, version) is { } next)
                 {
                     version = next;
@@ -451,9 +468,9 @@ public sealed class FolderCore
     /// <summary>A test of a saved folder: remember a login failure, and the version that worked.</summary>
     private async Task NoteSavedTestAsync(FolderEntry saved, Outcome outcome, CancellationToken ct)
     {
-        if (outcome.Code == FolderCodes.WrongPassword)
+        if (outcome.Code is FolderCodes.WrongPassword or FolderCodes.AccessDenied)
         {
-            _login[saved.Id] = true;
+            _login[saved.Id] = outcome.Code;
         }
         else if (outcome.Code == FolderCodes.Ok)
         {
@@ -707,6 +724,8 @@ public sealed class FolderCore
                 return shares.Length > 0
                     ? new FolderResult(true, FolderCodes.Ok, Shares: shares)
                     : FolderResult.Fail(FolderCodes.Failed, FolderSentences.NoShares);
+            case ShareOutcome.AccessDenied:
+                return FolderResult.Fail(FolderCodes.AccessDenied, FolderSentences.AccessDenied);
             case ShareOutcome.SignInNeeded:
                 return FolderResult.Fail(
                     FolderCodes.WrongPassword,
@@ -741,12 +760,13 @@ public sealed class FolderCore
             return FolderResult.Fail(FolderCodes.Failed, SmbBrowse.FailedText);
         }
 
-        var outcome = SmbBrowse.Classify(result);
+        var outcome = SmbBrowse.Classify(result, signedIn);
         return outcome.Kind switch
         {
             BrowseKind.Listed => new FolderResult(
                 true, FolderCodes.Ok, outcome.Dirs.Length == 0 ? SmbBrowse.EmptyText : null, Dirs: outcome.Dirs, More: outcome.More),
             BrowseKind.NotAllowed => FolderResult.Fail(FolderCodes.WrongPassword, SmbBrowse.NotAllowedText),
+            BrowseKind.AccessDenied => FolderResult.Fail(FolderCodes.AccessDenied, SmbBrowse.AccessDeniedText),
             BrowseKind.NotFound => FolderResult.Fail(FolderCodes.NoFolder, SmbBrowse.NotFoundText),
             BrowseKind.TimedOut => FolderResult.Fail(FolderCodes.Timeout, FolderSentences.Timeout),
             _ => FolderResult.Fail(FolderCodes.Failed, SmbBrowse.FailedText),

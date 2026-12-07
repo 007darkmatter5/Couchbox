@@ -79,6 +79,11 @@ public sealed class FakeFolderSystem : IFolderSystem
 
     public Task<string> FailureTextAsync(string unit, CancellationToken ct) =>
         Task.FromResult(Failures.GetValueOrDefault(unit) ?? string.Empty);
+
+    /// <summary>What the kernel log says about CIFS right now.</summary>
+    public string Kernel { get; set; } = string.Empty;
+
+    public Task<string> KernelStatusTextAsync(int seconds, CancellationToken ct) => Task.FromResult(Kernel);
 }
 
 public abstract class FolderTestBase : IDisposable

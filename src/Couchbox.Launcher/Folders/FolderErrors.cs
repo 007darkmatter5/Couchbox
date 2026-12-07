@@ -33,11 +33,27 @@ public static class FolderErrors
             return FolderCodes.Timeout;
         }
 
-        if (type == FolderTypes.Smb && Has(t, "permission denied", "mount error(13)", "status_logon_failure",
-                "logon failure", "mount error(126)", "required key not available", "status_access_denied",
-                "status_account", "status_wrong_password"))
+        if (type == FolderTypes.Smb)
         {
-            return FolderCodes.WrongPassword;
+            // Real bad credentials first: if the text names both, the sign-in is the problem.
+            if (Has(t, "status_logon_failure", "logon failure", "required key not available", "status_account",
+                    "status_wrong_password", "status_no_such_user", "status_password_", "status_logon_type_not_granted",
+                    "status_no_logon_servers"))
+            {
+                return FolderCodes.WrongPassword;
+            }
+
+            // The server signed the user in and then refused the share (standard SMB status, any NAS brand).
+            if (Has(t, "status_access_denied"))
+            {
+                return FolderCodes.AccessDenied;
+            }
+
+            // A bare "Permission denied" says nothing about why: stay with the sign-in sentence.
+            if (Has(t, "permission denied", "mount error(13)", "mount error(126)"))
+            {
+                return FolderCodes.WrongPassword;
+            }
         }
 
         // NFS has no sign-in: being turned away means the folder is not offered to this box.
@@ -70,6 +86,10 @@ public static class FolderErrors
     /// <summary>A failed mount unit's log says the sign-in was refused.</summary>
     public static bool LooksLikeLoginError(string text) =>
         Classify(FolderTypes.Smb, text) == FolderCodes.WrongPassword;
+
+    /// <summary>A failed mount unit's log says the sign-in worked but the share refused the user.</summary>
+    public static bool LooksLikeAccessDenied(string text) =>
+        Classify(FolderTypes.Smb, text) == FolderCodes.AccessDenied;
 
     private static bool Has(string text, params string[] needles) => needles.Any(text.Contains);
 }

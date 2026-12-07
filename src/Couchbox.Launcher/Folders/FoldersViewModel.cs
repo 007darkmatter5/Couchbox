@@ -168,6 +168,9 @@ public sealed class FoldersViewModel : INavPage
     /// <summary>Why the Browse screen has nothing to list (empty, not allowed, timed out ...).</summary>
     public string? BrowseNote { get; private set; }
 
+    /// <summary>Why the server list of folders failed, when it said (for example the user may not look).</summary>
+    public string? SharesNote { get; private set; }
+
     /// <summary>The title of the Browse screen, such as "Media &gt; Games".</summary>
     public string BrowseTitle => SmbBrowse.Title(_browseShare, _browseParts);
 
@@ -263,6 +266,7 @@ public sealed class FoldersViewModel : INavPage
         FolderState.Online => "Online",
         FolderState.Offline => "Offline",
         FolderState.WrongPassword => "Wrong password",
+        FolderState.AccessDenied => "No permission",
         _ => "Checking",
     };
 
@@ -318,7 +322,7 @@ public sealed class FoldersViewModel : INavPage
         FoldersView.Servers when Searching => "Searching your network…",
         FoldersView.Servers when FoundServers.Length == 0 => FolderSentences.NothingFound,
         FoldersView.Shares when SharesState == SharesState.Loading => "Looking at the folders on that server…",
-        FoldersView.Shares when SharesState == SharesState.Failed => FolderSentences.NoShares,
+        FoldersView.Shares when SharesState == SharesState.Failed => SharesNote ?? FolderSentences.NoShares,
         FoldersView.Browse when BrowseState == SharesState.Loading => "Looking inside that folder…",
         FoldersView.Browse when BrowseState == SharesState.Failed => BrowseNote ?? SmbBrowse.FailedText,
         FoldersView.Browse when BrowseDirs.Length == 0 => BrowseNote ?? SmbBrowse.EmptyText,
@@ -955,6 +959,7 @@ public sealed class FoldersViewModel : INavPage
         var address = Draft.Server;
         var signedIn = !string.IsNullOrEmpty(user);
         SharesState = SharesState.Loading;
+        SharesNote = null;
         ShareNames = [];
         Message = null;
         Work = Task.Run(async () =>
@@ -1003,6 +1008,7 @@ public sealed class FoldersViewModel : INavPage
             else
             {
                 SharesState = SharesState.Failed;
+                SharesNote = result.Code == FolderCodes.AccessDenied ? result.Message ?? FolderSentences.AccessDenied : null;
                 _focusId = null;
             }
 

@@ -712,6 +712,8 @@ public class GameLibraryTests : PlayerTestBase
         Assert.Equal(LibraryState.Offline, result.State);
         var wrong = await Library(Folder("games", "ROMs", FolderState.WrongPassword)).ScanAsync();
         Assert.Equal(LibraryState.Offline, wrong.State);
+        var denied = await Library(Folder("games", "ROMs", FolderState.AccessDenied)).ScanAsync();
+        Assert.Equal(LibraryState.Offline, denied.State);
     }
 
     [Fact]

@@ -7,8 +7,7 @@
 #
 # Each snapshot is ONE scrubbed text file, at most 30000 bytes. It is written to the top of the
 # boot (FAT) partition so it can be read on Windows with 7-Zip, in a way that survives a hard
-# power-off (write a tmp file, sync it, rotate, rename, sync again), and to /run/couchbox-bootlog
-# for couchbox-debug-upload.
+# power-off (write a tmp file, sync it, rotate, rename, sync again), and copied to the data partition.
 #
 # Never fails the boot: every outside command goes through t() with a time limit, an absent boot
 # partition just means nothing is written there, and the script always exits 0.
@@ -22,13 +21,12 @@ ROOT=${COUCHBOX_BOOTLOG_ROOT:-}
 boot_dirs=${COUCHBOX_BOOTLOG_BOOT_DIRS:-"/boot /boot/firmware"}
 boot_check=${COUCHBOX_BOOTLOG_BOOT_CHECK:-1}
 out_dir=${COUCHBOX_BOOTLOG_OUT:-/var/lib/couchbox/diagnostics}
-run_dir=${COUCHBOX_BOOTLOG_RUN:-/run/couchbox-bootlog}
 graphics_file=${COUCHBOX_BOOTLOG_GRAPHICS:-/run/couchbox/graphics}
 uptime_file=${COUCHBOX_BOOTLOG_UPTIME_FILE:-/proc/uptime}
 scale=${COUCHBOX_BOOTLOG_SLEEP_SCALE:-1}
 max_bytes=${COUCHBOX_BOOTLOG_MAX:-30000}
 # 0.4.9: snapshots are still TAKEN on time (into the RAM work dir), but nothing is written to the
-# boot/data partitions or /run/couchbox-bootlog until the launcher has shown its page (the marker
+# boot/data partitions until the launcher has shown its page (the marker
 # file) or the uptime reaches page_cap, so the writes do not compete with Chromium for the stick.
 page_file=${COUCHBOX_BOOTLOG_PAGE_SHOWN:-/run/couchbox/page-shown}
 page_cap=${COUCHBOX_BOOTLOG_PAGE_CAP:-240}
@@ -324,15 +322,6 @@ stage_done() {
       chmod 644 "$dest" 2>/dev/null
     else
       rm -f "$dest.tmp" 2>/dev/null
-    fi
-  fi
-  # For couchbox-debug-upload: the file first, then the marker.
-  if mkdir -p "$run_dir" 2>/dev/null; then
-    chmod 755 "$run_dir" 2>/dev/null
-    if cp "$snap" "$run_dir/stage-$stage.tmp" 2>/dev/null; then
-      chmod 644 "$run_dir/stage-$stage.tmp" 2>/dev/null
-      mv -f "$run_dir/stage-$stage.tmp" "$run_dir/stage-$stage.txt" 2>/dev/null \
-        && : >"$run_dir/stage-$stage.done" 2>/dev/null
     fi
   fi
 }

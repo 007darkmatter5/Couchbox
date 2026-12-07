@@ -10,6 +10,9 @@ public enum BrowseKind
     /// <summary>The server refused: the sign-in is wrong or may not look in this folder.</summary>
     NotAllowed,
 
+    /// <summary>Signed in fine, but the server will not let this user look in this folder.</summary>
+    AccessDenied,
+
     /// <summary>The share or the folder is not there (any more).</summary>
     NotFound,
 
@@ -32,6 +35,7 @@ public static partial class SmbBrowse
 
     public const string EmptyText = "There are no folders inside this one.";
     public const string NotAllowedText = "You're not allowed to open this folder.";
+    public const string AccessDeniedText = "This user isn't allowed to open that folder. Check this user's permissions on the NAS.";
     public const string NotFoundText = "That folder isn't there any more.";
     public const string FailedText = "Couldn't look inside that folder.";
     public const string BadPathText = "That folder can't be opened.";
@@ -144,7 +148,7 @@ public static partial class SmbBrowse
     }
 
     /// <summary>Sorts a finished smbclient run into a listing or one of the ways it fails.</summary>
-    public static BrowseOutcome Classify(CommandResult result)
+    public static BrowseOutcome Classify(CommandResult result, bool signedIn = false)
     {
         if (result.ExitCode == 124)
         {
@@ -163,11 +167,16 @@ public static partial class SmbBrowse
             return new BrowseOutcome(BrowseKind.TimedOut, [], false);
         }
 
-        if (Has(text, "NT_STATUS_ACCESS_DENIED", "NT_STATUS_LOGON_FAILURE", "NT_STATUS_WRONG_PASSWORD", "NT_STATUS_ACCOUNT_",
+        if (Has(text, "NT_STATUS_LOGON_FAILURE", "NT_STATUS_WRONG_PASSWORD", "NT_STATUS_ACCOUNT_",
                 "NT_STATUS_PASSWORD_", "NT_STATUS_NO_SUCH_USER", "NT_STATUS_LOGON_TYPE_NOT_GRANTED", "NT_STATUS_NO_LOGON_SERVERS",
                 "NT_STATUS_SHARING_VIOLATION"))
         {
             return new BrowseOutcome(BrowseKind.NotAllowed, [], false);
+        }
+
+        if (Has(text, "NT_STATUS_ACCESS_DENIED"))
+        {
+            return new BrowseOutcome(signedIn ? BrowseKind.AccessDenied : BrowseKind.NotAllowed, [], false);
         }
 
         if (Has(text, "NT_STATUS_OBJECT_NAME_NOT_FOUND", "NT_STATUS_OBJECT_PATH_NOT_FOUND", "NT_STATUS_BAD_NETWORK_NAME",

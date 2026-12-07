@@ -14,7 +14,7 @@ using Couchbox.Launcher.Web;
 using MudBlazor.Services;
 
 // The root half of the updater runs from systemd as this same binary, before
-// any web host exists: Couchbox.Launcher --updater now|auto|boot-check
+// any web host exists: Couchbox.Launcher --updater now|auto|boot-check|refresh-list
 if (args.Length >= 1 && args[0] == "--updater")
 {
     return await UpdaterCli.RunAsync(args[1..]);

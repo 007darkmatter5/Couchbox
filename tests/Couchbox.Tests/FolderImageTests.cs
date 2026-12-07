@@ -75,7 +75,7 @@ public class FolderImageTests
         var conf = Read("image/mkosi.conf");
         Assert.Contains("        cifs-utils\n", conf);
         Assert.Contains("        nfs-common\n", conf);
-        Assert.Contains("ImageVersion=0.6.13", conf);
+        Assert.Contains("ImageVersion=0.6.14", conf);
 
         var postinst = Read("image/mkosi.postinst.chroot");
         Assert.Contains("systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-mountd.service", postinst);
@@ -111,7 +111,6 @@ public class FolderImageTests
         {
             Read("image/mkosi.extra/usr/lib/couchbox/couchbox-diag"),
             Read("image/mkosi.extra/usr/lib/couchbox/couchbox-bootlog"),
-            Read("image/mkosi.extra/usr/lib/couchbox/couchbox-debug-upload"),
         })
         {
             var code = string.Join('\n', script.Split('\n').Where(l => !l.TrimStart().StartsWith('#')));

@@ -520,6 +520,25 @@ public sealed class WebDoorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_denied_user_gets_the_permission_sentence_and_no_password_form()
+    {
+        _folders.Servers = [new DiscoveredServer("192.168.1.20", "UNAS")];
+        _folders.Shares["192.168.1.20"] = new MockFolderClient.MockShares(["Movies"], "mark", "secret", DeniedForUser: true);
+        await _web.TurnOnAsync();
+        var cookie = await SignIn();
+        var add = await Send(HttpMethod.Get, "/folders/add", cookie);
+        var token = Token(add.Body);
+        Dictionary<string, string> F(params (string, string)[] more) =>
+            new[] { ("__RequestVerificationToken", token) }.Concat(more).ToDictionary(x => x.Item1, x => x.Item2);
+
+        var denied = await Send(HttpMethod.Post, "/folders/find/shares", cookie, F(("server", "192.168.1.20"), ("user", "mark"), ("password", "secret")));
+        Assert.Equal("/folders/find", denied.Location);
+        var flash = await Send(HttpMethod.Get, "/folders/find", cookie);
+        Assert.Contains(WebUtility.HtmlEncode(FolderSentences.AccessDenied), flash.Body);
+        Assert.DoesNotContain("type=\"password\"", flash.Body);
+    }
+
+    [Fact]
     public async Task Find_on_my_network_lists_servers_then_the_shares_and_asks_for_a_sign_in_when_needed()
     {
         _folders.Servers = [new DiscoveredServer("192.168.1.20", "UNAS"), new DiscoveredServer("192.168.1.30", "PC")];

@@ -9,6 +9,9 @@ public enum ShareOutcome
     /// <summary>The server wants a user name and password (or the ones given were refused).</summary>
     SignInNeeded,
 
+    /// <summary>Signed in fine, but the server will not list or open this for that user.</summary>
+    AccessDenied,
+
     /// <summary>No answer, refused, or nothing usable came back.</summary>
     Unreachable,
 }
@@ -62,11 +65,23 @@ public static class SmbShares
 
         string[] login =
         [
-            "NT_STATUS_LOGON_FAILURE", "NT_STATUS_ACCESS_DENIED", "NT_STATUS_WRONG_PASSWORD",
+            "NT_STATUS_LOGON_FAILURE", "NT_STATUS_WRONG_PASSWORD",
             "NT_STATUS_ACCOUNT_", "NT_STATUS_PASSWORD_", "NT_STATUS_NO_SUCH_USER", "NT_STATUS_LOGON_TYPE_NOT_GRANTED",
             "NT_STATUS_NO_LOGON_SERVERS",
         ];
-        return login.Any(text.Contains) ? ShareOutcome.SignInNeeded : ShareOutcome.Unreachable;
+        if (login.Any(text.Contains))
+        {
+            return ShareOutcome.SignInNeeded;
+        }
+
+        // Access denied after a sign-in: the user is known, it just may not look. Without a sign-in it
+        // is the server asking for one.
+        if (text.Contains("NT_STATUS_ACCESS_DENIED", StringComparison.Ordinal))
+        {
+            return signedIn ? ShareOutcome.AccessDenied : ShareOutcome.SignInNeeded;
+        }
+
+        return ShareOutcome.Unreachable;
     }
 
     /// <summary>The argument list: no password in it, ever. The sign-in is in a file only root can read.</summary>
