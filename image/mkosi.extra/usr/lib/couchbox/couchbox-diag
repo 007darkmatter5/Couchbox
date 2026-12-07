@@ -235,6 +235,11 @@ else
   audio="no HDMI or DisplayPort audio device is listed"
 fi
 
+# Sound output (0.6.16): what couchbox-sound chose (it writes this file at boot and when a TV or card comes or goes).
+sound_dir=${COUCHBOX_DIAG_SOUND_DIR:-$ROOT/run/couchbox-sound}
+sound_output_file=$(head -c 4096 "$sound_dir/output" 2>/dev/null | tr -d '\000' || true)
+sound_output=$(sed -n 's/^label=//p' <<<"$sound_output_file" | head -n1)
+[[ -n $sound_output ]] || sound_output="no sound output chosen"
 # TV sound, part 2: the one sentence for the Status page. No jargon and no file names here; the
 # Details block ("Sound") has the support information.
 if [[ -n $card_lines ]]; then
@@ -356,6 +361,7 @@ build_body() {
   echo "VA-API: ${vaapi}"
   echo "HDMI audio: ${audio}"
   echo "TV sound: ${tv_sound}"
+  echo "Sound output: ${sound_output}"
   echo "Controllers: ${controller_summary}"
   echo "Network: ${route}; ${reach}"
   echo "DNS: ${dns}"
@@ -409,6 +415,8 @@ build_body() {
   else
     echo "Kernel log lines about sound firmware: none"
   fi
+  echo "Sound output chosen by couchbox-sound (${sound_dir}/output):"
+  if [[ -n $sound_output_file ]]; then sed 's/^/  /' <<<"$sound_output_file"; else echo "  no sound output chosen"; fi
   [[ $sound_waited -gt 0 ]] && echo "Waited ${sound_waited} s for the sound card to appear."
   [[ -r $ROOT/etc/couchbox/audio-firmware.txt ]] && { echo "Sound firmware chosen at image build time:"; sed 's/^/  /' "$ROOT/etc/couchbox/audio-firmware.txt" | head -n 40; }
   echo

@@ -1,0 +1,7 @@
+# Couchbox (0.6.16): choose the sound output again when the TV is plugged in or out, and when a
+# sound card appears or goes (the sound firmware loads a few seconds after boot on a new PC).
+# couchbox-sound-pick.service starts with a 2 second sleep, which is the debounce: a burst of events
+# (several connectors, several cards) runs one pick, because a unit that is already starting is not
+# started twice. The unit is never ordered before anything and never fails the boot.
+SUBSYSTEM=="sound", KERNEL=="card*", ACTION=="add|change|remove", TAG+="systemd", ENV{SYSTEMD_WANTS}+="couchbox-sound-pick.service"
+SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", ACTION=="change", TAG+="systemd", ENV{SYSTEMD_WANTS}+="couchbox-sound-pick.service"

@@ -1,0 +1,19 @@
+[Unit]
+Description=Choose the sound output (TV over HDMI when a TV is connected)
+Documentation=https://github.com/007darkmatter5/Couchbox
+# Nothing waits for this and it is not ordered before anything: it can never hold the boot, the
+# splash or the launcher. It runs once at boot (even if no udev event comes) and again whenever
+# the udev rule 61-couchbox-sound.rules starts it.
+After=local-fs.target sound.target systemd-udev-trigger.service
+
+[Service]
+Type=oneshot
+# Let the monitor's ELD data settle after a plug event (also the debounce for udev bursts).
+ExecStartPre=-/bin/sleep 2
+ExecStart=/usr/lib/couchbox/couchbox-sound pick
+TimeoutStartSec=60
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

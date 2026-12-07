@@ -39,6 +39,8 @@ chmod 755 /usr/lib/couchbox/slot /usr/lib/couchbox/grow-root \
   /usr/lib/couchbox/install-bootentry
 chmod 755 /usr/lib/couchbox/sata-quiesce /usr/lib/systemd/system-shutdown/couchbox-sata.shutdown
 chmod 755 /usr/lib/couchbox/couchbox-remote /usr/lib/couchbox/couchbox-tailnet-firewall
+chmod 755 /usr/lib/couchbox/couchbox-sound
+bash -n /usr/lib/couchbox/couchbox-sound
 bash -n /usr/lib/couchbox/couchbox-remote
 bash -n /usr/lib/couchbox/couchbox-diag
 bash -n /usr/lib/couchbox/couchbox-bootlog
@@ -73,6 +75,9 @@ systemctl mask rpcbind.service rpcbind.socket rpcbind.target nfs-client.target \
   rpc-statd.service rpc-statd-notify.service nfs-blkmap.service
 # Status > hardware report: one at boot, and one whenever Refresh report is pressed.
 systemctl enable couchbox-diag-boot.service couchbox-diag.path
+# TV sound (0.6.16): pick the sound output once at boot (nothing waits for it), and watch for Status > Play test sound.
+# The udev rule 61-couchbox-sound.rules starts the pick again when a TV or a sound card comes or goes.
+systemctl enable couchbox-sound-pick.service couchbox-sound-test.path
 # 0.4.9: early page-cache prefetch, only does anything when booting from a USB stick.
 systemctl enable couchbox-prefetch.service
 # 0.4.5 boot debugging: durable boot logs on the boot partition.
@@ -125,6 +130,15 @@ test -f /usr/lib/systemd/system/iwd.service
 # The Store installs Games with these: flatpak, and bsdtar (libarchive-tools) for the .7z of emulator files.
 for tool in flatpak bsdtar; do
   command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
+done
+# TV sound (0.6.16): alsa-utils (aplay for the test, amixer for the picker), the chime, and the file that loads the choice.
+for f in /usr/bin/aplay /usr/bin/amixer; do
+  test -x "$f" || { echo "couchbox: missing $f (alsa-utils)" >&2; exit 1; }
+done
+for f in /usr/share/couchbox/chime.wav /etc/asound.conf /usr/lib/udev/rules.d/61-couchbox-sound.rules \
+  /etc/systemd/system/couchbox-sound-pick.service /etc/systemd/system/couchbox-sound-test.path \
+  /etc/systemd/system/couchbox-sound-test.service; do
+  test -s "$f" || { echo "couchbox: missing $f" >&2; exit 1; }
 done
 test -f /etc/flatpak/installations.d/couchbox.conf
 test -f /etc/chromium/policies/managed/couchbox.json
