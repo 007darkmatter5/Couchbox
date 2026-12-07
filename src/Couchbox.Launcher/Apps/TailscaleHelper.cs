@@ -12,6 +12,9 @@ public sealed record TailscaleTimings
     /// <summary>Running but unable to reach Tailscale's servers for this long means "can't reach".</summary>
     public TimeSpan UnreachableGrace { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a sign-in waits for a stopped Tailscale to start answering.</summary>
+    public TimeSpan DaemonWait { get; init; } = TimeSpan.FromSeconds(15);
+
     public TimeSpan StatusTimeout { get; init; } = TimeSpan.FromSeconds(8);
 
     public TimeSpan UpTimeout { get; init; } = TimeSpan.FromSeconds(20);
@@ -207,6 +210,11 @@ public sealed class TailscaleHelper
         try
         {
             var before = await StatusAsync();
+            if (before.State == TailscaleStates.Error)
+            {
+                before = await StartDaemonAsync();
+            }
+
             switch (before.State)
             {
                 case TailscaleStates.NotInstalled:
@@ -270,6 +278,22 @@ public sealed class TailscaleHelper
         {
             _changes.Release();
         }
+    }
+
+    /// <summary>Tailscale is not running: start its unit and wait a little for it to answer. Returns the status afterwards.</summary>
+    private async Task<TailscaleStatus> StartDaemonAsync()
+    {
+        await SystemctlOkAsync("start daemon", "start", SystemUnit.UnitName(AppId));
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        TailscaleStatus status;
+        do
+        {
+            await Task.Delay(_timings.Poll);
+            status = await StatusAsync();
+        }
+        while (status.State is TailscaleStates.Error or TailscaleStates.Starting && System.Diagnostics.Stopwatch.GetElapsedTime(started) < _timings.DaemonWait);
+
+        return status;
     }
 
     public async Task<AppsResult> CancelSignInAsync()

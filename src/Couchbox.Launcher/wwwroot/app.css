@@ -681,20 +681,32 @@ body {
 }
 
 /* Tailscale sign-in (0.6.11): a big QR code with a white quiet zone, and the login address in large type. */
+.ts-signin {
+    display: flex;
+    align-items: flex-start;
+    gap: 3vw;
+}
+
+.ts-side {
+    flex: 1;
+    min-width: 0;
+}
+
 .ts-qr {
-    width: 360px;
-    height: 360px;
+    flex: none;
+    width: min(360px, 45vh);
+    height: min(360px, 45vh);
     padding: 16px;
     background: #fff;
     box-sizing: content-box;
     image-rendering: pixelated;
     image-rendering: crisp-edges;
     display: block;
-    margin: 1vh 0;
+    margin: 0;
 }
 
 .consent-text.ts-address {
-    font-size: 2.4rem;
+    font-size: clamp(1.6rem, 2.4vw, 2.4rem);
     font-weight: 700;
     word-break: break-all;
 }

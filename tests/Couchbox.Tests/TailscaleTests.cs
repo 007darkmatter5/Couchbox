@@ -379,6 +379,9 @@ public sealed class TsSystem : IAppsSystem
 
     public bool SystemdRunFails { get; set; }
 
+    /// <summary>Starting the daemon's unit makes it answer.</summary>
+    public bool StartFixesDaemon { get; set; }
+
     public HashSet<string> FailVerbs { get; } = [];
 
     public Task<CommandResult> RunAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
@@ -412,6 +415,12 @@ public sealed class TsSystem : IAppsSystem
             {
                 var active = unit.Contains("signin", StringComparison.Ordinal) ? SignInActive : DaemonActive;
                 return Task.FromResult(new CommandResult(active ? 0 : 3, "", ""));
+            }
+
+            if (args[0] == "start" && StartFixesDaemon)
+            {
+                DaemonActive = true;
+                StatusFails = false;
             }
 
             if (args[0] == "stop" && unit.Contains("signin", StringComparison.Ordinal))
@@ -465,7 +474,7 @@ public class TailscaleHelperTests : AppsTestBase
 
         return new TailscaleHelper(
             _ts, Paths, _ => { }, _clock, () => host,
-            new TailscaleTimings { AddressWait = TimeSpan.FromMilliseconds(250), Poll = TimeSpan.FromMilliseconds(10) });
+            new TailscaleTimings { AddressWait = TimeSpan.FromMilliseconds(250), Poll = TimeSpan.FromMilliseconds(10), DaemonWait = TimeSpan.FromMilliseconds(100) });
     }
 
     private string Sock => Path.Combine(Paths.SystemRunRoot, "couchbox-app-tailscale", "tailscaled.sock");
@@ -569,6 +578,31 @@ public class TailscaleHelperTests : AppsTestBase
         var already = await Helper().SignInAsync();
         Assert.True(already.Ok);
         Assert.Equal(TailscaleStates.SignedIn, already.Tailscale!.State);
+        Assert.DoesNotContain(_ts.Calls, c => c.Contains("systemd-run"));
+    }
+
+    [Fact]
+    public async Task Sign_in_with_the_daemon_stopped_starts_its_unit_first()
+    {
+        _ts.StatusFails = true;
+        _ts.DaemonActive = false;
+        _ts.StartFixesDaemon = true;
+        var result = await Helper().SignInAsync();
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(TailscaleStates.Waiting, result.Tailscale!.State);
+        Assert.True(Index("systemctl start couchbox-app-tailscale.service") >= 0);
+        Assert.True(Index("systemctl start couchbox-app-tailscale.service") < Index("systemd-run"));
+    }
+
+    [Fact]
+    public async Task Sign_in_fails_plainly_when_the_daemon_cannot_be_started()
+    {
+        _ts.StatusFails = true;
+        _ts.DaemonActive = false;
+        var result = await Helper().SignInAsync();
+        Assert.False(result.Ok);
+        Assert.Equal(TailscaleSentences.NotReady, result.Message);
+        Assert.True(Index("systemctl start couchbox-app-tailscale.service") >= 0);
         Assert.DoesNotContain(_ts.Calls, c => c.Contains("systemd-run"));
     }
 
@@ -1009,6 +1043,34 @@ public class TailscalePageTests : IDisposable
         Assert.Equal(["Cancel", "Done"], Labels(vm));
     }
 
+    [Theory]
+    [InlineData(TailscaleStates.Error)]
+    [InlineData(TailscaleStates.NotSignedIn)]
+    [InlineData(null)]
+    public async Task The_sign_in_screen_says_it_did_not_work_when_tailscale_stops_or_the_sign_in_ends(string? state)
+    {
+        var vm = Page();
+        await Load(vm, new TailscaleStatus(TailscaleStates.NotSignedIn));
+        await Do(vm, TailscalePageModel.SignInId);
+        Assert.False(vm.Failed);
+        await Load(vm, state is null ? null : new TailscaleStatus(state));
+        Assert.Equal(TailscaleView.SignIn, vm.View);
+        Assert.True(vm.Failed);
+        Assert.Equal(TailscalePageModel.DidNotWorkText, vm.StatusLine);
+        Assert.Equal(["Try again", "Cancel"], Labels(vm));
+    }
+
+    [Fact]
+    public async Task A_daemon_that_is_not_running_says_so_on_the_card_and_try_again_asks_for_the_pin()
+    {
+        var vm = Page();
+        await Load(vm, new TailscaleStatus(TailscaleStates.Error));
+        Assert.Equal(TailscalePageModel.NotRunningText, vm.StatusLine);
+        Assert.Equal(["Try again"], Labels(vm));
+        await Do(vm, TailscalePageModel.TryAgainId);
+        Assert.Equal(["sign-in"], _client.Calls);
+    }
+
     [Fact]
     public async Task It_moves_on_by_itself_when_signed_in_and_done_looks_again()
     {
@@ -1077,8 +1139,8 @@ public class TailscalePageTests : IDisposable
         var vm = Page();
         await Load(vm, new TailscaleStatus(TailscaleStates.NotSignedIn));
         await Do(vm, TailscalePageModel.SignInId);
-        await Load(vm, null);
-        Assert.Equal("Can't reach your Tailscale network right now.", vm.StatusLine);
+        await Load(vm, SignedIn(state: TailscaleStates.CantReach));
+        Assert.Equal(TailscaleView.Main, vm.View);
         var card = Page();
         await Load(card, SignedIn(state: TailscaleStates.CantReach));
         Assert.Equal("Can't reach your Tailscale network right now.", card.StatusLine);
@@ -1422,7 +1484,7 @@ public class TailscaleMarkupTests : TestContext
             Assert.Equal(["Cancel", "Done"], page.FindAll(".setting-button").Select(b => b.TextContent.Trim()));
             var css = File.ReadAllText(TsRepo.Path_("src/Couchbox.Launcher/wwwroot/app.css"));
             Assert.Contains("image-rendering: pixelated", css);
-            Assert.Contains("width: 360px", css);
+            Assert.Contains("width: min(360px, 45vh)", css);
             Assert.Contains("background: #fff", css);
             await Task.CompletedTask;
         }

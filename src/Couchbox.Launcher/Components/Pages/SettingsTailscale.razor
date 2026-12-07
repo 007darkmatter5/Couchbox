@@ -3,6 +3,7 @@
 @inject ITailscaleClient Client
 @inject PinStore Pins
 @inject WebSettingsService Web
+@inject IJSRuntime JS
 @implements IDisposable
 
 <PageTitle>Tailscale</PageTitle>
@@ -15,18 +16,30 @@
 }
 else
 {
+    <div class="net-scroll">
     <section class="settings-panel consent-panel" aria-label="Tailscale">
         <h2 class="settings-heading">@_model.Heading</h2>
         @if (_model.View == TailscaleView.SignIn)
         {
-            @if (!_model.Failed && _model.Qr is { } qr && _model.LoginAddress is { } address)
-            {
-                <img class="ts-qr" src="@qr" alt="QR code to sign in to Tailscale" />
-                <p class="consent-text ts-address">@address</p>
-                <p class="consent-text">@TailscalePageModel.ScanText</p>
-            }
-
-            <p class="settings-status" role="status" aria-live="polite">@_model.StatusLine</p>
+            <div class="ts-signin">
+                @if (!_model.Failed && _model.Qr is { } qr && _model.LoginAddress is { } address)
+                {
+                    <img class="ts-qr" src="@qr" alt="QR code to sign in to Tailscale" />
+                    <div class="ts-side">
+                        <p class="consent-text ts-address">@address</p>
+                        <p class="consent-text">@TailscalePageModel.ScanText</p>
+                        <p class="settings-status" role="status" aria-live="polite">@_model.StatusLine</p>
+                        @ButtonRow
+                    </div>
+                }
+                else
+                {
+                    <div class="ts-side">
+                        <p class="settings-status" role="status" aria-live="polite">@_model.StatusLine</p>
+                        @ButtonRow
+                    </div>
+                }
+            </div>
         }
         else if (_model.View == TailscaleView.ConfirmSignOut)
         {
@@ -66,23 +79,48 @@ else
             }
         }
 
-        <div class="settings-buttons">
-            @foreach (var button in _model.Buttons)
-            {
-                var id = button.Id;
-                <button type="button" @key="id" disabled="@_model.Busy"
-                        class="setting-button @(_model.FocusId == id ? "focused" : null)"
-                        @onclick="() => _model.Activate(id)">
-                    @button.Label
-                </button>
-            }
-        </div>
+        @if (_model.View != TailscaleView.SignIn)
+        {
+            @ButtonRow
+        }
     </section>
+    </div>
 }
 
 @code {
     private TailscalePageModel _model = null!;
     private CancellationTokenSource? _stop;
+    private string? _revealed;
+
+    private RenderFragment ButtonRow => @<div class="settings-buttons">
+        @foreach (var button in _model.Buttons)
+        {
+            var id = button.Id;
+            <button type="button" @key="id" disabled="@_model.Busy"
+                    class="setting-button @(_model.FocusId == id ? "focused" : null)"
+                    @onclick="() => _model.Activate(id)">
+                @button.Label
+            </button>
+        }
+    </div>;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = $"{_model.View}/{_model.FocusId}";
+        if (key == _revealed)
+        {
+            return;
+        }
+
+        _revealed = key;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
 
     protected override void OnInitialized()
     {

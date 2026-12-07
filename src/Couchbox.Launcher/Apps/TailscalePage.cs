@@ -43,6 +43,7 @@ public sealed class TailscalePageModel : INavPage
     public const string WaitingText = "Waiting for you to finish signing in on your phone.";
     public const string ScanText = "Scan this with your phone, or type the address. Then sign in to Tailscale.";
     public const string StartingText = "Tailscale is starting…";
+    public const string NotRunningText = "Tailscale isn't running right now. Try again in a minute.";
     public const string UnavailableText = "Tailscale isn't available right now.";
     public const string WebDoorHelp = "This is the only switch that opens web settings on your Tailscale network. Signing in there uses your web username and password.";
 
@@ -127,6 +128,7 @@ public sealed class TailscalePageModel : INavPage
                 TailscaleStates.Off => "Tailscale is off.",
                 TailscaleStates.SignedIn => "Signed in as " + (Status?.Login ?? "your Tailscale account"),
                 TailscaleStates.Waiting => WaitingText,
+                TailscaleStates.Error => NotRunningText,
                 _ => UnavailableText,
             };
         }
@@ -171,6 +173,7 @@ public sealed class TailscalePageModel : INavPage
         return State switch
         {
             TailscaleStates.NotSignedIn or TailscaleStates.NeedsSignInAgain => [new(SignInId, "Sign in")],
+            TailscaleStates.Error => [new(TryAgainId, "Try again")],
             TailscaleStates.Off => [new(ToggleId, ToggleLabel), new(SignOutId, "Sign out")],
             TailscaleStates.SignedIn or TailscaleStates.CantReach => [new(ToggleId, ToggleLabel), new(WebDoorId, WebDoorLabel), new(SignOutId, "Sign out")],
             _ => [],
@@ -214,9 +217,10 @@ public sealed class TailscalePageModel : INavPage
                     _failed = false;
                     _focus = 0;
                 }
-                else if (status?.State is TailscaleStates.NotSignedIn or TailscaleStates.NeedsSignInAgain && !_busy)
+                else if (status is null or { State: TailscaleStates.NotSignedIn or TailscaleStates.NeedsSignInAgain or TailscaleStates.Error } && !_busy)
                 {
-                    // The sign-in ended without anyone signing in (the time ran out, or it was stopped).
+                    // The sign-in ended without anyone signing in (the time ran out, or it was stopped),
+                    // or Tailscale itself stopped answering.
                     _failed = true;
                     _focus = 0;
                 }
