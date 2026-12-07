@@ -102,10 +102,11 @@ body {
 }
 
 .report-scroll {
-    /* Fill leftover stage height so the two Status buttons (and their focus rings) always fit. */
-    flex: 1 1 auto;
+    /* Starts at the compact 34vh, and only shrinks (never grows) when the screen is too short,
+       so the three Status buttons and their focus rings always fit. */
+    flex: 0 1 auto;
+    height: 34vh;
     min-height: 16vh;
-    height: auto;
     overflow-y: auto;
     box-sizing: border-box;
     padding: 2vh 2vw;
