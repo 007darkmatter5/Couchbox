@@ -19,7 +19,6 @@ enable iwd.service
 enable couchbox-diag-boot.service
 enable couchbox-prefetch.service
 enable couchbox-bootlog.service
-enable couchbox-debug-upload.service
 enable couchbox-diag.path
 enable couchbox-install.path
 enable couchbox-remote.path

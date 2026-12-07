@@ -9,7 +9,7 @@ namespace Couchbox.Tests;
 
 /// <summary>
 /// A scratch directory with a PATH that holds only the tools listed plus whatever fakes a test adds,
-/// for running the image's shell scripts (kiosk, kiosk-session, couchbox-bootlog, couchbox-debug-upload).
+/// for running the image's shell scripts (kiosk, kiosk-session, couchbox-bootlog).
 /// </summary>
 public sealed class ScriptBox : IDisposable
 {
@@ -413,7 +413,6 @@ public class BootlogTests : IDisposable
             ["COUCHBOX_BOOTLOG_BOOT_DIRS"] = _b.P("boot"),
             ["COUCHBOX_BOOTLOG_BOOT_CHECK"] = "0",
             ["COUCHBOX_BOOTLOG_OUT"] = _b.P("out"),
-            ["COUCHBOX_BOOTLOG_RUN"] = _b.P("run"),
             ["COUCHBOX_BOOTLOG_GRAPHICS"] = _b.P("graphics"),
             ["COUCHBOX_BOOTLOG_UPTIME_FILE"] = _b.P("up"),
             ["COUCHBOX_BOOTLOG_SLEEP_SCALE"] = "0",
@@ -436,7 +435,7 @@ public class BootlogTests : IDisposable
     public void A_snapshot_has_the_sections_in_priority_order()
     {
         Assert.Equal(0, Run().Exit);
-        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var text = File.ReadAllText(_b.P("out/bootlog-early.txt"));
         var headings = Regex.Matches(text, @"^== (.+?) \(up (\d+)s\) ==$", RegexOptions.Multiline)
             .Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(
@@ -486,7 +485,7 @@ public class BootlogTests : IDisposable
     public void The_install_log_section_follows_the_header_and_says_none_when_there_is_no_log()
     {
         Run();
-        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var text = File.ReadAllText(_b.P("out/bootlog-early.txt"));
         Assert.True(text.IndexOf("== header", StringComparison.Ordinal) < text.IndexOf("== install log", StringComparison.Ordinal));
         Assert.True(text.IndexOf("== install log", StringComparison.Ordinal) < text.IndexOf("== renderer chosen", StringComparison.Ordinal));
         Assert.Contains("(none)", Section(text, "install log"));
@@ -497,12 +496,12 @@ public class BootlogTests : IDisposable
     {
         _b.Put("root/var/log/couchbox-install.log", "step checks: ok\nfrom the root copy\n");
         Run();
-        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var text = File.ReadAllText(_b.P("out/bootlog-early.txt"));
         Assert.Contains("from the root copy", Section(text, "install log"));
 
         _b.Put("root/var/lib/couchbox/diagnostics/install.log", "step checks: ok\nfrom the data copy\n");
         Run();
-        text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        text = File.ReadAllText(_b.P("out/bootlog-early.txt"));
         Assert.Contains("from the data copy", Section(text, "install log"));
         Assert.DoesNotContain("from the root copy", text);
     }
@@ -515,7 +514,7 @@ public class BootlogTests : IDisposable
         lines.Add("step finishing: ok");
         _b.Put("root/var/lib/couchbox/diagnostics/install.log", string.Join("\n", lines) + "\n");
         Run();
-        foreach (var path in new[] { "run/stage-early.txt", "boot/couchbox-bootlog.txt", "out/bootlog-early.txt" })
+        foreach (var path in new[] { "boot/couchbox-bootlog.txt", "out/bootlog-early.txt" })
         {
             var text = File.ReadAllText(_b.P(path));
             var section = Section(text, "install log");
@@ -533,7 +532,7 @@ public class BootlogTests : IDisposable
     public void No_serial_numbers_or_uuid_and_no_asp_net_request_noise()
     {
         Run();
-        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var text = File.ReadAllText(_b.P("out/bootlog-early.txt"));
         Assert.DoesNotContain("SERIAL", text);
         Assert.DoesNotContain("UUID", text);
         Assert.DoesNotContain("Microsoft.AspNetCore", text);
@@ -552,7 +551,7 @@ public class BootlogTests : IDisposable
             "echo '[6.0] v6 fe80::1c2d:3eff:fe4f:5a6b and 2001:db8:0:0:0:0:0:1 here'",
             "echo '[7.0] drm: error for 0000:00:02.0 version 6.12.113'"));
         Run();
-        foreach (var path in new[] { "run/stage-early.txt", "boot/couchbox-bootlog.txt", "out/bootlog-early.txt" })
+        foreach (var path in new[] { "boot/couchbox-bootlog.txt", "out/bootlog-early.txt" })
         {
             var text = File.ReadAllText(_b.P(path));
             Assert.DoesNotContain("HomeNetwork", text);
@@ -576,7 +575,7 @@ public class BootlogTests : IDisposable
     public void The_size_cap_keeps_the_top_and_marks_the_cut()
     {
         Run(new() { ["COUCHBOX_BOOTLOG_MAX"] = "1500" });
-        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var text = File.ReadAllText(_b.P("out/bootlog-early.txt"));
         Assert.True(Encoding.UTF8.GetByteCount(text) <= 1500, "snapshot is " + text.Length);
         Assert.StartsWith("== header", text);
         Assert.Contains("== renderer chosen", text);
@@ -594,14 +593,14 @@ public class BootlogTests : IDisposable
         Run();
         foreach (var stage in new[] { "early", "kiosk", "late" })
         {
-            var bytes = File.ReadAllBytes(_b.P($"run/stage-{stage}.txt"));
+            var bytes = File.ReadAllBytes(_b.P($"out/bootlog-{stage}.txt"));
             Assert.True(bytes.Length <= 30000, $"{stage} is {bytes.Length} bytes");
             Assert.StartsWith("== header", Encoding.UTF8.GetString(bytes));
         }
     }
 
     [Fact]
-    public void Three_stages_are_written_to_the_boot_partition_the_data_partition_and_the_run_directory()
+    public void Three_stages_are_written_to_the_boot_partition_and_the_data_partition()
     {
         var (exit, err) = Run();
         Assert.Equal(0, exit);
@@ -612,8 +611,6 @@ public class BootlogTests : IDisposable
         foreach (var stage in new[] { "early", "kiosk", "late" })
         {
             Assert.Contains("stage: " + stage, File.ReadAllText(_b.P($"out/bootlog-{stage}.txt")));
-            Assert.True(File.Exists(_b.P($"run/stage-{stage}.done")));
-            Assert.Contains("stage: " + stage, File.ReadAllText(_b.P($"run/stage-{stage}.txt")));
         }
 
         Assert.Equal(3, Directory.GetFiles(_b.P("out")).Length);
@@ -694,7 +691,7 @@ public class BootlogTests : IDisposable
         Assert.Equal(0, exit);
         Assert.Empty(Directory.GetFiles(_b.P("boot")));
         Assert.Contains("boot partition not mounted", err);
-        Assert.True(File.Exists(_b.P("run/stage-late.done")));
+        Assert.True(File.Exists(_b.P("out/bootlog-late.txt")));
         Assert.True(File.Exists(_b.P("out/bootlog-early.txt")));
     }
 
@@ -716,8 +713,8 @@ public class BootlogTests : IDisposable
     {
         _b.Fake("systemctl", "echo ActiveState=inactive; echo ActiveEnterTimestampMonotonic=0");
         Assert.Equal(0, Run().Exit);
-        Assert.True(File.Exists(_b.P("run/stage-kiosk.done")));
-        Assert.True(File.Exists(_b.P("run/stage-late.done")));
+        Assert.True(File.Exists(_b.P("out/bootlog-kiosk.txt")));
+        Assert.True(File.Exists(_b.P("out/bootlog-late.txt")));
     }
 
     // ---- 0.4.9: the storage section ----
@@ -753,7 +750,7 @@ public class BootlogTests : IDisposable
 
     private string Storage()
     {
-        var text = File.ReadAllText(_b.P("run/stage-early.txt"));
+        var text = File.ReadAllText(_b.P("out/bootlog-early.txt"));
         var from = text.IndexOf("== storage", StringComparison.Ordinal);
         var to = text.IndexOf("== latest hardware report", StringComparison.Ordinal);
         Assert.True(from > 0 && to > from);
@@ -836,7 +833,6 @@ public class BootlogTests : IDisposable
         Assert.Equal(0, Run(Held()).Exit);
         foreach (var stage in AllStages)
         {
-            Assert.True(File.Exists(_b.P($"run/stage-{stage}.done")), stage);
             Assert.True(File.Exists(_b.P($"out/bootlog-{stage}.txt")), stage);
         }
 
@@ -854,7 +850,7 @@ public class BootlogTests : IDisposable
         Assert.Equal(0, Run(Held()).Exit);
         foreach (var stage in AllStages)
         {
-            Assert.True(File.Exists(_b.P($"run/stage-{stage}.done")), stage);
+            Assert.True(File.Exists(_b.P($"out/bootlog-{stage}.txt")), stage);
         }
 
         Assert.Contains("stage: late", Boot("couchbox-bootlog.txt"));
@@ -867,7 +863,7 @@ public class BootlogTests : IDisposable
         SleepThatActsOnCall3("touch \"$MARKER\"");
         Run(Held());
         // Taken at uptime 130 (before the marker), written after it.
-        Assert.Contains("== header (up 130s) ==", File.ReadAllText(_b.P("run/stage-early.txt")));
+        Assert.Contains("== header (up 130s) ==", File.ReadAllText(_b.P("out/bootlog-early.txt")));
     }
 }
 
@@ -935,295 +931,19 @@ public class WaitPageTests : IDisposable
     }
 }
 
-public class DebugUploadTests : IDisposable
-{
-    private static readonly string[] Stages = ["early", "kiosk", "late"];
-
-    private readonly ScriptBox _b = new();
-    private readonly HttpListener _http = new();
-    private readonly List<(string Method, string Path, string ContentType, string Body)> _requests = [];
-    private readonly string _prefix;
-    private Func<int, int> _status = _ => 204;
-
-    public DebugUploadTests()
-    {
-        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        _prefix = $"http://127.0.0.1:{port}";
-        _http.Prefixes.Add(_prefix + "/");
-        _http.Start();
-        _ = Task.Run(Serve);
-        _b.Put("version", "0.4.5\n");
-        foreach (var stage in Stages)
-        {
-            Snapshot(stage, $"stage: {stage}\n");
-        }
-    }
-
-    private async Task Serve()
-    {
-        while (_http.IsListening)
-        {
-            HttpListenerContext ctx;
-            try
-            {
-                ctx = await _http.GetContextAsync();
-            }
-            catch (Exception)
-            {
-                return;
-            }
-
-            using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-            var body = await reader.ReadToEndAsync();
-            int count;
-            lock (_requests)
-            {
-                _requests.Add((ctx.Request.HttpMethod, ctx.Request.Url!.AbsolutePath, ctx.Request.ContentType ?? "", body));
-                count = _requests.Count;
-            }
-
-            ctx.Response.StatusCode = _status(count);
-            ctx.Response.Close();
-        }
-    }
-
-    public void Dispose()
-    {
-        _http.Close();
-        _b.Dispose();
-    }
-
-    private void Snapshot(string stage, string content)
-    {
-        _b.Put($"run/stage-{stage}.txt", content);
-        _b.Put($"run/stage-{stage}.done", "");
-    }
-
-    private (int Exit, string Err) Run(Dictionary<string, string>? extra = null)
-    {
-        var env = new Dictionary<string, string>
-        {
-            ["COUCHBOX_DEBUG_PATH"] = _b.Bin,
-            ["COUCHBOX_DEBUG_INTAKE"] = _prefix,
-            ["COUCHBOX_DEBUG_RUN"] = _b.P("run"),
-            ["COUCHBOX_DEBUG_ID_FILE"] = _b.P("data/debug-install-id"),
-            ["COUCHBOX_DEBUG_VERSION_FILE"] = _b.P("version"),
-            ["COUCHBOX_DEBUG_NONET"] = "1",
-            ["COUCHBOX_DEBUG_SLEEP_SCALE"] = "0",
-            ["COUCHBOX_DEBUG_ARCH"] = "x86_64",
-            ["COUCHBOX_DEBUG_DT_MODELS"] = _b.P("nomodel"),
-        };
-        if (extra is not null)
-        {
-            foreach (var (k, v) in extra)
-            {
-                env[k] = v;
-            }
-        }
-
-        Directory.CreateDirectory(_b.P("data"));
-        var (exit, _, err) = _b.Run(ScriptBox.Lib("couchbox-debug-upload"), env);
-        return (exit, err);
-    }
-
-    /// <summary>A strict parse: exactly the ten expected fields, once each, all strings.</summary>
-    private static Dictionary<string, string> Strict(string body)
-    {
-        using var doc = JsonDocument.Parse(body, new JsonDocumentOptions { AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow });
-        Assert.Equal(JsonValueKind.Object, doc.RootElement.ValueKind);
-        var fields = new Dictionary<string, string>();
-        foreach (var p in doc.RootElement.EnumerateObject())
-        {
-            Assert.Equal(JsonValueKind.String, p.Value.ValueKind);
-            Assert.True(fields.TryAdd(p.Name, p.Value.GetString()!), "duplicate " + p.Name);
-        }
-
-        Assert.Equal(
-            ["excerpt", "installId", "machine", "process", "reason", "sentAt", "version", "video"],
-            fields.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
-        return fields;
-    }
-
-    [Fact]
-    public void Every_stage_posts_one_valid_strict_json_crash_report()
-    {
-        var (exit, _) = Run();
-        Assert.Equal(0, exit);
-        Assert.Equal(3, _requests.Count);
-        for (var i = 0; i < 3; i++)
-        {
-            var r = _requests[i];
-            Assert.Equal("POST", r.Method);
-            Assert.Equal("/v1/crash", r.Path);
-            Assert.StartsWith("application/json", r.ContentType);
-            var f = Strict(r.Body);
-            Assert.Matches("^[0-9a-f]{32}$", f["installId"]);
-            Assert.Equal("0.4.5", f["version"]);
-            Assert.Equal("pc", f["machine"]);
-            Assert.Equal("software", f["video"]);
-            Assert.Matches(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", f["sentAt"]);
-            Assert.Equal("launcher_crash", f["reason"]);
-            Assert.Equal("debug-boot-" + Stages[i], f["process"]);
-            Assert.Equal($"stage: {Stages[i]}\n", f["excerpt"]);
-        }
-
-        Assert.Single(_requests.Select(r => Strict(r.Body)["installId"]).Distinct());
-    }
-
-    [Fact]
-    public void The_excerpt_is_escaped_exactly()
-    {
-        var nasty = "say \"hi\"\\there\tTab\nsecond line é ✓ 日本\r\nctl:\u0001\u001b[0m end\n";
-        Snapshot("early", nasty);
-        Run();
-        var excerpt = Strict(_requests[0].Body)["excerpt"];
-        Assert.Equal("say \"hi\"\\there\tTab\nsecond line é ✓ 日本\nctl:[0m end\n", excerpt);
-    }
-
-    [Fact]
-    public void A_huge_snapshot_is_cut_to_32000_bytes_on_a_character_boundary()
-    {
-        Snapshot("early", new string('é', 40000));
-        Run();
-        var excerpt = Strict(_requests[0].Body)["excerpt"];
-        Assert.True(Encoding.UTF8.GetByteCount(excerpt) <= 32768);
-        Assert.True(Encoding.UTF8.GetByteCount(excerpt) >= 31990);
-        Assert.DoesNotContain('\uFFFD', excerpt);
-    }
-
-    [Fact]
-    public void A_raspberry_pi_is_recognised_from_the_device_tree()
-    {
-        File.WriteAllText(_b.P("model"), "Raspberry Pi 5 Model B Rev 1.0\0");
-        Run(new() { ["COUCHBOX_DEBUG_DT_MODELS"] = _b.P("model"), ["COUCHBOX_DEBUG_ARCH"] = "aarch64" });
-        Assert.Equal("pi5", Strict(_requests[0].Body)["machine"]);
-        File.WriteAllText(_b.P("model"), "Raspberry Pi 4 Model B Rev 1.4\0");
-        _requests.Clear();
-        Run(new() { ["COUCHBOX_DEBUG_DT_MODELS"] = _b.P("model"), ["COUCHBOX_DEBUG_ARCH"] = "aarch64" });
-        Assert.Equal("pi4", Strict(_requests[0].Body)["machine"]);
-        _requests.Clear();
-        Run(new() { ["COUCHBOX_DEBUG_ARCH"] = "riscv64" });
-        Assert.Equal("unknown", Strict(_requests[0].Body)["machine"]);
-    }
-
-    [Fact]
-    public void The_install_id_is_kept_in_a_private_file_and_reused()
-    {
-        Run();
-        var id = File.ReadAllText(_b.P("data/debug-install-id")).Trim();
-        Assert.Matches("^[0-9a-f]{32}$", id);
-        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(_b.P("data/debug-install-id")));
-        _requests.Clear();
-        Run();
-        Assert.All(_requests, r => Assert.Equal(id, Strict(r.Body)["installId"]));
-    }
-
-    [Fact]
-    public void An_unwritable_data_directory_still_gets_a_per_boot_id()
-    {
-        Run(new() { ["COUCHBOX_DEBUG_ID_FILE"] = _b.P("no/such/dir/id") });
-        Assert.Equal(3, _requests.Count);
-        Assert.Matches("^[0-9a-f]{32}$", Strict(_requests[0].Body)["installId"]);
-        Assert.False(File.Exists(_b.P("no/such/dir/id")));
-    }
-
-    [Fact]
-    public void A_429_stops_everything_for_this_boot()
-    {
-        _status = _ => 429;
-        var (exit, err) = Run();
-        Assert.Equal(0, exit);
-        Assert.Single(_requests);
-        Assert.Contains("couchbox-debug-upload: rate limited, stopping", err);
-    }
-
-    [Fact]
-    public void A_500_is_retried_and_the_next_stage_still_goes_out()
-    {
-        _status = n => n == 1 ? 500 : 204;
-        var (exit, err) = Run();
-        Assert.Equal(0, exit);
-        Assert.Equal(4, _requests.Count);
-        Assert.Equal(Strict(_requests[0].Body)["process"], Strict(_requests[1].Body)["process"]);
-        Assert.Equal("debug-boot-kiosk", Strict(_requests[2].Body)["process"]);
-        Assert.Contains("stage=early http=500", err);
-        Assert.Contains("stage=early http=204", err);
-    }
-
-    [Fact]
-    public void A_server_that_keeps_failing_is_given_up_on_after_five_tries_per_stage()
-    {
-        _status = _ => 503;
-        var (exit, err) = Run();
-        Assert.Equal(0, exit);
-        Assert.Equal(15, _requests.Count);
-        Assert.Contains("stage=late giving up", err);
-    }
-
-    [Theory]
-    [InlineData(400)]
-    [InlineData(413)]
-    [InlineData(415)]
-    public void Other_4xx_answers_are_not_retried_but_do_not_stop_the_other_stages(int code)
-    {
-        _status = _ => code;
-        var (exit, err) = Run();
-        Assert.Equal(0, exit);
-        Assert.Equal(3, _requests.Count);
-        Assert.Contains($"stage=early http={code}", err);
-    }
-
-    [Fact]
-    public void The_log_has_one_short_line_per_attempt_and_never_the_body_or_url()
-    {
-        Snapshot("early", "stage: early\nSECRETBODYMARKER\n");
-        var (_, err) = Run();
-        Assert.DoesNotContain("SECRETBODYMARKER", err);
-        Assert.DoesNotContain(_prefix, err);
-        Assert.DoesNotContain("installId", err);
-        Assert.Equal(3, err.Split('\n').Count(l => l.Contains("http=")));
-    }
-
-    [Fact]
-    public void Missing_snapshots_end_quietly_with_exit_zero()
-    {
-        foreach (var stage in Stages)
-        {
-            File.Delete(_b.P($"run/stage-{stage}.done"));
-        }
-
-        var (exit, err) = Run();
-        Assert.Equal(0, exit);
-        Assert.Empty(_requests);
-        Assert.Contains("never finished", err);
-    }
-
-    [Fact]
-    public void A_dead_network_never_makes_it_fail()
-    {
-        // Port with nothing listening: connection refused every time.
-        var (exit, _) = Run(new() { ["COUCHBOX_DEBUG_INTAKE"] = "http://127.0.0.1:1" });
-        Assert.Equal(0, exit);
-    }
-}
-
 public class BootDebugStaticTests
 {
     private static string Read(string relative) => File.ReadAllText(ScriptBox.Image(relative));
 
     private static readonly string[] Scripts =
     [
-        "kiosk", "kiosk-session", "couchbox-bootlog", "couchbox-debug-upload", "couchbox-diag",
+        "kiosk", "kiosk-session", "couchbox-bootlog", "couchbox-diag",
     ];
 
     [Theory]
     [InlineData("kiosk")]
     [InlineData("kiosk-session")]
     [InlineData("couchbox-bootlog")]
-    [InlineData("couchbox-debug-upload")]
     [InlineData("couchbox-diag")]
     [InlineData("couchbox-prefetch")]
     [InlineData("couchbox-wait-page")]
@@ -1289,17 +1009,17 @@ public class BootDebugStaticTests
     }
 
     [Fact]
-    public void Both_new_services_are_enabled_in_the_preset_and_the_postinst()
+    public void The_bootlog_service_is_enabled_in_the_preset_and_the_postinst()
     {
         var preset = Read("mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset");
         var postinst = Read("mkosi.postinst.chroot");
-        foreach (var unit in new[] { "couchbox-bootlog.service", "couchbox-debug-upload.service" })
+        foreach (var unit in new[] { "couchbox-bootlog.service" })
         {
             Assert.Contains("enable " + unit, preset);
             Assert.Matches($@"systemctl enable [^\n]*{Regex.Escape(unit)}", postinst);
         }
 
-        foreach (var script in new[] { "couchbox-bootlog", "couchbox-debug-upload" })
+        foreach (var script in new[] { "couchbox-bootlog" })
         {
             Assert.Matches($@"chmod 755[^#]*/usr/lib/couchbox/{script}", postinst.Replace("\\\n", " "));
             Assert.Contains($"bash -n /usr/lib/couchbox/{script}", postinst);
@@ -1318,47 +1038,47 @@ public class BootDebugStaticTests
     }
 
     [Fact]
-    public void The_debug_upload_unit_is_gated_by_the_flag_file_and_nothing_waits_for_it()
+    public void Nothing_is_ordered_after_the_bootlog_unit()
     {
-        var unit = Read("mkosi.extra/etc/systemd/system/couchbox-debug-upload.service");
-        Assert.Contains("ConditionPathExists=/usr/lib/couchbox/debug-upload-enabled", unit);
-        Assert.Matches(@"(?m)^ConditionVirtualization=no\s*$", unit);
-        Assert.Matches(@"(?m)^After=systemd-networkd\.service couchbox-bootlog\.service\s*$", unit);
-        Assert.DoesNotContain("Wants=", unit);
-        Assert.DoesNotContain("Requires=", unit);
-        Assert.Contains("Type=simple", unit);
-        Assert.Contains("Nice=10", unit);
-        Assert.Contains("TimeoutStopSec=5", unit);
-        Assert.True(File.Exists(ScriptBox.Lib("debug-upload-enabled")));
-
-        // Nothing else is ordered after either new unit.
-        var dir = ScriptBox.Image("mkosi.extra/etc/systemd/system");
-        foreach (var file in Directory.GetFiles(dir, "*.service"))
+        foreach (var file in Directory.GetFiles(ScriptBox.Image("mkosi.extra/etc/systemd/system"), "*.service"))
         {
-            var text = File.ReadAllText(file);
-            var name = Path.GetFileName(file);
-            if (name is "couchbox-debug-upload.service" or "couchbox-bootlog.service")
+            if (Path.GetFileName(file) == "couchbox-bootlog.service")
             {
                 continue;
             }
 
-            foreach (var line in text.Split('\n').Where(l => l.StartsWith("After=", StringComparison.Ordinal) || l.StartsWith("Requires=", StringComparison.Ordinal) || l.StartsWith("Wants=", StringComparison.Ordinal)))
+            foreach (var line in File.ReadAllLines(file).Where(l => l.StartsWith("After=", StringComparison.Ordinal) || l.StartsWith("Requires=", StringComparison.Ordinal) || l.StartsWith("Wants=", StringComparison.Ordinal)))
             {
-                Assert.DoesNotContain("couchbox-debug-upload", line);
                 Assert.DoesNotContain("couchbox-bootlog", line);
             }
         }
     }
 
-    [Theory]
-    [InlineData("mkosi.extra/usr/lib/couchbox/couchbox-debug-upload")]
-    [InlineData("mkosi.extra/etc/systemd/system/couchbox-debug-upload.service")]
-    [InlineData("mkosi.extra/usr/lib/couchbox/debug-upload-enabled")]
-    public void Every_temporary_file_carries_the_removal_note(string file)
+    [Fact]
+    public void The_temporary_debug_upload_is_gone_and_the_boot_log_no_longer_stages_files_for_it()
     {
-        var text = Read(file);
-        Assert.Contains("TEMPORARY DEBUG UPLOAD (0.4.5). TODO: REMOVE after the GEEKOM IT15 white-screen is fixed.", text);
-        Assert.Contains("Delete the 3 files (script, unit, flag)", text);
+        foreach (var file in new[]
+        {
+            "mkosi.extra/usr/lib/couchbox/couchbox-debug-upload",
+            "mkosi.extra/etc/systemd/system/couchbox-debug-upload.service",
+            "mkosi.extra/usr/lib/couchbox/debug-upload-enabled",
+        })
+        {
+            Assert.False(File.Exists(ScriptBox.Image(file)), file);
+        }
+
+        foreach (var file in new[]
+        {
+            "mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset",
+            "mkosi.postinst.chroot",
+            "mkosi.extra/usr/lib/couchbox/couchbox-bootlog",
+            "mkosi.extra/etc/tmpfiles.d/couchbox.conf",
+        })
+        {
+            var text = Read(file);
+            Assert.DoesNotContain("debug-upload", text);
+            Assert.DoesNotContain("stage-$stage", text);
+        }
     }
 
     [Theory]

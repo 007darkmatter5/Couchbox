@@ -111,7 +111,6 @@ public class FolderImageTests
         {
             Read("image/mkosi.extra/usr/lib/couchbox/couchbox-diag"),
             Read("image/mkosi.extra/usr/lib/couchbox/couchbox-bootlog"),
-            Read("image/mkosi.extra/usr/lib/couchbox/couchbox-debug-upload"),
         })
         {
             var code = string.Join('\n', script.Split('\n').Where(l => !l.TrimStart().StartsWith('#')));

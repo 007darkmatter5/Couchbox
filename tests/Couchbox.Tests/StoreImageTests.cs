@@ -152,7 +152,6 @@ public class StoreImageTests
         {
             Read("image/mkosi.extra/usr/lib/couchbox/couchbox-diag"),
             Read("image/mkosi.extra/usr/lib/couchbox/couchbox-bootlog"),
-            Read("image/mkosi.extra/usr/lib/couchbox/couchbox-debug-upload"),
         })
         {
             var code = Code(script);
