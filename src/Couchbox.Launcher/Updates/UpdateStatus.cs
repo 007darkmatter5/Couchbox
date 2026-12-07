@@ -34,7 +34,8 @@ public sealed record UpdateStatus(
     int Percent = 0,
     int ElapsedSeconds = 0,
     int StalledSeconds = 0,
-    int RetryMinutes = 0)
+    int RetryMinutes = 0,
+    long SavedListAt = 0)
 {
     public static UpdateStatus Idle { get; } = new(UpdateState.Idle);
 
@@ -51,12 +52,12 @@ public sealed record UpdateStatus(
 /// <summary>The only place that turns a status into words a child can read.</summary>
 public static class StatusText
 {
-    public static string Message(UpdateStatus status) => status.State switch
+    public static string Message(UpdateStatus status, TimeZoneInfo? zone = null) => status.State switch
     {
         UpdateState.Idle => string.Empty,
         UpdateState.Checking => "Checking…",
-        UpdateState.UpToDate => "Up to date",
-        UpdateState.Available => $"Version {status.Version} is ready",
+        UpdateState.UpToDate => "Up to date" + SavedNote(status, zone),
+        UpdateState.Available => $"Version {status.Version} is ready" + SavedNote(status, zone),
         UpdateState.Downloading => $"Downloading… {status.ClampedPercent}%",
         UpdateState.Installing => "Installing…",
         UpdateState.Saving => Saving(status),
@@ -73,6 +74,13 @@ public static class StatusText
 
     /// <summary>How long a write must make no progress before the text says the stick is slow.</summary>
     public static readonly TimeSpan StalledAfter = TimeSpan.FromSeconds(60);
+
+    /// <summary>Said after "Up to date" or "Version X is ready" when no update list address answered and the saved list was used. The date is in the box's local time zone.</summary>
+    private static string SavedNote(UpdateStatus status, TimeZoneInfo? zone) => status.SavedListAt > 0
+        ? ". Couldn't reach the update list, so this uses the one saved on "
+            + TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(status.SavedListAt), zone ?? TimeZoneInfo.Local).ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)
+            + "."
+        : string.Empty;
 
     private static string RateLimited(int minutes)
     {
@@ -130,6 +138,10 @@ public sealed class StatusFile
     [JsonPropertyName("retryMinutes")]
     public int RetryMinutes { get; set; }
 
+    /// <summary>Unix seconds the saved update list was saved, when no list address answered and it was used. Absent (0) otherwise and in older files.</summary>
+    [JsonPropertyName("savedListAt")]
+    public long SavedListAt { get; set; }
+
     /// <summary>A "Checking…" that nothing refreshes (no live root status behind it) expires after this.</summary>
     public static readonly TimeSpan LocalCheckingExpiresAfter = TimeSpan.FromSeconds(60);
 
@@ -149,7 +161,7 @@ public sealed class StatusFile
         Verifying => new UpdateStatus(UpdateState.Verifying, Version),
         Finishing => new UpdateStatus(UpdateState.Finishing, Version),
         Restarting => new UpdateStatus(UpdateState.Restarting, Version),
-        UpToDate => new UpdateStatus(UpdateState.UpToDate),
+        UpToDate => new UpdateStatus(UpdateState.UpToDate, SavedListAt: SavedListAt),
         CheckFailed => new UpdateStatus(UpdateState.CheckFailed),
         Failed => new UpdateStatus(UpdateState.InstallFailed, Version),
         RateLimited => new UpdateStatus(UpdateState.RateLimited, RetryMinutes: RetryMinutes),

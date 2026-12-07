@@ -3,10 +3,11 @@ namespace Couchbox.Launcher.Updates;
 /// <summary>
 /// The optional root-owned override /var/lib/couchbox/update/update.conf.
 /// KEY=VALUE lines. Unknown keys and bad values are ignored.
-///   FeedUrl=...          a URL returning the same JSON as the GitHub releases API
+///   FeedUrl=...          a URL returning the same JSON as the GitHub releases API (alone, it also turns the update list off)
+///   ListUrl=...          an update list (couchbox-updates/1), http or https; may repeat (tried in order); replaces the built-in ones
 ///   HealthTimeoutSec=... how long the new version gets to answer /health
 /// </summary>
-public sealed record UpdateConf(string? FeedUrl, int? HealthTimeoutSec)
+public sealed record UpdateConf(string? FeedUrl, int? HealthTimeoutSec, IReadOnlyList<string>? ListUrls = null)
 {
     public static UpdateConf Empty { get; } = new(null, null);
 
@@ -14,6 +15,7 @@ public sealed record UpdateConf(string? FeedUrl, int? HealthTimeoutSec)
     {
         string? feed = null;
         int? health = null;
+        var lists = new List<string>();
         foreach (var raw in text.Split('\n'))
         {
             var line = raw.Trim();
@@ -45,6 +47,14 @@ public sealed record UpdateConf(string? FeedUrl, int? HealthTimeoutSec)
                     }
 
                     break;
+                case "ListUrl":
+                    if (Uri.TryCreate(value, UriKind.Absolute, out var listUri)
+                        && (listUri.Scheme == Uri.UriSchemeHttp || listUri.Scheme == Uri.UriSchemeHttps))
+                    {
+                        lists.Add(value);
+                    }
+
+                    break;
                 case "HealthTimeoutSec":
                     if (int.TryParse(value, System.Globalization.NumberStyles.None,
                             System.Globalization.CultureInfo.InvariantCulture, out var seconds)
@@ -57,7 +67,7 @@ public sealed record UpdateConf(string? FeedUrl, int? HealthTimeoutSec)
             }
         }
 
-        return new UpdateConf(feed, health);
+        return new UpdateConf(feed, health, lists);
     }
 
     public static UpdateConf Load(string path)

@@ -94,11 +94,23 @@ public sealed class Installer(
         using var beat = status.Heartbeat();
         status.Set(StatusFile.Downloading, version, 0);
 
-        var sumsText = await GetTextAsync(offer.SumsUrl, cancellation);
+        var sumsBytes = await GetBytesAsync(offer.SumsUrl, cancellation);
+        if (offer.SumsSha256 is { } sumsPin
+            && !Sha256Sums.Matches(sumsPin, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(sumsBytes))))
+        {
+            throw new UpdateException($"{ReleaseFeed.SumsName} is not the one the update list named; nothing was changed");
+        }
+
+        var sumsText = System.Text.Encoding.UTF8.GetString(sumsBytes);
         var sums = Sha256Sums.Parse(sumsText);
         if (!sums.TryGetValue(offer.PayloadName, out var expected))
         {
             throw new UpdateException($"{ReleaseFeed.SumsName} has no entry for {offer.PayloadName}");
+        }
+
+        if (offer.PayloadSha256 is { } payloadPin && !Sha256Sums.Matches(payloadPin, expected))
+        {
+            throw new UpdateException($"{ReleaseFeed.SumsName} disagrees with the update list about {offer.PayloadName}; nothing was changed");
         }
 
         var uncompressed = Sha256Sums.ParseUncompressedSizes(sumsText).GetValueOrDefault(offer.PayloadName);
@@ -108,9 +120,9 @@ public sealed class Installer(
         // Takes the slot's old boot entry away first, so a half-written slot can never be picked.
         await helper.PrepareAsync(slot);
 
-        var actual = await StreamToDeviceAsync(offer.PayloadUrl, device, version, uncompressed, cancellation);
+        var actual = await StreamToDeviceAsync(offer.PayloadUrl, device, version, uncompressed, offer.PayloadSize, cancellation);
         status.Set(StatusFile.Verifying, version);
-        if (!Sha256Sums.Matches(expected, actual))
+        if (!Sha256Sums.Matches(expected, actual) || (offer.PayloadSha256 is { } pin && !Sha256Sums.Matches(pin, actual)))
         {
             throw new UpdateException("the download did not match its checksum");
         }
@@ -123,16 +135,17 @@ public sealed class Installer(
         return slot;
     }
 
-    private async Task<string> GetTextAsync(string url, CancellationToken cancellation)
+    private async Task<byte[]> GetBytesAsync(string url, CancellationToken cancellation)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(TimeSpan.FromSeconds(60));
         using var response = await _http.GetAsync(url, limit.Token);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsStringAsync(limit.Token);
+        return await response.Content.ReadAsByteArrayAsync(limit.Token);
     }
 
-    private async Task<string> StreamToDeviceAsync(string url, string device, string version, long uncompressed, CancellationToken cancellation)
+    private async Task<string> StreamToDeviceAsync(
+        string url, string device, string version, long uncompressed, long pinnedSize, CancellationToken cancellation)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.Clear();
@@ -140,6 +153,10 @@ public sealed class Installer(
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
         response.EnsureSuccessStatusCode();
         var length = response.Content.Headers.ContentLength ?? 0;
+        if (pinnedSize > 0 && length > pinnedSize)
+        {
+            throw new UpdateException("the download is bigger than the update list said; nothing was installed");
+        }
 
         var psi = new ProcessStartInfo("/bin/bash")
         {
@@ -166,6 +183,11 @@ public sealed class Installer(
                 process.StandardInput.BaseStream,
                 total =>
                 {
+                    if (pinnedSize > 0 && total > pinnedSize)
+                    {
+                        throw new UpdateException("the download is bigger than the update list said; nothing was installed");
+                    }
+
                     // 100 only when the last byte has been read; the next phase is published at once.
                     var percent = length > 0 ? (int)Math.Min(100, total * 100 / length) : 0;
                     if (percent != lastPercent)

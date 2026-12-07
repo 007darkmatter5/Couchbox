@@ -63,7 +63,7 @@ public sealed class UpdateService
 
     public bool Busy => Status.Busy;
 
-    public string Message => StatusText.Message(Status);
+    public string Message => StatusText.Message(Status, _time.LocalTimeZone);
 
     public async Task CheckAsync()
     {
@@ -75,10 +75,11 @@ public sealed class UpdateService
         var mine = SetLocal(new UpdateStatus(UpdateState.Checking));
         try
         {
-            var offer = await RunCheckAsync();
-            SetLocalFor(mine, offer is null
-                ? new UpdateStatus(UpdateState.UpToDate)
-                : new UpdateStatus(UpdateState.Available, offer.Version.ToString()));
+            var result = await RunCheckAsync();
+            var saved = result.SavedListAt?.ToUnixTimeSeconds() ?? 0;
+            SetLocalFor(mine, result.Offer is null
+                ? new UpdateStatus(UpdateState.UpToDate, SavedListAt: saved)
+                : new UpdateStatus(UpdateState.Available, result.Offer.Version.ToString(), SavedListAt: saved));
         }
         catch (FeedRateLimitedException e)
         {
@@ -94,11 +95,13 @@ public sealed class UpdateService
     }
 
     /// <summary>Runs the checker but gives up after the check timeout, whether or not it listens to its token.</summary>
-    private async Task<UpdateOffer?> RunCheckAsync()
+    private async Task<UpdateCheckResult> RunCheckAsync()
     {
         using var cts = new CancellationTokenSource();
         using var delayCts = new CancellationTokenSource();
-        var work = _checker.CheckAsync(cts.Token);
+        var work = _checker is IDetailedUpdateChecker detailed
+            ? detailed.CheckDetailedAsync(cts.Token)
+            : WrapAsync(_checker.CheckAsync(cts.Token));
         var delay = Task.Delay(_checkTimeout, _time, delayCts.Token);
         if (await Task.WhenAny(work, delay) != work)
         {
@@ -110,6 +113,8 @@ public sealed class UpdateService
         delayCts.Cancel();
         return await work;
     }
+
+    private static async Task<UpdateCheckResult> WrapAsync(Task<UpdateOffer?> offer) => new(await offer);
 
     private static string FailureLine(Exception e)
     {
