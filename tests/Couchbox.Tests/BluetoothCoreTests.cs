@@ -592,6 +592,7 @@ public class BluetoothCoreTests
         var state = await WaitForPhase(core, BtPhase.Code);
         Assert.Equal(BtCodeKind.TypeOnKeyboard, state.CodeKind);
         Assert.Matches("^[0-9]{6}$", state.Code!);
+        await Eventually(() => Task.FromResult(returned is not null));
         Assert.Equal(state.Code, returned);
         await core.CancelAsync();
     }
