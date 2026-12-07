@@ -362,6 +362,26 @@ The policy also allows `ws://127.0.0.1:8080/` and `ws://localhost:8080/` (0.6.5)
 
 A page cannot stop Ctrl+T or Ctrl+N, so `wwwroot/js/lock.js` lets only one launcher page hold the Web Lock `couchbox-main`; an extra tab or window that cannot get it within about 2 seconds hides itself and closes.
 
+## Remote control (0.6.18)
+
+The NVIDIA Shield remote drives the launcher the way a Roku remote does. It is a **Bluetooth HID** device (pair it under Settings > Bluetooth), not CEC: there is no HDMI-CEC control in the image, so a TV's own remote does nothing here. The path is kernel (evdev) > libinput > cage > Chromium > the page's `keydown`, handled in `wwwroot/js/input.js` and `Focus/KeyMap.cs`.
+
+| Button | Key the page sees | Action |
+|---|---|---|
+| Up / Down / Left / Right | `ArrowUp` ... `ArrowRight` | Move (held keys repeat) |
+| OK | `Enter` (after the hwdb remap) | Select |
+| Back | `BrowserBack` | Back one level, exactly like Esc or B |
+| Home | `BrowserHome` | Back to the tiles (presses Back until Home; a page that keeps Back, such as an install in progress, keeps you where you are) |
+| Menu (if the remote has one) | `ContextMenu` (after the hwdb remap) | Open Settings; inside Settings, back to the Settings list. The PIN is asked when coming from the tiles, not again inside Settings |
+| Voice / search | `BrowserSearch` | Swallowed: does nothing |
+| Volume, play/pause, rewind, fast forward, Netflix, power | | Nothing yet |
+
+Back, Home, OK and Menu ignore key repeat, so a held button never skips several levels. Forward, refresh, stop and favorites keys are swallowed too, so Chromium cannot act on them. During a game the launcher ignores input; the game's own end keys (Back, Home, Esc, F12, the Guide button) still end it.
+
+**Why a remap.** The remote's OK button is the HID Menu Pick usage (0x0c0041) and its Menu button is usage 0x0c0040. The kernel turns them into `KEY_SELECT` and `KEY_MENU`, which Chromium has no DOM key for, so the page never sees them. `image/mkosi.extra/usr/lib/udev/hwdb.d/61-couchbox-remote.hwdb` remaps them (OK to Enter, Menu to `KEY_COMPOSE`, which Chromium reports as `ContextMenu`) for the Shield remotes (Bluetooth vendor 0955, products 7212, 7213, 7217). Any other Bluetooth remote gets only the OK remap. CoreELEC and LibreELEC do the same. `mkosi.postinst.chroot` runs `systemd-hwdb update` and the build fails if it does.
+
+**Untested on real hardware until someone tries it.** Assumptions: the 2019 remote declares a Menu key but no physical button may send it; OK works only if the hwdb remap is applied to the paired remote (a remote paired before the update may need a reconnect); the key names Chromium gives for Back (`BrowserBack`) and Home (`BrowserHome`) come from research, not from a test on a Shield remote.
+
 ## SATA power and restarts (0.6.3)
 
 Some UEFI firmware cannot find a SATA SSD after a warm reboot when Linux left the link in a low-power state (Debian's kernel defaults to `med_power_with_dipm`). The kernel flushes a SATA disk on reboot but only stops it on power off. Couchbox keeps SATA at full power, on every PC and without any per-model list:
