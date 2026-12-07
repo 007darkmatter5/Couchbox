@@ -9,6 +9,15 @@ public enum BtPairOutcome
     /// <summary>The device or the person said no (or the code did not match).</summary>
     Refused,
     Failed,
+
+    /// <summary>The radio said it timed out waiting for the other side.</summary>
+    TimedOut,
+
+    /// <summary>The device is gone (it stopped advertising, or was removed).</summary>
+    NotFound,
+
+    /// <summary>No adapter, or it is not ready.</summary>
+    NoRadio,
 }
 
 /// <summary>

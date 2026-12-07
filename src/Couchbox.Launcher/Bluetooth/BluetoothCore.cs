@@ -63,6 +63,53 @@ public sealed class BluetoothCore : IBtAgent
         }
     }
 
+    /// <summary>The helper is stopping: end any session and leave the radio on with pairing mode off.</summary>
+    public async Task ShutdownAsync(CancellationToken ct = default)
+    {
+        await _op.WaitAsync(ct);
+        try
+        {
+            if (_session is { } s)
+            {
+                await EndAsync(s, BtPairingState.Idle);
+            }
+
+            if ((await InfoAsync()).Present)
+            {
+                await ResetLockedAsync();
+            }
+        }
+        finally
+        {
+            _op.Release();
+        }
+    }
+
+    /// <summary>
+    /// bluetoothd restarted: it forgot our pairing mode and our agent. Reapply the boot reset unless a session is
+    /// running (that session ends normally and turns the mode off).
+    /// </summary>
+    public async Task RadioRestartedAsync(CancellationToken ct = default)
+    {
+        await _op.WaitAsync(ct);
+        try
+        {
+            var info = await InfoAsync();
+
+            // BlueZ may not have exported the adapter yet: then the next tick that sees it does the reset.
+            _wasPresent = false;
+            if (info.Present && _session is null)
+            {
+                await ResetLockedAsync();
+                _wasPresent = true;
+            }
+        }
+        finally
+        {
+            _op.Release();
+        }
+    }
+
     /// <summary>Called about once a second: enforces the timeout and the poll-drop, and resets a radio that just appeared.</summary>
     public async Task TickAsync(CancellationToken ct = default)
     {
@@ -582,6 +629,15 @@ public sealed class BluetoothCore : IBtAgent
             .ToList();
     }
 
+    private static BtFailReason ReasonFor(BtPairOutcome outcome) => outcome switch
+    {
+        BtPairOutcome.Refused => BtFailReason.Refused,
+        BtPairOutcome.TimedOut => BtFailReason.Timeout,
+        BtPairOutcome.NotFound => BtFailReason.NotFound,
+        BtPairOutcome.NoRadio => BtFailReason.NoRadio,
+        _ => BtFailReason.Failed,
+    };
+
     private async Task RunPairAsync(Session s, string id)
     {
         var outcome = BtPairOutcome.Failed;
@@ -609,7 +665,7 @@ public sealed class BluetoothCore : IBtAgent
             s.PairPending = false;
             if (outcome != BtPairOutcome.Paired)
             {
-                await EndAsync(s, new BtPairingState(BtPhase.Failed, Reason: outcome == BtPairOutcome.Refused ? BtFailReason.Refused : BtFailReason.Failed));
+                await EndAsync(s, new BtPairingState(BtPhase.Failed, Reason: ReasonFor(outcome)));
                 return;
             }
 
