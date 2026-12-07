@@ -1,4 +1,5 @@
 using Couchbox.Launcher.Apps;
+using Couchbox.Launcher.Bluetooth;
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
@@ -120,6 +121,16 @@ if (Environment.GetEnvironmentVariable("COUCHBOX_FOLDERS_MOCK") is { Length: > 0
 else
 {
     builder.Services.AddSingleton<IFolderClient>(new SocketFolderClient());
+}
+
+// COUCHBOX_BT_MOCK=1 (or =noradio) swaps the Bluetooth helper for an in-process fake.
+if (Environment.GetEnvironmentVariable("COUCHBOX_BT_MOCK") is { Length: > 0 } btMock && btMock != "0")
+{
+    builder.Services.AddSingleton<IBtClient>(MockBtClient.FromEnvironment(btMock));
+}
+else
+{
+    builder.Services.AddSingleton<IBtClient>(new SocketBtClient());
 }
 
 // The Store and Games. COUCHBOX_APPS_MOCK=1 swaps the root helper for an in-process fake.
