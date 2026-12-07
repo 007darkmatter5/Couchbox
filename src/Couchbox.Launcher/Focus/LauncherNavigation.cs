@@ -353,6 +353,66 @@ public sealed class LauncherNavigation
 
     public void Apply(NavCommand command)
     {
+        switch (command)
+        {
+            case NavCommand.Home:
+                Notice = null;
+                BackUntil(false);
+                break;
+            case NavCommand.OpenSettings:
+                Notice = null;
+                OpenSettingsMenu();
+                break;
+            default:
+                ApplyOne(command);
+                break;
+        }
+
+        Changed?.Invoke();
+    }
+
+    private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
+        or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
+        or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale;
+
+    // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
+    // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
+    // Stops at Home, or at the Settings menu when stopAtSettings is set. Capped so it can never loop.
+    private void BackUntil(bool stopAtSettings)
+    {
+        for (var i = 0; i < 12 && Screen != LauncherScreen.Home && !(stopAtSettings && Screen == LauncherScreen.Settings); i++)
+        {
+            var before = Screen;
+            ApplyOne(NavCommand.Back);
+            if (Screen == before)
+            {
+                return;
+            }
+
+            // The page of the screen just left is not the page of the one we are on now.
+            Page = null;
+        }
+    }
+
+    private void OpenSettingsMenu()
+    {
+        if (InSettings)
+        {
+            BackUntil(true);
+            return;
+        }
+
+        BackUntil(false);
+        if (Screen == LauncherScreen.Home)
+        {
+            // Home locked the PIN, so with a PIN session the pad shows first.
+            Screen = LauncherScreen.Settings;
+            MenuIndex = 0;
+        }
+    }
+
+    private void ApplyOne(NavCommand command)
+    {
         Notice = null;
         if (PadShowing)
         {
@@ -364,7 +424,6 @@ public sealed class LauncherNavigation
             }
 
             LockPinIfHome();
-            Changed?.Invoke();
             return;
         }
 
@@ -509,7 +568,6 @@ public sealed class LauncherNavigation
         }
 
         LockPinIfHome();
-        Changed?.Invoke();
     }
 
     private void ApplyToTiles(NavCommand command)

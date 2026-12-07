@@ -78,13 +78,13 @@
 
         Nav.NoteInput();
         InputActivity.Touch();
-        if (repeat && key is "Enter" or "NumpadEnter")
+        var command = KeyMap.FromKey(key);
+        if (command is null || (repeat && KeyMap.IgnoreRepeat(command.Value)))
         {
             return Task.CompletedTask;
         }
 
-        var command = KeyMap.FromKey(key);
-        return command is null ? Task.CompletedTask : Apply(command.Value);
+        return Apply(command.Value);
     }
 
     /// <summary>A letter, digit, symbol or "Backspace" from a physical keyboard. Only a page with a keyboard open uses it.</summary>

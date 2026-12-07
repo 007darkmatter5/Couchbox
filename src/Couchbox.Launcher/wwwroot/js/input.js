@@ -29,10 +29,37 @@ window.couchboxInput = {
       "Enter",
       "NumpadEnter",
       "Escape",
+      "BrowserBack",
+      "GoBack",
+      "BrowserHome",
+      "GoHome",
+      "ContextMenu",
+    ]);
+    // Remote keys the launcher ignores and Chromium must not act on (search, forward, reload ...).
+    // Must match KeyMap.IsSwallowed.
+    const swallowed = new Set([
+      "BrowserSearch",
+      "BrowserForward",
+      "BrowserRefresh",
+      "BrowserStop",
+      "BrowserFavorites",
+      "GoForward",
     ]);
 
     state.onKey = (event) => {
-      if (!keys.has(event.key)) {
+      // Some remote keys arrive with an unhelpful key but a named code.
+      let key = event.key;
+      if (!keys.has(key) && !swallowed.has(key) && (keys.has(event.code) || swallowed.has(event.code))) {
+        key = event.code;
+      }
+      if (swallowed.has(key)) {
+        event.preventDefault();
+        event.stopPropagation();
+        // Still counts as activity (idle timer); the launcher does nothing with it.
+        state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
+        return;
+      }
+      if (!keys.has(key)) {
         // Typing on a physical keyboard. The launcher only uses it while its
         // on-screen keyboard is open.
         if (
@@ -49,7 +76,7 @@ window.couchboxInput = {
       }
       event.preventDefault();
       event.stopPropagation();
-      state.dotNet.invokeMethodAsync("OnKey", event.key, event.repeat);
+      state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
     };
 
     state.poll = () => {
