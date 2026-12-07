@@ -1,3 +1,19 @@
+/* Spacing scale (vh so it follows the screen). Buttons meet neighbours only through these. */
+:root {
+    --space-1: 1vh;
+    --space-2: 2vh;
+    --space-3: 3vh;
+    --space-4: 4vh;
+    --focus-ring: 6px;
+    /* room for the ring plus the 1.03 scale, so a focused button never clips at a scroll edge */
+    --focus-pad: calc(var(--focus-ring) + 8px);
+    /* gap between stacked buttons: ring + scale must not touch the next one, even at 1280x720 */
+    --space-stack: var(--space-3);
+    /* gap between a block (title, text, card, report) and a button or button row */
+    --space-section: var(--space-3);
+    --space-inline: 1.5vw;
+}
+
 html,
 body {
     margin: 0;
@@ -90,7 +106,7 @@ body {
     overflow-y: auto;
     box-sizing: border-box;
     padding: 2vh 2vw;
-    margin-bottom: 2.5vh;
+    margin-bottom: var(--space-section);
     background: #10141d;
     border-radius: clamp(12px, 1.2vw, 24px);
 }
@@ -170,8 +186,8 @@ body {
 }
 
 .consent-panel .settings-buttons {
-    gap: 1.2vh;
-    margin-top: 2vh;
+    gap: var(--space-stack);
+    margin-top: var(--space-section);
 }
 
 .consent-panel .setting-button {
@@ -212,7 +228,7 @@ body {
 .settings-buttons {
     display: flex;
     flex-direction: column;
-    gap: 2vh;
+    gap: var(--space-stack);
     align-items: flex-start;
 }
 
@@ -234,7 +250,14 @@ body {
 .setting-button.focused {
     background: #222a3b;
     transform: scale(1.03);
-    box-shadow: 0 0 0 6px #8eb6ff;
+    box-shadow: 0 0 0 var(--focus-ring) #8eb6ff;
+}
+
+/* Text right above a button column keeps a section gap (the consent panel sets the same) */
+.consent-text + .settings-buttons,
+.settings-status + .settings-buttons,
+.net-message + .settings-buttons {
+    margin-top: var(--space-section);
 }
 
 /* Settings > Updates: download and save progress */
@@ -244,7 +267,7 @@ body {
     max-width: 100%;
     height: 4.5vh;
     min-height: 28px;
-    margin: -1.5vh 0 3vh;
+    margin: var(--space-2) 0 var(--space-section);
     border-radius: 999px;
     background: #171c27;
     box-shadow: inset 0 0 0 2px #2b3448;
@@ -274,8 +297,17 @@ body {
 .net-scroll {
     max-height: 72vh;
     overflow-y: auto;
-    padding: 8px 12px 12px 8px;
-    margin: -8px;
+    padding: var(--focus-pad);
+    margin: calc(-1 * var(--focus-pad));
+}
+
+/* Settings menu: a long stack of buttons; leaves room for the title, notice and the diagnostic banner */
+.net-scroll.settings-scroll {
+    max-height: 62vh;
+}
+
+.remote-banner ~ .stage .net-scroll.settings-scroll {
+    max-height: calc(62vh - var(--remote-banner-h));
 }
 
 .net-message {
@@ -308,8 +340,8 @@ body {
 .net-card {
     background: #10141d;
     border-radius: clamp(12px, 1.2vw, 24px);
-    padding: 2vh 2vw;
-    margin-bottom: 3vh;
+    padding: max(var(--space-2), var(--focus-pad)) 2vw;
+    margin-bottom: var(--space-section);
     max-width: 60vw;
 }
 
@@ -385,15 +417,22 @@ body {
 .net-buttons {
     display: flex;
     flex-wrap: wrap;
-    gap: 2vh 1.5vw;
+    gap: var(--space-stack) var(--space-inline);
+    margin-top: var(--space-section);
+}
+
+/* first thing in a card or box: no extra gap above */
+.net-card > .net-buttons:first-child,
+.net-pending > .net-buttons:first-child {
+    margin-top: 0;
 }
 
 .net-fields,
 .net-list {
     display: flex;
     flex-direction: column;
-    gap: 1.4vh;
-    margin-bottom: 2vh;
+    gap: var(--space-stack);
+    margin-bottom: var(--space-2);
 }
 
 .setting-button.net-field-button,
@@ -506,6 +545,7 @@ body {
 }
 
 .osk-hint {
+    margin-top: var(--space-2);
     text-align: center;
     color: #6f7b90;
     font-size: clamp(0.9rem, 1.3vw, 1.8rem);
