@@ -73,10 +73,13 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
 }
 
 builder.Services.AddScoped<LauncherNavigation>();
+builder.Services.AddScoped<Couchbox.Launcher.Controls.PadLights>();
 builder.Services.AddSingleton(DiagnosticsPaths.Default);
 builder.Services.AddSingleton<HardwareReportService>();
 builder.Services.AddSingleton(SoundPaths.Default);
 builder.Services.AddSingleton<SoundTestService>();
+builder.Services.AddSingleton(Couchbox.Launcher.Controls.ControlsPaths.Default);
+builder.Services.AddSingleton<Couchbox.Launcher.Controls.ControlsStore>();
 builder.Services.AddSingleton(ShareChoicePaths.Default);
 builder.Services.AddSingleton<ShareChoiceService>();
 builder.Services.AddSingleton(PinPaths.Default);

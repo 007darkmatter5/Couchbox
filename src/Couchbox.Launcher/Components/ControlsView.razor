@@ -1,0 +1,129 @@
+@using Couchbox.Launcher.Controls
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject ControlsStore Store
+@inject PadLights Lights
+@inject IJSRuntime JS
+@implements IDisposable
+
+<h1 class="settings-title">Settings</h1>
+
+@if (_model.Message is { } message)
+{
+    <p class="settings-status" role="status" aria-live="polite">@message</p>
+}
+
+<div class="controls-layout">
+<section class="controls-list" aria-label="@_model.Title">
+    <h2 class="settings-heading">@_model.Title</h2>
+    <div class="net-scroll controls-scroll">
+    <div class="settings-buttons" role="list">
+        @{
+            var rows = _model.Rows;
+        }
+        @for (var i = 0; i < rows.Count; i++)
+        {
+            var index = i;
+            var row = rows[index];
+            <button type="button"
+                    class="setting-button controls-row @(_model.Focus == index ? "focused" : null)"
+                    @onclick="() => Click(index)">
+                @ControlsPageModel.Text(row)
+            </button>
+            @if (_model.Kind == ControlsPageKind.Controller && index == rows.Count - 2)
+            {
+                <div class="controls-note" role="listitem">@ControlsPageModel.DpadText</div>
+            }
+        }
+    </div>
+    </div>
+</section>
+
+@if (_model.Kind == ControlsPageKind.Controller)
+{
+    <svg class="pad-picture" viewBox="0 0 400 260" role="img" aria-label="Picture of a game controller">
+        <path class="pad-body" d="M110 60 H290 C340 60 365 100 375 170 C382 215 360 235 335 230 C310 225 295 190 270 180 H130 C105 190 90 225 65 230 C40 235 18 215 25 170 C35 100 60 60 110 60 Z" />
+        <rect id="pad-lb" class="pad-part @Lit("lb")" x="80" y="38" width="80" height="16" rx="8" />
+        <rect id="pad-rb" class="pad-part @Lit("rb")" x="240" y="38" width="80" height="16" rx="8" />
+        <circle class="pad-stick" cx="105" cy="105" r="22" />
+        <circle class="pad-stick" cx="265" cy="170" r="22" style="display:none" />
+        <rect id="pad-dpad-up" class="pad-part @Lit("dpad-up")" x="127" y="137" width="16" height="22" rx="3" />
+        <rect id="pad-dpad-down" class="pad-part @Lit("dpad-down")" x="127" y="173" width="16" height="22" rx="3" />
+        <rect id="pad-dpad-left" class="pad-part @Lit("dpad-left")" x="102" y="159" width="22" height="16" rx="3" />
+        <rect id="pad-dpad-right" class="pad-part @Lit("dpad-right")" x="146" y="159" width="22" height="16" rx="3" />
+        <circle id="pad-back" class="pad-part @Lit("back")" cx="172" cy="105" r="8" />
+        <circle id="pad-start" class="pad-part @Lit("start")" cx="228" cy="105" r="8" />
+        <circle id="pad-guide" class="pad-part @Lit("guide")" cx="200" cy="80" r="12" />
+        <circle id="pad-y" class="pad-part @Lit("y")" cx="300" cy="82" r="14" />
+        <circle id="pad-a" class="pad-part @Lit("a")" cx="300" cy="130" r="14" />
+        <circle id="pad-x" class="pad-part @Lit("x")" cx="276" cy="106" r="14" />
+        <circle id="pad-b" class="pad-part @Lit("b")" cx="324" cy="106" r="14" />
+        <text class="pad-letter" x="300" y="87" text-anchor="middle">Y</text>
+        <text class="pad-letter" x="300" y="135" text-anchor="middle">A</text>
+        <text class="pad-letter" x="276" y="111" text-anchor="middle">X</text>
+        <text class="pad-letter" x="324" y="111" text-anchor="middle">B</text>
+    </svg>
+}
+</div>
+
+@code {
+    [Parameter]
+    public ControlsPageKind Kind { get; set; }
+
+    private ControlsPageModel _model = null!;
+    private int _revealedFocus = -1;
+
+    protected override void OnInitialized()
+    {
+        _model = new ControlsPageModel(Kind, Store, Nav);
+        _model.Changed += OnChanged;
+        Store.Changed += OnChanged;
+        Lights.Changed += OnChanged;
+        Nav.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private string? Lit(string name) => Lights.IsDown(name) ? "lit" : null;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // A left-click presses the row, like Select does.
+    private void Click(int index)
+    {
+        _model.Press(index);
+        var path = Nav.Path;
+        if (!string.Equals(Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath, path, StringComparison.Ordinal))
+        {
+            Navigation.NavigateTo(path);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_revealedFocus == _model.Focus)
+        {
+            return;
+        }
+
+        _revealedFocus = _model.Focus;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Store.Changed -= OnChanged;
+        Lights.Changed -= OnChanged;
+        Nav.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

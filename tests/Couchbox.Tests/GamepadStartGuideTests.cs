@@ -64,12 +64,14 @@ public class GamepadStartGuideTests
     }
 
     [Fact]
-    public void Js_only_uses_start_and_guide_on_standard_pads_and_skips_start_on_the_8bitdo()
+    public void Js_only_uses_extra_buttons_on_standard_pads_and_no_longer_drops_start_on_the_8bitdo()
     {
         var js = Js();
-        Assert.Contains("pad.mapping !== \"standard\"", js);
-        Assert.Contains("045e Product: 02e0", js);
-        Assert.Contains("couchbox: 045e:02e0 Start not mapped", js);
+        Assert.Contains("pad.mapping === \"standard\"", js);
+        Assert.DoesNotContain("Start not mapped", js);
+        Assert.DoesNotContain("045e Product: 02e0", js);
+        Assert.DoesNotContain("warned045e", js);
+        Assert.Contains("pad.id", js);
         // Edge detection: a held button is sent once.
         Assert.Contains("down && !was", js);
     }

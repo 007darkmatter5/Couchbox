@@ -41,6 +41,7 @@ public sealed class LauncherNavigation
     public const string NetworkMenuId = "network";
     public const string FoldersMenuId = "folders";
     public const string BluetoothMenuId = "bluetooth";
+    public const string ControlsMenuId = "controls";
     public const string HelpMenuId = "help";
 
     public const string PinMenuId = "pin";
@@ -50,23 +51,24 @@ public sealed class LauncherNavigation
     public const string TailscaleMenuId = "tailscale";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, ControlsMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
 
-    private static readonly string[] MenuWithInstall = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, InstallMenuId];
-    private static readonly string[] MenuWithTailscale = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId];
-    private static readonly string[] MenuWithBoth = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, TailscaleMenuId, InstallMenuId];
+    private static readonly string[] MenuWithInstall = [.. MenuEntries, InstallMenuId];
+    private static readonly string[] MenuWithTailscale = [.. MenuEntries, TailscaleMenuId];
+    private static readonly string[] MenuWithBoth = [.. MenuEntries, TailscaleMenuId, InstallMenuId];
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
     public const int FoldersMenuIndex = 2;
     public const int BluetoothMenuIndex = 3;
-    public const int HelpMenuIndex = 4;
-    public const int PinMenuIndex = 5;
-    public const int DiagnosticMenuIndex = 6;
-    public const int WebMenuIndex = 7;
-    public const int InstallMenuIndex = 8;
+    public const int ControlsMenuIndex = 4;
+    public const int HelpMenuIndex = 5;
+    public const int PinMenuIndex = 6;
+    public const int DiagnosticMenuIndex = 7;
+    public const int WebMenuIndex = 8;
+    public const int InstallMenuIndex = 9;
 
-    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 9 then) follows it.</summary>
-    public const int TailscaleMenuIndex = 8;
+    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 10 then) follows it.</summary>
+    public const int TailscaleMenuIndex = 9;
 
     private bool _installOffered;
     private bool _tailscaleInstalled;
@@ -86,7 +88,8 @@ public sealed class LauncherNavigation
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
-            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale;
+            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -197,6 +200,9 @@ public sealed class LauncherNavigation
 
     public string SettingsFocusId => SettingsButtons[SettingsIndex];
 
+    /// <summary>Which button of the Controls page has the highlight (0 Mouse buttons, 1 Controller buttons); kept for Back.</summary>
+    public int ControlsIndex { get; set; }
+
     /// <summary>Set by the Network or Status page while it is showing.</summary>
     public INavPage? Page { get; set; }
 
@@ -256,6 +262,9 @@ public sealed class LauncherNavigation
         LauncherScreen.WebSettings => "/settings/web",
         LauncherScreen.WebAccounts => "/settings/web/accounts",
         LauncherScreen.Tailscale => "/settings/tailscale",
+        LauncherScreen.Controls => "/settings/controls",
+        LauncherScreen.ControlsMouse => "/settings/controls/mouse",
+        LauncherScreen.ControlsController => "/settings/controls/controller",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -280,6 +289,9 @@ public sealed class LauncherNavigation
             "/settings/web" => LauncherScreen.WebSettings,
             "/settings/web/accounts" => LauncherScreen.WebAccounts,
             "/settings/tailscale" => LauncherScreen.Tailscale,
+            "/settings/controls" => LauncherScreen.Controls,
+            "/settings/controls/mouse" => LauncherScreen.ControlsMouse,
+            "/settings/controls/controller" => LauncherScreen.ControlsController,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -307,6 +319,14 @@ public sealed class LauncherNavigation
         else if (Screen == LauncherScreen.Bluetooth)
         {
             MenuIndex = BluetoothMenuIndex;
+        }
+        else if (Screen is LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController)
+        {
+            MenuIndex = ControlsMenuIndex;
+            if (Screen != LauncherScreen.Controls)
+            {
+                ControlsIndex = Screen == LauncherScreen.ControlsMouse ? 0 : 1;
+            }
         }
         else if (Screen == LauncherScreen.Help)
         {
@@ -373,7 +393,8 @@ public sealed class LauncherNavigation
 
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
-        or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale;
+        or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
+        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
     // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
@@ -489,6 +510,24 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Controls:
+                // The page moves between its two buttons; Back returns to the list with Controls highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.ControlsMouse:
+            case LauncherScreen.ControlsController:
+                // The rows step their action; Back returns to Controls with this page's button highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    ControlsIndex = Screen == LauncherScreen.ControlsMouse ? 0 : 1;
+                    Screen = LauncherScreen.Controls;
                 }
 
                 break;
@@ -639,6 +678,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == BluetoothMenuId)
                 {
                     Screen = LauncherScreen.Bluetooth;
+                }
+                else if (MenuFocusId == ControlsMenuId)
+                {
+                    Screen = LauncherScreen.Controls;
                 }
                 else if (MenuFocusId == HelpMenuId)
                 {

@@ -31,6 +31,36 @@ body {
     font-family: "Liberation Sans", sans-serif;
     cursor: none;
     overflow: hidden;
+    /* The mouse never selects text or drags things around. */
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+img {
+    -webkit-user-drag: none;
+}
+
+/* The pointer the page draws itself (the system one stays hidden). Sized in vh so it looks the same at
+   1080 and 720; the tip of the arrow is the hot spot. */
+#cbx-pointer {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 2.6vh;
+    height: 4.1vh;
+    pointer-events: none;
+    z-index: 2147483647;
+    display: none;
+}
+
+#cbx-pointer.on {
+    display: block;
+}
+
+#cbx-pointer svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .stage {
@@ -843,4 +873,79 @@ body {
     padding: var(--focus-pad);
     margin: calc(-1 * var(--focus-pad)) calc(-1 * var(--focus-pad)) 0;
     scroll-padding: var(--focus-pad);
+}
+
+/* Settings > Controls: rows show a button and its action. Focus ring only, no grow, no hover change. */
+.controls-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: 4vw;
+}
+
+.controls-list {
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.net-scroll.controls-scroll {
+    max-height: 62vh;
+}
+
+.remote-banner ~ .stage .net-scroll.controls-scroll {
+    max-height: calc(62vh - var(--remote-banner-h));
+}
+
+.setting-button.controls-row {
+    min-width: 30vw;
+    transform: none;
+}
+
+.setting-button.controls-row.focused {
+    transform: none;
+}
+
+.controls-note {
+    padding: 1.2vh 2.4vw;
+    font-size: clamp(1.1rem, 1.8vw, 2.4rem);
+    color: #b7c0d0;
+}
+
+/* The controller picture: our own drawing; a held button lights in the focus-ring blue */
+.pad-picture {
+    flex: 0 0 auto;
+    width: 34vw;
+    max-width: 640px;
+    margin-top: 6vh;
+}
+
+.pad-body {
+    fill: #171c27;
+    stroke: #2c3548;
+    stroke-width: 3;
+}
+
+.pad-stick {
+    fill: #222a3b;
+    stroke: #2c3548;
+    stroke-width: 2;
+}
+
+.pad-part {
+    fill: #2c3548;
+}
+
+.pad-part.lit {
+    fill: #8eb6ff;
+}
+
+.pad-letter {
+    fill: #b7c0d0;
+    font-size: 14px;
+    pointer-events: none;
+}
+
+@media (max-height: 800px) {
+    .pad-picture {
+        width: 26vw;
+    }
 }

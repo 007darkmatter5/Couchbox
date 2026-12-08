@@ -7,6 +7,7 @@ Nothing else is in this image. No Plex, themes, or HDMI-CEC control (the hardwar
 ## What you can drive it with
 
 - Keyboard: arrow keys, Enter, Esc
+- Mouse: move to show the pointer, left click to select, right click for Back, middle click for Home, wheel to scroll (change these under Settings > Controls)
 - Xbox-style controller: d-pad or left stick, A to select, B to go back
 
 Everywhere in Settings the arrows (or the d-pad) move the highlight, Enter (or A) presses the highlighted button, and Esc (or B) goes back. On Settings > Updates the two buttons are **Check for updates** and **Update now**. Everything also works with a mouse.
@@ -380,7 +381,26 @@ The NVIDIA Shield remote drives the launcher the way a Roku remote does. It is a
 
 Back, Home, OK and Menu ignore key repeat, so a held button never skips several levels. Forward, refresh, stop and favorites keys are swallowed too, so Chromium cannot act on them. During a game the launcher ignores input; the game's own end keys (Back, Home, Esc, F12, the Guide button) still end it.
 
-Controller Start and Guide only work for pads Chromium reports with the standard mapping. The 8BitDo Pro 2 in X mode over Bluetooth shows up as `045e:02e0` and declares KEY_MENU (Guide) but no Start button; Chromium would fill Start from the right bumper, so Start is deliberately not mapped for that ID (Guide still goes Home).
+Controller Start and Guide only work for pads Chromium reports with the standard mapping. The 8BitDo Pro 2 in X mode over Bluetooth shows up as `045e:02e0`. Its physical Start is raw button 7 (`BTN_TR`), which Chromium reports as standard button 9, and its Guide is `KEY_MENU` (raw 10), standard button 16. 0.6.18 wrongly dropped button 9 for that ID; 0.6.19 maps it: physical Start opens Settings and Guide goes Home. A per-controller table (`Controls/PadTable.cs`) turns the button number into a logical button.
+
+## Mouse and controller buttons (0.6.19)
+
+**Settings > Controls** (after Bluetooth, behind the parental PIN, asked once per visit) has two pages, **Mouse buttons** and **Controller buttons**. Each row shows a button and its action. Select (Enter, A, or a left click) steps the action: Select, Back, Home, Settings, Nothing. Left and Right step it back and forward. **Reset to defaults** puts that page's buttons back. A change that would leave a device with no button set to Back and none set to Select is refused ("Keep at least one button for Back or Select."), so there is always a way out. The maps are saved in `/var/lib/couchbox/controls/controls.json` on the data partition and survive updates. The Shield remote cannot be remapped.
+
+| Mouse | Default | Controller | Default |
+|---|---|---|---|
+| Left click | Select (highlights and presses the button under the pointer) | A | Select |
+| Right click | Back | B | Back |
+| Middle click (wheel press) | Home | X, Y, LB, RB, Back / View | Nothing |
+| Side Back button | Back | Start (Menu, +) | Settings |
+| Side Forward button | Nothing | Guide | Home |
+| Wheel | Scrolls the scroll box under the pointer | D-pad, left stick | Move only (cannot be remapped) |
+
+**Pointer.** The page draws its own small arrow; the system pointer stays hidden (`cursor: none`). It is hidden until the mouse moves, hides again after 3 seconds without mouse movement, and hides at once when any keyboard, remote or controller button is pressed. There is no right-click menu, no text selection and no drag ghost, and hovering does not grow buttons (the highlight is a ring only). It works the same on pc, pi4 and pi5.
+
+**Controller picture.** The Controller buttons page shows a picture of a generic controller, drawn by Couchbox. A button lights up while it is held on the real controller, the D-pad included.
+
+**8BitDo Pro 2 (X mode, Bluetooth, `045e:02e0`).** Raw button order from the kernel: raw 0..9 = BTN 304..313, raw 10 = `KEY_MENU`. That is raw 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 Back/View, **7 Start** (`BTN_TR`), 8 left stick click, 9 right stick click (`BTN_TR2`), 10 Guide (`KEY_MENU`). Chromium's Xbox One S Bluetooth mapper and SDL's Linux mapping both put Start at raw 7 and the right bumper at raw 5, and Chromium reports raw 7 as standard button 9. 0.6.18 read `BTN_TR` as the right bumper and dropped button 9 for this ID, so Start did nothing. 0.6.19 removes that drop: physical Start opens Settings.
 
 **Why a remap.** The remote's OK button is the HID Menu Pick usage (0x0c0041) and its Menu button is usage 0x0c0040. The kernel turns them into `KEY_SELECT` and `KEY_MENU`, which Chromium has no DOM key for, so the page never sees them. `image/mkosi.extra/usr/lib/udev/hwdb.d/61-couchbox-remote.hwdb` remaps them (OK to Enter, Menu to `KEY_COMPOSE`, which Chromium reports as `ContextMenu`) for the Shield remotes (Bluetooth vendor 0955, products 7212, 7213, 7217). Any other Bluetooth remote gets only the OK remap. CoreELEC and LibreELEC do the same. `mkosi.postinst.chroot` runs `systemd-hwdb update` and the build fails if it does.
 

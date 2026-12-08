@@ -1,8 +1,50 @@
 // Polls the keyboard and one Xbox-style gamepad. Button numbers match
-// GamepadMap in the launcher: A=0, B=1, Start=9 (Settings), Guide=16 (Home),
-// d-pad=12..15, left stick=axes 0 and 1.
+// GamepadMap and PadTable in the launcher: d-pad=12..15 and left stick=axes 0 and 1
+// only move; the other buttons are looked up per controller (see padButtonUsable).
 // The stick dead-zone matches GamepadMap.StickDeadzone (0.5).
 window.couchboxInput = {
+  // Mouse: how long the drawn pointer stays after the last movement, and how far the mouse must move to show it.
+  POINTER_IDLE_MS: 3000,
+  POINTER_MIN_MOVE: 2,
+  // DOM button number -> name used in the saved map (same words as ControlsStore).
+  mouseButtonName(button) {
+    return ["left", "middle", "right", "back", "forward"][button] || null;
+  },
+  // Defaults match ControlsMap.DefaultMouse; .NET pushes the saved ones with setMaps.
+  maps: { mouse: { left: "select", right: "back", middle: "home", back: "back", forward: "nothing" } },
+  setMaps(maps) {
+    if (maps && maps.mouse) {
+      this.maps = { ...this.maps, mouse: { ...maps.mouse } };
+    }
+  },
+  // The action word for a DOM button: select, back, home, settings or nothing.
+  mouseAction(button) {
+    const name = this.mouseButtonName(button);
+    return (name && this.maps.mouse[name]) || "nothing";
+  },
+  moved(dx, dy) {
+    return Math.hypot(dx, dy) >= this.POINTER_MIN_MOVE;
+  },
+  // Wheel delta in pixels for a box that is `page` pixels tall (deltaMode 0 pixels, 1 lines, 2 pages).
+  wheelPixels(delta, mode, page) {
+    return mode === 1 ? delta * 40 : mode === 2 ? delta * page : delta;
+  },
+  // The nearest ancestor of el that can scroll up/down (a known scroll box or any overflow auto/scroll box).
+  scrollParent(el) {
+    for (; el && el.nodeType === 1; el = el.parentElement) {
+      if (el.scrollHeight <= el.clientHeight) {
+        continue;
+      }
+      if (el.matches(".net-scroll, .bt-found-list, .report-scroll")) {
+        return el;
+      }
+      const overflow = getComputedStyle(el).overflowY;
+      if (overflow === "auto" || overflow === "scroll") {
+        return el;
+      }
+    }
+    return null;
+  },
   // Scroll the highlighted button (or key) into view on long pages.
   reveal() {
     const el = document.querySelector(".net-scroll .focused, .osk .focused");
@@ -80,27 +122,21 @@ window.couchboxInput = {
       state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
     };
 
-    // Which buttons we may forward. Start (9) and Guide (16) exist only in the
-    // "standard" mapping; on a raw pad the numbers mean something else, so only
-    // A, B and the d-pad (0, 1, 12-15) are used there.
-    // 8BitDo Pro 2 in X mode over Bluetooth (045e:02e0) has no BTN_START; Chromium
-    // fills standard 9 from the right bumper, so 9 is dropped for it (otherwise
-    // every RB press would open Settings). Its Guide (KEY_MENU) is standard 16.
+    // Which buttons we may forward. The launcher turns the page index into a logical
+    // button with a per-controller table (PadTable.cs) keyed by the Vendor/Product in
+    // pad.id, which is sent along. Pads with the "standard" mapping use the W3C
+    // numbers (A 0, B 1, X 2, Y 3, LB 4, RB 5, Back/View 8, Start 9, Guide 16). On a
+    // raw (non-standard) pad the numbers mean something else and are not guessed, so
+    // only A, B and the d-pad (0, 1, 12-15) are used there.
+    // 8BitDo Pro 2 in X mode over Bluetooth (045e:02e0): the kernel gives raw 0..9 =
+    // BTN 304..313 and raw 10 = KEY_MENU; physical Start is raw 7 = BTN_TR, which
+    // Chromium reports as standard 9, and Guide is raw 10 = KEY_MENU = standard 16.
+    // So its table is the standard one and nothing is dropped.
     const padButtonUsable = (pad, i) => {
-      if (i !== 9 && i !== 16) {
+      if (pad.mapping === "standard") {
         return true;
       }
-      if (pad.mapping !== "standard") {
-        return false;
-      }
-      if (i === 9 && /Vendor: 045e Product: 02e0/i.test(pad.id || "")) {
-        if (!state.warned045e) {
-          state.warned045e = true;
-          console.log("couchbox: 045e:02e0 Start not mapped");
-        }
-        return false;
-      }
-      return true;
+      return i === 0 || i === 1 || (i >= 12 && i <= 15);
     };
 
     state.poll = () => {
@@ -117,7 +153,12 @@ window.couchboxInput = {
           const id = pad.index + ":" + i;
           const was = state.buttons.get(id) || false;
           if (down && !was) {
-            state.dotNet.invokeMethodAsync("OnPadButton", i);
+            state.hidePointer();
+            state.dotNet.invokeMethodAsync("OnPadButton", i, pad.id || "");
+          }
+          // Press and release, for the controller picture on Settings > Controls.
+          if (down !== was) {
+            state.dotNet.invokeMethodAsync("OnPadState", i, down, pad.id || "");
           }
           state.buttons.set(id, down);
         }
@@ -137,11 +178,121 @@ window.couchboxInput = {
       state.raf = requestAnimationFrame(state.poll);
     };
 
+    // ---- Mouse: drawn pointer, buttons, wheel. The system pointer stays hidden (cursor: none in CSS). ----
+    const api = window.couchboxInput;
+    const pointer = document.getElementById("cbx-pointer");
+    let shown = false;
+    let hideTimer = 0;
+    let lastX = 0;
+    let lastY = 0;
+    let synthetic = false; // true while we send our own click, so we do not handle it again
+    let down = null; // { button, target } of the press that is in progress
+
+    const hidePointer = () => {
+      clearTimeout(hideTimer);
+      shown = false;
+      if (pointer) pointer.classList.remove("on");
+    };
+    const restartTimer = () => {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hidePointer, api.POINTER_IDLE_MS);
+    };
+    const place = (x, y) => {
+      if (pointer) pointer.style.transform = "translate(" + x + "px," + y + "px)";
+    };
+    state.onMove = (event) => {
+      if (!shown) {
+        // Ignore a bumped desk or sensor jitter: need a real move from where it was last seen.
+        if (!api.moved(event.clientX - lastX, event.clientY - lastY)) {
+          return;
+        }
+        shown = true;
+        if (pointer) pointer.classList.add("on");
+      }
+      lastX = event.clientX;
+      lastY = event.clientY;
+      place(lastX, lastY);
+      restartTimer();
+    };
+    // Any key or pad button: the person is using the remote or pad, not the mouse.
+    state.onAnyKey = () => hidePointer();
+    state.hidePointer = hidePointer;
+
+    const buttonUnder = (el) => (el && el.closest ? el.closest("button") : null);
+    const swallow = (event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    // pointerdown/up, mousedown/up, click, auxclick, contextmenu all come here (capture phase).
+    state.onMouseButton = (event) => {
+      if (event.type === "contextmenu") {
+        event.preventDefault(); // never a right-click menu
+      }
+      if (synthetic) {
+        return;
+      }
+      // A press keeps the pointer up and restarts the 3 s timer.
+      if (shown && (event.type === "pointerdown" || event.type === "pointerup")) {
+        restartTimer();
+      }
+      const button = event.type === "contextmenu" ? 2 : event.button;
+      const action = api.mouseAction(button);
+      if (button === 0 && action === "select") {
+        return; // the native click reaches the existing @onclick handlers
+      }
+      // Everything else is stopped before it reaches a button (side buttons 3/4 would also
+      // make Chromium go back/forward in its history).
+      swallow(event);
+      if (event.type === "pointerdown" && (!event.pointerType || event.pointerType === "mouse")) {
+        down = { button, target: buttonUnder(event.target) };
+        if (action === "back" || action === "home" || action === "settings") {
+          state.dotNet.invokeMethodAsync("OnMouseAction", action);
+        }
+      } else if (event.type === "pointerup" && down && down.button === button) {
+        // Select on a button other than the left one: click the button under the pointer,
+        // if the press and the release are on the same one.
+        const target = buttonUnder(event.target);
+        if (action === "select" && target && target === down.target) {
+          synthetic = true;
+          try {
+            target.click();
+          } finally {
+            synthetic = false;
+          }
+        }
+        down = null;
+      }
+    };
+    state.onWheel = (event) => {
+      if (shown) restartTimer();
+      const box = api.scrollParent(document.elementFromPoint(event.clientX, event.clientY));
+      if (!box) {
+        return;
+      }
+      event.preventDefault();
+      box.scrollBy({ top: api.wheelPixels(event.deltaY, event.deltaMode, box.clientHeight) });
+    };
+    state.stopEvent = (event) => event.preventDefault();
+
+    const mouseEvents = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "contextmenu"];
+    window.addEventListener("keydown", state.onAnyKey, true);
     window.addEventListener("keydown", state.onKey, true);
+    window.addEventListener("mousemove", state.onMove, true);
+    mouseEvents.forEach((name) => window.addEventListener(name, state.onMouseButton, true));
+    window.addEventListener("wheel", state.onWheel, { capture: true, passive: false });
+    window.addEventListener("dragstart", state.stopEvent, true);
+    window.addEventListener("selectstart", state.stopEvent, true);
     state.raf = requestAnimationFrame(state.poll);
     return {
       stop() {
+        window.removeEventListener("keydown", state.onAnyKey, true);
         window.removeEventListener("keydown", state.onKey, true);
+        window.removeEventListener("mousemove", state.onMove, true);
+        mouseEvents.forEach((name) => window.removeEventListener(name, state.onMouseButton, true));
+        window.removeEventListener("wheel", state.onWheel, true);
+        window.removeEventListener("dragstart", state.stopEvent, true);
+        window.removeEventListener("selectstart", state.stopEvent, true);
+        clearTimeout(hideTimer);
         cancelAnimationFrame(state.raf);
       },
     };

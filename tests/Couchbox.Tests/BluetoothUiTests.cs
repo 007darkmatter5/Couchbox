@@ -608,7 +608,7 @@ public class BluetoothUiTests : TestContext
         layout.Render();
 
         var labels = layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, labels);
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, labels);
 
         for (var i = 0; i < 3; i++)
         {
@@ -646,7 +646,7 @@ public class BluetoothUiTests : TestContext
         Assert.Equal(LauncherNavigation.BluetoothMenuIndex, nav.MenuIndex);
         Assert.Equal(LauncherNavigation.BluetoothMenuId, nav.MenuFocusId);
         Assert.Equal("/settings/bluetooth", nav.Path);
-        Assert.Equal(["updates", "network", "folders", "bluetooth", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
         Assert.Equal(3, LauncherNavigation.BluetoothMenuIndex);
 
         // Right and Enter open it from the menu, like the others.
