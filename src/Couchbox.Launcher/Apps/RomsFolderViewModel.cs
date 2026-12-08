@@ -211,7 +211,12 @@ public sealed class RomsFolderViewModel : INavPage
 
         if (_levels.Count > 1)
         {
+            // The level we come back to is listed again (a folder may have been made inside it), with the focus
+            // on the row we came from. The old rows stay on screen until the new ones are in.
+            var from = _levels[^1].Title;
             _levels.RemoveAt(_levels.Count - 1);
+            var parent = _levels[^1];
+            Work = ListAsync(parent.Folder, parent.Path, parent.Title, from);
         }
         else
         {
@@ -239,8 +244,9 @@ public sealed class RomsFolderViewModel : INavPage
         Changed?.Invoke();
     }
 
-    // folder null lists the Games folders; otherwise one folder inside that Games folder.
-    private async Task ListAsync(FolderItem? folder, string path, string title)
+    // folder null lists the Games folders; otherwise one folder inside that Games folder. With refocus set, the
+    // level shown is replaced by the new listing and the focus goes to the row of that name (else stays put).
+    private async Task ListAsync(FolderItem? folder, string path, string title, string? refocus = null)
     {
         var generation = ++_generation;
         Busy = LookingText;
@@ -281,9 +287,16 @@ public sealed class RomsFolderViewModel : INavPage
                 _levels.Add(new Level(null, string.Empty, FirstLevelTitle, [], false, null));
             }
         }
-        else
+        else if (refocus is null)
         {
             _levels.Add(level);
+        }
+        else
+        {
+            var old = _levels[^1];
+            var at = level.Rows.ToList().FindIndex(r => r.Kind == RomsRowKind.Folder && r.Name == refocus);
+            level.Focus = Math.Clamp(at >= 0 ? at : old.Focus, 0, Math.Max(level.Rows.Count - 1, 0));
+            _levels[^1] = level;
         }
 
         Changed?.Invoke();

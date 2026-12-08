@@ -497,6 +497,21 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     }
 
     [Fact]
+    public async Task Back_after_Create_shows_the_parent_again_without_Create_and_with_ROMs_focused()
+    {
+        Dir("shares/games/Other");
+        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games"));
+        await Open(layout, "games");
+        await Open(layout, "Create ROMs folder", "Other");
+        await Key(layout, "Enter");
+        await Until(layout, () => Rows(layout).SequenceEqual(["Use this folder"]));
+        await Key(layout, "Escape");
+        await Until(layout, () => Rows(layout).SequenceEqual(["Other", "ROMs"]));
+        Assert.DoesNotContain("Create ROMs folder", layout.Markup);
+        Assert.StartsWith("ROMs", Focused(layout));
+    }
+
+    [Fact]
     public async Task A_read_only_folder_without_ROMs_says_why_and_offers_no_Create()
     {
         Dir("shares/games/Other");
