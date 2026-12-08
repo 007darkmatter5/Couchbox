@@ -306,6 +306,22 @@ Signing keys, the rotation and the one-time setup are described under **Signing 
 
 The Games page looks again every time it opens (down four folders, hidden files and folders skipped, at most 10,000 entries and 20 seconds per folder, never freezing the screen). `.nes` is NES; `.sfc` and `.smc` are SNES, in any letter case. Tiles show a cleaned-up title ("Super Mario World (USA).sfc" becomes "Super Mario World") and the system, sorted by title. If there is no Games folder, the page says "Add a Games folder in Settings, Network folders." with a button; if the folder is off, "Your Games folder is offline right now."; if it has no games, "No NES or SNES games in your Games folder yet."
 
+### Games: box art and search (0.6.20)
+
+Each tile shows the game's box art on top, with the title and system under it. Until a picture is found (or if there is none) the tile shows the title on a dark card with a green bar naming the system. Pictures fill in by themselves while you look; nothing waits for them.
+
+**Search and systems.** Above the games there is a bar: **Search**, then **All**, then one button per system you have games for (today NES and SNES). With the remote or a controller, press Up from the top row of games to reach the bar, Left and Right to move along it, Down to go back to the games. Pick a system to show only its games (the picked one stays lit). Pick **Search** to open the on-screen keyboard; the games narrow down as you type (any part of the title; capitals and extra spaces don't matter). **Done** or **Back** closes the keyboard and keeps what you typed. With a real keyboard you can just start typing on the Games page. A line above the games says what is applied, for example `Search "zel" · SNES · 3 games`. **Back** clears the search and the system choice first (the first game is highlighted); press Back again to go Home. **Home** always goes Home. With a mouse, click Search, a system button or a game.
+
+**Your own pictures.** For a game file such as `Games/SNES/Super Mario World (USA).sfc`, Couchbox looks for a picture with the same name (`.png`, `.jpg` or `.jpeg`), in this order:
+
+1. Next to the game: `Games/SNES/Super Mario World (USA).png`
+2. In a `boxart` folder beside the game: `Games/SNES/boxart/Super Mario World (USA).png`
+3. Common layouts from other programs, if you already have them: `images/<name>-image.png` or `images/<name>.png` (EmulationStation, RetroPie), `media/box2dfront/<name>.png` (Batocera, Skraper), `covers/<name>.png`
+
+If it finds none, Couchbox looks the picture up online (libretro's public box art) and saves it as `boxart/<name>.png` beside the game. If that folder can't be written (a read-only share, or the share is off), it saves it on the box instead, in `/var/lib/couchbox/apps/games/art/`. **Couchbox only ever adds new picture files. It never replaces or deletes a picture you put there.** To change a picture, put yours next to the game (that one always wins) or in place of the one in `boxart/`. The folders `boxart`, `images`, `media`, `covers` and `downloaded_images` are not searched for games, and neither are hidden files and folders.
+
+**ScreenScraper (optional).** Settings > **Box art** can store your own free ScreenScraper developer ID and password (and, if you like, your user name and password) so Couchbox can ask ScreenScraper about games the other places don't know. Each household enters its own; nothing is built into Couchbox. Passwords are never shown again after saving (the page says "Saved"), the file is readable only by the launcher user, and nothing logs them. **Remove login** deletes it. The page is behind the Settings PIN, and the web settings site does not have it.
+
 ### Playing
 
 Pick a tile and the game fills the screen; the launcher shows "Playing <title>" behind it and ignores the keyboard and pad. **Home, Guide (the Xbox button), Esc or Back ends the game** and returns to the Games page with the same tile highlighted (a key press that ended the game is not also treated as Back). On a keyboard or TV remote: arrows are the D-pad, Enter is A, Backspace is B, `a` is Y, `s` is X, Space is Start, Tab is Select, `q` is L and `w` is R. Controllers work as they are. The emulator's own menus and hotkeys are switched off, so nothing on screen is about the emulator. Saved games (the in-game save) go to `/var/lib/couchbox/apps/games/saves`, never next to your game files, which the game can only read. Only one game runs at a time.

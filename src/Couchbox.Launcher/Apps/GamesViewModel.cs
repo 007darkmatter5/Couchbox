@@ -1,0 +1,468 @@
+using System.Globalization;
+using Couchbox.Launcher.Focus;
+
+namespace Couchbox.Launcher.Apps;
+
+/// <summary>One thing in the bar above the grid: the Search tile, or a chip (All, then one per system).</summary>
+public sealed record BarItem(string Id, string Label, bool IsSearch);
+
+/// <summary>
+/// The Games page: a bar (Search, All, one chip per system that has games) above a grid of tiles with box art.
+/// Search and the chip combine. Back clears both before it goes Home.
+/// </summary>
+public sealed class GamesViewModel : INavPage
+{
+    public const string OfflineText = "Your Games folder is offline right now.";
+    public const string NoFolderText = "Add a Games folder in Settings, Network folders.";
+    public const string EmptyText = "No NES or SNES games in your Games folder yet.";
+    public const string DidNotStartText = "That game didn't start.";
+    public const string ScanningText = "Looking for your games…";
+    public const string AddFolderId = "add-folder";
+    public const string SearchId = "search";
+    public const string AllId = "all";
+    public const string SearchLabel = "Search your games";
+    public const string BackHintText = "Press Back to see all your games.";
+    private const int Columns = 4;
+    private const int MaxSearch = 40;
+
+    private readonly GameLibrary _library;
+    private readonly GamePlayer _player;
+    private readonly GameArtResolver? _art;
+    private readonly TileGrid _grid = new(Columns);
+    private IReadOnlyList<GameEntry> _all = [];
+    private CancellationTokenSource? _scan;
+
+    public GamesViewModel(GameLibrary library, GamePlayer player, GameArtResolver? art = null)
+    {
+        _library = library;
+        _player = player;
+        _art = art;
+        _player.Changed += OnPlayerChanged;
+        if (_art is not null)
+        {
+            _art.ArtFound += OnArtFound;
+        }
+    }
+
+    public event Action? Changed;
+
+    /// <summary>Raised when the empty page's button is pressed: open Settings so a Games folder can be added.</summary>
+    public event Action? AddFolderRequested;
+
+    public bool Scanning { get; private set; } = true;
+
+    public LibraryState State { get; private set; } = LibraryState.Found;
+
+    /// <summary>The games shown now: the scan result with the search and the chip applied.</summary>
+    public IReadOnlyList<GameEntry> Games { get; private set; } = [];
+
+    public int Index => _grid.Index;
+
+    public string? Notice { get; private set; }
+
+    public bool Playing => _player.IsPlaying;
+
+    public string? PlayingTitle => _player.Current?.Title;
+
+    /// <summary>The text of the search (as typed; compared ignoring case and extra spaces).</summary>
+    public string Search { get; private set; } = string.Empty;
+
+    /// <summary>The system id the chip filters on, or null for All.</summary>
+    public string? SystemFilter { get; private set; }
+
+    /// <summary>The search keyboard, while it is open.</summary>
+    public KeyboardModel? Keyboard { get; private set; }
+
+    /// <summary>True while the highlight is in the bar above the grid.</summary>
+    public bool InBar { get; private set; }
+
+    public int BarIndex { get; private set; }
+
+    public IReadOnlyList<BarItem> Bar { get; private set; } = [];
+
+    /// <summary>The bar shows once there are games, never while looking.</summary>
+    public bool ShowBar => !Scanning && _all.Count > 0;
+
+    public bool Filtered => NormalizedSearch.Length > 0 || SystemFilter is not null;
+
+    public string NormalizedSearch => Normalize(Search);
+
+    /// <summary>The Home key leaves at once (Back would first close the keyboard or clear the search); not while a game runs.</summary>
+    public bool ReadyToLeave => !Playing;
+
+    /// <summary>The last scan. Tests await it.</summary>
+    public Task Work { get; private set; } = Task.CompletedTask;
+
+    public string? EmptyMessage => Scanning || _all.Count > 0
+        ? null
+        : State switch
+        {
+            LibraryState.NoFolder => NoFolderText,
+            LibraryState.Offline => OfflineText,
+            _ => EmptyText,
+        };
+
+    public bool ShowAddFolder => !Scanning && _all.Count == 0 && State == LibraryState.NoFolder;
+
+    public string SearchTileText => NormalizedSearch.Length == 0 ? "Search" : "Search: " + NormalizedSearch;
+
+    /// <summary>A line like: Search "zel" · SNES · 3 games. Null when nothing is applied or nothing matches.</summary>
+    public string? FilterLine
+    {
+        get
+        {
+            if (!ShowBar || !Filtered || Games.Count == 0)
+            {
+                return null;
+            }
+
+            var count = Games.Count == 1 ? "1 game" : Games.Count.ToString(CultureInfo.InvariantCulture) + " games";
+            return string.Join(" · ", Applied().Append(count));
+        }
+    }
+
+    /// <summary>The line when the search or chip leaves nothing, else null.</summary>
+    public string? NoMatchLine
+    {
+        get
+        {
+            if (!ShowBar || !Filtered || Games.Count > 0)
+            {
+                return null;
+            }
+
+            var system = SystemFilter is null ? string.Empty : SystemName(SystemFilter);
+            if (NormalizedSearch.Length == 0)
+            {
+                return "No " + system + " games.";
+            }
+
+            var quoted = "\"" + NormalizedSearch + "\"";
+            return "No games match " + quoted + (system.Length > 0 ? " in " + system : string.Empty) + ".";
+        }
+    }
+
+    /// <summary>The picture for this game, or null while it is not known (the tile draws a title card).</summary>
+    public string? ArtUrl(GameEntry game) => _art?.ArtUrl(game);
+
+    /// <summary>Looks again. Runs apart from the page, so the screen never waits for a slow folder.</summary>
+    public Task ScanAsync()
+    {
+        _scan?.Cancel();
+        _scan = new CancellationTokenSource();
+        var token = _scan.Token;
+        Scanning = true;
+        Changed?.Invoke();
+        return Work = RunScanAsync(token);
+    }
+
+    private async Task RunScanAsync(CancellationToken token)
+    {
+        LibraryResult result;
+        try
+        {
+            result = await _library.ScanAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        State = result.State;
+        _all = result.Games;
+        var present = _all.Select(g => g.SystemId).ToHashSet();
+        var systems = _library.Systems.Where(s => present.Contains(s.Id)).ToList();
+        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false))];
+        if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
+        {
+            SystemFilter = null;
+        }
+
+        BarIndex = Math.Clamp(BarIndex, 0, Bar.Count - 1);
+        Scanning = false;
+        var last = _player.LastPath is { } p ? _all.ToList().FindIndex(g => g.Path == p) : -1;
+        Refilter(last >= 0 ? _all[last].Path : null);
+        if (_all.Count > 0)
+        {
+            _art?.Request(_all, token);
+        }
+
+        Changed?.Invoke();
+    }
+
+    private void OnArtFound(string key) => Changed?.Invoke();
+
+    private void OnPlayerChanged()
+    {
+        if (_player.DidNotStart)
+        {
+            Notice = DidNotStartText;
+            _player.ClearNotice();
+        }
+
+        Changed?.Invoke();
+    }
+
+    // ---- filtering ----------------------------------------------------------------------
+
+    /// <summary>Runs of spaces made one, the ends trimmed.</summary>
+    public static string Normalize(string text) =>
+        string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private string SystemName(string? id) => Bar.FirstOrDefault(b => b.Id == id)?.Label ?? string.Empty;
+
+    private IEnumerable<string> Applied()
+    {
+        if (NormalizedSearch.Length > 0)
+        {
+            yield return "Search \"" + NormalizedSearch + "\"";
+        }
+
+        if (SystemFilter is not null)
+        {
+            yield return SystemName(SystemFilter);
+        }
+    }
+
+    // Keeps the highlight on the same game if it is still shown, else the first.
+    private void Refilter(string? keepPath = null)
+    {
+        keepPath ??= Games.Count > 0 && _grid.Index < Games.Count ? Games[_grid.Index].Path : null;
+        var needle = NormalizedSearch;
+        Games = _all
+            .Where(g => (SystemFilter is null || g.SystemId == SystemFilter)
+                && (needle.Length == 0 || Normalize(g.Title).Contains(needle, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var at = keepPath is null ? -1 : Games.ToList().FindIndex(g => g.Path == keepPath);
+        _grid.Reset(Games.Count, Math.Max(0, at));
+        if (Games.Count == 0 && ShowBar && !InBar)
+        {
+            InBar = true;
+            BarIndex = 0;
+        }
+    }
+
+    private void ClearFilters()
+    {
+        Search = string.Empty;
+        SystemFilter = null;
+        InBar = false;
+        Refilter();
+        _grid.Select(0);
+    }
+
+    // ---- input --------------------------------------------------------------------------
+
+    public bool Handle(NavCommand command)
+    {
+        Notice = null;
+        if (Playing)
+        {
+            // The keys are the game's.
+            return true;
+        }
+
+        if (Keyboard is { } keyboard)
+        {
+            if (command == NavCommand.Back)
+            {
+                // Closes and keeps what was typed (the grid already shows it).
+                Keyboard = null;
+            }
+            else
+            {
+                var outcome = keyboard.Apply(command);
+                TakeText(keyboard);
+                if (outcome == KeyboardOutcome.Done)
+                {
+                    Keyboard = null;
+                }
+            }
+
+            Changed?.Invoke();
+            return true;
+        }
+
+        if (command == NavCommand.Back)
+        {
+            // Mark's rule: a search or chip is cleared first (and the page stays); only then does Back go Home.
+            if (!Filtered)
+            {
+                return false;
+            }
+
+            ClearFilters();
+            Changed?.Invoke();
+            return true;
+        }
+
+        var used = true;
+        if (command == NavCommand.Select)
+        {
+            if (ShowAddFolder)
+            {
+                AddFolderRequested?.Invoke();
+            }
+            else if (InBar && ShowBar)
+            {
+                PressBar(BarIndex);
+            }
+            else if (!Scanning && Games.Count > 0)
+            {
+                Work = PlayAsync(Games[_grid.Index]);
+            }
+        }
+        else if (InBar && ShowBar)
+        {
+            switch (command)
+            {
+                case NavCommand.Left:
+                    BarIndex = Math.Max(0, BarIndex - 1);
+                    break;
+                case NavCommand.Right:
+                    BarIndex = Math.Min(Bar.Count - 1, BarIndex + 1);
+                    break;
+                case NavCommand.Down:
+                    InBar = Games.Count == 0;
+                    break;
+                case NavCommand.Up:
+                    break;
+                default:
+                    used = false;
+                    break;
+            }
+        }
+        else if (command == NavCommand.Up && ShowBar && _grid.Index < Columns)
+        {
+            InBar = true;
+            BarIndex = 0;
+        }
+        else if (!_grid.Move(command))
+        {
+            used = false;
+        }
+
+        Changed?.Invoke();
+        return used;
+    }
+
+    private void PressBar(int index)
+    {
+        BarIndex = index;
+        var item = Bar[index];
+        if (item.IsSearch)
+        {
+            OpenKeyboard();
+            return;
+        }
+
+        SystemFilter = item.Id == AllId ? null : item.Id;
+        Refilter();
+    }
+
+    private void OpenKeyboard() =>
+        Keyboard = new KeyboardModel(SearchLabel, Search, numeric: false, secret: false, maxLength: MaxSearch);
+
+    // The grid follows the keyboard's text as it changes.
+    private void TakeText(KeyboardModel keyboard)
+    {
+        if (keyboard.Text != Search)
+        {
+            Search = keyboard.Text;
+            Refilter();
+        }
+    }
+
+    /// <summary>A mouse click on a tile.</summary>
+    public void Activate(int index)
+    {
+        if (!Playing && !Scanning && Keyboard is null && index >= 0 && index < Games.Count)
+        {
+            InBar = false;
+            _grid.Select(index);
+            Handle(NavCommand.Select);
+        }
+    }
+
+    /// <summary>A mouse click on the Search tile or a chip.</summary>
+    public void ActivateBar(int index)
+    {
+        if (!Playing && ShowBar && Keyboard is null && index >= 0 && index < Bar.Count)
+        {
+            Notice = null;
+            InBar = true;
+            PressBar(index);
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>A mouse click on an on-screen keyboard key.</summary>
+    public void ClickKey(int row, int column)
+    {
+        if (Keyboard is not { } keyboard)
+        {
+            return;
+        }
+
+        var outcome = keyboard.Click(row, column);
+        TakeText(keyboard);
+        if (outcome == KeyboardOutcome.Done)
+        {
+            Keyboard = null;
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>A key from a physical keyboard: with the keyboard open it types into it; on the page it opens the search.</summary>
+    public bool HandleText(string key)
+    {
+        if (Playing || !ShowBar)
+        {
+            return false;
+        }
+
+        if (Keyboard is null)
+        {
+            if (key.Length != 1 || key[0] < ' ' || key[0] > '~')
+            {
+                return false;
+            }
+
+            // The highlight stays where it was: Back or Done lands on the same game.
+            OpenKeyboard();
+        }
+
+        var used = Keyboard!.TypeFromKeyboard(key);
+        TakeText(Keyboard);
+        Changed?.Invoke();
+        return used;
+    }
+
+    private async Task PlayAsync(GameEntry game)
+    {
+        var outcome = await _player.LaunchAsync(game);
+        Notice = outcome switch
+        {
+            LaunchOutcome.Offline => OfflineText,
+            LaunchOutcome.Unavailable => DidNotStartText,
+            _ => null,
+        };
+        Changed?.Invoke();
+    }
+
+    public void Forget()
+    {
+        _scan?.Cancel();
+        _player.Changed -= OnPlayerChanged;
+        if (_art is not null)
+        {
+            _art.ArtFound -= OnArtFound;
+        }
+    }
+}

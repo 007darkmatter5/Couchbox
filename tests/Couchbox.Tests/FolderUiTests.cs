@@ -870,7 +870,7 @@ public class FoldersSettingsWiringTests : TestContext
         layout.Render();
 
         var labels = layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, labels);
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, labels);
     }
 
     [Fact]
@@ -932,7 +932,7 @@ public class FoldersSettingsWiringTests : TestContext
     [Fact]
     public void Folders_is_the_third_entry_in_the_navigation_model()
     {
-        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "boxart", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation();
         nav.SyncFromPath("/settings/folders");
         Assert.Equal(LauncherScreen.Folders, nav.Screen);
@@ -940,6 +940,7 @@ public class FoldersSettingsWiringTests : TestContext
         Assert.Equal("/settings/folders", nav.Path);
         Assert.Equal(3, LauncherNavigation.BluetoothMenuIndex);
         Assert.Equal(4, LauncherNavigation.ControlsMenuIndex);
-        Assert.Equal(5, LauncherNavigation.HelpMenuIndex);
+        Assert.Equal(5, LauncherNavigation.BoxArtMenuIndex);
+        Assert.Equal(6, LauncherNavigation.HelpMenuIndex);
     }
 }

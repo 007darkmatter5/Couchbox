@@ -108,7 +108,16 @@ public abstract class FolderTestBase : IDisposable
         Core = new FolderCore(Sys, Paths, log: line => Log.Add(line));
     }
 
-    public void Dispose() => Tmp.Delete(true);
+    public void Dispose()
+    {
+        // Background folder work may still write into the temp folder while it is deleted, so retry a few times.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try { Tmp.Delete(true); return; }
+            catch (DirectoryNotFoundException) { return; }
+            catch (IOException) { Thread.Sleep(50); }
+        }
+    }
 
     protected static FolderRequest Smb(string name = "Office Docs", string server = "nas.local", string folder = "Docs") =>
         new("add", Name: name, Type: FolderTypes.Smb, Server: server, Folder: folder, Access: FolderAccess.ReadOnly,

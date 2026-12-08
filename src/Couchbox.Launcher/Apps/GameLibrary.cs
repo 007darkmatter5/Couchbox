@@ -28,6 +28,9 @@ public sealed record GamesPaths
     /// <summary>The launcher user's copy of the settings and the control file for the running game (RAM).</summary>
     public string RunDir { get; init; } = "/run/couchbox/games";
 
+    /// <summary>Box art Couchbox saved on the box (when the share can't take it): art/SYSTEM/NAME.png. Never removed with the cores.</summary>
+    public string ArtDir { get; init; } = "/var/lib/couchbox/apps/games/art";
+
     public string ConfigFile => Path.Combine(RunDir, "retroarch.cfg");
 
     public string InputDir { get; init; } = "/dev/input";
@@ -58,6 +61,9 @@ public sealed class GameLibrary
         _systems = systems;
         _limits = limits ?? new ScanLimits();
     }
+
+    /// <summary>The systems Games plays, in catalog order (the order of the filter chips).</summary>
+    public IReadOnlyList<GameSystem> Systems => _systems();
 
     /// <summary>
     /// The Games shortcut in Network folders stores "ROMs" as what the folder is used for; "games" is

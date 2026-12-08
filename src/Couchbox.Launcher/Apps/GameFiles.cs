@@ -6,6 +6,11 @@ namespace Couchbox.Launcher.Apps;
 public sealed record GameEntry(string Title, string SystemId, string SystemName, string Core, string Path)
 {
     public string Folder => System.IO.Path.GetDirectoryName(Path) ?? "/";
+
+    /// <summary>The whole file name without the extension, tags included: what art is matched by.</summary>
+    public string FileBase => System.IO.Path.GetFileNameWithoutExtension(Path);
+
+    public string FileName => System.IO.Path.GetFileName(Path);
 }
 
 public static class GameTitles
@@ -83,6 +88,9 @@ public static class GameScanner
         }
     }
 
+    /// <summary>Folders people keep box art in; never searched for games.</summary>
+    public static readonly HashSet<string> ArtFolders = new(["boxart", "images", "media", "covers", "downloaded_images"], StringComparer.OrdinalIgnoreCase);
+
     private sealed class ScanState
     {
         public volatile bool TimedOut;
@@ -130,6 +138,12 @@ public static class GameScanner
 
                     if (entry is DirectoryInfo)
                     {
+                        // Picture folders hold art, not games.
+                        if (ArtFolders.Contains(entry.Name))
+                        {
+                            continue;
+                        }
+
                         if (depth < limits.MaxDepth && entry.LinkTarget is null)
                         {
                             pending.Push((entry.FullName, depth + 1));

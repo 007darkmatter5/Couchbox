@@ -1,0 +1,112 @@
+@page "/settings/box-art"
+@inject LauncherNavigation Nav
+@inject ScreenScraperLoginStore Store
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Box art</PageTitle>
+
+<h1 class="settings-title">Box art</h1>
+
+<div class="net-scroll">
+    @if (_vm.View == BoxArtView.ConfirmRemove)
+    {
+        <section class="net-card" aria-label="Remove the login">
+            <h2 class="net-card-title">@BoxArtViewModel.ConfirmText</h2>
+            <div class="net-buttons">
+                <button type="button" class="setting-button @Focus(BoxArtViewModel.RemoveYesId)" @onclick="() => _vm.Activate(BoxArtViewModel.RemoveYesId)">Remove</button>
+                <button type="button" class="setting-button @Focus(BoxArtViewModel.KeepId)" @onclick="() => _vm.Activate(BoxArtViewModel.KeepId)">Keep it</button>
+            </div>
+        </section>
+    }
+    else
+    {
+        <section class="net-card" aria-label="ScreenScraper">
+            <p class="net-help">@BoxArtViewModel.IntroText</p>
+            <p class="net-help">@BoxArtViewModel.OwnFirstText</p>
+            @if (_vm.Status is { } status)
+            {
+                <p class="settings-status" role="status" aria-live="polite">@status</p>
+            }
+
+            <div class="net-fields">
+                @foreach (var id in Rows)
+                {
+                    var row = id;
+                    <div class="net-field">
+                        <button type="button" class="setting-button net-field-button @Focus(row)" @onclick="() => _vm.Activate(row)">
+                            <span class="net-field-label">@BoxArtViewModel.Label(row)</span>
+                            <span class="net-field-value">@_vm.Value(row)</span>
+                        </button>
+                    </div>
+                }
+            </div>
+
+            <div class="net-buttons">
+                @if (_vm.CanSave)
+                {
+                    <button type="button" class="setting-button @Focus(BoxArtViewModel.SaveId)" @onclick="() => _vm.Activate(BoxArtViewModel.SaveId)">Save</button>
+                }
+
+                @if (_vm.HasLogin)
+                {
+                    <button type="button" class="setting-button @Focus(BoxArtViewModel.RemoveId)" @onclick="() => _vm.Activate(BoxArtViewModel.RemoveId)">Remove login</button>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+<OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKeyClick" />
+
+@code {
+    private static readonly string[] Rows = [BoxArtViewModel.DevIdId, BoxArtViewModel.DevPasswordId, BoxArtViewModel.UserId, BoxArtViewModel.UserPasswordId];
+
+    private BoxArtViewModel _vm = null!;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new BoxArtViewModel(Store);
+        _vm.Changed += OnChanged;
+        Nav.Page = _vm;
+    }
+
+    private string? Focus(string id) => _vm.Keyboard is null && _vm.FocusId == id ? "focused" : null;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private Task OnKeyClick((int Row, int Column) key)
+    {
+        _vm.ClickKey(key.Row, key.Column);
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.View + "/" + (_vm.Keyboard is null ? _vm.FocusId : "keyboard");
+        if (marker == _revealed)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+    }
+}

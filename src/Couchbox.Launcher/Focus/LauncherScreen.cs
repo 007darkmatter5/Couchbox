@@ -35,6 +35,9 @@ public enum LauncherScreen
     /// <summary>Settings, Controls, Controller buttons.</summary>
     ControlsController,
 
+    /// <summary>Settings, Box art (the optional ScreenScraper login).</summary>
+    BoxArt,
+
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
     Install,
 
