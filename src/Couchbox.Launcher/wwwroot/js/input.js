@@ -1,6 +1,6 @@
 // Polls the keyboard and one Xbox-style gamepad. Button numbers match
-// GamepadMap in the launcher: A=0, B=1, Start=9 (Settings), Guide=16 (Home),
-// d-pad=12..15, left stick=axes 0 and 1.
+// GamepadMap and PadTable in the launcher: d-pad=12..15 and left stick=axes 0 and 1
+// only move; the other buttons are looked up per controller (see padButtonUsable).
 // The stick dead-zone matches GamepadMap.StickDeadzone (0.5).
 window.couchboxInput = {
   // Scroll the highlighted button (or key) into view on long pages.
@@ -80,27 +80,21 @@ window.couchboxInput = {
       state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
     };
 
-    // Which buttons we may forward. Start (9) and Guide (16) exist only in the
-    // "standard" mapping; on a raw pad the numbers mean something else, so only
-    // A, B and the d-pad (0, 1, 12-15) are used there.
-    // 8BitDo Pro 2 in X mode over Bluetooth (045e:02e0) has no BTN_START; Chromium
-    // fills standard 9 from the right bumper, so 9 is dropped for it (otherwise
-    // every RB press would open Settings). Its Guide (KEY_MENU) is standard 16.
+    // Which buttons we may forward. The launcher turns the page index into a logical
+    // button with a per-controller table (PadTable.cs) keyed by the Vendor/Product in
+    // pad.id, which is sent along. Pads with the "standard" mapping use the W3C
+    // numbers (A 0, B 1, X 2, Y 3, LB 4, RB 5, Back/View 8, Start 9, Guide 16). On a
+    // raw (non-standard) pad the numbers mean something else and are not guessed, so
+    // only A, B and the d-pad (0, 1, 12-15) are used there.
+    // 8BitDo Pro 2 in X mode over Bluetooth (045e:02e0): the kernel gives raw 0..9 =
+    // BTN 304..313 and raw 10 = KEY_MENU; physical Start is raw 7 = BTN_TR, which
+    // Chromium reports as standard 9, and Guide is raw 10 = KEY_MENU = standard 16.
+    // So its table is the standard one and nothing is dropped.
     const padButtonUsable = (pad, i) => {
-      if (i !== 9 && i !== 16) {
+      if (pad.mapping === "standard") {
         return true;
       }
-      if (pad.mapping !== "standard") {
-        return false;
-      }
-      if (i === 9 && /Vendor: 045e Product: 02e0/i.test(pad.id || "")) {
-        if (!state.warned045e) {
-          state.warned045e = true;
-          console.log("couchbox: 045e:02e0 Start not mapped");
-        }
-        return false;
-      }
-      return true;
+      return i === 0 || i === 1 || (i >= 12 && i <= 15);
     };
 
     state.poll = () => {
@@ -117,7 +111,7 @@ window.couchboxInput = {
           const id = pad.index + ":" + i;
           const was = state.buttons.get(id) || false;
           if (down && !was) {
-            state.dotNet.invokeMethodAsync("OnPadButton", i);
+            state.dotNet.invokeMethodAsync("OnPadButton", i, pad.id || "");
           }
           state.buttons.set(id, down);
         }

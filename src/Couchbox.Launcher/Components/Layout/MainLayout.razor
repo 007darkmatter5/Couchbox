@@ -108,7 +108,7 @@
     }
 
     [JSInvokable]
-    public Task OnPadButton(int index)
+    public Task OnPadButton(int index, string? padId = null)
     {
         if (GameIsUsingInput())
         {
@@ -117,7 +117,10 @@
 
         Nav.NoteInput();
         InputActivity.Touch();
-        var command = GamepadMap.FromButton(index);
+        var command = GamepadMap.FromButton(
+            index,
+            padId,
+            (Services.GetService(typeof(Couchbox.Launcher.Controls.ControlsStore)) as Couchbox.Launcher.Controls.ControlsStore)?.Current);
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }
 
