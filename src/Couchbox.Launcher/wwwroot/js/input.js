@@ -1,5 +1,6 @@
 // Polls the keyboard and one Xbox-style gamepad. Button numbers match
-// GamepadMap in the launcher: A=0, B=1, d-pad=12..15, left stick=axes 0 and 1.
+// GamepadMap in the launcher: A=0, B=1, Start=9 (Settings), Guide=16 (Home),
+// d-pad=12..15, left stick=axes 0 and 1.
 // The stick dead-zone matches GamepadMap.StickDeadzone (0.5).
 window.couchboxInput = {
   // Scroll the highlighted button (or key) into view on long pages.
@@ -79,6 +80,29 @@ window.couchboxInput = {
       state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
     };
 
+    // Which buttons we may forward. Start (9) and Guide (16) exist only in the
+    // "standard" mapping; on a raw pad the numbers mean something else, so only
+    // A, B and the d-pad (0, 1, 12-15) are used there.
+    // 8BitDo Pro 2 in X mode over Bluetooth (045e:02e0) has no BTN_START; Chromium
+    // fills standard 9 from the right bumper, so 9 is dropped for it (otherwise
+    // every RB press would open Settings). Its Guide (KEY_MENU) is standard 16.
+    const padButtonUsable = (pad, i) => {
+      if (i !== 9 && i !== 16) {
+        return true;
+      }
+      if (pad.mapping !== "standard") {
+        return false;
+      }
+      if (i === 9 && /Vendor: 045e Product: 02e0/i.test(pad.id || "")) {
+        if (!state.warned045e) {
+          state.warned045e = true;
+          console.log("couchbox: 045e:02e0 Start not mapped");
+        }
+        return false;
+      }
+      return true;
+    };
+
     state.poll = () => {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
       for (const pad of pads) {
@@ -86,6 +110,9 @@ window.couchboxInput = {
           continue;
         }
         for (let i = 0; i < pad.buttons.length; i++) {
+          if (!padButtonUsable(pad, i)) {
+            continue;
+          }
           const down = !!pad.buttons[i].pressed;
           const id = pad.index + ":" + i;
           const was = state.buttons.get(id) || false;

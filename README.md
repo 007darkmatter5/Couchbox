@@ -373,10 +373,14 @@ The NVIDIA Shield remote drives the launcher the way a Roku remote does. It is a
 | Back | `BrowserBack` | Back one level, exactly like Esc or B |
 | Home | `BrowserHome` | Back to the tiles (presses Back until Home; a page that keeps Back, such as an install in progress, keeps you where you are) |
 | Menu (if the remote has one) | `ContextMenu` (after the hwdb remap) | Open Settings; inside Settings, back to the Settings list. The PIN is asked when coming from the tiles, not again inside Settings |
+| Controller Start (Menu, +) | gamepad button 9 | Open Settings (PIN once per visit); inside Settings, back to the Settings list |
+| Controller Guide (Home, Xbox, PS) | gamepad button 16 | Back to the tiles, like Home |
 | Voice / search | `BrowserSearch` | Swallowed: does nothing |
 | Volume, play/pause, rewind, fast forward, Netflix, power | | Nothing yet |
 
 Back, Home, OK and Menu ignore key repeat, so a held button never skips several levels. Forward, refresh, stop and favorites keys are swallowed too, so Chromium cannot act on them. During a game the launcher ignores input; the game's own end keys (Back, Home, Esc, F12, the Guide button) still end it.
+
+Controller Start and Guide only work for pads Chromium reports with the standard mapping. The 8BitDo Pro 2 in X mode over Bluetooth shows up as `045e:02e0` and declares KEY_MENU (Guide) but no Start button; Chromium would fill Start from the right bumper, so Start is deliberately not mapped for that ID (Guide still goes Home).
 
 **Why a remap.** The remote's OK button is the HID Menu Pick usage (0x0c0041) and its Menu button is usage 0x0c0040. The kernel turns them into `KEY_SELECT` and `KEY_MENU`, which Chromium has no DOM key for, so the page never sees them. `image/mkosi.extra/usr/lib/udev/hwdb.d/61-couchbox-remote.hwdb` remaps them (OK to Enter, Menu to `KEY_COMPOSE`, which Chromium reports as `ContextMenu`) for the Shield remotes (Bluetooth vendor 0955, products 7212, 7213, 7217). Any other Bluetooth remote gets only the OK remap. CoreELEC and LibreELEC do the same. `mkosi.postinst.chroot` runs `systemd-hwdb update` and the build fails if it does.
 
