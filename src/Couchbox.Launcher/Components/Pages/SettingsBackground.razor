@@ -1,0 +1,114 @@
+@page "/settings/background"
+@inject LauncherNavigation Nav
+@inject LookStore Store
+@inject IFolderClient Folders
+@inject IJSRuntime JS
+@inject IServiceProvider Services
+@implements IDisposable
+
+<PageTitle>Background</PageTitle>
+
+<h1 class="settings-title">@(_vm.View == BackgroundView.Browse ? _vm.Title : "Background")</h1>
+
+<div class="net-scroll">
+    @if (_vm.View == BackgroundView.Main)
+    {
+        <section class="net-card" aria-label="Background">
+            <p class="net-help">@BackgroundViewModel.HelpText</p>
+            <p class="settings-status" role="status" aria-live="polite">@(_vm.Status ?? (_vm.HasPicture ? "Your own picture is set." : "The default look is in use."))</p>
+
+            <div class="net-buttons">
+                <button type="button" class="setting-button @(_vm.MainFocusId == BackgroundViewModel.ChooseId ? "focused" : null)" @onclick="() => _vm.ActivateMain(BackgroundViewModel.ChooseId)">Choose a picture</button>
+                @if (_vm.HasPicture)
+                {
+                    <button type="button" class="setting-button @(_vm.MainFocusId == BackgroundViewModel.ResetId ? "focused" : null)" @onclick="() => _vm.ActivateMain(BackgroundViewModel.ResetId)">Reset to default</button>
+                }
+            </div>
+        </section>
+    }
+    else
+    {
+        @if (_vm.Busy is { } busy)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@busy</p>
+        }
+        else
+        {
+            @if (_vm.Error is { } error)
+            {
+                <p class="settings-status net-message error" role="alert">@error</p>
+            }
+            else if (_vm.NoFolders)
+            {
+                <p class="net-empty">@BackgroundViewModel.NoFoldersText</p>
+            }
+
+            <div class="net-list" role="list">
+                @for (var i = 0; i < _vm.Rows.Count; i++)
+                {
+                    var index = i;
+                    var row = _vm.Rows[i];
+                    <button type="button" @key="row.Path" class="setting-button net-network @(_vm.FocusIndex == index ? "focused" : null)" @onclick="() => _vm.ActivateRow(index)">
+                        <span>@row.Name</span>
+                        @if (row.IsFolder)
+                        {
+                            <span class="fold-detail" aria-hidden="true">Folder</span>
+                        }
+                    </button>
+                }
+            </div>
+            @if (_vm.Truncated)
+            {
+                <p class="net-help">@BackgroundViewModel.TruncatedText</p>
+            }
+        }
+    }
+</div>
+
+@code {
+    private BackgroundViewModel _vm = null!;
+    private string? _revealed;
+
+    // Tests point the first level at a temp directory; the real one is the online network folders at their mount points.
+    protected override void OnInitialized()
+    {
+        var roots = Services.GetService(typeof(BackgroundRootsProvider)) is BackgroundRootsProvider provider
+            ? provider.Roots
+            : BackgroundViewModel.RootsFrom(Folders, FolderPaths.Default);
+        var limits = Services.GetService(typeof(BackgroundLimits)) as BackgroundLimits;
+        _vm = new BackgroundViewModel(Store, roots, limits);
+        _vm.Changed += OnChanged;
+        Nav.Page = _vm;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Keep the focused row in view in a long list, like the other lists.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.View + "/" + _vm.MainFocusId + "/" + _vm.FocusIndex + "/" + _vm.Title + "/" + _vm.Busy;
+        if (marker == _revealed)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+    }
+}

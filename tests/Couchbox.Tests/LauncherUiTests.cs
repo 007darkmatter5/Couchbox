@@ -12,11 +12,20 @@ namespace Couchbox.Tests;
 
 public class LauncherUiTests : TestContext
 {
+    private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-launcher-ui-");
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        _tmp.Delete(true);
+    }
+
     private (IRenderedComponent<MainLayout> layout, FakeNavigationManager nav) Render()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddMudServices();
         Services.AddScoped<LauncherNavigation>();
+        Couchbox.Tests.Look.HomeTestServices.Add(Services, _tmp.FullName);
         var nav = Services.GetRequiredService<FakeNavigationManager>();
         var layout = RenderComponent<MainLayout>(p => p.Add(
             l => l.Body,

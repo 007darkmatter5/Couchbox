@@ -54,7 +54,7 @@ public sealed class WebDoorTests : IDisposable
         };
         File.WriteAllText(_paths.VersionFile, "0.6.8\n");
         _updates = new UpdateService(_paths, _checker);
-        var door = new WebDoor(new WebShared(_pin, _folders, _updates, _changes, new RemoteMode(new RemotePaths())));
+        var door = new WebDoor(new WebShared(_pin, _folders, _updates, _changes, new RemoteMode(new RemotePaths()), new Couchbox.Launcher.Look.LookStore(new Couchbox.Launcher.Look.LookPaths { Directory = Path.Combine(Path.GetTempPath(), "cbx-nolook") })));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(
             webPaths, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),

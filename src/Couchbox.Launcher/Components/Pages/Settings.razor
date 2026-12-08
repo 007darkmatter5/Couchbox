@@ -45,6 +45,11 @@
             @onclick="OpenBoxArt">
         Box art
     </button>
+    <button type="button" @ref="_background"
+            class="setting-button @(Focused(LauncherNavigation.BackgroundMenuId))"
+            @onclick="OpenBackground">
+        Background
+    </button>
     <button type="button" @ref="_help"
             class="setting-button @(Focused(LauncherNavigation.HelpMenuId))"
             @onclick="OpenHelp">
@@ -91,6 +96,7 @@
     private ElementReference _bluetooth;
     private ElementReference _controls;
     private ElementReference _boxArt;
+    private ElementReference _background;
     private ElementReference _help;
     private ElementReference _pin;
     private ElementReference _diagnostic;
@@ -130,6 +136,7 @@
             LauncherNavigation.BluetoothMenuId => _bluetooth,
             LauncherNavigation.ControlsMenuId => _controls,
             LauncherNavigation.BoxArtMenuId => _boxArt,
+            LauncherNavigation.BackgroundMenuId => _background,
             LauncherNavigation.HelpMenuId => _help,
             LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.DiagnosticMenuId => _diagnostic,
@@ -160,6 +167,8 @@
     private void OpenControls() => Open(Nav.MenuIndexOf(LauncherNavigation.ControlsMenuId));
 
     private void OpenBoxArt() => Open(Nav.MenuIndexOf(LauncherNavigation.BoxArtMenuId));
+
+    private void OpenBackground() => Open(Nav.MenuIndexOf(LauncherNavigation.BackgroundMenuId));
 
     private void OpenHelp() => Open(Nav.MenuIndexOf(LauncherNavigation.HelpMenuId));
 

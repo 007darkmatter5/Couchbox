@@ -1,9 +1,11 @@
 using System.Net;
 using System.Text;
 using Couchbox.Launcher.Folders;
+using Couchbox.Launcher.Look;
 using Couchbox.Launcher.Pin;
 using Couchbox.Launcher.Remote;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Couchbox.Launcher.Web;
 
@@ -34,14 +36,49 @@ public static class WebPages
         "/folders/find/start" or "/folders/find/server" or "/folders/find/shares" or "/folders/browse/signin" => "/folders/find",
         "/folders/remove" or "/folders/access" => "/folders",
         "/updates/check" or "/updates/update" => "/updates",
+        "/background/upload" or "/background/reset" => "/background",
         "/pin" => "/pin",
         "/diagnostic/on" or "/diagnostic/off" => "/diagnostic",
         _ => null,
     };
 
+    /// <summary>The door's body limit for everything else; only the picture upload gets more (see <see cref="UploadBodyLimit"/>).</summary>
+    public const long DefaultBodyLimit = 64 * 1024;
+
+    /// <summary>12 MB picture plus the multipart envelope and a little slack.</summary>
+    public const long UploadBodyLimit = 13L * 1024 * 1024;
+
+    private const int UploadFileSlack = 64 * 1024;
+
     public static void Map(WebApplication app, WebSettingsService web, WebShared shared)
     {
         var antiforgery = app.Services.GetRequiredService<IAntiforgery>();
+
+        // 0. The very first thing: only a signed-in POST to the picture upload may be bigger than 64 KB. It has to be
+        //    set before anything reads the body (the antiforgery step below reads the form). A body that is too big
+        //    gets a plain refusal, never a crash.
+        app.Use(async (ctx, next) =>
+        {
+            if (HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.Value == "/background/upload"
+                && web.IsOpen && web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) is { Setup: false }
+                && ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+            {
+                limit.MaxRequestBodySize = UploadBodyLimit;
+            }
+
+            try
+            {
+                await next();
+            }
+            catch (BadHttpRequestException e) when (!ctx.Response.HasStarted)
+            {
+                ctx.Response.StatusCode = e.StatusCode;
+                ctx.Response.ContentType = "text/plain; charset=utf-8";
+                await ctx.Response.WriteAsync(e.StatusCode == StatusCodes.Status413PayloadTooLarge
+                    ? "That is too big. Pictures can be up to 12 MB."
+                    : "That request could not be read.");
+            }
+        });
         // Sign-ins typed to look inside a server's folders; gone when the door closes (a new Map) or after 15 quiet minutes.
         var browseLogins = new WebBrowseSignIns();
 
@@ -59,7 +96,7 @@ public static class WebPages
             h["X-Content-Type-Options"] = "nosniff";
             h["X-Frame-Options"] = "DENY";
             h["Referrer-Policy"] = "no-referrer";
-            h["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+            h["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
             await next();
         });
 
@@ -167,7 +204,7 @@ public static class WebPages
                     foreach (var (id, href, label) in new[]
                     {
                         ("status", "/status", "Status"), ("folders", "/folders", "Network folders"),
-                        ("updates", "/updates", "Updates"), ("pin", "/pin", "Parental PIN"),
+                        ("updates", "/updates", "Updates"), ("background", "/background", "Background"), ("pin", "/pin", "Parental PIN"),
                         ("diagnostic", "/diagnostic", "Diagnostic mode"),
                     })
                     {
@@ -929,6 +966,91 @@ public static class WebPages
             ctx.Response.Redirect("/folders");
         });
 
+        // ---- background picture ------------------------------------------------------------------
+
+        async Task BackgroundPage(HttpContext ctx)
+        {
+            var has = shared.Look.Current is not null;
+            var body = new StringBuilder("<section>");
+            body.Append(has
+                ? "<p><img class=\"preview\" src=\"/background/current\" alt=\"The current background picture\"></p>"
+                : "<p>No picture is set. Couchbox uses its plain background.</p>");
+            body.Append("<form method=\"post\" action=\"/background/upload\" enctype=\"multipart/form-data\">").Append(Csrf(ctx))
+                .Append("<label>Choose a picture<input type=\"file\" name=\"picture\" accept=\"image/png,image/jpeg\" required></label>")
+                .Append("<button type=\"submit\">Use this picture</button></form>")
+                .Append("<p class=\"hint\">PNG or JPG, up to 12 MB. Big pictures are made smaller to fit the TV.</p>");
+            if (has)
+            {
+                body.Append("<form method=\"post\" action=\"/background/reset\">").Append(Csrf(ctx))
+                    .Append("<button type=\"submit\" class=\"plain\">Reset to default</button></form>");
+            }
+
+            body.Append("</section>");
+            await Show(ctx, "Background", "background", body.ToString());
+        }
+
+        app.MapGet("/background", ctx => BackgroundPage(ctx));
+
+        app.MapGet("/background/current", ctx =>
+        {
+            // Behind the session, so never kept by a shared cache; the TV's own endpoint says no-cache instead.
+            ctx.Response.OnStarting(() =>
+            {
+                ctx.Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+            return LookEndpoint.ServeAsync(ctx, shared.Look);
+        });
+
+        app.MapPost("/background/upload", async ctx =>
+        {
+            try
+            {
+                var form = await ctx.Request.ReadFormAsync();
+                var file = form.Files.GetFile("picture");
+                if (file is null || file.Length == 0)
+                {
+                    Flash(ctx, "Please choose a picture first.", true);
+                }
+                else if (file.Length > BackgroundImage.MaxFileBytes + UploadFileSlack)
+                {
+                    Flash(ctx, LookText.For(LookFailure.TooBigFile), true);
+                }
+                else
+                {
+                    var bytes = new byte[file.Length];
+                    await using (var input = file.OpenReadStream())
+                    {
+                        await input.ReadExactlyAsync(bytes);
+                    }
+
+                    var failure = await shared.Look.SaveAsync(bytes);
+                    if (failure == LookFailure.None)
+                    {
+                        Flash(ctx, "Background changed. The TV shows it on Home.");
+                    }
+                    else
+                    {
+                        Flash(ctx, LookText.For(failure), true);
+                    }
+                }
+            }
+            catch (InvalidDataException)
+            {
+                // A multipart body that is cut short or has a part over the limit.
+                Flash(ctx, LookText.For(LookFailure.TooBigFile), true);
+            }
+
+            SeeOther(ctx, "/background");
+        });
+
+        app.MapPost("/background/reset", async ctx =>
+        {
+            await shared.Look.ResetAsync();
+            Flash(ctx, "Background reset to the default.");
+            SeeOther(ctx, "/background");
+        });
+
         // ---- updates ---------------------------------------------------------------------------
 
         app.MapGet("/updates", async ctx =>
@@ -1294,5 +1416,6 @@ public static class WebStyle
         .note.bad { background: #fde8e6; }
         .err { display: block; color: #b3261e; font-weight: 400; }
         ul.shares { padding-left: 20px; }
+        img.preview { max-width: 100%; max-height: 220px; border-radius: 8px; }
         """;
 }

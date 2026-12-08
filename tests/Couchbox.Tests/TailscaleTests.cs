@@ -1336,6 +1336,7 @@ public class TailscaleNavigationTests
             (LauncherNavigation.FoldersMenuId, LauncherScreen.Folders), (LauncherNavigation.BluetoothMenuId, LauncherScreen.Bluetooth),
             (LauncherNavigation.ControlsMenuId, LauncherScreen.Controls),
             (LauncherNavigation.BoxArtMenuId, LauncherScreen.BoxArt),
+            (LauncherNavigation.BackgroundMenuId, LauncherScreen.Background),
             (LauncherNavigation.HelpMenuId, LauncherScreen.Help),
             (LauncherNavigation.PinMenuId, LauncherScreen.Pin), (LauncherNavigation.DiagnosticMenuId, LauncherScreen.Diagnostic),
             (LauncherNavigation.WebMenuId, LauncherScreen.WebSettings), (LauncherNavigation.TailscaleMenuId, LauncherScreen.Tailscale),
@@ -1353,7 +1354,7 @@ public class TailscaleNavigationTests
 
         Assert.Equal(LauncherNavigation.WebMenuIndex, nav.MenuIndexOf("web"));
         Assert.Equal(LauncherNavigation.TailscaleMenuIndex, nav.MenuIndexOf("tailscale"));
-        Assert.Equal(11, nav.MenuIndexOf("install"));
+        Assert.Equal(12, nav.MenuIndexOf("install"));
     }
 
     [Fact]
@@ -1504,7 +1505,8 @@ public class TailscaleMarkupTests : TestContext
         // The TV host sets no CSP at all (only the LAN door does, and it never shows the QR), so data: images load.
         var program = TsRepo.Read("src/Couchbox.Launcher/Program.cs");
         Assert.DoesNotContain("Content-Security-Policy", program);
-        Assert.DoesNotContain("img-src", TsRepo.Read("src/Couchbox.Launcher/Web/WebPages.cs"));
+        // The door only lets images come from itself (the Background preview), never data: or other sites.
+        Assert.Contains("img-src 'self';", TsRepo.Read("src/Couchbox.Launcher/Web/WebPages.cs"));
         Assert.DoesNotContain("data:", TsRepo.Read("src/Couchbox.Launcher/Web/WebPages.cs").Split('\n').First(l => l.Contains("Content-Security-Policy")));
         var policy = TsRepo.Read("image/mkosi.extra/etc/chromium/policies/managed/couchbox.json");
         Assert.DoesNotContain("data:", policy);
@@ -1839,7 +1841,7 @@ public class TailnetWebOverHttpTests : IDisposable
             RunDir = Path.Combine(_dir.FullName, "run"),
         };
         File.WriteAllText(updatePaths.VersionFile, "0.6.11\n");
-        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier(), new RemoteMode(new RemotePaths())));
+        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), new Couchbox.Launcher.Look.LookStore(new Couchbox.Launcher.Look.LookPaths { Directory = Path.Combine(Path.GetTempPath(), "cbx-nolook") })));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(webPaths, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox"), accounts: new WebAccounts(webPaths, null, 100_000), tailnetWanted: () => _flag);
         _http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri($"http://127.0.0.1:{_port}"), Timeout = TimeSpan.FromSeconds(20) };
@@ -2344,7 +2346,7 @@ public class TailnetImageTests
     [Fact]
     public void The_version_is_bumped_and_the_readme_uses_tailscale_as_the_worked_example()
     {
-        Assert.Contains("ImageVersion=0.6.20", TsRepo.Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.21", TsRepo.Read("image/mkosi.conf"));
         var readme = TsRepo.Read("README.md");
         Assert.Contains("Worked example: Tailscale (0.6.11)", readme);
         Assert.Contains("## Tailscale (0.6.11)", readme);

@@ -64,6 +64,8 @@ img {
 }
 
 .stage {
+    /* Its own stacking context: the Home picture (negative z-index) stays above the page background and below the tiles. */
+    isolation: isolate;
     min-height: 100vh;
     box-sizing: border-box;
     padding: 6vh 8vw;
@@ -71,11 +73,35 @@ img {
     flex-direction: column;
 }
 
-.wordmark {
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
+/* "Couchbox 0.6.21", small and quiet in the bottom right corner; the shadow keeps it readable on a picture. */
+.home-mark {
+    position: fixed;
+    right: 3vw;
+    bottom: 3vh;
+    font-size: clamp(0.7rem, 1.1vw, 1.2rem);
     color: #9aa6ba;
-    margin-bottom: 6vh;
+    opacity: 0.7;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+}
+
+/* The Home picture and its dark veil sit behind the tiles. */
+.look-bg {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: -2;
+    pointer-events: none;
+}
+
+.look-shade {
+    position: fixed;
+    inset: 0;
+    background: rgba(7, 8, 12, 0.45);
+    z-index: -1;
+    pointer-events: none;
 }
 
 .tiles {
@@ -84,8 +110,6 @@ img {
     justify-content: center;
     align-items: center;
     gap: var(--space-tiles);
-    /* Offset the wordmark so the cards sit at the screen's centre. */
-    margin-top: -6vh;
 }
 
 .tile {

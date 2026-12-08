@@ -2,13 +2,17 @@
 @inject LauncherNavigation Nav
 @inject NavigationManager Navigation
 @inject IServiceProvider Services
+@inject LookStore Look
+@inject UpdateService Updates
 @implements IDisposable
 
 <PageTitle>Couchbox</PageTitle>
 
-<header class="wordmark">
-    <MudText Typo="Typo.h6">Couchbox</MudText>
-</header>
+@if (_picture is { } picture)
+{
+    <img class="look-bg" src="/look/background?v=@Uri.EscapeDataString(picture.Version)" alt="">
+    <div class="look-shade"></div>
+}
 
 <div class="tiles" role="list">
     @for (var i = 0; i < Nav.Tiles.Count; i++)
@@ -23,16 +27,22 @@
     }
 </div>
 
+<span class="home-mark">Couchbox @Updates.CurrentVersion</span>
+
 @code {
     private readonly ElementReference[] _refs = new ElementReference[8];
     private string? _focusedId;
+    private LookPicture? _picture;
 
     protected override void OnInitialized()
     {
         Nav.Changed += OnNavChanged;
+        Look.Changed += OnLookChanged;
         // Games has a tile only once installed.json lists it. Read again on every visit to Home (a small file).
         var installed = Services.GetService(typeof(AppsPaths)) is AppsPaths paths && InstalledStore.IsInstalled(paths, AppsCore.GamesId);
         Nav.SetGamesInstalled(installed);
+        // The background picture is read again on every visit to Home too.
+        _picture = Look.Current;
     }
 
     private static string Label(string id) => id switch
@@ -44,6 +54,14 @@
     };
 
     private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // A picture saved or reset on the web page while Home is on screen. Raised from a pool thread, so the
+    // file check happens here and only the render goes through the dispatcher.
+    private void OnLookChanged()
+    {
+        _picture = Look.Current;
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     // Keep DOM focus on the highlighted tile so the browser's native Enter
     // activation can never hit a different button than the highlight.
@@ -59,7 +77,11 @@
         await _refs[Nav.Index].FocusAsync();
     }
 
-    public void Dispose() => Nav.Changed -= OnNavChanged;
+    public void Dispose()
+    {
+        Nav.Changed -= OnNavChanged;
+        Look.Changed -= OnLookChanged;
+    }
 
     private void Open(int index)
     {

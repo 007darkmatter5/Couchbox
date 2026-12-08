@@ -38,6 +38,9 @@ public enum LauncherScreen
     /// <summary>Settings, Box art (the optional ScreenScraper login).</summary>
     BoxArt,
 
+    /// <summary>Settings, Background (the Home picture).</summary>
+    Background,
+
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
     Install,
 

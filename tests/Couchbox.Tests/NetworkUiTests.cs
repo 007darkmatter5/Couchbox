@@ -151,6 +151,8 @@ public class SettingsMenuNavigationTests
         nav.Apply(NavCommand.Down);
         Assert.Equal(LauncherNavigation.BoxArtMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Down);
+        Assert.Equal(LauncherNavigation.BackgroundMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Down);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Down);
         Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
@@ -166,6 +168,8 @@ public class SettingsMenuNavigationTests
         Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Up);
+        Assert.Equal(LauncherNavigation.BackgroundMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.BoxArtMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
@@ -579,7 +583,7 @@ public class NetworkPagesTests : TestContext
     {
         var (layout, nav, tiles) = Render<Settings>(new MockNetClient(), "/settings", ToMenu);
 
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray());
         Assert.Equal("Updates", layout.Find(".setting-button.focused").TextContent.Trim());
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));

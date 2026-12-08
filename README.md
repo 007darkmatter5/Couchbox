@@ -326,6 +326,17 @@ If it finds none, Couchbox looks the picture up online (libretro's public box ar
 
 Pick a tile and the game fills the screen; the launcher shows "Playing <title>" behind it and ignores the keyboard and pad. **Home, Guide (the Xbox button), Esc or Back ends the game** and returns to the Games page with the same tile highlighted (a key press that ended the game is not also treated as Back). On a keyboard or TV remote: arrows are the D-pad, Enter is A, Backspace is B, `a` is Y, `s` is X, Space is Start, Tab is Select, `q` is L and `w` is R. Controllers work as they are. The emulator's own menus and hotkeys are switched off, so nothing on screen is about the emulator. Saved games (the in-game save) go to `/var/lib/couchbox/apps/games/saves`, never next to your game files, which the game can only read. Only one game runs at a time.
 
+### Home background and version (0.6.21)
+
+**Your own Home background.** Pick a picture for the Home screen (the tiles). It fills the screen with a subtle dark veil over it so the tiles and text stay readable. Two ways to set it:
+
+- **On the TV:** Settings > **Background** > **Choose a picture**, then browse your network folders with the remote or controller (only folders and PNG or JPG pictures are shown; **Back** goes up a folder). The picture is copied onto the box, so it keeps working when the folder is off.
+- **From a computer:** the web settings site has a **Background** page: choose a picture and press **Use this picture**.
+
+**Reset to default** (on the TV page and on the web page) goes back to the plain background. Pictures can be PNG or JPG, up to 12 MB (and up to 40 megapixels). Big pictures are made smaller (to fit a 1920 x 1080 screen) and phone photos are turned the right way up. The picture lives in `/var/lib/couchbox/look/` on the data partition, so updates keep it.
+
+**Name and version.** The "Couchbox" name is now small at the bottom right of Home, with the installed version next to it (for example "Couchbox 0.6.21").
+
 ### Under the hood
 
 Like Network folders, the Store talks to a small root service, `Couchbox.Launcher --appsd serve` (socket `/run/couchbox-apps/apps.sock`, group `couch`, started by `couchbox-appsd.socket` the first time the Store asks, so it never delays boot). It only knows `status`, `install` and `remove`, only accepts the id `games` from the built-in catalog, and runs one job at a time. All its scratch files are on the data partition (`/var/lib/couchbox/apps/.staging`), thrown away on failure and when the service starts. Its journal lines are step names and exit codes only. The launcher never logs a game name, path or folder, and the emulator's own output is discarded, because crash reports are cut from the journal. The game runs as the launcher user inside the kiosk session with `flatpak run --installation=couchbox --nofilesystem=host` and read-only access to just the game's folder and the emulator files, its settings file (`/run/couchbox/games/retroarch.cfg`, written fresh into RAM before each game) and a read-write saves folder.
