@@ -124,6 +124,18 @@
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }
 
+    /// <summary>A pad button went down or up (every usable button, d-pad included): lights the controller picture.</summary>
+    [JSInvokable]
+    public Task OnPadState(int index, bool down, string? padId = null)
+    {
+        if (!GameIsUsingInput())
+        {
+            (Services.GetService(typeof(Couchbox.Launcher.Controls.PadLights)) as Couchbox.Launcher.Controls.PadLights)?.Set(padId, index, down);
+        }
+
+        return Task.CompletedTask;
+    }
+
     [JSInvokable]
     public Task OnPadStick(double x, double y)
     {

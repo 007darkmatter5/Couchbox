@@ -35,6 +35,11 @@
             @onclick="OpenBluetooth">
         Bluetooth
     </button>
+    <button type="button" @ref="_controls"
+            class="setting-button @(Focused(LauncherNavigation.ControlsMenuId))"
+            @onclick="OpenControls">
+        Controls
+    </button>
     <button type="button" @ref="_help"
             class="setting-button @(Focused(LauncherNavigation.HelpMenuId))"
             @onclick="OpenHelp">
@@ -79,6 +84,7 @@
     private ElementReference _network;
     private ElementReference _folders;
     private ElementReference _bluetooth;
+    private ElementReference _controls;
     private ElementReference _help;
     private ElementReference _pin;
     private ElementReference _diagnostic;
@@ -116,6 +122,7 @@
             LauncherNavigation.NetworkMenuId => _network,
             LauncherNavigation.FoldersMenuId => _folders,
             LauncherNavigation.BluetoothMenuId => _bluetooth,
+            LauncherNavigation.ControlsMenuId => _controls,
             LauncherNavigation.HelpMenuId => _help,
             LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.DiagnosticMenuId => _diagnostic,
@@ -139,19 +146,21 @@
 
     private void OpenNetwork() => Open(1);
 
-    private void OpenFolders() => Open(LauncherNavigation.FoldersMenuIndex);
+    private void OpenFolders() => Open(Nav.MenuIndexOf(LauncherNavigation.FoldersMenuId));
 
-    private void OpenBluetooth() => Open(LauncherNavigation.BluetoothMenuIndex);
+    private void OpenBluetooth() => Open(Nav.MenuIndexOf(LauncherNavigation.BluetoothMenuId));
 
-    private void OpenHelp() => Open(LauncherNavigation.HelpMenuIndex);
+    private void OpenControls() => Open(Nav.MenuIndexOf(LauncherNavigation.ControlsMenuId));
 
-    private void OpenPin() => Open(LauncherNavigation.PinMenuIndex);
+    private void OpenHelp() => Open(Nav.MenuIndexOf(LauncherNavigation.HelpMenuId));
 
-    private void OpenDiagnostic() => Open(LauncherNavigation.DiagnosticMenuIndex);
+    private void OpenPin() => Open(Nav.MenuIndexOf(LauncherNavigation.PinMenuId));
 
-    private void OpenWeb() => Open(LauncherNavigation.WebMenuIndex);
+    private void OpenDiagnostic() => Open(Nav.MenuIndexOf(LauncherNavigation.DiagnosticMenuId));
 
-    private void OpenTailscale() => Open(LauncherNavigation.TailscaleMenuIndex);
+    private void OpenWeb() => Open(Nav.MenuIndexOf(LauncherNavigation.WebMenuId));
+
+    private void OpenTailscale() => Open(Nav.MenuIndexOf(LauncherNavigation.TailscaleMenuId));
 
     private void OpenInstall() => Open(Nav.MenuIndexOf(LauncherNavigation.InstallMenuId));
 }

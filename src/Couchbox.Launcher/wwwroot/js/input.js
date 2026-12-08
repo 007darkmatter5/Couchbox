@@ -113,6 +113,10 @@ window.couchboxInput = {
           if (down && !was) {
             state.dotNet.invokeMethodAsync("OnPadButton", i, pad.id || "");
           }
+          // Press and release, for the controller picture on Settings > Controls.
+          if (down !== was) {
+            state.dotNet.invokeMethodAsync("OnPadState", i, down, pad.id || "");
+          }
           state.buttons.set(id, down);
         }
         const x = pad.axes[0] || 0;

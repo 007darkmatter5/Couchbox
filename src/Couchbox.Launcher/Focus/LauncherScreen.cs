@@ -26,6 +26,15 @@ public enum LauncherScreen
     /// <summary>Settings, Help improve Couchbox (also the first-boot ask).</summary>
     Help,
 
+    /// <summary>Settings, Controls (the two buttons).</summary>
+    Controls,
+
+    /// <summary>Settings, Controls, Mouse buttons.</summary>
+    ControlsMouse,
+
+    /// <summary>Settings, Controls, Controller buttons.</summary>
+    ControlsController,
+
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
     Install,
 

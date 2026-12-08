@@ -73,6 +73,7 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
 }
 
 builder.Services.AddScoped<LauncherNavigation>();
+builder.Services.AddScoped<Couchbox.Launcher.Controls.PadLights>();
 builder.Services.AddSingleton(DiagnosticsPaths.Default);
 builder.Services.AddSingleton<HardwareReportService>();
 builder.Services.AddSingleton(SoundPaths.Default);
