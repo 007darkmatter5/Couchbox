@@ -93,7 +93,8 @@ public sealed class BackgroundViewModelTests : IDisposable
         vm.Handle(NavCommand.Down);
         Assert.Equal(BackgroundViewModel.ResetId, vm.MainFocusId);
         vm.Handle(NavCommand.Select);
-        for (var i = 0; i < 200 && vm.HasPicture; i++)
+        // The picture is gone a moment before the status line is set: wait for the last thing the reset does.
+        for (var i = 0; i < 200 && vm.Status is null; i++)
         {
             await Task.Delay(10);
         }
