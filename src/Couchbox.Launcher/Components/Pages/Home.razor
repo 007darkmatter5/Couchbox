@@ -37,6 +37,7 @@
     protected override void OnInitialized()
     {
         Nav.Changed += OnNavChanged;
+        Look.Changed += OnLookChanged;
         // Games has a tile only once installed.json lists it. Read again on every visit to Home (a small file).
         var installed = Services.GetService(typeof(AppsPaths)) is AppsPaths paths && InstalledStore.IsInstalled(paths, AppsCore.GamesId);
         Nav.SetGamesInstalled(installed);
@@ -54,6 +55,14 @@
 
     private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);
 
+    // A picture saved or reset on the web page while Home is on screen. Raised from a pool thread, so the
+    // file check happens here and only the render goes through the dispatcher.
+    private void OnLookChanged()
+    {
+        _picture = Look.Current;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
     // Keep DOM focus on the highlighted tile so the browser's native Enter
     // activation can never hit a different button than the highlight.
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -68,7 +77,11 @@
         await _refs[Nav.Index].FocusAsync();
     }
 
-    public void Dispose() => Nav.Changed -= OnNavChanged;
+    public void Dispose()
+    {
+        Nav.Changed -= OnNavChanged;
+        Look.Changed -= OnLookChanged;
+    }
 
     private void Open(int index)
     {

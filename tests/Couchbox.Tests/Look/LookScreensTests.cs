@@ -165,6 +165,31 @@ public sealed class LookScreensTests : TestContext
         Assert.Empty(Render2().FindAll("img.look-bg"));
     }
 
+    [Fact]
+    public async Task Home_follows_a_picture_saved_or_reset_while_it_is_showing()
+    {
+        var layout = Render<Home>("/");
+        Assert.Empty(layout.FindAll("img.look-bg"));
+
+        Assert.Equal(LookFailure.None, await _store.SaveAsync(TestPictures.Png(8, 8, TestPictures.Solid(10, 120, 200))));
+        layout.WaitForAssertion(() => Assert.Single(layout.FindAll("img.look-bg")));
+        Assert.Single(layout.FindAll(".look-shade"));
+        Assert.Contains("focused", layout.FindAll(".tile")[0].ClassList);
+
+        await _store.ResetAsync();
+        layout.WaitForAssertion(() => Assert.Empty(layout.FindAll("img.look-bg")));
+        Assert.Empty(layout.FindAll(".look-shade"));
+    }
+
+    [Fact]
+    public async Task Home_stops_listening_to_the_store_when_it_goes_away()
+    {
+        _ = Render<Home>("/");
+        DisposeComponents();
+        Assert.Equal(LookFailure.None, await _store.SaveAsync(TestPictures.Png(8, 8, TestPictures.Solid(1, 2, 3))));
+        await _store.ResetAsync();
+    }
+
     // ---- Settings menu ----
 
     [Fact]
