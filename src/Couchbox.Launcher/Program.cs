@@ -82,6 +82,8 @@ builder.Services.AddSingleton(Couchbox.Launcher.Controls.ControlsPaths.Default);
 builder.Services.AddSingleton<Couchbox.Launcher.Controls.ControlsStore>();
 builder.Services.AddSingleton(ShareChoicePaths.Default);
 builder.Services.AddSingleton<ShareChoiceService>();
+builder.Services.AddSingleton(Couchbox.Launcher.Look.LookPaths.Default);
+builder.Services.AddSingleton<Couchbox.Launcher.Look.LookStore>();
 builder.Services.AddSingleton(PinPaths.Default);
 builder.Services.AddSingleton<PinStore>();
 builder.Services.AddSingleton<PinSession>();
@@ -215,6 +217,7 @@ app.UseAntiforgery();
 app.UseStaticFiles();
 app.MapStaticAssets();
 GameArtEndpoint.Map(app);
+Couchbox.Launcher.Look.LookEndpoint.Map(app);
 app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
