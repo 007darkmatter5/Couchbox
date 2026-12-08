@@ -28,6 +28,9 @@ public sealed record GamesPaths
     /// <summary>The launcher user's copy of the settings and the control file for the running game (RAM).</summary>
     public string RunDir { get; init; } = "/run/couchbox/games";
 
+    /// <summary>Box art Couchbox saved on the box (when the share can't take it): art/SYSTEM/NAME.png. Never removed with the cores.</summary>
+    public string ArtDir { get; init; } = "/var/lib/couchbox/apps/games/art";
+
     public string ConfigFile => Path.Combine(RunDir, "retroarch.cfg");
 
     public string InputDir { get; init; } = "/dev/input";

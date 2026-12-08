@@ -163,6 +163,13 @@ builder.Services.AddSingleton(sp => new GameLibrary(
     FolderPaths.Default,
     sp.GetRequiredService<GamesPaths>(),
     () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []));
+builder.Services.AddSingleton(new ScreenScraperLoginStore());
+builder.Services.AddSingleton(sp =>
+{
+    var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("Couchbox/" + sp.GetRequiredService<UpdateService>().CurrentVersion);
+    return new GameArtResolver(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<ScreenScraperLoginStore>(), http);
+});
 builder.Services.AddSingleton(sp => new GamePlayer(
     new FlatpakGameRunner(),
     new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir),
@@ -207,6 +214,7 @@ app.Use(async (context, next) =>
 app.UseAntiforgery();
 app.UseStaticFiles();
 app.MapStaticAssets();
+GameArtEndpoint.Map(app);
 app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();

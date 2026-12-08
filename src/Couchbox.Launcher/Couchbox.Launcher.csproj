@@ -8,6 +8,10 @@
     <AssemblyName>Couchbox.Launcher</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The libretro-thumbnails file names per system (see scripts/art-names.py). -->
+    <EmbeddedResource Include="Apps/ArtNames/*.txt.gz" LogicalName="ArtNames.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="MudBlazor" Version="9.14.0" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
   </ItemGroup>
