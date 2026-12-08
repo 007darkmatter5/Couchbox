@@ -573,6 +573,92 @@ public class GameArtResolverTests : IDisposable
         Assert.NotNull(r.ArtUrl(game));
     }
 
+    // ---- games inside a .zip or .7z ----------------------------------------------------
+
+    private GameEntry Archived(string archiveName = "smw.zip", string inner = "Super Mario World (USA).sfc", string? crc = "0A0B0C0D")
+    {
+        var path = Path.Combine(Share, archiveName);
+        File.WriteAllBytes(path, [1, 2, 3, 4, 5]);
+        return new GameEntry(GameTitles.Clean(archiveName), "snes", "SNES", "core", path, inner, 1234, crc);
+    }
+
+    [Fact]
+    public async Task An_archived_game_uses_the_picture_named_after_the_archive_first()
+    {
+        var game = Archived();
+        File.WriteAllBytes(Path.Combine(Share, "smw.png"), Png);
+        File.WriteAllBytes(Path.Combine(Share, "Super Mario World (USA).jpg"), Jpg);
+        var handler = new FakeHandler(_ => Status(HttpStatusCode.NotFound));
+        var r = await Run(handler, game);
+        Assert.True(r.TryGet(GameArtResolver.KeyFor(game), out var file));
+        Assert.Equal(Path.Combine(Share, "smw.png"), file.Path);
+        Assert.Empty(handler.Urls);
+    }
+
+    [Fact]
+    public async Task An_archived_game_falls_back_to_the_picture_named_after_the_inner_file()
+    {
+        var game = Archived();
+        Directory.CreateDirectory(Path.Combine(Share, "boxart"));
+        File.WriteAllBytes(Path.Combine(Share, "boxart", "Super Mario World (USA).png"), Png);
+        var handler = new FakeHandler(_ => Status(HttpStatusCode.NotFound));
+        var r = await Run(handler, game);
+        Assert.True(r.TryGet(GameArtResolver.KeyFor(game), out var file));
+        Assert.Equal(Path.Combine(Share, "boxart", "Super Mario World (USA).png"), file.Path);
+        Assert.Empty(handler.Urls);
+    }
+
+    [Fact]
+    public async Task An_archived_game_finds_the_saved_art_on_the_box_by_the_inner_name()
+    {
+        var game = Archived();
+        Directory.CreateDirectory(Path.Combine(Paths.ArtDir, "snes"));
+        File.WriteAllBytes(BoxFile("Super Mario World (USA).png"), Png);
+        var handler = new FakeHandler(_ => Status(HttpStatusCode.NotFound));
+        var r = await Run(handler, game);
+        Assert.True(r.TryGet(GameArtResolver.KeyFor(game), out var file));
+        Assert.Equal(BoxFile("Super Mario World (USA).png"), file.Path);
+        Assert.Empty(handler.Urls);
+    }
+
+    [Fact]
+    public async Task An_archived_game_is_matched_to_libretro_by_the_inner_name_and_saved_under_the_archive_name()
+    {
+        var game = Archived();
+        var handler = new FakeHandler(_ => Ok(Png));
+        var r = await Run(handler, game);
+        var url = Assert.Single(handler.Urls);
+        Assert.EndsWith("/Named_Boxarts/Super%20Mario%20World%20%28USA%29.png", url);
+        Assert.True(r.TryGet(GameArtResolver.KeyFor(game), out var file));
+        Assert.Equal(Path.Combine(Share, "boxart", "smw.png"), file.Path);
+    }
+
+    [Fact]
+    public async Task An_archived_game_is_sent_to_ScreenScraper_with_the_inner_name_size_and_crc_from_the_header()
+    {
+        Assert.True(Login.Save(DevId, DevPassword));
+        var game = Archived(inner: "Folder/Not In The List.sfc");
+        var handler = ScreenScraperWorld();
+        await Run(handler, game);
+        var api = Assert.Single(handler.Urls, u => u.Contains("jeuInfos"));
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(api).Query);
+        Assert.Equal("Not In The List.sfc", query["romnom"]);
+        Assert.Equal("1234", query["romtaille"]);
+        Assert.Equal("0A0B0C0D", query["crc"]);
+    }
+
+    [Fact]
+    public async Task An_archive_header_without_a_crc_sends_no_crc()
+    {
+        Assert.True(Login.Save(DevId, DevPassword));
+        var game = Archived(inner: "Not In The List.sfc", crc: null);
+        var handler = ScreenScraperWorld();
+        await Run(handler, game);
+        var api = Assert.Single(handler.Urls, u => u.Contains("jeuInfos"));
+        Assert.DoesNotContain("crc=", api);
+        Assert.Contains("romtaille=1234", api);
+    }
+
     // ---- ScreenScraper ----------------------------------------------------------------
 
     private const string DevId = "devid-XYZ";

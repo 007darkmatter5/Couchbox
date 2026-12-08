@@ -34,6 +34,9 @@ public static class RetroArchConfig
             ("assets_directory", "/app/share/libretro/assets/"),
             ("savefile_directory", paths.SavesDir),
             ("savestate_directory", paths.SavesDir),
+            // A .7z (or a core that wants a real file) is unpacked by RetroArch before it runs. The game folder is
+            // read-only, so give it a place that is always writable: flatpak gives the app its own private /tmp.
+            ("cache_directory", "/tmp/couchbox-retroarch-cache"),
             ("sort_savefiles_enable", "false"),
             ("sort_savestates_enable", "false"),
             ("sort_savefiles_by_content_enable", "false"),

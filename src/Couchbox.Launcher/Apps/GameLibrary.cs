@@ -52,9 +52,11 @@ public sealed class GameLibrary
     private readonly GamesPaths _paths;
     private readonly Func<IReadOnlyList<GameSystem>> _systems;
     private readonly ScanLimits _limits;
+    private readonly Action<string> _log;
 
-    public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null)
+    public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null, Action<string>? log = null)
     {
+        _log = log ?? (line => Console.Error.WriteLine(line));
         _folders = folders;
         _folderPaths = folderPaths;
         _paths = paths;
@@ -72,6 +74,17 @@ public sealed class GameLibrary
     public static bool IsGamesFolder(FolderItem item) =>
         string.Equals(item.UsedFor?.Trim(), "games", StringComparison.OrdinalIgnoreCase)
         || string.Equals(item.UsedFor?.Trim(), "roms", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The games of one folder scan; archives left out are only counted in the log (never named).</summary>
+    private List<GameEntry> Counted(ScanResult scan)
+    {
+        if (scan.Skipped > 0)
+        {
+            _log($"couchbox-games: skipped {scan.Skipped} archives (no game inside {scan.SkippedNoGame}, several games inside {scan.SkippedSeveral}, could not read {scan.SkippedUnreadable})");
+        }
+
+        return scan.Games;
+    }
 
     public async Task<LibraryResult> ScanAsync(CancellationToken ct = default)
     {
@@ -94,12 +107,12 @@ public sealed class GameLibrary
             }
 
             online++;
-            found.AddRange((await GameScanner.ScanAsync(root, systems, _limits, ct)).Games);
+            found.AddRange(Counted(await GameScanner.ScanAsync(root, systems, _limits, ct)));
         }
 
         if (Directory.Exists(_paths.LocalGamesDir))
         {
-            found.AddRange((await GameScanner.ScanAsync(_paths.LocalGamesDir, systems, _limits, ct)).Games);
+            found.AddRange(Counted(await GameScanner.ScanAsync(_paths.LocalGamesDir, systems, _limits, ct)));
         }
 
         if (found.Count > 0)

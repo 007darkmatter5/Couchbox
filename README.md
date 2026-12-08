@@ -178,7 +178,7 @@ Bluetooth headphones and speakers add a delay between what happens on screen and
 
 ## Store and Games (0.6.0)
 
-The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now."
+The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now." NES and SNES games kept in a `.zip` or `.7z` play as they are, with no unpacking by you (0.6.22): one game per archive, so a zip or 7z with several games, or none, is left out of the list.
 
 ### Installing and removing
 
