@@ -481,7 +481,7 @@ public abstract class PlayerTestBase : IDisposable
         File.WriteAllText(Path.Combine(Games.RuntimeDir!, "wayland-0"), string.Empty);
         Directory.CreateDirectory(Path.Combine(Tmp.FullName, "roms"));
         File.WriteAllText(Path.Combine(Tmp.FullName, "roms", "Secret Title (USA).nes"), "rom");
-        Player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1));
+        Player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true);
     }
 
     protected AppsPaths Apps { get; }
@@ -516,14 +516,35 @@ public class GamePlayerTests : PlayerTestBase
     {
         Assert.Equal(LaunchOutcome.Started, await Player.LaunchAsync(Rom));
         var (file, args, env) = Assert.Single(Runner.Started);
-        Assert.Equal("/usr/bin/flatpak", file);
-        Assert.Equal(GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false), args);
+        Assert.Equal("/usr/bin/setpriv", file);
+        Assert.Equal(["--ambient-caps=-all", "--inh-caps=-all", "/usr/bin/flatpak", .. GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false)], args);
         Assert.Equal(Games.RuntimeDir, env["XDG_RUNTIME_DIR"]);
         Assert.Equal("wayland-0", env["WAYLAND_DISPLAY"]);
         Assert.True(Player.IsPlaying);
         Assert.Equal("Secret Title", Player.Current!.Title);
         Assert.True(Input.Watching);
         Assert.Equal(RetroArchConfig.Build(Apps), File.ReadAllText(Games.ConfigFile));
+    }
+
+    [Fact]
+    public async Task Without_setpriv_the_game_starts_with_flatpak_directly()
+    {
+        using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => false);
+        Assert.Equal(LaunchOutcome.Started, await player.LaunchAsync(Rom));
+        var (file, args, _) = Assert.Single(Runner.Started);
+        Assert.Equal("/usr/bin/flatpak", file);
+        Assert.Equal(GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false), args);
+    }
+
+    [Fact]
+    public async Task The_game_drops_the_launchers_capabilities_while_the_service_keeps_one()
+    {
+        var unit = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/etc/systemd/system/couchbox-launcher.service"));
+        Assert.Contains("AmbientCapabilities=", unit);
+        await Player.LaunchAsync(Rom);
+        var (file, args, _) = Assert.Single(Runner.Started);
+        Assert.Equal("/usr/bin/setpriv", file);
+        Assert.Equal(["--ambient-caps=-all", "--inh-caps=-all", "/usr/bin/flatpak", "run"], args.Take(4));
     }
 
     [Fact]

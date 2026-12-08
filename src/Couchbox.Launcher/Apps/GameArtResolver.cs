@@ -226,7 +226,6 @@ public sealed class GameArtResolver : IDisposable
             keep["screenscraper"] = ssAt;
         }
 
-        var failed = false;
         byte[]? image = null;
         if (tryLibretro)
         {
@@ -246,10 +245,6 @@ public sealed class GameArtResolver : IDisposable
                 {
                     keep["libretro"] = now;
                 }
-                else
-                {
-                    failed = true;
-                }
             }
         }
 
@@ -264,10 +259,6 @@ public sealed class GameArtResolver : IDisposable
             {
                 keep["screenscraper"] = now;
             }
-            else
-            {
-                failed = true;
-            }
         }
 
         if (image is not null)
@@ -278,8 +269,6 @@ public sealed class GameArtResolver : IDisposable
                 Known(item.Key, savedPath);
                 return;
             }
-
-            failed = true;
         }
 
         // Only real misses are written. Offline or busy is not a miss: it adds nothing, and the next visit tries again.

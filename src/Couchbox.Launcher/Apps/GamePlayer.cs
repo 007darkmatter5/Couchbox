@@ -46,6 +46,7 @@ public sealed class GamePlayer : IDisposable
     private readonly TimeProvider _time;
     private readonly Action<string> _log;
     private readonly TimeSpan _keepAlive;
+    private readonly Func<string, bool> _fileExists;
     private readonly object _gate = new();
     private IRunningGame? _running;
     private IDisposable? _watch;
@@ -60,8 +61,10 @@ public sealed class GamePlayer : IDisposable
         AppsPaths? apps = null,
         TimeProvider? time = null,
         Action<string>? log = null,
-        TimeSpan? keepAlive = null)
+        TimeSpan? keepAlive = null,
+        Func<string, bool>? fileExists = null)
     {
+        _fileExists = fileExists ?? File.Exists;
         _runner = runner;
         _input = input;
         _games = games ?? GamesPaths.Default;
@@ -140,7 +143,8 @@ public sealed class GamePlayer : IDisposable
             };
 
             var started = _time.GetUtcNow();
-            var process = _runner.Start(FlatpakBinary, args, environment);
+            var (file, startArgs) = GameLaunch.Command(FlatpakBinary, args, _fileExists(GameLaunch.SetprivBinary));
+            var process = _runner.Start(file, startArgs, environment);
             if (process is null)
             {
                 Release();
