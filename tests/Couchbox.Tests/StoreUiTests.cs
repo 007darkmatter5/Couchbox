@@ -171,6 +171,6 @@ public class StoreUiTests : PlayerTestBase
     public void The_layout_ignores_keys_while_a_game_runs()
     {
         var source = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/Components/Layout/MainLayout.razor"));
-        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(source, "if \\(GameIsUsingInput\\(\\)\\)").Count);
+        Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(source, "if \\(GameIsUsingInput\\(\\)\\)").Count);
     }
 }

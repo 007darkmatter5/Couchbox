@@ -50,4 +50,16 @@ public static class ControlActions
         ControlAction.Settings => NavCommand.OpenSettings,
         _ => null,
     };
+
+    /// <summary>
+    /// The page sends "back", "home" or "settings" for a mouse button set to that action. Select is done in
+    /// the page itself (it clicks the button under the pointer) and anything else is ignored.
+    /// </summary>
+    public static NavCommand? FromMouseWord(string? word) => word switch
+    {
+        "back" => NavCommand.Back,
+        "home" => NavCommand.Home,
+        "settings" => NavCommand.OpenSettings,
+        _ => null,
+    };
 }

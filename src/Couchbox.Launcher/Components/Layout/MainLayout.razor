@@ -12,6 +12,11 @@
 
 <RemoteBanner />
 
+@* The page draws its own mouse pointer (the system one stays hidden). input.js moves and shows it. *@
+<div id="cbx-pointer" aria-hidden="true">
+    <svg viewBox="0 0 12 19" xmlns="http://www.w3.org/2000/svg"><path d="M1 1 L1 15 L4.5 11.8 L7 17.5 L9.2 16.5 L6.8 11 L11 11 Z" fill="#ffffff" stroke="#10131a" stroke-width="1.2" stroke-linejoin="round" /></svg>
+</div>
+
 <div class="stage">
     @if (Nav.NeedsPin)
     {
@@ -66,6 +71,57 @@
         Couchbox.Launcher.Diagnostics.PageShownMarker.Shared.Mark();
         _self = DotNetObjectReference.Create(this);
         _input = await JS.InvokeAsync<IJSObjectReference>("couchboxInput.start", _self);
+        _store = Services.GetService(typeof(Couchbox.Launcher.Controls.ControlsStore)) as Couchbox.Launcher.Controls.ControlsStore;
+        if (_store is not null)
+        {
+            _store.Changed += PushMaps;
+        }
+
+        await PushMapsAsync();
+    }
+
+    private Couchbox.Launcher.Controls.ControlsStore? _store;
+
+    private void PushMaps() => _ = InvokeAsync(PushMapsAsync);
+
+    /// <summary>Tells the page what each mouse button does (words like "select", "back").</summary>
+    private async Task PushMapsAsync()
+    {
+        if (_store is null)
+        {
+            return;
+        }
+
+        var map = _store.Current;
+        var mouse = Enum.GetValues<Couchbox.Launcher.Controls.MouseButton>()
+            .ToDictionary(b => b.ToString().ToLowerInvariant(), b => map.Get(b).ToString().ToLowerInvariant());
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.setMaps", new { mouse });
+        }
+        catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    /// <summary>A mouse button set to Back, Home or Settings was pressed; same path as the remote and keys.</summary>
+    [JSInvokable]
+    public Task OnMouseAction(string action)
+    {
+        if (GameIsUsingInput())
+        {
+            return Task.CompletedTask;
+        }
+
+        var command = Couchbox.Launcher.Controls.ControlActions.FromMouseWord(action);
+        if (command is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        Nav.NoteInput();
+        InputActivity.Touch();
+        return Apply(command.Value);
     }
 
     [JSInvokable]
@@ -171,6 +227,11 @@
 
     public async ValueTask DisposeAsync()
     {
+        if (_store is not null)
+        {
+            _store.Changed -= PushMaps;
+        }
+
         try
         {
             if (_input is not null)

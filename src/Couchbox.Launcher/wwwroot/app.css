@@ -31,6 +31,36 @@ body {
     font-family: "Liberation Sans", sans-serif;
     cursor: none;
     overflow: hidden;
+    /* The mouse never selects text or drags things around. */
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+img {
+    -webkit-user-drag: none;
+}
+
+/* The pointer the page draws itself (the system one stays hidden). Sized in vh so it looks the same at
+   1080 and 720; the tip of the arrow is the hot spot. */
+#cbx-pointer {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 2.6vh;
+    height: 4.1vh;
+    pointer-events: none;
+    z-index: 2147483647;
+    display: none;
+}
+
+#cbx-pointer.on {
+    display: block;
+}
+
+#cbx-pointer svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .stage {
