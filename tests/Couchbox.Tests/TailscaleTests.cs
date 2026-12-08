@@ -1335,6 +1335,7 @@ public class TailscaleNavigationTests
             (LauncherNavigation.UpdatesMenuId, LauncherScreen.Updates), (LauncherNavigation.NetworkMenuId, LauncherScreen.Network),
             (LauncherNavigation.FoldersMenuId, LauncherScreen.Folders), (LauncherNavigation.BluetoothMenuId, LauncherScreen.Bluetooth),
             (LauncherNavigation.ControlsMenuId, LauncherScreen.Controls),
+            (LauncherNavigation.BoxArtMenuId, LauncherScreen.BoxArt),
             (LauncherNavigation.HelpMenuId, LauncherScreen.Help),
             (LauncherNavigation.PinMenuId, LauncherScreen.Pin), (LauncherNavigation.DiagnosticMenuId, LauncherScreen.Diagnostic),
             (LauncherNavigation.WebMenuId, LauncherScreen.WebSettings), (LauncherNavigation.TailscaleMenuId, LauncherScreen.Tailscale),
@@ -1352,7 +1353,7 @@ public class TailscaleNavigationTests
 
         Assert.Equal(LauncherNavigation.WebMenuIndex, nav.MenuIndexOf("web"));
         Assert.Equal(LauncherNavigation.TailscaleMenuIndex, nav.MenuIndexOf("tailscale"));
-        Assert.Equal(10, nav.MenuIndexOf("install"));
+        Assert.Equal(11, nav.MenuIndexOf("install"));
     }
 
     [Fact]

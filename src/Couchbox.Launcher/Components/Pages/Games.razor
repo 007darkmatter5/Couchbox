@@ -4,6 +4,7 @@
 @inject GameLibrary Library
 @inject GamePlayer Player
 @inject IJSRuntime JS
+@inject IServiceProvider Services
 @implements IDisposable
 
 <PageTitle>Games</PageTitle>
@@ -37,15 +38,57 @@ else
     }
 
     <div class="net-scroll">
+        @if (_vm.ShowBar)
+        {
+            <div class="games-bar" role="toolbar" aria-label="Search and systems">
+                @for (var b = 0; b < _vm.Bar.Count; b++)
+                {
+                    var bar = b;
+                    var item = _vm.Bar[b];
+                    var selected = !item.IsSearch && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
+                    <button type="button" @key="item.Id"
+                            class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
+                            aria-pressed="@(item.IsSearch ? null : selected.ToString().ToLowerInvariant())"
+                            @onclick="() => _vm.ActivateBar(bar)">
+                        @(item.IsSearch ? _vm.SearchTileText : item.Label)
+                    </button>
+                }
+            </div>
+
+            @if (_vm.FilterLine is { } line)
+            {
+                <p class="games-line" role="status" aria-live="polite">@line</p>
+            }
+            else if (_vm.NoMatchLine is { } none)
+            {
+                <p class="games-line" role="status" aria-live="polite">@none</p>
+                <p class="games-line games-hint">@GamesViewModel.BackHintText</p>
+            }
+        }
+
         <div class="app-grid" style="--cols:4" role="list">
             @for (var i = 0; i < _vm.Games.Count; i++)
             {
                 var index = i;
                 var game = _vm.Games[i];
+                var art = _vm.ArtUrl(game);
                 <button type="button" @key="game.Path"
-                        class="app-tile @(_vm.Index == index ? "focused" : null)"
+                        class="app-tile games-tile @(!_vm.InBar && _vm.Keyboard is null && _vm.Index == index ? "focused" : null)"
                         @onclick="() => _vm.Activate(index)">
-                    <span class="app-tile-name">@game.Title</span>
+                    <span class="games-frame">
+                        @if (art is not null)
+                        {
+                            <img class="games-art" src="@art" alt="" />
+                        }
+                        else
+                        {
+                            <span class="games-card">
+                                <span class="games-card-title">@game.Title</span>
+                                <span class="games-card-system">@game.SystemName</span>
+                            </span>
+                        }
+                    </span>
+                    <span class="app-tile-name games-title">@game.Title</span>
                     <span class="app-tile-line">@game.SystemName</span>
                 </button>
             }
@@ -53,13 +96,15 @@ else
     </div>
 }
 
+<OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKeyClick" />
+
 @code {
     private GamesViewModel _vm = null!;
-    private int _revealed = -1;
+    private string? _revealed;
 
     protected override void OnInitialized()
     {
-        _vm = new GamesViewModel(Library, Player);
+        _vm = new GamesViewModel(Library, Player, Services.GetService(typeof(GameArtResolver)) as GameArtResolver);
         _vm.Changed += OnChanged;
         _vm.AddFolderRequested += OnAddFolder;
         Nav.Page = _vm;
@@ -78,12 +123,13 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_revealed == _vm.Index)
+        var marker = _vm.Keyboard is not null ? "keyboard" : _vm.InBar ? "bar" + _vm.BarIndex : "tile" + _vm.Index;
+        if (_revealed == marker)
         {
             return;
         }
 
-        _revealed = _vm.Index;
+        _revealed = marker;
         try
         {
             await JS.InvokeVoidAsync("couchboxInput.reveal");
@@ -91,6 +137,12 @@ else
         catch (JSDisconnectedException)
         {
         }
+    }
+
+    private Task OnKeyClick((int Row, int Column) key)
+    {
+        _vm.ClickKey(key.Row, key.Column);
+        return Task.CompletedTask;
     }
 
     public void Dispose()

@@ -40,6 +40,11 @@
             @onclick="OpenControls">
         Controls
     </button>
+    <button type="button" @ref="_boxArt"
+            class="setting-button @(Focused(LauncherNavigation.BoxArtMenuId))"
+            @onclick="OpenBoxArt">
+        Box art
+    </button>
     <button type="button" @ref="_help"
             class="setting-button @(Focused(LauncherNavigation.HelpMenuId))"
             @onclick="OpenHelp">
@@ -85,6 +90,7 @@
     private ElementReference _folders;
     private ElementReference _bluetooth;
     private ElementReference _controls;
+    private ElementReference _boxArt;
     private ElementReference _help;
     private ElementReference _pin;
     private ElementReference _diagnostic;
@@ -123,6 +129,7 @@
             LauncherNavigation.FoldersMenuId => _folders,
             LauncherNavigation.BluetoothMenuId => _bluetooth,
             LauncherNavigation.ControlsMenuId => _controls,
+            LauncherNavigation.BoxArtMenuId => _boxArt,
             LauncherNavigation.HelpMenuId => _help,
             LauncherNavigation.PinMenuId => _pin,
             LauncherNavigation.DiagnosticMenuId => _diagnostic,
@@ -151,6 +158,8 @@
     private void OpenBluetooth() => Open(Nav.MenuIndexOf(LauncherNavigation.BluetoothMenuId));
 
     private void OpenControls() => Open(Nav.MenuIndexOf(LauncherNavigation.ControlsMenuId));
+
+    private void OpenBoxArt() => Open(Nav.MenuIndexOf(LauncherNavigation.BoxArtMenuId));
 
     private void OpenHelp() => Open(Nav.MenuIndexOf(LauncherNavigation.HelpMenuId));
 

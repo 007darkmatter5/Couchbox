@@ -62,6 +62,9 @@ public sealed class GameLibrary
         _limits = limits ?? new ScanLimits();
     }
 
+    /// <summary>The systems Games plays, in catalog order (the order of the filter chips).</summary>
+    public IReadOnlyList<GameSystem> Systems => _systems();
+
     /// <summary>
     /// The Games shortcut in Network folders stores "ROMs" as what the folder is used for; "games" is
     /// accepted too, so a folder marked either way is found.
