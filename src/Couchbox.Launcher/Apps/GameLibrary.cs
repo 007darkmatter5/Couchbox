@@ -15,6 +15,12 @@ public enum LibraryState
 
     /// <summary>A Games folder answers but has no games in it.</summary>
     Empty,
+
+    /// <summary>There is no usable ROMs folder pick and the box can't choose one itself: ask the person.</summary>
+    ChooseRomsFolder,
+
+    /// <summary>The ROMs folder that was picked is not there any more.</summary>
+    RomsFolderMissing,
 }
 
 public sealed record LibraryResult(LibraryState State, List<GameEntry> Games);
@@ -30,6 +36,11 @@ public sealed record GamesPaths
 
     /// <summary>Box art Couchbox saved on the box (when the share can't take it): art/SYSTEM/NAME.png. Never removed with the cores.</summary>
     public string ArtDir { get; init; } = "/var/lib/couchbox/apps/games/art";
+
+    /// <summary>The Games app's own settings. Removed with the app (the saves and art stay).</summary>
+    public string ConfigDir { get; init; } = "/var/lib/couchbox/apps/games/config";
+
+    public string RomsFile => Path.Combine(ConfigDir, "roms.json");
 
     public string ConfigFile => Path.Combine(RunDir, "retroarch.cfg");
 
@@ -54,8 +65,14 @@ public sealed class GameLibrary
     private readonly ScanLimits _limits;
     private readonly Action<string> _log;
 
+    /// <summary>How long one look at a share may take (the probe, the folder list).</summary>
+    public TimeSpan LookTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    public RomsFolderStore Roms { get; }
+
     public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null, Action<string>? log = null)
     {
+        Roms = new RomsFolderStore(paths);
         _log = log ?? (line => Console.Error.WriteLine(line));
         _folders = folders;
         _folderPaths = folderPaths;
@@ -86,28 +103,62 @@ public sealed class GameLibrary
         return scan.Games;
     }
 
+    public static bool Reachable(FolderItem item) =>
+        item.State is not (FolderState.Offline or FolderState.WrongPassword or FolderState.AccessDenied);
+
+    /// <summary>
+    /// Scans the ROMs folder inside a Games network folder, and the plain folder on the box. Nothing else in the Games
+    /// folder is looked at. With no pick, a single folder named ROMs among the Games folders is picked and saved.
+    /// </summary>
     public async Task<LibraryResult> ScanAsync(CancellationToken ct = default)
     {
         var systems = _systems();
         var items = (await _folders.ListAsync(ct) ?? []).Where(IsGamesFolder).ToList();
         var found = new List<GameEntry>();
-        var online = 0;
+        var state = LibraryState.Empty;
+        var answered = false;
 
-        foreach (var item in items)
+        if (items.Count > 0)
         {
-            if (item.State is FolderState.Offline or FolderState.WrongPassword or FolderState.AccessDenied)
+            var pick = Roms.Load();
+            var chosen = pick is null ? null : items.FirstOrDefault(i => i.Id == pick.FolderId);
+            var unanswered = false;
+            if (chosen is null)
             {
-                continue;
+                (pick, unanswered) = await AutoPickAsync(items, ct);
+                chosen = pick is null ? null : items.First(i => i.Id == pick.FolderId);
             }
 
-            var root = _folderPaths.MountPoint(item.Id);
-            if (!await FolderProbe.AnswersAsync(root, TimeSpan.FromSeconds(5), ct))
+            if (pick is null || chosen is null)
             {
-                continue;
+                // A folder that is offline or didn't answer: say so rather than asking for a choice that can't be made now.
+                state = items.Any(Reachable) && !unanswered ? LibraryState.ChooseRomsFolder : LibraryState.Offline;
             }
-
-            online++;
-            found.AddRange(Counted(await GameScanner.ScanAsync(root, systems, _limits, ct)));
+            else
+            {
+                var mount = _folderPaths.MountPoint(chosen.Id);
+                if (!Reachable(chosen) || !await FolderProbe.AnswersAsync(mount, LookTimeout, ct))
+                {
+                    state = LibraryState.Offline;
+                }
+                else
+                {
+                    var (done, dir) = await RomsPath.LookAsync(() => ExistingDir(mount, pick.Path), LookTimeout, ct);
+                    if (!done)
+                    {
+                        state = LibraryState.Offline;
+                    }
+                    else if (dir is null)
+                    {
+                        state = LibraryState.RomsFolderMissing;
+                    }
+                    else
+                    {
+                        answered = true;
+                        found.AddRange(Counted(await GameScanner.ScanAsync(dir, systems, _limits, ct)));
+                    }
+                }
+            }
         }
 
         if (Directory.Exists(_paths.LocalGamesDir))
@@ -115,16 +166,74 @@ public sealed class GameLibrary
             found.AddRange(Counted(await GameScanner.ScanAsync(_paths.LocalGamesDir, systems, _limits, ct)));
         }
 
+        if (items.Count == 0)
+        {
+            return found.Count > 0
+                ? new LibraryResult(LibraryState.Found, GameScanner.Sort(found))
+                : new LibraryResult(LibraryState.NoFolder, []);
+        }
+
+        // The choose / missing prompt stays up even when the games on the box itself are shown below it.
+        if (state is LibraryState.ChooseRomsFolder or LibraryState.RomsFolderMissing)
+        {
+            return new LibraryResult(state, GameScanner.Sort(found));
+        }
+
         if (found.Count > 0)
         {
             return new LibraryResult(LibraryState.Found, GameScanner.Sort(found));
         }
 
-        if (items.Count == 0)
+        return new LibraryResult(answered ? LibraryState.Empty : state, []);
+    }
+
+    private static string? ExistingDir(string mount, string relative)
+    {
+        var full = RomsPath.Resolve(mount, relative);
+        return full is not null && Directory.Exists(full) ? full : null;
+    }
+
+    // Exactly one folder named ROMs directly inside the online Games folders: saved and used. Else null.
+    // Unanswered is set when an online-looking folder did not answer: then "none" can't be told from "can't look".
+    private async Task<(RomsPick? Pick, bool Unanswered)> AutoPickAsync(List<FolderItem> items, CancellationToken ct)
+    {
+        var candidates = new List<RomsPick>();
+        var unanswered = false;
+        foreach (var item in items)
         {
-            return new LibraryResult(LibraryState.NoFolder, []);
+            if (!Reachable(item))
+            {
+                unanswered = true;
+                continue;
+            }
+
+            var mount = _folderPaths.MountPoint(item.Id);
+            if (!await FolderProbe.AnswersAsync(mount, LookTimeout, ct))
+            {
+                unanswered = true;
+                continue;
+            }
+
+            var (done, names) = await RomsPath.LookAsync(() => RomsPath.SubfolderNames(mount), LookTimeout, ct);
+            if (done && names is not null)
+            {
+                candidates.AddRange(names
+                    .Where(n => string.Equals(n, "ROMs", StringComparison.OrdinalIgnoreCase))
+                    .Select(n => new RomsPick(item.Id, n)));
+            }
+            else
+            {
+                unanswered = true;
+            }
         }
 
-        return new LibraryResult(online == 0 ? LibraryState.Offline : LibraryState.Empty, []);
+        // A folder that did not answer might hold a second ROMs folder, so nothing is picked until all answer.
+        if (candidates.Count != 1 || unanswered || !Roms.Save(candidates[0]))
+        {
+            return (null, unanswered);
+        }
+
+        _log("couchbox-games: ROMs folder chosen automatically");
+        return (candidates[0], false);
     }
 }

@@ -17,6 +17,10 @@ public sealed class GamesViewModel : INavPage
     public const string EmptyText = "No NES or SNES games in your Games folder yet.";
     public const string DidNotStartText = "That game didn't start.";
     public const string ScanningText = "Looking for your games…";
+    public const string ChooseRomsTitle = "Choose your ROMs folder";
+    public const string ChooseRomsLine = "Pick the folder inside your Games folder that holds your games.";
+    public const string RomsMissingTitle = "Couldn't find your ROMs folder.";
+    public const string ChooseRomsButton = "Choose ROMs folder";
     public const string AddFolderId = "add-folder";
     public const string SearchId = "search";
     public const string AllId = "all";
@@ -48,6 +52,9 @@ public sealed class GamesViewModel : INavPage
 
     /// <summary>Raised when the empty page's button is pressed: open Settings so a Games folder can be added.</summary>
     public event Action? AddFolderRequested;
+
+    /// <summary>Raised when "Choose ROMs folder" is pressed: open the picker (it asks for the PIN like Settings).</summary>
+    public event Action? ChooseRomsRequested;
 
     public bool Scanning { get; private set; } = true;
 
@@ -101,6 +108,23 @@ public sealed class GamesViewModel : INavPage
             LibraryState.Offline => OfflineText,
             _ => EmptyText,
         };
+
+    /// <summary>The "Choose your ROMs folder" prompt (also above local games, which stay shown).</summary>
+    public bool ShowRomsPrompt => !Scanning && State is LibraryState.ChooseRomsFolder or LibraryState.RomsFolderMissing;
+
+    public string RomsPromptTitle => State == LibraryState.RomsFolderMissing ? RomsMissingTitle : ChooseRomsTitle;
+
+    /// <summary>True while the highlight is on the prompt's button.</summary>
+    public bool InPrompt { get; private set; }
+
+    /// <summary>A mouse click on the prompt's button.</summary>
+    public void ActivateChooseRoms()
+    {
+        if (!Playing && ShowRomsPrompt && Keyboard is null)
+        {
+            ChooseRomsRequested?.Invoke();
+        }
+    }
 
     public bool ShowAddFolder => !Scanning && _all.Count == 0 && State == LibraryState.NoFolder;
 
@@ -185,6 +209,7 @@ public sealed class GamesViewModel : INavPage
 
         BarIndex = Math.Clamp(BarIndex, 0, Bar.Count - 1);
         Scanning = false;
+        InPrompt = ShowRomsPrompt;
         var last = _player.LastPath is { } p ? _all.ToList().FindIndex(g => g.Path == p) : -1;
         Refilter(last >= 0 ? _all[last].Path : null);
         if (_all.Count > 0)
@@ -302,7 +327,23 @@ public sealed class GamesViewModel : INavPage
         }
 
         var used = true;
-        if (command == NavCommand.Select)
+        if (InPrompt && ShowRomsPrompt)
+        {
+            if (command == NavCommand.Select)
+            {
+                ChooseRomsRequested?.Invoke();
+            }
+            else if (command == NavCommand.Down && ShowBar)
+            {
+                InPrompt = false;
+                InBar = true;
+            }
+            else if (command is not (NavCommand.Up or NavCommand.Left or NavCommand.Right or NavCommand.Down))
+            {
+                used = false;
+            }
+        }
+        else if (command == NavCommand.Select)
         {
             if (ShowAddFolder)
             {
@@ -331,6 +372,7 @@ public sealed class GamesViewModel : INavPage
                     InBar = Games.Count == 0;
                     break;
                 case NavCommand.Up:
+                    InPrompt = ShowRomsPrompt;
                     break;
                 default:
                     used = false;
@@ -365,8 +407,11 @@ public sealed class GamesViewModel : INavPage
         Refilter();
     }
 
-    private void OpenKeyboard() =>
+    private void OpenKeyboard()
+    {
+        InPrompt = false;
         Keyboard = new KeyboardModel(SearchLabel, Search, numeric: false, secret: false, maxLength: MaxSearch);
+    }
 
     // The grid follows the keyboard's text as it changes.
     private void TakeText(KeyboardModel keyboard)
@@ -384,6 +429,7 @@ public sealed class GamesViewModel : INavPage
         if (!Playing && !Scanning && Keyboard is null && index >= 0 && index < Games.Count)
         {
             InBar = false;
+            InPrompt = false;
             _grid.Select(index);
             Handle(NavCommand.Select);
         }
@@ -396,6 +442,7 @@ public sealed class GamesViewModel : INavPage
         {
             Notice = null;
             InBar = true;
+            InPrompt = false;
             PressBar(index);
             Changed?.Invoke();
         }

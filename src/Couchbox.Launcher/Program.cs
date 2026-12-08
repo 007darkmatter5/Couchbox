@@ -165,6 +165,9 @@ builder.Services.AddSingleton(sp => new GameLibrary(
     FolderPaths.Default,
     sp.GetRequiredService<GamesPaths>(),
     () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<GameLibrary>().Roms);
+builder.Services.AddSingleton(sp => new RomsFolderService(
+    sp.GetRequiredService<IFolderClient>(), FolderPaths.Default, sp.GetRequiredService<RomsFolderStore>(), sp.GetRequiredService<AppsPaths>()));
 builder.Services.AddSingleton(new ScreenScraperLoginStore());
 builder.Services.AddSingleton(sp =>
 {
@@ -190,7 +193,8 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<UpdateService>(),
         sp.GetRequiredService<FolderChangeNotifier>(),
         sp.GetRequiredService<RemoteMode>(),
-        sp.GetRequiredService<Couchbox.Launcher.Look.LookStore>())),
+        sp.GetRequiredService<Couchbox.Launcher.Look.LookStore>(),
+        sp.GetRequiredService<RomsFolderService>())),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));

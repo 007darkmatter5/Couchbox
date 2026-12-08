@@ -79,6 +79,9 @@ public sealed record AppsPaths
 
     public string SavesDir => Path.Combine(GamesDir, "saves");
 
+    /// <summary>The Games app's own settings (roms.json). Deleted with the cores when Games is removed.</summary>
+    public string ConfigDir => Path.Combine(GamesDir, "config");
+
     public static AppsPaths Default { get; } = new();
 }
 

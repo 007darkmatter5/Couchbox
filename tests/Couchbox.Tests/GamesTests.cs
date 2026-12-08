@@ -473,6 +473,7 @@ public abstract class PlayerTestBase : IDisposable
             RuntimeDir = Path.Combine(Tmp.FullName, "xdg"),
             GraphicsFile = Path.Combine(Tmp.FullName, "graphics"),
             LocalGamesDir = Path.Combine(Tmp.FullName, "local"),
+            ConfigDir = Path.Combine(Tmp.FullName, "config"),
         };
         Directory.CreateDirectory(Apps.CoresDir);
         Directory.CreateDirectory(Games.RuntimeDir!);
@@ -706,11 +707,14 @@ public class GameLibraryTests : PlayerTestBase
     [Fact]
     public async Task Games_come_from_games_folders_and_the_local_folder_sorted_by_title()
     {
-        Rom("shares/games/Zelda.sfc");
-        Rom("shares/rom/Mario (USA).nes");
+        // Only the picked ROMs folder is scanned (not the Games folder's top, not a sibling), plus the local folder.
+        Rom("shares/rom/ROMs/Mario (USA).nes");
+        Rom("shares/rom/ROMs/Zelda.sfc");
+        Rom("shares/rom/Top.nes");
+        Rom("shares/rom/Other/Side.nes");
         Rom("shares/media/Movie.nes");
         Rom("local/Alpha.smc");
-        var result = await Library(Folder("games", "ROMs"), Folder("rom", "games"), Folder("media", "Movies, shows and music")).ScanAsync();
+        var result = await Library(Folder("rom", "games"), Folder("media", "Movies, shows and music")).ScanAsync();
         Assert.Equal(LibraryState.Found, result.State);
         Assert.Equal(["Alpha", "Mario", "Zelda"], result.Games.Select(g => g.Title));
         Assert.Equal(["SNES", "NES", "SNES"], result.Games.Select(g => g.SystemName));
@@ -728,7 +732,7 @@ public class GameLibraryTests : PlayerTestBase
     [Fact]
     public async Task An_offline_folder_says_offline()
     {
-        Rom("shares/games/Zelda.sfc");
+        Rom("shares/games/ROMs/Zelda.sfc");
         var result = await Library(Folder("games", "ROMs", FolderState.Offline)).ScanAsync();
         Assert.Equal(LibraryState.Offline, result.State);
         var wrong = await Library(Folder("games", "ROMs", FolderState.WrongPassword)).ScanAsync();
@@ -747,7 +751,7 @@ public class GameLibraryTests : PlayerTestBase
     [Fact]
     public async Task A_folder_with_no_games_says_so()
     {
-        Rom("shares/games/readme.txt");
+        Rom("shares/games/ROMs/readme.txt");
         var result = await Library(Folder("games", "ROMs")).ScanAsync();
         Assert.Equal(LibraryState.Empty, result.State);
     }
@@ -755,8 +759,8 @@ public class GameLibraryTests : PlayerTestBase
     [Fact]
     public async Task The_games_page_shows_its_empty_sentences_and_plays_a_tile()
     {
-        Rom("shares/games/Zelda.sfc");
-        Rom("shares/games/Contra.nes");
+        Rom("shares/games/ROMs/Zelda.sfc");
+        Rom("shares/games/ROMs/Contra.nes");
         var vm = new GamesViewModel(Library(Folder("games", "ROMs")), Player);
         Assert.True(vm.Scanning);
         await vm.ScanAsync();
@@ -804,7 +808,7 @@ public class GameLibraryTests : PlayerTestBase
         Assert.Equal("Your Games folder is offline right now.", offline.EmptyMessage);
         Assert.False(offline.ShowAddFolder);
 
-        Rom("shares/games/readme.txt");
+        Rom("shares/games/ROMs/readme.txt");
         var empty = new GamesViewModel(Library(Folder("games", "ROMs")), Player);
         await empty.ScanAsync();
         Assert.Equal("No NES or SNES games in your Games folder yet.", empty.EmptyMessage);
@@ -813,10 +817,10 @@ public class GameLibraryTests : PlayerTestBase
     [Fact]
     public async Task Playing_a_game_whose_folder_went_away_says_offline_and_does_not_launch()
     {
-        Rom("shares/games/Zelda.sfc");
+        Rom("shares/games/ROMs/Zelda.sfc");
         var vm = new GamesViewModel(Library(Folder("games", "ROMs")), Player);
         await vm.ScanAsync();
-        Directory.Delete(Path.Combine(Tmp.FullName, "shares/games"), true);
+        Directory.Delete(Path.Combine(Tmp.FullName, "shares/games/ROMs"), true);
         vm.Handle(NavCommand.Select);
         await vm.Work;
         Assert.Equal("Your Games folder is offline right now.", vm.Notice);
@@ -826,7 +830,7 @@ public class GameLibraryTests : PlayerTestBase
     [Fact]
     public async Task A_game_that_does_not_start_says_so_in_plain_words()
     {
-        Rom("shares/games/Zelda.sfc");
+        Rom("shares/games/ROMs/Zelda.sfc");
         var vm = new GamesViewModel(Library(Folder("games", "ROMs")), Player);
         await vm.ScanAsync();
         vm.Handle(NavCommand.Select);

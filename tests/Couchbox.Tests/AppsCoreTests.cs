@@ -851,6 +851,8 @@ public class AppsRemoveTests : AppsTestBase
     {
         await Install();
         File.WriteAllText(Path.Combine(Paths.SavesDir, "zelda.srm"), "save");
+        Directory.CreateDirectory(Paths.ConfigDir);
+        File.WriteAllText(Path.Combine(Paths.ConfigDir, "roms.json"), "{}");
         var entryAtUninstall = new List<bool>();
         System.OnRun = line =>
         {
@@ -869,6 +871,8 @@ public class AppsRemoveTests : AppsTestBase
         Assert.False(InstalledStore.IsInstalled(Paths, "games"));
         Assert.False(System.FlatpakInstalled);
         Assert.False(Directory.Exists(Paths.CoresDir));
+        // The Games settings go with the app (the folder stays: the launcher user couldn't make it again); saves stay.
+        Assert.False(File.Exists(Path.Combine(Paths.ConfigDir, "roms.json")));
         Assert.Equal("save", File.ReadAllText(Path.Combine(Paths.SavesDir, "zelda.srm")));
         Assert.Contains(System.Calls, c => c.EndsWith("uninstall -y --noninteractive --unused", StringComparison.Ordinal));
         // Nothing here ever goes near a network folder.

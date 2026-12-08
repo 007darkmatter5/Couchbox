@@ -37,6 +37,15 @@ else
         }
     }
 
+    @if (_vm.ShowRomsPrompt)
+    {
+        <p class="net-empty">@_vm.RomsPromptTitle</p>
+        <p class="net-help">@GamesViewModel.ChooseRomsLine</p>
+        <div class="net-buttons">
+            <button type="button" class="setting-button @(_vm.InPrompt && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateChooseRoms">@GamesViewModel.ChooseRomsButton</button>
+        </div>
+    }
+
     <div class="net-scroll">
         @if (_vm.ShowBar)
         {
@@ -47,7 +56,7 @@ else
                     var item = _vm.Bar[b];
                     var selected = !item.IsSearch && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
                     <button type="button" @key="item.Id"
-                            class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
+                            class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && !_vm.InPrompt && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
                             aria-pressed="@(item.IsSearch ? null : selected.ToString().ToLowerInvariant())"
                             @onclick="() => _vm.ActivateBar(bar)">
                         @(item.IsSearch ? _vm.SearchTileText : item.Label)
@@ -73,7 +82,7 @@ else
                 var game = _vm.Games[i];
                 var art = _vm.ArtUrl(game);
                 <button type="button" @key="game.Path"
-                        class="app-tile games-tile @(!_vm.InBar && _vm.Keyboard is null && _vm.Index == index ? "focused" : null)"
+                        class="app-tile games-tile @(!_vm.InBar && !_vm.InPrompt && _vm.Keyboard is null && _vm.Index == index ? "focused" : null)"
                         @onclick="() => _vm.Activate(index)">
                     <span class="games-frame">
                         @if (art is not null)
@@ -107,6 +116,7 @@ else
         _vm = new GamesViewModel(Library, Player, Services.GetService(typeof(GameArtResolver)) as GameArtResolver);
         _vm.Changed += OnChanged;
         _vm.AddFolderRequested += OnAddFolder;
+        _vm.ChooseRomsRequested += OnChooseRoms;
         Nav.Page = _vm;
         // Looks again every time the page opens. It runs apart from the page.
         _ = _vm.ScanAsync();
@@ -121,9 +131,16 @@ else
         Navigation.NavigateTo(Nav.Path);
     });
 
+    // The prompt's button: open the ROMs folder picker, behind the same PIN as Settings.
+    private void OnChooseRoms() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.RomsFolder);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var marker = _vm.Keyboard is not null ? "keyboard" : _vm.InBar ? "bar" + _vm.BarIndex : "tile" + _vm.Index;
+        var marker = _vm.Keyboard is not null ? "keyboard" : _vm.InPrompt ? "prompt" : _vm.InBar ? "bar" + _vm.BarIndex : "tile" + _vm.Index;
         if (_revealed == marker)
         {
             return;
@@ -154,6 +171,7 @@ else
 
         _vm.Changed -= OnChanged;
         _vm.AddFolderRequested -= OnAddFolder;
+        _vm.ChooseRomsRequested -= OnChooseRoms;
         _vm.Forget();
     }
 }

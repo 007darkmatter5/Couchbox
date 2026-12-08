@@ -41,6 +41,9 @@ public enum LauncherScreen
     /// <summary>Settings, Background (the Home picture).</summary>
     Background,
 
+    /// <summary>Settings, ROMs folder (which folder of the Games network folder holds the games).</summary>
+    RomsFolder,
+
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
     Install,
 

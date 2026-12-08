@@ -42,6 +42,7 @@ public sealed class LauncherNavigation
     public const string FoldersMenuId = "folders";
     public const string BluetoothMenuId = "bluetooth";
     public const string ControlsMenuId = "controls";
+    public const string RomsFolderMenuId = "roms-folder";
     public const string BoxArtMenuId = "boxart";
     public const string BackgroundMenuId = "background";
     public const string HelpMenuId = "help";
@@ -55,9 +56,6 @@ public sealed class LauncherNavigation
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
     public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, ControlsMenuId, BoxArtMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
 
-    private static readonly string[] MenuWithInstall = [.. MenuEntries, InstallMenuId];
-    private static readonly string[] MenuWithTailscale = [.. MenuEntries, TailscaleMenuId];
-    private static readonly string[] MenuWithBoth = [.. MenuEntries, TailscaleMenuId, InstallMenuId];
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
     public const int FoldersMenuIndex = 2;
@@ -76,6 +74,7 @@ public sealed class LauncherNavigation
 
     private bool _installOffered;
     private bool _tailscaleInstalled;
+    private bool _gamesAppInstalled;
     private readonly Pin.PinSession? _pin;
 
     // A new circuit (a reload, a reconnect) is a new visit: it never inherits an open Settings.
@@ -93,7 +92,7 @@ public sealed class LauncherNavigation
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background;
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -108,7 +107,7 @@ public sealed class LauncherNavigation
     public void PinChanged()
     {
         Screen = LauncherScreen.Settings;
-        MenuIndex = PinMenuIndex;
+        MenuIndex = MenuIndexOf(PinMenuId);
         Notice = "PIN changed.";
         Changed?.Invoke();
     }
@@ -127,13 +126,30 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>The Settings menu as it is now: a fourth entry only when Install to this PC is offered.</summary>
-    public IReadOnlyList<string> Menu => (_installOffered, _tailscaleInstalled) switch
+    public IReadOnlyList<string> Menu
     {
-        (true, true) => MenuWithBoth,
-        (true, false) => MenuWithInstall,
-        (false, true) => MenuWithTailscale,
-        _ => MenuEntries,
-    };
+        get
+        {
+            // ROMs folder sits right before Box art, and only while the Games app is installed.
+            var menu = MenuEntries.ToList();
+            if (_gamesAppInstalled)
+            {
+                menu.Insert(menu.IndexOf(BoxArtMenuId), RomsFolderMenuId);
+            }
+
+            if (_tailscaleInstalled)
+            {
+                menu.Add(TailscaleMenuId);
+            }
+
+            if (_installOffered)
+            {
+                menu.Add(InstallMenuId);
+            }
+
+            return menu;
+        }
+    }
 
     /// <summary>The index of a Settings menu entry now, or -1.</summary>
     public int MenuIndexOf(string id) => ((IList<string>)Menu.ToArray()).IndexOf(id);
@@ -143,6 +159,15 @@ public sealed class LauncherNavigation
     {
         _tailscaleInstalled = installed;
         MenuIndex = Math.Clamp(MenuIndex, 0, Menu.Count - 1);
+    }
+
+    /// <summary>Set when Settings opens: the ROMs folder entry shows only while the Games app is installed.</summary>
+    public void SetGamesAppInstalled(bool installed)
+    {
+        var focus = MenuFocusId;
+        _gamesAppInstalled = installed;
+        var at = MenuIndexOf(focus);
+        MenuIndex = at >= 0 ? at : Math.Clamp(MenuIndex, 0, Menu.Count - 1);
     }
 
     /// <summary>Set when Settings opens (and once at startup) from the install detection.</summary>
@@ -185,6 +210,12 @@ public sealed class LauncherNavigation
         if (screen == LauncherScreen.Settings)
         {
             MenuIndex = FoldersMenuIndex;
+        }
+        else if (screen == LauncherScreen.RomsFolder)
+        {
+            // From the Games page's prompt: same PIN rule as Settings; Back lands on the menu with this entry.
+            _gamesAppInstalled = true;
+            MenuIndex = MenuIndexOf(RomsFolderMenuId);
         }
 
         Changed?.Invoke();
@@ -271,6 +302,7 @@ public sealed class LauncherNavigation
         LauncherScreen.ControlsController => "/settings/controls/controller",
         LauncherScreen.BoxArt => "/settings/box-art",
         LauncherScreen.Background => "/settings/background",
+        LauncherScreen.RomsFolder => "/settings/roms-folder",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -300,6 +332,7 @@ public sealed class LauncherNavigation
             "/settings/controls/controller" => LauncherScreen.ControlsController,
             "/settings/box-art" => LauncherScreen.BoxArt,
             "/settings/background" => LauncherScreen.Background,
+            "/settings/roms-folder" => LauncherScreen.RomsFolder,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -336,17 +369,23 @@ public sealed class LauncherNavigation
                 ControlsIndex = Screen == LauncherScreen.ControlsMouse ? 0 : 1;
             }
         }
+        else if (Screen == LauncherScreen.RomsFolder)
+        {
+            // Only reachable once the Games app is installed (Settings menu), so the entry is there.
+            _gamesAppInstalled = true;
+            MenuIndex = MenuIndexOf(RomsFolderMenuId);
+        }
         else if (Screen == LauncherScreen.BoxArt)
         {
-            MenuIndex = BoxArtMenuIndex;
+            MenuIndex = MenuIndexOf(BoxArtMenuId);
         }
         else if (Screen == LauncherScreen.Background)
         {
-            MenuIndex = BackgroundMenuIndex;
+            MenuIndex = MenuIndexOf(BackgroundMenuId);
         }
         else if (Screen == LauncherScreen.Help)
         {
-            MenuIndex = HelpMenuIndex;
+            MenuIndex = MenuIndexOf(HelpMenuId);
         }
         else if (Screen == LauncherScreen.Install)
         {
@@ -362,15 +401,15 @@ public sealed class LauncherNavigation
         }
         else if (Screen == LauncherScreen.Pin)
         {
-            MenuIndex = PinMenuIndex;
+            MenuIndex = MenuIndexOf(PinMenuId);
         }
         else if (Screen == LauncherScreen.Diagnostic)
         {
-            MenuIndex = DiagnosticMenuIndex;
+            MenuIndex = MenuIndexOf(DiagnosticMenuId);
         }
         else if (Screen is LauncherScreen.WebSettings or LauncherScreen.WebAccounts)
         {
-            MenuIndex = WebMenuIndex;
+            MenuIndex = MenuIndexOf(WebMenuId);
         }
     }
 
@@ -385,7 +424,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Background || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -419,7 +458,7 @@ public sealed class LauncherNavigation
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background;
+        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
     // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
@@ -546,6 +585,7 @@ public sealed class LauncherNavigation
                 }
 
                 break;
+            case LauncherScreen.RomsFolder:
             case LauncherScreen.Background:
                 // The page owns its folder browser; Back from its main view returns to the menu with Background highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
@@ -723,6 +763,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == ControlsMenuId)
                 {
                     Screen = LauncherScreen.Controls;
+                }
+                else if (MenuFocusId == RomsFolderMenuId)
+                {
+                    Screen = LauncherScreen.RomsFolder;
                 }
                 else if (MenuFocusId == BoxArtMenuId)
                 {
