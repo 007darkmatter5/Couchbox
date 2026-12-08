@@ -1,15 +1,17 @@
+using Couchbox.Launcher.Look;
 using Couchbox.Launcher.Remote;
 using Microsoft.AspNetCore.DataProtection;
 using Couchbox.Launcher.Folders;
 using Couchbox.Launcher.Pin;
 using Couchbox.Launcher.Updates;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Hosting;
 
 namespace Couchbox.Launcher.Web;
 
 /// <summary>The same singletons the TV uses. The door reads and changes them; it makes none of its own.</summary>
-public sealed record WebShared(PinStore Pin, IFolderClient Folders, UpdateService Updates, FolderChangeNotifier Changes, RemoteMode Remote);
+public sealed record WebShared(PinStore Pin, IFolderClient Folders, UpdateService Updates, FolderChangeNotifier Changes, RemoteMode Remote, LookStore Look);
 
 /// <summary>
 /// The LAN listener: a second, separate web host inside this program, on port 80 (COUCHBOX_WEB_PORT in tests),
@@ -34,13 +36,20 @@ public sealed class WebDoor : IWebDoor
             builder.WebHost.ConfigureKestrel(options =>
             {
                 options.AddServerHeader = false;
-                options.Limits.MaxRequestBodySize = 64 * 1024;
+                options.Limits.MaxRequestBodySize = WebPages.DefaultBodyLimit;
                 options.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(30);
                 // 0.0.0.0, and [::] too when this machine has IPv6.
                 options.ListenAnyIP(port);
             });
             builder.Logging.SetMinimumLevel(LogLevel.Warning);
             builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(2));
+            // The picture upload is the one big form. Buffer it in memory: over the default 64 KB a file would spill to
+            // a temp file, which fails when the temp folder is not writable. Only this host, and only the upload can be this big.
+            builder.Services.Configure<FormOptions>(o =>
+            {
+                o.MultipartBodyLengthLimit = WebPages.UploadBodyLimit;
+                o.MemoryBufferThreshold = (int)WebPages.UploadBodyLimit;
+            });
             builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
             builder.Services.AddAntiforgery(o =>
             {

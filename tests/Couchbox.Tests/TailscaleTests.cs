@@ -1504,7 +1504,8 @@ public class TailscaleMarkupTests : TestContext
         // The TV host sets no CSP at all (only the LAN door does, and it never shows the QR), so data: images load.
         var program = TsRepo.Read("src/Couchbox.Launcher/Program.cs");
         Assert.DoesNotContain("Content-Security-Policy", program);
-        Assert.DoesNotContain("img-src", TsRepo.Read("src/Couchbox.Launcher/Web/WebPages.cs"));
+        // The door only lets images come from itself (the Background preview), never data: or other sites.
+        Assert.Contains("img-src 'self';", TsRepo.Read("src/Couchbox.Launcher/Web/WebPages.cs"));
         Assert.DoesNotContain("data:", TsRepo.Read("src/Couchbox.Launcher/Web/WebPages.cs").Split('\n').First(l => l.Contains("Content-Security-Policy")));
         var policy = TsRepo.Read("image/mkosi.extra/etc/chromium/policies/managed/couchbox.json");
         Assert.DoesNotContain("data:", policy);
@@ -1839,7 +1840,7 @@ public class TailnetWebOverHttpTests : IDisposable
             RunDir = Path.Combine(_dir.FullName, "run"),
         };
         File.WriteAllText(updatePaths.VersionFile, "0.6.11\n");
-        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier(), new RemoteMode(new RemotePaths())));
+        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), new Couchbox.Launcher.Look.LookStore(new Couchbox.Launcher.Look.LookPaths { Directory = Path.Combine(Path.GetTempPath(), "cbx-nolook") })));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(webPaths, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox"), accounts: new WebAccounts(webPaths, null, 100_000), tailnetWanted: () => _flag);
         _http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri($"http://127.0.0.1:{_port}"), Timeout = TimeSpan.FromSeconds(20) };

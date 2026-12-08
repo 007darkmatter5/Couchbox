@@ -50,7 +50,7 @@ public sealed class DiagnosticWebTests : IDisposable
             RunDir = Path.Combine(_dir.FullName, "urun"),
         };
         File.WriteAllText(updatePaths.VersionFile, "0.6.12\n");
-        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier(), _remote));
+        var door = new WebDoor(new WebShared(_pin, new MockFolderClient(), new UpdateService(updatePaths, new NoChecker()), new FolderChangeNotifier(), _remote, new Couchbox.Launcher.Look.LookStore(new Couchbox.Launcher.Look.LookPaths { Directory = Path.Combine(Path.GetTempPath(), "cbx-nolook") })));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(webPaths, _pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox"),
             accounts: new WebAccounts(webPaths, null, 100_000), tailnetWanted: () => _tailnet);
@@ -419,7 +419,7 @@ public sealed class DiagnosticWebTests : IDisposable
         var cookie = await OnPageCookie();
         var page = await Send(HttpMethod.Get, "/diagnostic", cookie);
         var csp = page.Raw.Headers.GetValues("Content-Security-Policy").Single();
-        Assert.Equal("default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'", csp);
+        Assert.Equal("default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'", csp);
         Assert.Contains("no-store", page.Raw.Headers.CacheControl?.ToString());
         Assert.Equal("nosniff", page.Raw.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.Equal("DENY", page.Raw.Headers.GetValues("X-Frame-Options").Single());
