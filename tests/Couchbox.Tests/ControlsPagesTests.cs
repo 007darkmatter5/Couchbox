@@ -34,7 +34,8 @@ public class ControlsNavigationTests
         var menu = nav.Menu.ToList();
         Assert.Equal(menu.IndexOf("bluetooth") + 1, menu.IndexOf("controls"));
         Assert.Equal("boxart", menu[menu.IndexOf("controls") + 1]);
-        Assert.Equal("help", menu[menu.IndexOf("controls") + 2]);
+        Assert.Equal("background", menu[menu.IndexOf("controls") + 2]);
+        Assert.Equal("help", menu[menu.IndexOf("controls") + 3]);
         Assert.Equal(LauncherNavigation.ControlsMenuIndex, nav.MenuIndexOf("controls"));
 
         // Every entry after it still opens its own screen from its (shifted) position.
@@ -176,7 +177,7 @@ public class ControlsPagesUiTests : TestContext
     public async Task Settings_opens_controls_from_its_entry_after_bluetooth()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(["Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Rows(layout));
+        Assert.Equal(["Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Rows(layout));
         for (var i = 0; i < 4; i++)
         {
             await Key(layout, "ArrowDown");

@@ -488,8 +488,9 @@ public class ShareUiTests : TestContext
     public async Task Settings_menu_has_three_entries_and_help_is_reachable_and_returns_highlighted()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, Buttons(layout));
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, Buttons(layout));
 
+        await Key(layout, "ArrowDown");
         await Key(layout, "ArrowDown");
         await Key(layout, "ArrowDown");
         await Key(layout, "ArrowDown");

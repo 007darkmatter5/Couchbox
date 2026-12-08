@@ -43,6 +43,7 @@ public sealed class LauncherNavigation
     public const string BluetoothMenuId = "bluetooth";
     public const string ControlsMenuId = "controls";
     public const string BoxArtMenuId = "boxart";
+    public const string BackgroundMenuId = "background";
     public const string HelpMenuId = "help";
 
     public const string PinMenuId = "pin";
@@ -52,7 +53,7 @@ public sealed class LauncherNavigation
     public const string TailscaleMenuId = "tailscale";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, ControlsMenuId, BoxArtMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
+    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, ControlsMenuId, BoxArtMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
 
     private static readonly string[] MenuWithInstall = [.. MenuEntries, InstallMenuId];
     private static readonly string[] MenuWithTailscale = [.. MenuEntries, TailscaleMenuId];
@@ -63,14 +64,15 @@ public sealed class LauncherNavigation
     public const int BluetoothMenuIndex = 3;
     public const int ControlsMenuIndex = 4;
     public const int BoxArtMenuIndex = 5;
-    public const int HelpMenuIndex = 6;
-    public const int PinMenuIndex = 7;
-    public const int DiagnosticMenuIndex = 8;
-    public const int WebMenuIndex = 9;
-    public const int InstallMenuIndex = 10;
+    public const int BackgroundMenuIndex = 6;
+    public const int HelpMenuIndex = 7;
+    public const int PinMenuIndex = 8;
+    public const int DiagnosticMenuIndex = 9;
+    public const int WebMenuIndex = 10;
+    public const int InstallMenuIndex = 11;
 
-    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 11 then) follows it.</summary>
-    public const int TailscaleMenuIndex = 10;
+    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 12 then) follows it.</summary>
+    public const int TailscaleMenuIndex = 11;
 
     private bool _installOffered;
     private bool _tailscaleInstalled;
@@ -91,7 +93,7 @@ public sealed class LauncherNavigation
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt;
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -268,6 +270,7 @@ public sealed class LauncherNavigation
         LauncherScreen.ControlsMouse => "/settings/controls/mouse",
         LauncherScreen.ControlsController => "/settings/controls/controller",
         LauncherScreen.BoxArt => "/settings/box-art",
+        LauncherScreen.Background => "/settings/background",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -296,6 +299,7 @@ public sealed class LauncherNavigation
             "/settings/controls/mouse" => LauncherScreen.ControlsMouse,
             "/settings/controls/controller" => LauncherScreen.ControlsController,
             "/settings/box-art" => LauncherScreen.BoxArt,
+            "/settings/background" => LauncherScreen.Background,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -335,6 +339,10 @@ public sealed class LauncherNavigation
         else if (Screen == LauncherScreen.BoxArt)
         {
             MenuIndex = BoxArtMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Background)
+        {
+            MenuIndex = BackgroundMenuIndex;
         }
         else if (Screen == LauncherScreen.Help)
         {
@@ -377,7 +385,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Background || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -411,7 +419,7 @@ public sealed class LauncherNavigation
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt;
+        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
     // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
@@ -532,6 +540,14 @@ public sealed class LauncherNavigation
                 break;
             case LauncherScreen.BoxArt:
                 // The page owns its keyboard and confirm; Back from its list returns to the menu with Box art highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
+            case LauncherScreen.Background:
+                // The page owns its folder browser; Back from its main view returns to the menu with Background highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Settings;
@@ -711,6 +727,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == BoxArtMenuId)
                 {
                     Screen = LauncherScreen.BoxArt;
+                }
+                else if (MenuFocusId == BackgroundMenuId)
+                {
+                    Screen = LauncherScreen.Background;
                 }
                 else if (MenuFocusId == HelpMenuId)
                 {

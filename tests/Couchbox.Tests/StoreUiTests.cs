@@ -39,6 +39,7 @@ public class StoreUiTests : PlayerTestBase
         var pins = new PinStore(new PinPaths { Directory = Path.Combine(Tmp.FullName, "pin") });
         pins.Create("1234");
         var folders = new MockFolderClient();
+        Couchbox.Tests.Look.HomeTestServices.Add(_ctx.Services, Path.Combine(Tmp.FullName, "home"));
         _ctx.Services.AddSingleton(paths);
         _ctx.Services.AddSingleton(pins);
         _ctx.Services.AddSingleton(new PinSession());
