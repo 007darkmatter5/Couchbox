@@ -36,10 +36,11 @@ public sealed class RotationReleaseTests : IDisposable
     public void The_notes_are_plain_bullets_with_nothing_about_what_did_not_change()
     {
         var lines = Repo("whats-new/0.6.27.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(7, lines.Length);
+        Assert.Equal(8, lines.Length);
         Assert.All(lines, l =>
         {
             Assert.StartsWith("- ", l);
+            Assert.True(l.TrimEnd('\r')[2..].Length <= UpdateList.MaxNoteChars, l);
             Assert.DoesNotContain("**", l);
             Assert.DoesNotContain("did not change", l, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("nothing else", l, StringComparison.OrdinalIgnoreCase);
