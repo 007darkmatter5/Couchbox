@@ -40,6 +40,14 @@
             @onclick="OpenControls">
         Controls
     </button>
+    @if (Nav.Menu.Contains(LauncherNavigation.RomsFolderMenuId))
+    {
+        <button type="button" @ref="_romsFolder"
+                class="setting-button @(Focused(LauncherNavigation.RomsFolderMenuId))"
+                @onclick="OpenRomsFolder">
+            ROMs folder
+        </button>
+    }
     <button type="button" @ref="_boxArt"
             class="setting-button @(Focused(LauncherNavigation.BoxArtMenuId))"
             @onclick="OpenBoxArt">
@@ -97,6 +105,7 @@
     private ElementReference _controls;
     private ElementReference _boxArt;
     private ElementReference _background;
+    private ElementReference _romsFolder;
     private ElementReference _help;
     private ElementReference _pin;
     private ElementReference _diagnostic;
@@ -112,6 +121,8 @@
         // Looked at again every time Settings opens. Without the service the menu is the usual three.
         // Tailscale shows only while its app is installed (installed.json is a small file; looked at each time).
         Nav.SetTailscaleInstalled(Couchbox.Launcher.Apps.InstalledStore.IsInstalled((Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) as Couchbox.Launcher.Apps.AppsPaths) ?? Couchbox.Launcher.Apps.AppsPaths.Default, Couchbox.Launcher.Apps.TailscaleHelper.AppId));
+        // ROMs folder likewise: only while the Games app is installed.
+        Nav.SetGamesAppInstalled(Couchbox.Launcher.Apps.InstalledStore.IsInstalled((Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) as Couchbox.Launcher.Apps.AppsPaths) ?? Couchbox.Launcher.Apps.AppsPaths.Default, Couchbox.Launcher.Apps.AppsCore.GamesId));
         Nav.SetInstallOffered((Services.GetService(typeof(InstallService)) as InstallService)?.Detect().Offered ?? false);
     }
 
@@ -135,6 +146,7 @@
             LauncherNavigation.FoldersMenuId => _folders,
             LauncherNavigation.BluetoothMenuId => _bluetooth,
             LauncherNavigation.ControlsMenuId => _controls,
+            LauncherNavigation.RomsFolderMenuId => _romsFolder,
             LauncherNavigation.BoxArtMenuId => _boxArt,
             LauncherNavigation.BackgroundMenuId => _background,
             LauncherNavigation.HelpMenuId => _help,
@@ -165,6 +177,8 @@
     private void OpenBluetooth() => Open(Nav.MenuIndexOf(LauncherNavigation.BluetoothMenuId));
 
     private void OpenControls() => Open(Nav.MenuIndexOf(LauncherNavigation.ControlsMenuId));
+
+    private void OpenRomsFolder() => Open(Nav.MenuIndexOf(LauncherNavigation.RomsFolderMenuId));
 
     private void OpenBoxArt() => Open(Nav.MenuIndexOf(LauncherNavigation.BoxArtMenuId));
 

@@ -27,7 +27,7 @@ public abstract class GamesScreenBase : PlayerTestBase
 
     protected void AddRom(string relative)
     {
-        var path = Path.Combine(Tmp.FullName, "shares", "games", relative);
+        var path = Path.Combine(Tmp.FullName, "shares", "games", "ROMs", relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, "x");
     }
@@ -406,7 +406,7 @@ public class GamesPageTests : GamesScreenBase, IDisposable
         Assert.Empty(layout.FindAll("img.games-art"));
 
         // The picture is dropped next to the game; the next look finds it and the page re-renders.
-        File.WriteAllBytes(Path.Combine(Tmp.FullName, "shares", "games", "Contra.png"), [0x89, 0x50, 0x4E, 0x47, 1, 2]);
+        File.WriteAllBytes(Path.Combine(Tmp.FullName, "shares", "games", "ROMs", "Contra.png"), [0x89, 0x50, 0x4E, 0x47, 1, 2]);
         var vm = (GamesViewModel)_nav.Page!;
         _art.Request(vm.Games);
         await Idle(_art);

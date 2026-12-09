@@ -1,0 +1,108 @@
+@page "/settings/roms-folder"
+@inject LauncherNavigation Nav
+@inject RomsFolderService Roms
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>ROMs folder</PageTitle>
+
+<h1 class="settings-title">@(_vm.View == RomsView.Browse ? _vm.Title : "ROMs folder")</h1>
+
+<div class="net-scroll">
+    @if (_vm.View == RomsView.Main)
+    {
+        <section class="net-card" aria-label="ROMs folder">
+            <p class="net-help">@RomsFolderViewModel.HelpText</p>
+            <p class="settings-status" role="status" aria-live="polite">@_vm.CurrentText</p>
+            @if (_vm.Status is { } status)
+            {
+                <p class="settings-status" role="status" aria-live="polite">@status</p>
+            }
+
+            <div class="net-buttons">
+                <button type="button" class="setting-button focused" @onclick="_vm.ActivateMain">@RomsFolderViewModel.ChooseText</button>
+            </div>
+        </section>
+    }
+    else
+    {
+        @if (_vm.Busy is { } busy)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@busy</p>
+        }
+        else
+        {
+            @if (_vm.Error is { } error)
+            {
+                <p class="settings-status net-message error" role="alert">@error</p>
+            }
+
+            @if (_vm.Message is { } message)
+            {
+                <p class="net-empty">@message</p>
+            }
+
+            <div class="net-list" role="list">
+                @for (var i = 0; i < _vm.Rows.Count; i++)
+                {
+                    var index = i;
+                    var row = _vm.Rows[i];
+                    <button type="button" @key="@(index + row.Name)" class="setting-button net-network @(_vm.FocusIndex == index ? "focused" : null)" @onclick="() => _vm.ActivateRow(index)">
+                        <span>@row.Name</span>
+                        @if (row.Kind == RomsRowKind.Folder)
+                        {
+                            <span class="fold-detail" aria-hidden="true">Folder</span>
+                        }
+                    </button>
+                }
+            </div>
+            @if (_vm.Truncated)
+            {
+                <p class="net-help">@RomsFolderViewModel.TruncatedText</p>
+            }
+        }
+    }
+</div>
+
+@code {
+    private RomsFolderViewModel _vm = null!;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new RomsFolderViewModel(Roms);
+        _vm.Changed += OnChanged;
+        Nav.Page = _vm;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Keep the focused row in view in a long list, like the other lists.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.View + "/" + _vm.FocusIndex + "/" + _vm.Title + "/" + _vm.Busy;
+        if (marker == _revealed)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+    }
+}

@@ -3,8 +3,24 @@ using System.Text.RegularExpressions;
 namespace Couchbox.Launcher.Apps;
 
 /// <summary>One game found in a Games folder. The path stays in memory: it is never logged or reported.</summary>
-public sealed record GameEntry(string Title, string SystemId, string SystemName, string Core, string Path)
+public sealed record GameEntry(string Title, string SystemId, string SystemName, string Core, string Path,
+    string? InnerName = null, long? InnerSize = null, string? InnerCrc = null)
 {
+    /// <summary>
+    /// For a game inside a .zip or .7z: the entry's name (folders inside the archive included), its size and its
+    /// CRC32 (8 upper-case hex) as the archive's table of contents says. Null for a plain file. Path is the archive.
+    /// </summary>
+    public bool IsArchived => InnerName is not null;
+
+    /// <summary>The inner file's name without folders: what an archived game's art is matched by when the archive name finds nothing.</summary>
+    public string? InnerFileName => InnerName is null ? null : System.IO.Path.GetFileName(InnerName.Replace('\\', '/'));
+
+    public string? InnerBase => InnerFileName is { Length: > 0 } n ? System.IO.Path.GetFileNameWithoutExtension(n) : null;
+
+    /// <summary>The names art is looked up by, best first: the archive's own name, then the inner file's.</summary>
+    public IReadOnlyList<string> ArtBases =>
+        InnerBase is { Length: > 0 } inner && !string.Equals(inner, FileBase, StringComparison.Ordinal) ? [FileBase, inner] : [FileBase];
+
     public string Folder => System.IO.Path.GetDirectoryName(Path) ?? "/";
 
     /// <summary>The whole file name without the extension, tags included: what art is matched by.</summary>
@@ -42,7 +58,10 @@ public static class GameTitles
 }
 
 /// <summary>What one folder scan found.</summary>
-public sealed record ScanResult(List<GameEntry> Games, bool TimedOut, bool Truncated);
+public sealed record ScanResult(List<GameEntry> Games, bool TimedOut, bool Truncated, int SkippedNoGame = 0, int SkippedSeveral = 0, int SkippedUnreadable = 0)
+{
+    public int Skipped => SkippedNoGame + SkippedSeveral + SkippedUnreadable;
+}
 
 public sealed record ScanLimits
 {
@@ -75,7 +94,7 @@ public static class GameScanner
             await work;
             lock (games)
             {
-                return new ScanResult(games.ToList(), state.TimedOut, state.Truncated);
+                return new ScanResult(games.ToList(), state.TimedOut, state.Truncated, state.NoGame, state.Several, state.Unreadable);
             }
         }
 
@@ -84,7 +103,7 @@ public static class GameScanner
         ct.ThrowIfCancellationRequested();
         lock (games)
         {
-            return new ScanResult(games.ToList(), true, state.Truncated);
+            return new ScanResult(games.ToList(), true, state.Truncated, state.NoGame, state.Several, state.Unreadable);
         }
     }
 
@@ -96,6 +115,9 @@ public static class GameScanner
         public volatile bool TimedOut;
         public volatile bool Truncated;
         public int Seen;
+        public int NoGame;
+        public int Several;
+        public int Unreadable;
     }
 
     private static void Walk(string root, IReadOnlyList<GameSystem> systems, ScanLimits limits, List<GameEntry> games, ScanState state, CancellationToken stop)
@@ -147,6 +169,34 @@ public static class GameScanner
                         if (depth < limits.MaxDepth && entry.LinkTarget is null)
                         {
                             pending.Push((entry.FullName, depth + 1));
+                        }
+
+                        continue;
+                    }
+
+                    if (GameArchives.IsArchive(entry.Name))
+                    {
+                        var look = GameArchives.Look(entry.FullName, systems);
+                        if (look.Game is { } inner)
+                        {
+                            // The archive's name wins; Clean falls back to the bare name, never to empty.
+                            var title = GameTitles.Clean(entry.Name);
+                            lock (games)
+                            {
+                                games.Add(new GameEntry(title, inner.System.Id, inner.System.Name, inner.System.Core, entry.FullName, inner.InnerName, inner.InnerSize, inner.InnerCrc));
+                            }
+                        }
+                        else if (look.Skip == ArchiveSkip.NoGame)
+                        {
+                            state.NoGame++;
+                        }
+                        else if (look.Skip == ArchiveSkip.SeveralGames)
+                        {
+                            state.Several++;
+                        }
+                        else
+                        {
+                            state.Unreadable++;
                         }
 
                         continue;

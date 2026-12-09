@@ -229,7 +229,8 @@ public sealed class GameArtResolver : IDisposable
         byte[]? image = null;
         if (tryLibretro)
         {
-            var name = ArtNameLists.For(system.Id)?.Match(game.FileBase);
+            var list = ArtNameLists.For(system.Id);
+            var name = game.ArtBases.Select(b => list?.Match(b)).FirstOrDefault(n => n is not null);
             if (name is null)
             {
                 keep["libretro"] = now;
@@ -296,29 +297,32 @@ public sealed class GameArtResolver : IDisposable
     private async Task<string?> FindOwnAsync(GameEntry game, Batch batch, CancellationToken ct)
     {
         var folder = game.Folder;
-        var b = game.FileBase;
-        (string Dir, string Name)[] places =
-        [
-            (folder, b),
-            (Path.Combine(folder, "boxart"), b),
-            (Path.Combine(folder, "images"), b + "-image"),
-            (Path.Combine(folder, "images"), b),
-            (Path.Combine(folder, "media", "box2dfront"), b),
-            (Path.Combine(folder, "covers"), b),
-        ];
-        foreach (var (dir, name) in places)
+        // An archived game: the archive's name first, then the name of the file inside it.
+        foreach (var b in game.ArtBases)
         {
-            var listing = await ListAsync(batch, dir, ct);
-            if (listing is null)
+            (string Dir, string Name)[] places =
+            [
+                (folder, b),
+                (Path.Combine(folder, "boxart"), b),
+                (Path.Combine(folder, "images"), b + "-image"),
+                (Path.Combine(folder, "images"), b),
+                (Path.Combine(folder, "media", "box2dfront"), b),
+                (Path.Combine(folder, "covers"), b),
+            ];
+            foreach (var (dir, name) in places)
             {
-                continue;
-            }
-
-            foreach (var ext in GameArtFiles.Extensions)
-            {
-                if (listing.TryGetValue((name + ext).ToLowerInvariant(), out var actual))
+                var listing = await ListAsync(batch, dir, ct);
+                if (listing is null)
                 {
-                    return Path.Combine(dir, actual);
+                    continue;
+                }
+
+                foreach (var ext in GameArtFiles.Extensions)
+                {
+                    if (listing.TryGetValue((name + ext).ToLowerInvariant(), out var actual))
+                    {
+                        return Path.Combine(dir, actual);
+                    }
                 }
             }
         }
@@ -360,9 +364,9 @@ public sealed class GameArtResolver : IDisposable
     private async Task<string?> FindBoxAsync(GameEntry game, CancellationToken ct)
     {
         var dir = GameArtFiles.BoxDir(_paths, game.SystemId);
-        var name = GameArtFiles.SafeBase(game.FileBase);
+        var names = game.ArtBases.Select(GameArtFiles.SafeBase).ToList();
         var (done, value) = await GameArtFiles.Offload(
-            () => new[] { ".png", ".jpg" }.Select(e => Path.Combine(dir, name + e)).FirstOrDefault(File.Exists),
+            () => names.SelectMany(n => new[] { ".png", ".jpg" }.Select(e => Path.Combine(dir, n + e))).FirstOrDefault(File.Exists),
             _options.FileTimeout,
             ct);
         return done ? value : null;
@@ -606,7 +610,7 @@ public sealed class GameArtResolver : IDisposable
     private async Task<(Fetch, byte[]?)> FromScreenScraperAsync(ScreenScraperLogin login, ArtSystem system, GameEntry game, CancellationToken ct)
     {
         var (size, crc) = await SizeAndCrcAsync(game, ct);
-        var url = ScreenScraperRequest(_options.ScreenScraperUrl, login, system, game.FileName, size, crc);
+        var url = ScreenScraperRequest(_options.ScreenScraperUrl, login, system, game.InnerFileName ?? game.FileName, size, crc);
         await _screenScraperGate.WaitAsync(ct);
         try
         {
@@ -645,6 +649,12 @@ public sealed class GameArtResolver : IDisposable
 
     private async Task<(long? Size, string? Crc)> SizeAndCrcAsync(GameEntry game, CancellationToken ct)
     {
+        if (game.IsArchived)
+        {
+            // The archive's header already says; the archive file itself is never read or hashed. No CRC there: none sent.
+            return (game.InnerSize, game.InnerCrc);
+        }
+
         var (done, value) = await GameArtFiles.Offload(() =>
         {
             var length = new FileInfo(game.Path).Length;

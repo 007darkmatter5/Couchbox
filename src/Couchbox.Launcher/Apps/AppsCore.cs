@@ -450,6 +450,23 @@ public sealed partial class AppsCore
         {
             Directory.Delete(_paths.CoresDir, recursive: true);
         }
+
+        // The Games settings (the ROMs folder pick) go too. The folder itself stays: the launcher user owns it
+        // and could not make it again until the next boot.
+        if (Directory.Exists(_paths.ConfigDir))
+        {
+            foreach (var entry in new DirectoryInfo(_paths.ConfigDir).EnumerateFileSystemInfos())
+            {
+                if (entry is DirectoryInfo dir)
+                {
+                    dir.Delete(recursive: true);
+                }
+                else
+                {
+                    entry.Delete();
+                }
+            }
+        }
     }
 
     // ---- shared -------------------------------------------------------------------------

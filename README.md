@@ -178,7 +178,7 @@ Bluetooth headphones and speakers add a delay between what happens on screen and
 
 ## Store and Games (0.6.0)
 
-The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now."
+The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now." NES and SNES games kept in a `.zip` or `.7z` play as they are, with no unpacking by you (0.6.22): one game per archive, so a zip or 7z with several games, or none, is left out of the list.
 
 ### Installing and removing
 
@@ -301,7 +301,7 @@ Signing keys, the rotation and the one-time setup are described under **Signing 
 
 ### Putting games on the box
 
-- **Easiest:** Settings > Network folders > **Add a Games folder**, and point it at the folder on your NAS that holds your NES and SNES files. Any folder added with that shortcut is searched.
+- **Easiest:** Settings > Network folders > **Add a Games folder**, and point it at the folder on your NAS that holds your NES and SNES files. Only the **ROMs folder** inside it is searched (0.6.22): if there is exactly one folder named ROMs in your Games folder, Couchbox picks it by itself; otherwise the Games page asks you to choose, in Settings > **ROMs folder** (it can make a ROMs folder for you when the network folder can change files) or on the computer page, **Games**.
 - **Or** put the files in `/var/lib/couchbox/games` on the box itself.
 
 The Games page looks again every time it opens (down four folders, hidden files and folders skipped, at most 10,000 entries and 20 seconds per folder, never freezing the screen). `.nes` is NES; `.sfc` and `.smc` are SNES, in any letter case. Tiles show a cleaned-up title ("Super Mario World (USA).sfc" becomes "Super Mario World") and the system, sorted by title. If there is no Games folder, the page says "Add a Games folder in Settings, Network folders." with a button; if the folder is off, "Your Games folder is offline right now."; if it has no games, "No NES or SNES games in your Games folder yet."
