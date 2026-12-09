@@ -1233,10 +1233,24 @@ public static class WebPages
 
             if (updates.Status is { State: UpdateState.Available, Notes: { Count: > 0 } notes })
             {
-                body.Append("<section class=\"whatsnew\"><h2>What's new</h2>");
+                body.Append("<section class=\"whatsnew\">");
+                if (notes.Count == 1)
+                {
+                    body.Append("<h2>What's new in ").Append(Enc(notes[0].Version)).Append("</h2>");
+                }
+                else
+                {
+                    body.Append("<h2>What's new</h2>");
+                }
+
                 foreach (var version in notes)
                 {
-                    body.Append("<h3>").Append(notes.Count == 1 ? "What's new in " : "Version ").Append(Enc(version.Version)).Append("</h3><ul>");
+                    if (notes.Count > 1)
+                    {
+                        body.Append("<h3>Version ").Append(Enc(version.Version)).Append("</h3>");
+                    }
+
+                    body.Append("<ul>");
                     foreach (var item in version.Items)
                     {
                         body.Append("<li>").Append(Enc(item)).Append("</li>");

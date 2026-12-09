@@ -523,6 +523,31 @@ public sealed class WhatsNewTests : IDisposable
     }
 
     [Fact]
+    public async Task The_tv_page_highlights_either_the_panel_or_a_button_never_both()
+    {
+        using var host = new PageHost(_paths, OfferWith(new VersionNotes("0.2.1", ["a"])));
+        var layout = host.Render();
+        await layout.InvokeAsync(host.Service.CheckAsync);
+        layout.WaitForAssertion(() => Assert.NotEmpty(layout.FindAll(".update-notes")));
+
+        host.Nav.Apply(NavCommand.Up);
+        layout.WaitForAssertion(() =>
+        {
+            Assert.True(host.Nav.NotesFocused);
+            Assert.Contains("focused", layout.Find(".update-notes").ClassList);
+            Assert.Empty(layout.FindAll(".setting-button.focused"));
+        });
+
+        host.Nav.Apply(NavCommand.Down);
+        layout.WaitForAssertion(() =>
+        {
+            Assert.False(host.Nav.NotesFocused);
+            Assert.DoesNotContain("focused", layout.Find(".update-notes").ClassList);
+            Assert.Equal("Check for updates", layout.Find(".setting-button.focused").TextContent.Trim());
+        });
+    }
+
+    [Fact]
     public async Task The_tv_page_titles_each_version_when_several_were_skipped()
     {
         using var host = new PageHost(_paths, OfferWith(new VersionNotes("0.2.2", ["b"]), new VersionNotes("0.2.1", ["a1", "a2"])));

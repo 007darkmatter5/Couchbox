@@ -85,7 +85,7 @@
         _ = Poll(_stop.Token);
     }
 
-    private string? Focused(string id) => Nav.SettingsFocusId == id ? "focused" : null;
+    private string? Focused(string id) => !Nav.NotesFocused && Nav.SettingsFocusId == id ? "focused" : null;
 
     private void OnChanged() => _ = InvokeAsync(() =>
     {

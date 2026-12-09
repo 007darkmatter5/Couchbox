@@ -734,7 +734,8 @@ public sealed class WebDoorTests : IDisposable
 
         var page = await Send(HttpMethod.Get, "/updates", cookie);
         Assert.Contains("Version 0.6.10 is ready", page.Body);
-        Assert.Contains("<section class=\"whatsnew\"><h2>What's new</h2><h3>What's new in 0.6.10</h3><ul>", page.Body);
+        Assert.Contains("<section class=\"whatsnew\"><h2>What's new in 0.6.10</h2><ul>", page.Body);
+        Assert.DoesNotContain("<h3>", page.Body);
         Assert.Contains("<li>Fewer &lt;script&gt;alert(1)&lt;/script&gt; crashes</li>", page.Body);
         Assert.Contains("<li>Faster &amp; nicer</li>", page.Body);
         Assert.DoesNotContain("<script>alert", page.Body);
@@ -751,6 +752,7 @@ public sealed class WebDoorTests : IDisposable
         var page = await Send(HttpMethod.Get, "/updates", cookie);
         Assert.True(page.Body.IndexOf("<h3>Version 0.6.10</h3>", StringComparison.Ordinal) < page.Body.IndexOf("<h3>Version 0.6.9</h3>", StringComparison.Ordinal));
         Assert.Contains("<h3>Version 0.6.9</h3>", page.Body);
+        Assert.Contains("<section class=\"whatsnew\"><h2>What's new</h2><h3>Version 0.6.10</h3><ul>", page.Body);
 
         _checker.Offer = OfferWithNotes();
         await _updates.CheckAsync();
