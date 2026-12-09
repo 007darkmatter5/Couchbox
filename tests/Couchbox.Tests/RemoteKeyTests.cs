@@ -20,7 +20,8 @@ public class RemoteKeyTests
 
     private static readonly string[] MappedKeys =
         ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "NumpadEnter", "Escape",
-         "BrowserBack", "GoBack", "BrowserHome", "GoHome", "ContextMenu"];
+         "BrowserBack", "GoBack", "BrowserHome", "GoHome", "ContextMenu",
+         "PageUp", "PageDown", "ChannelUp", "ChannelDown"];
 
     private sealed class Swallower : INavPage
     {

@@ -196,16 +196,16 @@ public sealed class LookScreensTests : TestContext
     public async Task The_settings_menu_has_background_right_after_box_art_and_it_opens()
     {
         var layout = Render<Settings>("/settings");
-        var labels = Buttons(layout);
+        var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
         Assert.Equal(labels.ToList().IndexOf("Box art") + 1, labels.ToList().IndexOf("Background"));
         Assert.Equal("Help improve Couchbox", labels[labels.ToList().IndexOf("Background") + 1]);
 
-        for (var i = 0; i < LauncherNavigation.BackgroundMenuIndex; i++)
-        {
-            await Key(layout, "ArrowDown");
-        }
+        // Second row of the grid: Controls, Box art, Background.
+        await Key(layout, "ArrowDown");
+        await Key(layout, "ArrowRight");
+        await Key(layout, "ArrowRight");
 
-        Assert.Equal("Background", Focused(layout));
+        Assert.Equal("Background", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
         Assert.EndsWith("/settings/background", _fake.Uri);
         Assert.Equal(LauncherScreen.Background, _nav.Screen);
@@ -215,7 +215,7 @@ public sealed class LookScreensTests : TestContext
     public void Clicking_background_in_the_menu_opens_it()
     {
         var layout = Render<Settings>("/settings");
-        layout.FindAll(".setting-button").First(b => b.TextContent.Trim() == "Background").Click();
+        layout.FindAll(".settings-tile").First(b => b.TextContent.Trim() == "Background").Click();
         Assert.EndsWith("/settings/background", _fake.Uri);
     }
 

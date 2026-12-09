@@ -276,15 +276,15 @@ public sealed class WebDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task An_unknown_post_path_goes_to_status_when_signed_in_and_to_signin_when_not()
+    public async Task An_unknown_post_path_goes_to_settings_when_signed_in_and_to_signin_when_not()
     {
         await _web.TurnOnAsync();
         var fields = new Dictionary<string, string> { ["x"] = "y" };
         AssertExpiredRedirect(await Send(HttpMethod.Post, "/nowhere", null, fields), "/signin");
         AssertExpiredRedirect(await Send(HttpMethod.Post, "/status", null, fields), "/signin");
         var cookie = await SignIn();
-        AssertExpiredRedirect(await Send(HttpMethod.Post, "/nowhere", cookie, fields), "/status");
-        AssertExpiredRedirect(await Send(HttpMethod.Post, "/signout", cookie, fields), "/status");
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/nowhere", cookie, fields), "/settings");
+        AssertExpiredRedirect(await Send(HttpMethod.Post, "/signout", cookie, fields), "/settings");
     }
 
     [Fact]
@@ -902,7 +902,7 @@ public sealed class WebDoorTests : IDisposable
     }
 
     [Fact]
-    public async Task The_first_visit_goes_pin_and_code_then_the_new_account_page_then_status()
+    public async Task The_first_visit_goes_pin_and_code_then_the_new_account_page_then_settings()
     {
         await _web.TurnOnAsync();
         var setup = await SignInWithPinAndCode();
@@ -932,7 +932,7 @@ public sealed class WebDoorTests : IDisposable
 
         var done = await Post("/account/new", setup, "/account/new", new() { ["username"] = "mum", ["password"] = "longenough1", ["confirm"] = "longenough1" });
         Assert.Equal(HttpStatusCode.Redirect, done.Status);
-        Assert.Equal("/status", done.Location);
+        Assert.Equal("/settings", done.Location);
         var session = done.SetCookies.Single(c => c.StartsWith("cbx-session=")).Split(';')[0];
         var cookie = CookieHeader(done.SetCookies.Where(c => c.StartsWith("cbx-af")).Append(session));
         var status = await Send(HttpMethod.Get, "/status", session);
@@ -941,7 +941,7 @@ public sealed class WebDoorTests : IDisposable
         Assert.DoesNotContain("<h1>Create your account", status.Body);
         // The old setup session is gone, and /account/new is not for a normal session.
         Assert.Equal("/signin", (await Send(HttpMethod.Get, "/status", setup)).Location);
-        Assert.Equal("/status", (await Send(HttpMethod.Get, "/account/new", session)).Location);
+        Assert.Equal("/settings", (await Send(HttpMethod.Get, "/account/new", session)).Location);
         Assert.NotNull(cookie);
     }
 

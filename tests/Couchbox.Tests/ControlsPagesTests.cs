@@ -177,13 +177,11 @@ public class ControlsPagesUiTests : TestContext
     public async Task Settings_opens_controls_from_its_entry_after_bluetooth()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(["Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Rows(layout));
-        for (var i = 0; i < 4; i++)
-        {
-            await Key(layout, "ArrowDown");
-        }
+        // 0.6.26: a tile grid, eight to a page; Controls is the first tile of the second row.
+        Assert.Equal(["Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox"], layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
+        await Key(layout, "ArrowDown");
 
-        Assert.Equal("Controls", Focused(layout));
+        Assert.Equal("Controls", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
         Assert.EndsWith("/settings/controls", _fake.Uri);
         Assert.Equal(LauncherScreen.Controls, _nav.Screen);

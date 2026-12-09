@@ -112,7 +112,7 @@ public static class WebPages
             }
 
             var info = web.IsOpen ? web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) : null;
-            return info is { Setup: false } ? "/status" : "/signin";
+            return info is { Setup: false } ? "/settings" : "/signin";
         }
 
         // 2. Every POST needs a valid antiforgery token, signed in or not.
@@ -175,7 +175,7 @@ public static class WebPages
             }
             else if (path == "/account/new")
             {
-                ctx.Response.Redirect(Carry(ctx, "/status"));
+                ctx.Response.Redirect(Carry(ctx, "/settings"));
                 return;
             }
 
@@ -199,33 +199,17 @@ public static class WebPages
                 .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
                 .Append("<title>").Append(Enc(title)).Append(" - Couchbox</title>")
                 .Append("<link rel=\"stylesheet\" href=\"/couchbox.css\">").Append(extraHead).Append("</head><body>")
-                .Append("<header><span class=\"brand\">Couchbox</span>");
+                .Append("<header>");
+            var tiles = WebSettingsGrid.Tiles(shared.Roms is { GamesInstalled: true }, shared.Controls is not null);
+            // Signed in (not first-visit setup): the brand goes to the Settings grid, which lists every page.
+            var home = active is not ("signin" or "setup");
+            page.Append(home ? "<a class=\"brand\" href=\"/settings\">Couchbox</a>" : "<span class=\"brand\">Couchbox</span>");
             if (active != "signin")
             {
                 page.Append("<nav>");
-                if (active != "setup")
+                if (home)
                 {
-                    var links = new List<(string, string, string)>
-                    {
-                        ("status", "/status", "Status"), ("folders", "/folders", "Network folders"),
-                        ("updates", "/updates", "Updates"), ("background", "/background", "Background"), ("pin", "/pin", "Parental PIN"),
-                        ("diagnostic", "/diagnostic", "Diagnostic mode"),
-                    };
-                    if (shared.Roms is { GamesInstalled: true })
-                    {
-                        links.Insert(3, ("games", "/games", "Retro Games"));
-                    }
-
-                    if (shared.Controls is not null)
-                    {
-                        links.Insert(links.FindIndex(l => l.Item1 == "pin"), ("controllers", "/controllers", "Controllers"));
-                    }
-
-                    foreach (var (id, href, label) in links)
-                    {
-                        page.Append("<a href=\"").Append(href).Append('"').Append(id == active ? " class=\"here\"" : "").Append('>')
-                            .Append(label).Append("</a>");
-                    }
+                    page.Append("<a href=\"/settings\"").Append(active == "settings" ? " class=\"here\"" : "").Append(">Settings</a>");
                 }
 
                 if ((ctx.Items[SessionItem] as WebSessionInfo)?.Username is { } who)
@@ -237,6 +221,12 @@ public static class WebPages
             }
 
             page.Append("</header><main><h1>").Append(Enc(title)).Append("</h1>");
+            if (home && active != "settings")
+            {
+                // Every page that has a tile leads back to that tile's page, with the tile marked.
+                page.Append("<p class=\"back\"><a href=\"").Append(WebSettingsGrid.BackHref(tiles, active)).Append("\">Back to Settings</a></p>");
+            }
+
             if (IsExpired(ctx))
             {
                 page.Append("<p class=\"note\" role=\"status\">").Append(ExpiredNotice).Append("</p>");
@@ -269,7 +259,7 @@ public static class WebPages
 
         app.MapGet("/", ctx =>
         {
-            ctx.Response.Redirect("/status");
+            ctx.Response.Redirect("/settings");
             return Task.CompletedTask;
         });
 
@@ -335,7 +325,7 @@ public static class WebPages
         {
             if (web.IsOpen && web.Sessions.Get(ctx.Request.Cookies[SessionCookie]) is { } existing)
             {
-                ctx.Response.Redirect(Carry(ctx, existing.Setup ? "/account/new" : "/status"));
+                ctx.Response.Redirect(Carry(ctx, existing.Setup ? "/account/new" : "/settings"));
                 return;
             }
 
@@ -353,7 +343,7 @@ public static class WebPages
                 {
                     case SignInOutcome.Ok:
                         StartSession(ctx, signed.Token!);
-                        ctx.Response.Redirect("/status");
+                        ctx.Response.Redirect("/settings");
                         return;
                     case SignInOutcome.AccountLocked:
                         await SignInPage(ctx, $"Too many tries. Try again in {PinFlowModel.Countdown(signed.Wait)}.", true, typed);
@@ -451,7 +441,7 @@ public static class WebPages
                 case FirstAccountOutcome.Ok:
                     StartSession(ctx, made.Token!);
                     web.Sessions.SetFlash(made.Token, "Your account is ready.", false);
-                    ctx.Response.Redirect("/status");
+                    ctx.Response.Redirect("/settings");
                     return;
                 case FirstAccountOutcome.Invalid:
                     await NewAccountPage(ctx, made.Message, username);
@@ -475,6 +465,21 @@ public static class WebPages
             ctx.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
             ctx.Response.Redirect("/signin");
             return Task.CompletedTask;
+        });
+
+        // ---- settings home: the paged tile grid ------------------------------------------------
+
+        app.MapGet("/settings", async ctx =>
+        {
+            var tiles = WebSettingsGrid.Tiles(shared.Roms is { GamesInstalled: true }, shared.Controls is not null);
+            var q = ctx.Request.Query;
+            var from = tiles.FirstOrDefault(t => t.Id == q["from"].ToString())?.Id;
+            var pages = Couchbox.Launcher.Focus.SettingsGrid.WebPageCount(tiles.Count);
+            // No page given: open on the page of the tile we came back from. A page that is given is read strictly.
+            var page = !q.ContainsKey("page") && from is not null
+                ? WebSettingsGrid.PageOf(tiles, from)
+                : WebSettingsGrid.ParsePage(q["page"].ToString(), pages);
+            await Show(ctx, "Settings", "settings", WebSettingsGrid.Render(tiles, page, from));
         });
 
         // ---- status ----------------------------------------------------------------------------
@@ -1678,6 +1683,18 @@ public static class WebStyle
         ul.shares { padding-left: 20px; }
         .whatsnew h3 { font-size: 16px; margin: 12px 0 4px; color: #2563c9; }
         .whatsnew ul { margin: 0 0 8px; padding-left: 22px; }
+        a.brand { color: #fff; text-decoration: none; }
+        .back { margin: 0 0 12px; }
+        .tiles { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        .tile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; box-sizing: border-box; height: 100%; padding: 16px 12px; background: #fff; border: 1px solid #dde1e6; border-radius: 8px; color: inherit; text-decoration: none; }
+        .tile:hover { border-color: #5aa9ff; }
+        .tile:focus-visible, .tile.last { outline: 3px solid #2563c9; outline-offset: 2px; }
+        .tile-icon { width: 40px; height: 40px; fill: none; stroke: #2563c9; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+        .tile-name { font-weight: 700; }
+        .tile-line { color: #4a5568; font-size: 14px; }
+        .pager { display: flex; align-items: center; justify-content: center; gap: 16px; }
+        .button.off { background: #e3e8ee; color: #8a94a0; cursor: default; }
+        @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; } .tile { padding: 12px 8px; } }
         img.preview { max-width: 100%; max-height: 220px; border-radius: 8px; }
         """;
 }

@@ -767,9 +767,10 @@ public class InstallNavigationTests
         Assert.Equal(new[] { "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web" }, nav.Menu);
         nav.SetInstallOffered(false);
         nav.SyncFromPath("/settings");
+        // Right walks the first row, turns to page 2 and walks its row to the last tile (0.6.26 grid).
         for (var i = 0; i < 10; i++)
         {
-            nav.Apply(NavCommand.Down);
+            nav.Apply(NavCommand.Right);
         }
 
         Assert.Equal(10, nav.MenuIndex);
@@ -784,7 +785,7 @@ public class InstallNavigationTests
         nav.SyncFromPath("/settings");
         for (var i = 0; i < 11; i++)
         {
-            nav.Apply(NavCommand.Down);
+            nav.Apply(NavCommand.Right);
         }
 
         Assert.Equal(new[] { "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web", "install" }, nav.Menu);
@@ -904,6 +905,9 @@ public class InstallUiTests : TestContext
     private static string Focused(IRenderedComponent<MainLayout> layout) =>
         layout.Find(".setting-button.focused").TextContent.Trim();
 
+    private static string[] SettingsTiles(IRenderedComponent<MainLayout> layout) =>
+        layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
+
     private static Task Refresh(IRenderedComponent<MainLayout> layout, InstallModel model) =>
         layout.InvokeAsync(() =>
         {
@@ -915,17 +919,22 @@ public class InstallUiTests : TestContext
         string.Join(" ", layout.FindAll(".consent-text, .settings-status").Select(p => p.TextContent.Trim()));
 
     [Fact]
-    public void Settings_shows_the_fourth_entry_only_when_offered()
+    public async Task Settings_shows_the_fourth_entry_only_when_offered()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Install to this PC" }, Buttons(layout));
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, SettingsTiles(layout));
+        await Key(layout, "PageDown");
+        Assert.Equal(new[] { "Parental PIN", "Diagnostic mode", "Web settings", "Install to this PC" }, SettingsTiles(layout));
     }
 
     [Fact]
-    public void Settings_is_the_usual_three_when_not_offered_or_without_the_service()
+    public async Task Settings_is_the_usual_three_when_not_offered_or_without_the_service()
     {
         var booted = LsblkFixture.All(LsblkFixture.Stick("nvme0n1", "p", tran: "nvme"));
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, Buttons(Render<Settings>("/settings", booted)));
+        var layout = Render<Settings>("/settings", booted);
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, SettingsTiles(layout));
+        await Key(layout, "PageDown");
+        Assert.Equal(new[] { "Parental PIN", "Diagnostic mode", "Web settings" }, SettingsTiles(layout));
     }
 
     [Fact]
@@ -934,17 +943,17 @@ public class InstallUiTests : TestContext
         var layout = Render<Settings>("/settings");
         for (var i = 0; i < 11; i++)
         {
-            await Key(layout, "ArrowDown");
+            await Key(layout, "ArrowRight");
         }
 
-        Assert.Equal("Install to this PC", Focused(layout));
+        Assert.Equal("Install to this PC", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
         Assert.EndsWith("/settings/install", _fake.Uri);
 
         await Key(layout, "Escape");
         Assert.EndsWith("/settings", _fake.Uri);
         Assert.Equal(LauncherNavigation.InstallMenuId, _nav.MenuFocusId);
-        Assert.Equal("Install to this PC", Focused(layout));
+        Assert.Equal("Install to this PC", layout.Find(".settings-tile.focused").TextContent.Trim());
     }
 
     [Fact]

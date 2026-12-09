@@ -375,7 +375,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     public void The_settings_entry_is_not_there_while_Games_is_not_installed()
     {
         var without = Render<Settings>("/settings");
-        Assert.DoesNotContain("ROMs folder", Buttons(without));
+        Assert.DoesNotContain("ROMs folder", without.FindAll(".settings-tile").Select(b => b.TextContent.Trim()));
     }
 
     [Fact]
@@ -383,18 +383,16 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     {
         Install();
         var layout = Render<Settings>("/settings");
-        var labels = Buttons(layout).ToList();
+        var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToList();
         // ROMs folder, then Games (0.6.24), then Box art.
         Assert.Equal(labels.IndexOf("Box art") - 2, labels.IndexOf("ROMs folder"));
         Assert.Equal(labels.IndexOf("Box art") - 1, labels.IndexOf("Retro Games"));
 
-        var at = _nav.Menu.ToList().IndexOf(LauncherNavigation.RomsFolderMenuId);
-        for (var i = 0; i < at; i++)
-        {
-            await Key(layout, "ArrowDown");
-        }
+        // The grid is four across: Down is the second row (Controls), one Right more is ROMs folder.
+        await Key(layout, "ArrowDown");
+        await Key(layout, "ArrowRight");
 
-        Assert.Equal("ROMs folder", Focused(layout));
+        Assert.Equal("ROMs folder", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
         Assert.EndsWith("/settings/roms-folder", _fake.Uri);
         Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
@@ -405,7 +403,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     {
         Install();
         var layout = Render<Settings>("/settings");
-        layout.FindAll(".setting-button").First(b => b.TextContent.Trim() == "ROMs folder").Click();
+        layout.FindAll(".settings-tile").First(b => b.TextContent.Trim() == "ROMs folder").Click();
         Assert.EndsWith("/settings/roms-folder", _fake.Uri);
 
         var nav = new LauncherNavigation(new PinSession());

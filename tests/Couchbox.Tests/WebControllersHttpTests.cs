@@ -157,15 +157,17 @@ public sealed class WebControllersHttpTests : IDisposable
     }
 
     [Fact]
-    public async Task The_page_needs_a_sign_in_has_a_nav_link_and_no_inline_styles_or_scripts()
+    public async Task The_page_needs_a_sign_in_is_a_settings_tile_and_has_no_inline_styles_or_scripts()
     {
         await _web.TurnOnAsync();
         Assert.Equal(HttpStatusCode.Redirect, (await Get("/controllers")).Status);
         var cookie = await SignIn();
         var page = await Get("/controllers", cookie);
         Assert.Equal(HttpStatusCode.OK, page.Status);
-        Assert.Contains("<a href=\"/controllers\" class=\"here\">Controllers</a>", page.Body);
-        Assert.Contains("<a href=\"/controllers\">Controllers</a>", (await Get("/updates", cookie)).Body);
+        // 0.6.26: no header row of pages. The page leads back to its tile, and the grid has the tile.
+        Assert.Contains("from=controllers#tile-controllers\">Back to Settings</a>", page.Body);
+        var grid = (await Get("/settings", cookie)).Body + (await Get("/settings?page=2", cookie)).Body;
+        Assert.Contains("<a id=\"tile-controllers\" class=\"tile\" href=\"/controllers\">", grid);
         Assert.Contains("What each choice does", page.Body);
         Assert.DoesNotContain("style=", page.Body);
         Assert.DoesNotContain("<script", page.Body);
@@ -223,7 +225,8 @@ public sealed class WebControllersHttpTests : IDisposable
         InstallGames();
         var page = await Get("/controllers", cookie);
         Assert.Contains("Leave a game", page.Body);
-        Assert.Contains("<a href=\"/games\">Retro Games</a>", page.Body);
+        Assert.Contains("href=\"/settings?page=1&from=controllers#tile-controllers\"", page.Body.Replace("page=2", "page=1"));
+        Assert.Contains("id=\"tile-games\"", (await Get("/settings", cookie)).Body);
         Assert.Contains(WebUtility.HtmlEncode(WebControllersPage.RecordHint), page.Body);
         var reply = await Post("/controllers/leave", cookie, Token(page.Body), ("choice", "lb-rb"));
         Assert.Equal(HttpStatusCode.SeeOther, reply.Status);

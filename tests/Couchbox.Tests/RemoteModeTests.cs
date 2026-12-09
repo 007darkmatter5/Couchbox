@@ -182,10 +182,9 @@ public sealed class RemoteModeTests : IDisposable
     {
         var nav = new LauncherNavigation();
         nav.SyncFromPath("/settings");
-        for (var i = 0; i < LauncherNavigation.DiagnosticMenuIndex; i++)
-        {
-            nav.Apply(NavCommand.Down);
-        }
+        // Page 2 of the grid starts at Parental PIN; Diagnostic mode is its second tile.
+        nav.Apply(NavCommand.PageNext);
+        nav.Apply(NavCommand.Right);
 
         Assert.Equal(LauncherNavigation.DiagnosticMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Select);

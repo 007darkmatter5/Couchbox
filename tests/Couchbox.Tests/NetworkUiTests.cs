@@ -132,7 +132,7 @@ public class KeyboardModelTests
 public class SettingsMenuNavigationTests
 {
     [Fact]
-    public void Menu_arrows_move_between_updates_network_and_help()
+    public void Menu_arrows_move_across_the_grid_and_turn_the_page()
     {
         var nav = new LauncherNavigation();
         nav.Apply(NavCommand.Right);
@@ -140,48 +140,31 @@ public class SettingsMenuNavigationTests
 
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
         Assert.Equal(LauncherNavigation.UpdatesMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.NetworkMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.FoldersMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
+        // 0.6.26: 4 x 2 tiles per page. Right walks the first row, then past its end turns to page 2 (same row, first column).
+        foreach (var id in new[] { LauncherNavigation.NetworkMenuId, LauncherNavigation.FoldersMenuId, LauncherNavigation.BluetoothMenuId, LauncherNavigation.PinMenuId, LauncherNavigation.DiagnosticMenuId, LauncherNavigation.WebMenuId })
+        {
+            nav.Apply(NavCommand.Right);
+            Assert.Equal(id, nav.MenuFocusId);
+        }
+
+        nav.Apply(NavCommand.Right);
+        Assert.Equal(LauncherNavigation.WebMenuId, nav.MenuFocusId);
+        // Left walks back, and from the first column of page 2 goes to the end of the same row of page 1.
+        nav.Apply(NavCommand.Left);
+        Assert.Equal(LauncherNavigation.DiagnosticMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Left);
+        Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
+        nav.Apply(NavCommand.Left);
         Assert.Equal(LauncherNavigation.BluetoothMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.ControlsMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.BoxArtMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.BackgroundMenuId, nav.MenuFocusId);
+        // Down and Up move between the two rows of a page.
         nav.Apply(NavCommand.Down);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.DiagnosticMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.WebMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.WebMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.DiagnosticMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.BackgroundMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.BoxArtMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.ControlsMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.BluetoothMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.FoldersMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.NetworkMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Up);
-        Assert.Equal(LauncherNavigation.UpdatesMenuId, nav.MenuFocusId);
+        Assert.Equal(LauncherNavigation.BluetoothMenuId, nav.MenuFocusId);
     }
 
     [Fact]
@@ -190,7 +173,7 @@ public class SettingsMenuNavigationTests
         var nav = new LauncherNavigation();
         nav.Apply(NavCommand.Right);
         nav.Apply(NavCommand.Select);
-        nav.Apply(NavCommand.Down);
+        nav.Apply(NavCommand.Right);
 
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Network, nav.Screen);
@@ -583,11 +566,13 @@ public class NetworkPagesTests : TestContext
     {
         var (layout, nav, tiles) = Render<Settings>(new MockNetClient(), "/settings", ToMenu);
 
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray());
-        Assert.Equal("Updates", layout.Find(".setting-button.focused").TextContent.Trim());
+        // Only the first page (8 tiles) is drawn; the other three are on page 2.
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Equal("Updates", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Contains("Page 1 of 2", layout.Markup);
 
-        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
-        Assert.Equal("Network", layout.Find(".setting-button.focused").TextContent.Trim());
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowRight", false));
+        Assert.Equal("Network", layout.Find(".settings-tile.focused").TextContent.Trim());
         await layout.InvokeAsync(() => layout.Instance.OnKey("Enter", false));
         Assert.EndsWith("/settings/network", nav.Uri);
         Assert.Equal(LauncherScreen.Network, tiles.Screen);
@@ -598,7 +583,7 @@ public class NetworkPagesTests : TestContext
     {
         var (layout, nav, _) = Render<Settings>(new MockNetClient(), "/settings", ToMenu);
 
-        layout.FindAll(".setting-button")[0].Click();
+        layout.FindAll(".settings-tile")[0].Click();
 
         Assert.EndsWith("/settings/updates", nav.Uri);
     }

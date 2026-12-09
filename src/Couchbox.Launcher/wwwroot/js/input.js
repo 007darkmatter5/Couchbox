@@ -97,6 +97,10 @@ window.couchboxInput = {
       "BrowserHome",
       "GoHome",
       "ContextMenu",
+      "PageUp",
+      "PageDown",
+      "ChannelUp",
+      "ChannelDown",
     ]);
     // Remote keys the launcher ignores and Chromium must not act on (search, forward, reload ...).
     // Must match KeyMap.IsSwallowed.

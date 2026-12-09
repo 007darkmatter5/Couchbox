@@ -282,12 +282,14 @@ public class ControlsMapTests : IDisposable
     public void Other_indices_are_not_logical_buttons(int index) => Assert.Null(PadTable.Lookup(Pro2, index));
 
     [Fact]
-    public void Pro2_start_opens_settings_and_rb_does_nothing_by_default()
+    public void Pro2_start_opens_settings_and_rb_turns_the_settings_page_while_it_is_nothing()
     {
         var map = new ControlsMap();
         Assert.Equal(NavCommand.OpenSettings, GamepadMap.FromButton(9, Pro2, map));
         Assert.Equal(NavCommand.Home, GamepadMap.FromButton(16, Pro2, map));
-        Assert.Null(GamepadMap.FromButton(5, Pro2, map));
+        // 0.6.26: LB and RB page the Settings grid while their saved action is the default, Nothing.
+        Assert.Equal(NavCommand.PageNext, GamepadMap.FromButton(5, Pro2, map));
+        Assert.Equal(NavCommand.PagePrevious, GamepadMap.FromButton(4, Pro2, map));
     }
 
     [Fact]

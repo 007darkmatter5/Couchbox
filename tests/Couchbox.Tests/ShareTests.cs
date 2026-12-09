@@ -344,6 +344,9 @@ public class ShareUiTests : TestContext
     private static string Focused(IRenderedComponent<MainLayout> layout) =>
         layout.Find(".setting-button.focused").TextContent.Trim();
 
+    private static string[] Tiles(IRenderedComponent<MainLayout> layout) =>
+        layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
+
     [Fact]
     public void First_visit_shows_the_status_consent_and_two_buttons()
     {
@@ -488,16 +491,15 @@ public class ShareUiTests : TestContext
     public async Task Settings_menu_has_three_entries_and_help_is_reachable_and_returns_highlighted()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, Buttons(layout));
+        // 0.6.26: the first page of the tile grid holds eight tiles; the other three are on page 2.
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, Tiles(layout));
 
+        // Down to the second row, then three tiles to the right: Help improve Couchbox, the last tile of page 1.
         await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowDown");
-        Assert.Equal("Help improve Couchbox", Focused(layout));
+        await Key(layout, "ArrowRight");
+        await Key(layout, "ArrowRight");
+        await Key(layout, "ArrowRight");
+        Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
         Assert.EndsWith("/settings/help", _fake.Uri);
 
@@ -520,7 +522,7 @@ public class ShareUiTests : TestContext
 
         nav = new LauncherNavigation();
         nav.SyncFromPath("/settings");
-        nav.Apply(NavCommand.Down);
+        nav.Apply(NavCommand.Right);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Network, nav.Screen);
         Assert.Equal("/settings/network", nav.Path);
