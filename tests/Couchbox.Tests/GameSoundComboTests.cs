@@ -241,7 +241,7 @@ public class GameSoundTestTests : SoundComboBase
     [InlineData(2, "No such device", "Couldn't play the test sound.")]
     [InlineData(3, "", "Couldn't play the test sound.")]
     [InlineData(4, "", "Couldn't play the test sound.")]
-    [InlineData(1, "error: app/org.libretro.RetroArch/x86_64/stable not installed", "Install Games from the Store first.")]
+    [InlineData(1, "error: app/org.libretro.RetroArch/x86_64/stable not installed", "Install Retro Games from the Store first.")]
     [InlineData(1, "", "Couldn't play the test sound.")]
     public async Task Exit_codes_and_errors_become_plain_messages(int code, string errors, string message)
     {
@@ -268,7 +268,7 @@ public class GameSoundTestTests : SoundComboBase
     {
         Output("state=ok\ncard=Intel\ndevice=0\n");
         var runner = new Runner(new Proc(0, string.Empty));
-        Assert.Equal("Install Games from the Store first.", (await Make(runner).RunAsync()).Message);
+        Assert.Equal("Install Retro Games from the Store first.", (await Make(runner).RunAsync()).Message);
         Assert.Empty(runner.Started);
     }
 
@@ -311,7 +311,7 @@ public class GameSoundTestTests : SoundComboBase
     {
         Ready();
         var result = await Make(new Runner(null)).RunAsync();
-        Assert.Equal("Install Games from the Store first.", result.Message);
+        Assert.Equal("Install Retro Games from the Store first.", result.Message);
     }
 
     [Fact]

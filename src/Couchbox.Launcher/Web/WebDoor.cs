@@ -11,7 +11,8 @@ using Microsoft.Extensions.Hosting;
 namespace Couchbox.Launcher.Web;
 
 /// <summary>The same singletons the TV uses. The door reads and changes them; it makes none of its own.</summary>
-public sealed record WebShared(PinStore Pin, IFolderClient Folders, UpdateService Updates, FolderChangeNotifier Changes, RemoteMode Remote, LookStore Look, Couchbox.Launcher.Apps.RomsFolderService? Roms = null);
+public sealed record WebShared(PinStore Pin, IFolderClient Folders, UpdateService Updates, FolderChangeNotifier Changes, RemoteMode Remote, LookStore Look, Couchbox.Launcher.Apps.RomsFolderService? Roms = null,
+    Couchbox.Launcher.Controls.ControlsStore? Controls = null, Couchbox.Launcher.Apps.LeaveGameStore? Leave = null);
 
 /// <summary>
 /// The LAN listener: a second, separate web host inside this program, on port 80 (COUCHBOX_WEB_PORT in tests),

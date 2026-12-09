@@ -4,7 +4,7 @@
   "apps": [
     {
       "id": "games",
-      "name": "Games",
+      "name": "Retro Games",
       "short": "Play your NES and SNES games",
       "kind": "flatpak",
       "architectures": ["x86_64"],

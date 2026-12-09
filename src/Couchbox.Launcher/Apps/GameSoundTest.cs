@@ -17,7 +17,7 @@ public sealed class GameSoundTest
     public const string DefaultChime = "/usr/share/couchbox/chime.wav";
 
     public const string NoOutputText = "No sound output was found on this box.";
-    public const string NotInstalledText = "Install Games from the Store first.";
+    public const string NotInstalledText = "Install Retro Games from the Store first.";
     public const string BusyDeviceText = "Another program is using the sound right now. Try again in a moment.";
     public const string FailedText = "Couldn't play the test sound.";
     public const string PlayingText = "Playing…";

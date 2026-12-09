@@ -7,8 +7,11 @@ namespace Couchbox.Launcher.Apps;
 public sealed record BarItem(string Id, string Label, bool IsSearch);
 
 /// <summary>
-/// The Games page: a bar (Search, All, one chip per system that has games) above a grid of tiles with box art.
-/// Search and the chip combine. Back clears both before it goes Home.
+/// The Games page: a bar (Search, All, one chip per system that has games, then View) above the games, shown as a grid of
+/// tiles with box art or as a list (title and system per row, with the highlighted game's box art on the right). The View
+/// chip is the last one in the bar so the other chips keep their places; pressing it flips tiles and list, keeps the
+/// highlighted game and remembers the choice (<see cref="GamesViewStore"/>). Search and the chip combine, in both views.
+/// Back clears both before it goes Home.
 /// </summary>
 public sealed class GamesViewModel : INavPage
 {
@@ -24,6 +27,7 @@ public sealed class GamesViewModel : INavPage
     public const string AddFolderId = "add-folder";
     public const string SearchId = "search";
     public const string AllId = "all";
+    public const string ViewId = "view";
     public const string SearchLabel = "Search your games";
     public const string BackHintText = "Press Back to see all your games.";
     private const int Columns = 4;
@@ -32,15 +36,19 @@ public sealed class GamesViewModel : INavPage
     private readonly GameLibrary _library;
     private readonly GamePlayer _player;
     private readonly GameArtResolver? _art;
-    private readonly TileGrid _grid = new(Columns);
+    private readonly GamesViewStore? _viewStore;
+    private TileGrid _grid = new(Columns);
     private IReadOnlyList<GameEntry> _all = [];
     private CancellationTokenSource? _scan;
 
-    public GamesViewModel(GameLibrary library, GamePlayer player, GameArtResolver? art = null)
+    public GamesViewModel(GameLibrary library, GamePlayer player, GameArtResolver? art = null, GamesViewStore? viewStore = null)
     {
         _library = library;
         _player = player;
         _art = art;
+        _viewStore = viewStore;
+        View = viewStore?.Load() ?? GamesView.Tiles;
+        _grid = new TileGrid(View == GamesView.List ? 1 : Columns);
         _player.Changed += OnPlayerChanged;
         if (_art is not null)
         {
@@ -64,6 +72,17 @@ public sealed class GamesViewModel : INavPage
     public IReadOnlyList<GameEntry> Games { get; private set; } = [];
 
     public int Index => _grid.Index;
+
+    /// <summary>Tiles or list. Read from the saved choice when the page opens.</summary>
+    public GamesView View { get; private set; }
+
+    public bool IsList => View == GamesView.List;
+
+    /// <summary>The View chip says what is showing now.</summary>
+    public string ViewChipText => IsList ? "View: List" : "View: Tiles";
+
+    /// <summary>The game the list's side panel shows: the one the highlight is on (or would land on), null with no games.</summary>
+    public GameEntry? Highlighted => Games.Count > 0 && _grid.Index < Games.Count ? Games[_grid.Index] : null;
 
     public string? Notice { get; private set; }
 
@@ -201,7 +220,7 @@ public sealed class GamesViewModel : INavPage
         _all = result.Games;
         var present = _all.Select(g => g.SystemId).ToHashSet();
         var systems = _library.Systems.Where(s => present.Contains(s.Id)).ToList();
-        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false))];
+        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ViewId, "View", false)];
         if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
         {
             SystemFilter = null;
@@ -379,10 +398,14 @@ public sealed class GamesViewModel : INavPage
                     break;
             }
         }
-        else if (command == NavCommand.Up && ShowBar && _grid.Index < Columns)
+        else if (command == NavCommand.Up && ShowBar && _grid.Index < _grid.Columns)
         {
             InBar = true;
             BarIndex = 0;
+        }
+        else if (IsList && command is (NavCommand.Left or NavCommand.Right))
+        {
+            // One column: sideways has nowhere to go. It is still ours, so it never leaks out to the launcher.
         }
         else if (!_grid.Move(command))
         {
@@ -403,8 +426,24 @@ public sealed class GamesViewModel : INavPage
             return;
         }
 
+        if (item.Id == ViewId)
+        {
+            ToggleView();
+            return;
+        }
+
         SystemFilter = item.Id == AllId ? null : item.Id;
         Refilter();
+    }
+
+    // The same games in the same order; only the shape changes, so the highlight stays on the same game.
+    private void ToggleView()
+    {
+        View = IsList ? GamesView.Tiles : GamesView.List;
+        var at = _grid.Index;
+        _grid = new TileGrid(IsList ? 1 : Columns);
+        _grid.Reset(Games.Count, at);
+        _viewStore?.Save(View);
     }
 
     private void OpenKeyboard()

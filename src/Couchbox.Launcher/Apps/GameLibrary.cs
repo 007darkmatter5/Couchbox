@@ -45,6 +45,9 @@ public sealed record GamesPaths
     /// <summary>How a game is left with the pad alone (hold two buttons); see <see cref="LeaveGameStore"/>.</summary>
     public string LeaveFile => Path.Combine(ConfigDir, "leave-game.json");
 
+    /// <summary>Tiles or list on the Games page; see <see cref="GamesViewStore"/>.</summary>
+    public string ViewFile => Path.Combine(ConfigDir, "games-view.json");
+
     public string ConfigFile =>Path.Combine(RunDir, "retroarch.cfg");
 
     public string InputDir { get; init; } = "/dev/input";

@@ -1,6 +1,6 @@
 # Couchbox
 
-A small restart. The box boots straight into a full-screen tile launcher. There are three tiles, **Status**, **Settings** and **Store**, plus **Games** once it has been installed from the Store (PCs only). Status shows the hardware report. Settings is a menu (Updates, Network, Help improve Couchbox, Parental PIN, and Install to this PC when it is offered) that asks for a parental PIN first. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
+A small restart. The box boots straight into a full-screen tile launcher. There are three tiles, **Status**, **Settings** and **Store**, plus **Retro Games** once it has been installed from the Store (PCs only). Status shows the hardware report. Settings is a menu (Updates, Network, Help improve Couchbox, Parental PIN, and Install to this PC when it is offered) that asks for a parental PIN first. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
 
 Nothing else is in this image. No Plex, themes, or HDMI-CEC control (the hardware report only says whether a CEC adapter is present). (The only on-screen keyboard is the small one used by Settings > Network.)
 
@@ -178,13 +178,13 @@ Bluetooth headphones and speakers add a delay between what happens on screen and
 
 ## Store and Games (0.6.0)
 
-The home screen has a third tile, **Store**. It holds one thing for now, **Games**, which lets you play NES and SNES games from a tile. Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Games works on PCs for now." NES and SNES games kept in a `.zip` or `.7z` play as they are, with no unpacking by you (0.6.22): one game per archive, so a zip or 7z with several games, or none, is left out of the list.
+The home screen has a third tile, **Store**. It holds one thing for now, **Retro Games** (called Games before 0.6.25), which lets you play NES and SNES games from a tile. Retro Games is for PCs only in this release: on a Raspberry Pi the Store says "Not for this box" and "Retro Games works on PCs for now." NES and SNES games kept in a `.zip` or `.7z` play as they are, with no unpacking by you (0.6.22): one game per archive, so a zip or 7z with several games, or none, is left out of the list.
 
 ### Installing and removing
 
-- Open Store, pick Games, press **Install**. It asks for the parental PIN every time (and again for Remove). Then one progress bar with one word on it (Downloading, Checking, Installing, Setting up). You can leave the screen: the install carries on, and coming back shows how far it has got. When it is done the page says "Games is ready." and Home gets a **Games** tile.
-- If anything goes wrong (the network drops, a download does not match what was tested, the disk is full), nothing is kept: the page says "Couldn't finish installing Games. Nothing on your box changed. Try again." The box also says so up front when there is no network ("Can't install right now. This needs a network connection.") or not enough room ("Not enough room. Games needs about 3 GB free.").
-- **Remove** asks "Remove Games from this box? Your game files are not touched." (Keep is highlighted), then the PIN. It takes the tile away and deletes what Games installed. It keeps your saved games, so installing it again finds them.
+- Open Store, pick Retro Games, press **Install**. It asks for the parental PIN every time (and again for Remove). Then one progress bar with one word on it (Downloading, Checking, Installing, Setting up). You can leave the screen: the install carries on, and coming back shows how far it has got. When it is done the page says "Retro Games is ready." and Home gets a **Retro Games** tile.
+- If anything goes wrong (the network drops, a download does not match what was tested, the disk is full), nothing is kept: the page says "Couldn't finish installing Retro Games. Nothing on your box changed. Try again." The box also says so up front when there is no network ("Can't install right now. This needs a network connection.") or not enough room ("Not enough room. Retro Games needs about 3 GB free.").
+- **Remove** asks "Remove Retro Games from this box? Your game files are not touched." (Keep is highlighted), then the PIN. It takes the tile away and deletes what Games installed. It keeps your saved games, so installing it again finds them.
 - While it installs, the box counts as in use, so the overnight update does not restart it halfway.
 
 ### What it downloads, and where it lives
@@ -261,7 +261,7 @@ Nothing here needs a Linux machine or the private key: the signing is done by th
 
    ```json
    {
-     "id": "games", "name": "Games", "short": "Play your NES and SNES games", "kind": "flatpak",
+     "id": "games", "name": "Retro Games", "short": "Play your NES and SNES games", "kind": "flatpak",
      "architectures": ["x86_64"], "size": "3 GB", "download": "1 GB", "needBytes": 3000000000, "note": "...",
      "flatpak": { "ref": "app/org.libretro.RetroArch/x86_64/stable", "appId": "org.libretro.RetroArch",
                   "remote": "flathub", "commit": "<64 hex: the exact Flathub commit tested>", "version": "1.22.2" },
@@ -571,7 +571,7 @@ Device rules (`GameAudio`), only when `state=ok`:
 - Any other card (PC HDA/SOF HDMI, analog, USB): `plughw:CARD=<card>,DEV=<device>`.
 - Card must match `[A-Za-z0-9_-]{1,32}`, device `0` to `99`. No file, `state=none` or anything odd: no `audio_device` line (RetroArch's old behaviour). The config also always sets `audio_enable`, `audio_mute_enable = false` and `audio_sync`.
 
-Settings > Games (only while the Games app is installed, behind the Settings PIN; also reachable from Settings > Controls > Leave a game):
+Settings > Retro Games (only while the Games app is installed, behind the Settings PIN; also reachable from Settings > Controls > Leave a game):
 
 - Leave a game: Start + Select (default), LB + RB, or your own two buttons. Saved in the Games app's `config/leave-game.json`.
 - Record your own buttons: hold two pad buttons together for 2 seconds (up to 15 seconds to start). Codes `0x100` to `0x2ff`, two different ones on one device. While recording the page keeps every launcher command; only Esc on a keyboard or remote cancels.
@@ -587,6 +587,14 @@ Holding the two buttons for 2 seconds ends the game, on the pad that has them (a
 | Anything else | not offered (custom still works) | not offered |
 
 Devices with no key in `0x100` to `0x2ff` (keyboards, remotes, mice) never take part. RetroArch's own menu and hotkey combos stay off (`input_menu_toggle_gamepad_combo = 0`, hotkeys gated behind a key nobody has).
+
+## Retro Games, list view, Controllers page (0.6.25)
+
+- **Renamed (what people read only).** The Games app is now **Retro Games**: the Home tile, the page titles, Settings > Retro Games, the computer page's menu link and headings, the Store listing (`name` in both copies of `catalog.json`) and the install/remove sentences. Not renamed: the app id `games`, the routes `/games` and `/settings/games`, paths, Flatpak and package names, `installed.json` keys, file names. The network folder role is still **Games folder** ("Add a Games folder", "Games (ROMs)"): that is the folder, not the app. Nothing keys on the display name (the Store, `installed.json` and the helper all use the id), so existing installs keep working; a newer online Store list that still says "Games" simply shows the old name until it is updated.
+- **View chip.** The Games bar is now Search, All, one chip per system, then **View: Tiles** / **View: List** (the last chip, so the others keep their places). Press it to switch; the highlighted game stays highlighted. In the list each row is a title with the system smaller; Up and Down move, Left and Right do nothing, Up from the first row goes to the bar, Select starts the game, and the highlighted game's box art (or the title card) with its system and title shows on the right. Search and the system chip work in both views. The choice is saved in the Games app's `config/games-view.json` (`{"view":"list"}`; strict, tiles if missing or odd, written through a temp file and a rename, mode 0600) and restored the next time Games opens.
+- **What each choice does.** Settings > Controls > Controller buttons and Mouse buttons, and Settings > Retro Games, have a read-only list of what a button can be set to (Select, Back, Home, Settings, Nothing, and Leave a game on the pad page and the Games page). It comes from one place (`Controls/ControlCommands.cs`) that is built from the real actions, and it is not a focus stop, so the rows keep their keys.
+- **Controllers page on the computer.** Signed in, `/controllers` shows the same list and lets you change what the TV lets you change: Leave a game (Start + Select, LB + RB, or your own buttons once recorded on the TV; only while Retro Games is installed), the nine controller buttons and the five mouse buttons, each form with its own Save (and Reset to defaults for the buttons). It writes the same stores the TV uses, so the TV has it at once, keeps the same way-out rule (keep at least one button for Back or Select) and refuses any unknown word without saving anything. No scripts or inline styles.
+- **Update progress.** The blue status bar is the progress bar: on the computer page it fills from the left as the update downloads (width classes `.fill-0` to `.fill-100` in the style sheet, since inline styles are not allowed), and on the TV the bar's label is the whole message. No second percent.
 
 ### Releasing
 
