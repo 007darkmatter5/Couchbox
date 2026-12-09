@@ -38,7 +38,8 @@ public static class WebPages
         "/folders/find/start" or "/folders/find/server" or "/folders/find/shares" or "/folders/browse/signin" => "/folders/find",
         "/folders/remove" or "/folders/access" => "/folders",
         "/updates/check" or "/updates/update" => "/updates",
-        "/background/upload" or "/background/reset" => "/background",
+        "/background/upload" or "/background/reset" or "/background/rotation" or "/background/folders" or "/background/folder/use"
+            or "/background/key" or "/background/key/remove" => "/background",
         "/games/roms/use" or "/games/roms/create" => "/games",
         "/controllers/leave" or "/controllers/controller" or "/controllers/mouse" => "/controllers",
         "/pin" => "/pin",
@@ -993,9 +994,11 @@ public static class WebPages
 
         async Task BackgroundPage(HttpContext ctx)
         {
-            var has = shared.Look.Current is not null;
+            // The preview shows what Home shows now (a rotated picture, or the single one); Reset is about the single one.
+            var shown = shared.Look.Current is not null;
+            var has = shared.Look.Single is not null;
             var body = new StringBuilder("<section>");
-            body.Append(has
+            body.Append(shown
                 ? "<p><img class=\"preview\" src=\"/background/current\" alt=\"The current background picture\"></p>"
                 : "<p>No picture is set. Couchbox uses its plain background.</p>");
             body.Append("<form method=\"post\" action=\"/background/upload\" enctype=\"multipart/form-data\">").Append(Csrf(ctx))
@@ -1009,6 +1012,16 @@ public static class WebPages
             }
 
             body.Append("</section>");
+            if (shared.Rotation is { } rotation)
+            {
+                var settings = rotation.Settings;
+                body.Append(WebRotationHtml.Settings(settings, rotation.Keys, rotation.StatusLine, Csrf(ctx)));
+                var names = settings.HasFolder ? await rotation.Folders.ThemeFoldersAsync(ctx.RequestAborted) : null;
+                body.Append(WebRotationHtml.Folders(settings, names, Csrf(ctx)));
+                body.Append(WebRotationHtml.KeyBox(RotationKeyKind.Unsplash, rotation.Keys, Csrf(ctx)));
+                body.Append(WebRotationHtml.KeyBox(RotationKeyKind.Pexels, rotation.Keys, Csrf(ctx)));
+            }
+
             await Show(ctx, "Background", "background", body.ToString());
         }
 
@@ -1071,6 +1084,176 @@ public static class WebPages
         {
             await shared.Look.ResetAsync();
             Flash(ctx, "Background reset to the default.");
+            SeeOther(ctx, "/background");
+        });
+
+        // ---- rotating backgrounds ------------------------------------------------------------------
+        // Every change goes through RotationControl, the same rules as the TV. A key is never echoed back.
+
+        app.MapPost("/background/rotation", async ctx =>
+        {
+            if (shared.Rotation is not { } rotation)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            var form = await ctx.Request.ReadFormAsync();
+            var frequency = Enum.TryParse<RotationFrequency>(form["freq"].ToString(), out var f) && Enum.IsDefined(f) ? f : rotation.Settings.Frequency;
+            var sources = form["src"].Select(v => Enum.TryParse<RotationSourceKind>(v, out var k) && Enum.IsDefined(k) ? (RotationSourceKind?)k : null).OfType<RotationSourceKind>();
+            var error = rotation.Apply(form["enabled"].ToString() == "1", frequency, sources, form["theme"].Select(v => v ?? ""), form["word"].ToString());
+            if (error is null)
+            {
+                Flash(ctx, "Rotating backgrounds saved.");
+            }
+            else
+            {
+                Flash(ctx, error, true);
+            }
+
+            SeeOther(ctx, "/background");
+        });
+
+        app.MapPost("/background/folders", async ctx =>
+        {
+            if (shared.Rotation is not { } rotation)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            var form = await ctx.Request.ReadFormAsync();
+            // Only names that really are folders inside the pictures folder are kept.
+            var names = await rotation.Folders.ThemeFoldersAsync(ctx.RequestAborted);
+            if (names is null)
+            {
+                Flash(ctx, PicturesFolderService.CouldNotOpenText, true);
+            }
+            else
+            {
+                rotation.SetFolderThemes(form["fold"].Select(v => v ?? "").Where(names.Contains));
+                Flash(ctx, "Theme folders saved.");
+            }
+
+            SeeOther(ctx, "/background");
+        });
+
+        async Task BadPicturesFolder(HttpContext ctx, string text) =>
+            await Show(ctx, "Choose the pictures folder", "background", $"<p class=\"note bad\" role=\"status\">{Enc(text)}</p><p><a class=\"button plain\" href=\"/background\">Back to Background</a></p>", StatusCodes.Status400BadRequest);
+
+        app.MapGet("/background/folder", async ctx =>
+        {
+            if (shared.Rotation is not { } rotation)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            var f = ctx.Request.Query["f"].ToString();
+            var p = ctx.Request.Query["p"].ToString();
+            var body = new StringBuilder("<section>");
+            if (f.Length == 0)
+            {
+                body.Append("<h2>Network folders</h2>");
+                var items = await rotation.Folders.OnlineFoldersAsync(ctx.RequestAborted);
+                if (items.Count == 0)
+                {
+                    body.Append("<p>").Append(Enc(BackgroundViewModel.NoFoldersText)).Append("</p>");
+                }
+
+                body.Append("<ul>");
+                foreach (var item in items)
+                {
+                    body.Append("<li><a href=\"").Append(Enc(WebRotationHtml.FolderLink(item.Id, ""))).Append("\">").Append(Enc(item.Name)).Append("</a></li>");
+                }
+
+                body.Append("</ul><p><a class=\"button plain\" href=\"/background\">Back</a></p></section>");
+                await Show(ctx, "Choose the pictures folder", "background", body.ToString());
+                return;
+            }
+
+            if (!RomsPath.IsSafeRelative(p, allowRoot: true) || await rotation.Folders.FindAsync(f, ctx.RequestAborted) is not { } folder)
+            {
+                await BadPicturesFolder(ctx, "That folder can't be used.");
+                return;
+            }
+
+            var listing = await rotation.Folders.ListAsync(folder, p, ctx.RequestAborted);
+            if (listing is not { } found)
+            {
+                body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(PicturesFolderService.CouldNotOpenText)).Append("</p></section>");
+                await Show(ctx, "Choose the pictures folder", "background", body.ToString());
+                return;
+            }
+
+            body.Append("<h2>").Append(Enc(p.Length == 0 ? folder.Name : folder.Name + " / " + p.Replace("/", " / "))).Append("</h2>")
+                .Append("<form method=\"post\" action=\"/background/folder/use\">").Append(Csrf(ctx))
+                .Append("<input type=\"hidden\" name=\"f\" value=\"").Append(Enc(folder.Id)).Append("\">")
+                .Append("<input type=\"hidden\" name=\"p\" value=\"").Append(Enc(p)).Append("\">")
+                .Append("<button type=\"submit\">Use this folder</button></form><ul>");
+            foreach (var name in found.Names)
+            {
+                body.Append("<li><a href=\"").Append(Enc(WebRotationHtml.FolderLink(folder.Id, RomsPath.Join(p, name)))).Append("\">").Append(Enc(name)).Append("</a></li>");
+            }
+
+            body.Append("</ul>");
+            if (found.Truncated)
+            {
+                body.Append("<p class=\"hint\">Showing the first 500.</p>");
+            }
+
+            var up = p.Contains('/') ? WebRotationHtml.FolderLink(folder.Id, p[..p.LastIndexOf('/')]) : p.Length > 0 ? WebRotationHtml.FolderLink(folder.Id, "") : "/background/folder";
+            body.Append("<p><a class=\"button plain\" href=\"").Append(Enc(up)).Append("\">Back</a></p></section>");
+            await Show(ctx, "Choose the pictures folder", "background", body.ToString());
+        });
+
+        app.MapPost("/background/folder/use", async ctx =>
+        {
+            if (shared.Rotation is not { } rotation)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            var form = await ctx.Request.ReadFormAsync();
+            var p = form["p"].ToString();
+            if (!RomsPath.IsSafeRelative(p, allowRoot: true) || !await rotation.Folders.UseAsync(form["f"].ToString(), p, ctx.RequestAborted))
+            {
+                Flash(ctx, "That folder can't be used.", true);
+            }
+            else
+            {
+                Flash(ctx, PicturesFolderService.SavedText);
+            }
+
+            SeeOther(ctx, "/background");
+        });
+
+        app.MapPost("/background/key", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            if (shared.Rotation is not { } rotation || WebRotationHtml.KindFrom(form["kind"].ToString()) is not { } kind)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            var result = await rotation.SaveKeyAsync(kind, form["key"].ToString(), ctx.RequestAborted);
+            Flash(ctx, result.Message, !result.Saved);
+            SeeOther(ctx, "/background");
+        });
+
+        app.MapPost("/background/key/remove", async ctx =>
+        {
+            var form = await ctx.Request.ReadFormAsync();
+            if (shared.Rotation is not { } rotation || WebRotationHtml.KindFrom(form["kind"].ToString()) is not { } kind)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            rotation.RemoveKey(kind);
+            Flash(ctx, kind + " key removed.");
             SeeOther(ctx, "/background");
         });
 
@@ -1675,6 +1858,11 @@ public static class WebStyle
         label { display: block; margin: 0 0 12px; font-weight: 600; }
         input[type=text], input[type=password], select { display: block; width: 100%; max-width: 420px; box-sizing: border-box; margin-top: 4px; padding: 8px 10px; font: inherit; border: 1px solid #9aa4b0; border-radius: 6px; background: #fff; }
         button, a.button { display: inline-block; font: inherit; font-weight: 600; padding: 8px 18px; border: 0; border-radius: 6px; background: #2563c9; color: #fff; text-decoration: none; cursor: pointer; }
+        fieldset { border: 1px solid #dde1e6; border-radius: 6px; margin: 0 0 12px; padding: 8px 14px; }
+        legend { font-weight: 700; padding: 0 6px; }
+        label.check { font-weight: 400; margin: 0 0 6px; }
+        ol { margin: 0 0 8px; padding-left: 22px; }
+        .mask { font-family: monospace; }
         button.plain, a.button.plain { background: #e3e8ee; color: #1b1f24; }
         button.danger { background: #b3261e; }
         form.row { margin: 0 0 8px; }

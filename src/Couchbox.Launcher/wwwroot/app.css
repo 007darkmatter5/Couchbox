@@ -85,6 +85,22 @@ img {
     pointer-events: none;
 }
 
+/* Who took the rotating picture (0.6.27): small, bottom left, like the version mark; the shadow keeps it readable on bright pictures. */
+.home-credit {
+    position: fixed;
+    left: 3vw;
+    bottom: 3vh;
+    max-width: 60vw;
+    font-size: clamp(0.7rem, 1.1vw, 1.2rem);
+    color: #cfd6e4;
+    opacity: 0.85;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+    pointer-events: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 /* The Home picture and its dark veil sit behind the tiles. */
 .look-bg {
     position: fixed;

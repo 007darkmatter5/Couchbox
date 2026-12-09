@@ -295,7 +295,9 @@ public sealed class LookStoreTests : IDisposable
     public void The_program_registers_the_store_and_maps_the_endpoint_on_the_tv_host()
     {
         var program = Repo("src/Couchbox.Launcher/Program.cs");
-        Assert.Contains("AddSingleton<Couchbox.Launcher.Look.LookStore>", program);
+        // 0.6.27: the store is registered together with rotating backgrounds, in one place (it needs the rotation hooked in).
+        Assert.Contains("RotationWiring.AddRotatingBackgrounds(builder.Services)", program);
+        Assert.Contains("new LookStore(sp.GetRequiredService<LookPaths>())", Repo("src/Couchbox.Launcher/Look/Rotation/RotationWiring.cs"));
         Assert.Contains("Couchbox.Launcher.Look.LookEndpoint.Map(app);", program);
     }
 
