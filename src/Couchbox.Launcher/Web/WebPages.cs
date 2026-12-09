@@ -5,6 +5,7 @@ using Couchbox.Launcher.Folders;
 using Couchbox.Launcher.Look;
 using Couchbox.Launcher.Pin;
 using Couchbox.Launcher.Remote;
+using Couchbox.Launcher.Updates;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -1230,6 +1231,37 @@ public static class WebPages
                     .Append(updates.Status.ClampedPercent).Append("%</p>");
             }
 
+            if (updates.Status is { State: UpdateState.Available, Notes: { Count: > 0 } notes })
+            {
+                body.Append("<section class=\"whatsnew\">");
+                if (notes.Count == 1)
+                {
+                    body.Append("<h2>What's new in ").Append(Enc(notes[0].Version)).Append("</h2>");
+                }
+                else
+                {
+                    body.Append("<h2>What's new</h2>");
+                }
+
+                foreach (var version in notes)
+                {
+                    if (notes.Count > 1)
+                    {
+                        body.Append("<h3>Version ").Append(Enc(version.Version)).Append("</h3>");
+                    }
+
+                    body.Append("<ul>");
+                    foreach (var item in version.Items)
+                    {
+                        body.Append("<li>").Append(Enc(item)).Append("</li>");
+                    }
+
+                    body.Append("</ul>");
+                }
+
+                body.Append("</section>");
+            }
+
             body.Append("<form method=\"post\" action=\"/updates/check\" class=\"inline\">").Append(Csrf(ctx))
                 .Append("<button type=\"submit\">Check for updates</button></form> ")
                 .Append("<a class=\"button\" href=\"/updates/update\">Update now</a>");
@@ -1580,6 +1612,8 @@ public static class WebStyle
         .note.bad { background: #fde8e6; }
         .err { display: block; color: #b3261e; font-weight: 400; }
         ul.shares { padding-left: 20px; }
+        .whatsnew h3 { font-size: 16px; margin: 12px 0 4px; color: #2563c9; }
+        .whatsnew ul { margin: 0 0 8px; padding-left: 22px; }
         img.preview { max-width: 100%; max-height: 220px; border-radius: 8px; }
         """;
 }

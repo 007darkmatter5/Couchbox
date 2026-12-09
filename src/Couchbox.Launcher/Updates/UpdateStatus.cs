@@ -35,7 +35,8 @@ public sealed record UpdateStatus(
     int ElapsedSeconds = 0,
     int StalledSeconds = 0,
     int RetryMinutes = 0,
-    long SavedListAt = 0)
+    long SavedListAt = 0,
+    IReadOnlyList<VersionNotes>? Notes = null)
 {
     public static UpdateStatus Idle { get; } = new(UpdateState.Idle);
 

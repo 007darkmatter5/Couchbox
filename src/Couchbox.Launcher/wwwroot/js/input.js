@@ -35,7 +35,7 @@ window.couchboxInput = {
       if (el.scrollHeight <= el.clientHeight) {
         continue;
       }
-      if (el.matches(".net-scroll, .bt-found-list, .report-scroll")) {
+      if (el.matches(".net-scroll, .bt-found-list, .report-scroll, .update-notes")) {
         return el;
       }
       const overflow = getComputedStyle(el).overflowY;
@@ -61,6 +61,26 @@ window.couchboxInput = {
     }
     const step = Math.max(40, el.clientHeight * (page ? 0.9 : 0.35));
     el.scrollBy({ top: direction * step, behavior: "smooth" });
+  },
+  // Settings > Updates "What's new" panel: scroll it a chunk (direction -1, 1; 0 only measures) and say
+  // whether where it is heading is the top / the bottom. A target still on its way is remembered so quick
+  // repeated presses add up instead of all starting from the same place.
+  scrollNotes(direction) {
+    const el = document.querySelector(".update-notes");
+    if (!el) {
+      return { atTop: true, atBottom: true };
+    }
+    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+    const now = Date.now();
+    const from = el.cbxPending !== undefined && now - el.cbxPendingAt < 700 ? el.cbxPending : el.scrollTop;
+    let target = from;
+    if (direction !== 0) {
+      target = Math.min(max, Math.max(0, from + direction * Math.max(40, el.clientHeight * 0.35)));
+      el.cbxPending = target;
+      el.cbxPendingAt = now;
+      el.scrollTo({ top: target, behavior: "smooth" });
+    }
+    return { atTop: target <= 1, atBottom: target >= max - 1 };
   },
   start(dotNet) {
     const state = { dotNet, raf: 0, buttons: new Map(), stick: "" };

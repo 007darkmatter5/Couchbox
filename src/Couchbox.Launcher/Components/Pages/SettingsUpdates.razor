@@ -1,6 +1,7 @@
 @page "/settings/updates"
 @inject LauncherNavigation Nav
 @inject UpdateService Updates
+@inject IJSRuntime JS
 @implements IDisposable
 
 <PageTitle>Updates</PageTitle>
@@ -21,6 +22,35 @@
         </div>
     }
 
+    @if (ShownNotes is { Count: > 0 } notes)
+    {
+        <div class="update-notes @(Nav.NotesFocused ? "focused" : null)" @ref="_notes" tabindex="-1" aria-label="What's new">
+            @if (notes.Count == 1)
+            {
+                <h3 class="update-notes-heading">What's new in @notes[0].Version</h3>
+                <ul>
+                    @foreach (var item in notes[0].Items)
+                    {
+                        <li>@item</li>
+                    }
+                </ul>
+            }
+            else
+            {
+                @foreach (var version in notes)
+                {
+                    <h3 class="update-notes-heading">Version @version.Version</h3>
+                    <ul>
+                        @foreach (var item in version.Items)
+                        {
+                            <li>@item</li>
+                        }
+                    </ul>
+                }
+            }
+        </div>
+    }
+
     <div class="settings-buttons">
         <button type="button" @ref="_check"
                 class="setting-button @(Focused(LauncherNavigation.CheckButtonId))"
@@ -38,7 +68,10 @@
 @code {
     private ElementReference _check;
     private ElementReference _update;
+    private ElementReference _notes;
+    private readonly UpdateNotesModel _model = new();
     private string? _focusedId;
+    private bool _measured;
     private CancellationTokenSource? _stop;
 
     protected override void OnInitialized()
@@ -46,13 +79,65 @@
         Nav.Changed += OnChanged;
         Nav.SettingsActivated += OnActivated;
         Updates.Changed += OnChanged;
+        _model.ScrollRequested += OnScroll;
+        SyncNotes();
         _stop = new CancellationTokenSource();
         _ = Poll(_stop.Token);
     }
 
-    private string? Focused(string id) => Nav.SettingsFocusId == id ? "focused" : null;
+    private string? Focused(string id) => !Nav.NotesFocused && Nav.SettingsFocusId == id ? "focused" : null;
 
-    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnChanged() => _ = InvokeAsync(() =>
+    {
+        SyncNotes();
+        StateHasChanged();
+    });
+
+    // The "What's new" panel only exists while an update is ready and has notes.
+    private IReadOnlyList<VersionNotes>? ShownNotes
+    {
+        get
+        {
+            var status = Updates.Status;
+            return status.State == UpdateState.Available && status.Notes is { Count: > 0 } notes ? notes : null;
+        }
+    }
+
+    // Tell the navigation whether the panel is a focus stop, and give it the model only while it exists.
+    private void SyncNotes()
+    {
+        var shown = ShownNotes is not null;
+        Nav.UpdatesNotesShown = shown;
+        if (shown)
+        {
+            Nav.Page ??= _model;
+        }
+        else
+        {
+            _measured = false;
+            if (ReferenceEquals(Nav.Page, _model))
+            {
+                Nav.Page = null;
+            }
+        }
+    }
+
+    private void OnScroll(int direction) => _ = InvokeAsync(() => Scroll(direction));
+
+    private async Task Scroll(int direction)
+    {
+        try
+        {
+            var edges = await JS.InvokeAsync<NotesEdges?>("couchboxInput.scrollNotes", direction);
+            _model.AtTop = edges?.AtTop ?? true;
+            _model.AtBottom = edges?.AtBottom ?? true;
+        }
+        catch (Exception e) when (e is JSDisconnectedException or JSException or InvalidOperationException)
+        {
+        }
+    }
+
+    private sealed record NotesEdges(bool AtTop, bool AtBottom);
 
     // Pick up progress written by the root updater.
     private async Task Poll(CancellationToken token)
@@ -90,14 +175,21 @@
     // Keep DOM focus on the highlighted button, like the tiles do.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var id = Nav.SettingsFocusId;
+        SyncNotes();
+        if (ShownNotes is not null && !_measured)
+        {
+            _measured = true;
+            await Scroll(0);
+        }
+
+        var id = Nav.NotesFocused ? "notes" : Nav.SettingsFocusId;
         if (id == _focusedId)
         {
             return;
         }
 
         _focusedId = id;
-        await (id == LauncherNavigation.UpdateButtonId ? _update : _check).FocusAsync();
+        await (id == "notes" ? _notes : id == LauncherNavigation.UpdateButtonId ? _update : _check).FocusAsync();
     }
 
     public void Dispose()
@@ -105,6 +197,13 @@
         Nav.Changed -= OnChanged;
         Nav.SettingsActivated -= OnActivated;
         Updates.Changed -= OnChanged;
+        _model.ScrollRequested -= OnScroll;
+        Nav.UpdatesNotesShown = false;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+
         _stop?.Cancel();
         _stop?.Dispose();
     }

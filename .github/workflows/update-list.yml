@@ -50,7 +50,7 @@ jobs:
           mkdir -p out prev
           # The serial never goes down: build above whatever is published now.
           gh release download update-list --repo "$GITHUB_REPOSITORY" --pattern updates.json --dir prev || true
-          python3 scripts/update-list.py build --repo "$GITHUB_REPOSITORY" --out out/updates.json --prev prev/updates.json
+          python3 scripts/update-list.py build --repo "$GITHUB_REPOSITORY" --out out/updates.json --prev prev/updates.json --notes-dir whats-new
           python3 scripts/update-list.py check out/updates.json
 
       - name: Sign the list (only if the signing key secret exists)

@@ -18,10 +18,12 @@ public sealed class WebDoorTests : IDisposable
     {
         public int Calls;
 
+        public UpdateOffer? Offer;
+
         public Task<UpdateOffer?> CheckAsync(CancellationToken cancellation)
         {
             Interlocked.Increment(ref Calls);
-            return Task.FromResult<UpdateOffer?>(null);
+            return Task.FromResult(Offer);
         }
     }
 
@@ -714,6 +716,50 @@ public sealed class WebDoorTests : IDisposable
 
         var page = await Send(HttpMethod.Get, "/updates", cookie);
         Assert.Contains("Checking", page.Body);
+    }
+
+    private static UpdateOffer OfferWithNotes(params VersionNotes[] notes)
+    {
+        SemVer.TryParse("0.6.10", out var version);
+        return new UpdateOffer(version, "p", "https://x.test/p", "https://x.test/s", Notes: notes);
+    }
+
+    [Fact]
+    public async Task The_updates_page_lists_whats_new_for_an_available_update_html_encoded()
+    {
+        await _web.TurnOnAsync();
+        var cookie = await SignIn();
+        _checker.Offer = OfferWithNotes(new VersionNotes("0.6.10", ["Fewer <script>alert(1)</script> crashes", "Faster & nicer"]));
+        await _updates.CheckAsync();
+
+        var page = await Send(HttpMethod.Get, "/updates", cookie);
+        Assert.Contains("Version 0.6.10 is ready", page.Body);
+        Assert.Contains("<section class=\"whatsnew\"><h2>What's new in 0.6.10</h2><ul>", page.Body);
+        Assert.DoesNotContain("<h3>", page.Body);
+        Assert.Contains("<li>Fewer &lt;script&gt;alert(1)&lt;/script&gt; crashes</li>", page.Body);
+        Assert.Contains("<li>Faster &amp; nicer</li>", page.Body);
+        Assert.DoesNotContain("<script>alert", page.Body);
+        Assert.Contains("href=\"/updates/update\"", page.Body);
+    }
+
+    [Fact]
+    public async Task The_updates_page_titles_each_version_when_several_were_skipped_and_adds_nothing_without_notes()
+    {
+        await _web.TurnOnAsync();
+        var cookie = await SignIn();
+        _checker.Offer = OfferWithNotes(new VersionNotes("0.6.10", ["b"]), new VersionNotes("0.6.9", ["a"]));
+        await _updates.CheckAsync();
+        var page = await Send(HttpMethod.Get, "/updates", cookie);
+        Assert.True(page.Body.IndexOf("<h3>Version 0.6.10</h3>", StringComparison.Ordinal) < page.Body.IndexOf("<h3>Version 0.6.9</h3>", StringComparison.Ordinal));
+        Assert.Contains("<h3>Version 0.6.9</h3>", page.Body);
+        Assert.Contains("<section class=\"whatsnew\"><h2>What's new</h2><h3>Version 0.6.10</h3><ul>", page.Body);
+
+        _checker.Offer = OfferWithNotes();
+        await _updates.CheckAsync();
+        var plain = await Send(HttpMethod.Get, "/updates", cookie);
+        Assert.Contains("Version 0.6.10 is ready", plain.Body);
+        Assert.DoesNotContain("whatsnew\"", plain.Body);
+        Assert.DoesNotContain("What's new", plain.Body);
     }
 
     [Fact]

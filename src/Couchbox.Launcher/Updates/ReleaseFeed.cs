@@ -4,7 +4,15 @@ namespace Couchbox.Launcher.Updates;
 
 public sealed record ReleaseAsset(string Name, string Url, string? Sha256 = null, long Size = 0);
 
-public sealed record Release(string Tag, SemVer Version, bool Prerelease, IReadOnlyList<ReleaseAsset> Assets);
+public sealed record Release(
+    string Tag,
+    SemVer Version,
+    bool Prerelease,
+    IReadOnlyList<ReleaseAsset> Assets,
+    IReadOnlyList<string>? Notes = null);
+
+/// <summary>The "What's new" bullets of one version.</summary>
+public sealed record VersionNotes(string Version, IReadOnlyList<string> Items);
 
 /// <summary>
 /// A release to install. The pins (set when the offer came from the update list, null from the GitHub API) are
@@ -17,7 +25,8 @@ public sealed record UpdateOffer(
     string SumsUrl,
     string? PayloadSha256 = null,
     long PayloadSize = 0,
-    string? SumsSha256 = null)
+    string? SumsSha256 = null,
+    IReadOnlyList<VersionNotes>? Notes = null)
 {
     public bool Pinned => PayloadSha256 is not null && SumsSha256 is not null;
 }
@@ -87,7 +96,8 @@ public static class ReleaseFeed
         IReadOnlySet<SemVer>? skip = null,
         bool allowHttp = false)
     {
-        foreach (var release in releases.OrderByDescending(r => r.Version))
+        var ordered = releases.OrderByDescending(r => r.Version).ToList();
+        foreach (var release in ordered)
         {
             if (release.Version <= current || (skip?.Contains(release.Version) ?? false))
             {
@@ -104,10 +114,46 @@ public static class ReleaseFeed
             }
 
             return new UpdateOffer(
-                release.Version, payloadName, payload.Url, sums.Url, payload.Sha256, payload.Size, sums.Sha256);
+                release.Version, payloadName, payload.Url, sums.Url, payload.Sha256, payload.Size, sums.Sha256,
+                NotesUpTo(ordered, release.Version, current, target, allowHttp));
         }
 
         return null;
+    }
+
+    public const int MaxNoteVersions = 5;
+
+    /// <summary>
+    /// The notes of every usable release newer than <paramref name="current"/> up to the offered version, newest
+    /// first. Only versions with at least one bullet, at most <see cref="MaxNoteVersions"/>.
+    /// </summary>
+    private static IReadOnlyList<VersionNotes> NotesUpTo(
+        IReadOnlyList<Release> ordered, SemVer offered, SemVer current, string target, bool allowHttp)
+    {
+        var notes = new List<VersionNotes>();
+        foreach (var release in ordered)
+        {
+            if (release.Version > offered || release.Version <= current || release.Notes is not { Count: > 0 } items)
+            {
+                continue;
+            }
+
+            var payloadName = PayloadName(release.Version, target);
+            var payload = release.Assets.FirstOrDefault(a => a.Name == payloadName);
+            var sums = release.Assets.FirstOrDefault(a => a.Name == SumsName);
+            if (payload is null || sums is null || !UrlAllowed(payload.Url, allowHttp) || !UrlAllowed(sums.Url, allowHttp))
+            {
+                continue;
+            }
+
+            notes.Add(new VersionNotes(release.Version.ToString(), items));
+            if (notes.Count >= MaxNoteVersions)
+            {
+                break;
+            }
+        }
+
+        return notes;
     }
 
     public static UpdateOffer? Select(

@@ -17,7 +17,12 @@ public sealed record ListRelease(
     string Published,
     string SumsUrl,
     string SumsSha256,
-    IReadOnlyDictionary<string, ListTarget> Targets);
+    IReadOnlyDictionary<string, ListTarget> Targets,
+    IReadOnlyList<string>? Notes = null)
+{
+    /// <summary>The short "What's new" bullets (empty when the list has none).</summary>
+    public IReadOnlyList<string> Notes { get; init; } = Notes ?? [];
+}
 
 /// <summary>A list that passed every check. <see cref="Signed"/> says an envelope with a trusted signature carried it.</summary>
 public sealed record ParsedList(long Serial, string Generated, IReadOnlyList<ListRelease> Releases, bool Signed)
@@ -31,7 +36,8 @@ public sealed record ParsedList(long Serial, string Generated, IReadOnlyList<Lis
             [
                 new ReleaseAsset(ReleaseFeed.SumsName, r.SumsUrl, r.SumsSha256),
                 .. r.Targets.Values.Select(t => new ReleaseAsset(t.Name, t.Url, t.Sha256, t.Size)),
-            ]))];
+            ],
+            r.Notes))];
 }
 
 /// <summary>What reading a fetched list found. <see cref="Reason"/> is a short word for the log.</summary>
@@ -253,7 +259,35 @@ public static class UpdateList
             }
         }
 
-        return new ListRelease(version, tag!, prerelease, Text(item, "channel") ?? string.Empty, published, sumsUrl, sumsHash, targets);
+        return new ListRelease(version, tag!, prerelease, Text(item, "channel") ?? string.Empty, published, sumsUrl, sumsHash, targets, ReadNotes(item));
+    }
+
+    public const int MaxNotes = 12;
+    public const int MaxNoteChars = 200;
+
+    /// <summary>The optional "notes" bullets. Anything unexpected is ignored; this never drops the release.</summary>
+    private static List<string> ReadNotes(JsonElement item)
+    {
+        var notes = new List<string>();
+        if (!item.TryGetProperty("notes", out var array) || array.ValueKind != JsonValueKind.Array)
+        {
+            return notes;
+        }
+
+        foreach (var entry in array.EnumerateArray())
+        {
+            if (notes.Count >= MaxNotes)
+            {
+                break;
+            }
+
+            if (entry.ValueKind == JsonValueKind.String && entry.GetString()?.Trim() is { Length: > 0 } text)
+            {
+                notes.Add(text.Length > MaxNoteChars ? text[..MaxNoteChars] : text);
+            }
+        }
+
+        return notes;
     }
 
     private static ListTarget? ReadTarget(JsonElement entry, bool allowHttp)
