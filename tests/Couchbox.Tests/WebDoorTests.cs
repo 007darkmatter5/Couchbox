@@ -848,7 +848,7 @@ public sealed class WebDoorTests : IDisposable
 
         var cookie = await SignIn();
         var form = await Send(HttpMethod.Get, "/folders/add?usedfor=games", cookie);
-        Assert.Contains("<script src=\"/couchbox.js\"", form.Body);
+        Assert.Matches("<script src=\"/couchbox\\.js\\?v=[^\"]+\"", form.Body);
         Assert.DoesNotContain("<script>", form.Body);
         Assert.Matches("(?s)<option value=\"readwrite\" selected>", form.Body);
     }

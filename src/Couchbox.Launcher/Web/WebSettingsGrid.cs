@@ -78,7 +78,7 @@ public static class WebSettingsGrid
             "diagnostic" => "<path d=\"M2.5 12h4l2.2-6 4.6 12 2.2-6h6\"/>",
             _ => "<circle cx=\"12\" cy=\"12\" r=\"8\"/>",
         };
-        return "<svg class=\"tile-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">" + paths + "</svg>";
+        return "<svg class=\"tile-icon\" width=\"40\" height=\"40\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">" + paths + "</svg>";
     }
 
     /// <summary>The grid for one page (from 1): tiles, then "Page 1 of 2" with Previous and Next (plain text at the ends).</summary>

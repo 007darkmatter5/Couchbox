@@ -288,6 +288,13 @@ public sealed class WebSettingsGridTests : IDisposable
         // The tile pictures are inline SVG, drawn by the style sheet.
         var grid = (await Get("/settings", cookie)).Body;
         Assert.Contains("<svg class=\"tile-icon\"", grid);
+        // Presentation attributes keep the icon small and outlined even if the style sheet is missing or stale.
+        Assert.Matches("<svg class=\"tile-icon\" width=\"40\" height=\"40\" fill=\"none\" stroke=\"currentColor\"", grid);
+        // The style sheet link carries the running version, so an update never reuses a cached old sheet.
+        Assert.Matches("<link rel=\"stylesheet\" href=\"/couchbox\\.css\\?v=[^\"&<>]+\">", grid);
+        var versioned = await Get("/couchbox.css?v=x");
+        Assert.Equal(200, (int)versioned.Raw.StatusCode);
+        Assert.Contains(".tiles {", versioned.Body);
         var css = (await Get("/couchbox.css")).Body;
         Assert.Contains(".tiles {", css);
         Assert.Contains("@media (max-width: 640px)", css);

@@ -187,6 +187,9 @@ public static class WebPages
         string Csrf(HttpContext ctx) =>
             $"<input type=\"hidden\" name=\"{AntiforgeryField}\" value=\"{Enc(antiforgery.GetAndStoreTokens(ctx).RequestToken)}\">";
 
+        // Cache-buster so a browser holding the previous version's stylesheet/script refetches after an update.
+        string AssetV() => "?v=" + Uri.EscapeDataString(shared.Updates.CurrentVersion.ToString());
+
         string? Token(HttpContext ctx) => ctx.Items[TokenItem] as string;
 
         void Flash(HttpContext ctx, string text, bool error = false) => web.Sessions.SetFlash(Token(ctx), text, error);
@@ -198,7 +201,7 @@ public static class WebPages
             page.Append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
                 .Append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
                 .Append("<title>").Append(Enc(title)).Append(" - Couchbox</title>")
-                .Append("<link rel=\"stylesheet\" href=\"/couchbox.css\">").Append(extraHead).Append("</head><body>")
+                .Append("<link rel=\"stylesheet\" href=\"/couchbox.css").Append(AssetV()).Append("\">").Append(extraHead).Append("</head><body>")
                 .Append("<header>");
             var tiles = WebSettingsGrid.Tiles(shared.Roms is { GamesInstalled: true }, shared.Controls is not null);
             // Signed in (not first-visit setup): the brand goes to the Settings grid, which lists every page.
@@ -618,7 +621,7 @@ public static class WebPages
             var hint = draft.Type == FolderTypes.Smb && draft.User.Length > 0 && draft.User != "guest"
                 ? "Type the password for this user again to save the folder."
                 : null;
-            await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), draft, NoErrors, null, hint));
+            await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), AssetV(), draft, NoErrors, null, hint));
         });
 
         app.MapPost("/folders/add", async ctx =>
@@ -646,7 +649,7 @@ public static class WebPages
             var errors = testing ? FolderValidator.CheckForTest(draft.ToRequest("test")) : FolderValidator.CheckAll(draft.ToRequest("add"));
             if (errors.Count > 0)
             {
-                await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), draft, errors, null, null));
+                await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), AssetV(), draft, errors, null, null));
                 return;
             }
 
@@ -661,7 +664,7 @@ public static class WebPages
                 var note = result.Ok
                     ? (result.Message ?? "Connected.") + (draft.Type == FolderTypes.Smb && draft.User != "guest" ? " Type the password again to save the folder." : "")
                     : result.Message ?? FolderSentences.NotFound;
-                await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), draft, NoErrors, (note, !result.Ok), null));
+                await Show(ctx, "Add a network folder", "folders", AddForm(Csrf(ctx), AssetV(), draft, NoErrors, (note, !result.Ok), null));
                 return;
             }
 
@@ -676,7 +679,7 @@ public static class WebPages
 
             var problems = added.Errors ?? [];
             await Show(ctx, "Add a network folder", "folders",
-                AddForm(Csrf(ctx), draft, problems, (added.Message ?? "Couldn't save that folder.", true), null), 200);
+                AddForm(Csrf(ctx), AssetV(), draft, problems, (added.Message ?? "Couldn't save that folder.", true), null), 200);
         });
 
         // Find on my network.
@@ -1558,7 +1561,7 @@ public static class WebPages
         _ => null,
     };
 
-    private static string AddForm(string csrf, FolderDraft d, IReadOnlyDictionary<string, string> errors, (string Text, bool Bad)? note, string? hint)
+    private static string AddForm(string csrf, string assetV, FolderDraft d, IReadOnlyDictionary<string, string> errors, (string Text, bool Bad)? note, string? hint)
     {
         var b = new StringBuilder();
         if (note is { } n)
@@ -1602,7 +1605,7 @@ public static class WebPages
             .Append("<button type=\"submit\" name=\"action\" value=\"test\" class=\"plain\">Test sign-in</button> ")
             .Append("<button type=\"submit\" name=\"action\" value=\"save\">Save</button></form></section>")
             .Append("<p><a href=\"/folders\">Back to the list</a></p>")
-            .Append("<script src=\"/couchbox.js\" defer></script>");
+            .Append("<script src=\"/couchbox.js").Append(assetV).Append("\" defer></script>");
         return b.ToString();
     }
 
