@@ -391,7 +391,10 @@ public class GamesPageTests : GamesScreenBase, IDisposable
         var cards = layout.FindAll(".games-card");
         Assert.Equal(4, cards.Count);
         Assert.Contains("Contra", cards[0].TextContent);
-        Assert.Contains("NES", cards[0].TextContent);
+        Assert.DoesNotContain("NES", cards[0].TextContent);
+        Assert.Empty(layout.FindAll(".games-card-system"));
+        Assert.All(layout.FindAll(".games-tile"), t => Assert.False(string.IsNullOrWhiteSpace(t.QuerySelector(".app-tile-line")?.TextContent)));
+        Assert.Equal("NES", layout.FindAll(".games-tile")[0].QuerySelector(".app-tile-line")!.TextContent);
         Assert.DoesNotContain("missing", layout.Markup, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(4, layout.FindAll(".app-tile").Count);
         Assert.Contains("--cols:4", layout.Markup);

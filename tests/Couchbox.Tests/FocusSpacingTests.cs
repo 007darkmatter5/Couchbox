@@ -92,4 +92,15 @@ public class FocusSpacingTests
         Assert.Contains("scroll-padding: var(--focus-pad)", Rule(".net-card.bt-add-card > .bt-found-list"));
         Assert.Contains("scroll-padding: var(--focus-pad)", Rule(".report-scroll"));
     }
+
+    [Fact]
+    public void Games_tiles_center_the_title_and_pin_the_system_line_to_the_bottom()
+    {
+        Assert.Contains("text-align: center", Rule(".games-tile"));
+        Assert.Contains("text-align: center", Rule(".games-title"));
+        var line = Rule(".games-tile .app-tile-line");
+        Assert.Contains("margin-top: auto", line);
+        Assert.Contains("text-align: center", line);
+        Assert.DoesNotContain("games-card-system", Css);
+    }
 }
