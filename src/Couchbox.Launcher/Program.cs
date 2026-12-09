@@ -175,11 +175,22 @@ builder.Services.AddSingleton(sp =>
     http.DefaultRequestHeaders.UserAgent.ParseAdd("Couchbox/" + sp.GetRequiredService<UpdateService>().CurrentVersion);
     return new GameArtResolver(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<ScreenScraperLoginStore>(), http);
 });
+builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
+builder.Services.AddSingleton(sp => new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir));
 builder.Services.AddSingleton(sp => new GamePlayer(
     new FlatpakGameRunner(),
-    new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir),
+    sp.GetRequiredService<EvdevGameInput>(),
     sp.GetRequiredService<GamesPaths>(),
-    sp.GetRequiredService<AppsPaths>()));
+    sp.GetRequiredService<AppsPaths>(),
+    leave: sp.GetRequiredService<LeaveGameStore>(),
+    sound: sp.GetRequiredService<SoundPaths>()));
+// Settings > Games > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
+builder.Services.AddSingleton(sp => new GameSoundTest(
+    new FlatpakGameRunner(keepErrors: true),
+    sp.GetRequiredService<GamesPaths>(),
+    sp.GetRequiredService<AppsPaths>(),
+    () => sp.GetRequiredService<GamePlayer>().IsPlaying,
+    sp.GetRequiredService<SoundPaths>()));
 
 // Web settings: a second, LAN-only web host that reuses the singletons above. Off until turned on from the TV.
 builder.Services.AddSingleton<FolderChangeNotifier>();

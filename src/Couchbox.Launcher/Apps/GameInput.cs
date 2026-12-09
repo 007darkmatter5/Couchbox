@@ -43,18 +43,25 @@ public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
     }
 }
 
-/// <summary>Watches for a key that ends the game.</summary>
+/// <summary>Watches for a key, or two held buttons, that end the game.</summary>
 public interface IGameInput
 {
     /// <summary>Starts watching. The callback runs on another thread. Dispose to stop.</summary>
-    IDisposable Watch(Action endKeyPressed);
+    IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave);
+}
+
+/// <summary>Listens for the two pad buttons a person holds for 2 seconds (Settings > Games).</summary>
+public interface IComboRecorder
+{
+    /// <summary>The two codes, or null when nothing was held in time (or it was cancelled).</summary>
+    Task<(ushort A, ushort B)?> RecordAsync(TimeSpan timeout, CancellationToken ct);
 }
 
 /// <summary>
 /// Reads /dev/input/event* with plain reads, never taking a device over (no EVIOCGRAB), so the game
 /// still gets every event. Devices that appear while a game runs are picked up (a scan every 2 seconds).
 /// </summary>
-public sealed class EvdevGameInput : IGameInput
+public sealed class EvdevGameInput : IGameInput, IComboRecorder
 {
     private readonly string _dir;
     private readonly TimeSpan _rescan;
@@ -65,11 +72,94 @@ public sealed class EvdevGameInput : IGameInput
         _rescan = rescan ?? TimeSpan.FromSeconds(2);
     }
 
-    public IDisposable Watch(Action endKeyPressed)
+    public IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave)
     {
-        var watcher = new Watcher(_dir, _rescan, endKeyPressed);
+        var watcher = new Watcher(_dir, _rescan, new GameSink(endKeyPressed, leave));
         watcher.Start();
         return watcher;
+    }
+
+    public async Task<(ushort A, ushort B)?> RecordAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        var found = new TaskCompletionSource<(ushort, ushort)?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watcher = new Watcher(_dir, _rescan, new RecordSink(pair => found.TrySetResult(pair)));
+        watcher.Start();
+        try
+        {
+            var done = await Task.WhenAny(found.Task, Task.Delay(timeout, ct));
+            return done == found.Task ? await found.Task : null;
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What a watcher tells: devices coming and going, their events, and the passing of time.</summary>
+    private interface ISink
+    {
+        void Opened(string path, DeviceKeys keys);
+
+        void Closed(string path);
+
+        void Event(string path, InputEvent e, TimeSpan now);
+
+        void Tick(TimeSpan now);
+    }
+
+    // A game: the keys that end it at once, and two held buttons on a pad.
+    private sealed class GameSink(Action onEnd, LeaveGameSetting leave) : ISink
+    {
+        private readonly ComboDetector _combo = new();
+
+        public void Opened(string path, DeviceKeys keys)
+        {
+            if (LeaveCombo.Resolve(leave, keys) is { } pair)
+            {
+                _combo.Add(path, pair);
+            }
+        }
+
+        public void Closed(string path) => _combo.Remove(path);
+
+        public void Event(string path, InputEvent e, TimeSpan now)
+        {
+            if (e.EndsGame)
+            {
+                onEnd();
+            }
+
+            _combo.Feed(path, e, now);
+        }
+
+        public void Tick(TimeSpan now)
+        {
+            if (_combo.Check(now))
+            {
+                onEnd();
+            }
+        }
+    }
+
+    private sealed class RecordSink(Action<(ushort, ushort)?> onFound) : ISink
+    {
+        private readonly ComboRecorder _recorder = new();
+
+        public void Opened(string path, DeviceKeys keys)
+        {
+        }
+
+        public void Closed(string path) => _recorder.Remove(path);
+
+        public void Event(string path, InputEvent e, TimeSpan now) => _recorder.Feed(path, e, now);
+
+        public void Tick(TimeSpan now)
+        {
+            if (_recorder.Check(now) is { } pair)
+            {
+                onFound(pair);
+            }
+        }
     }
 
     private sealed class Watcher : IDisposable
@@ -77,18 +167,24 @@ public sealed class EvdevGameInput : IGameInput
         private const int ONonblock = 0x800;
         private const int OCloexec = 0x80000;
 
+        // EVIOCGBIT(EV_KEY, 96) and EVIOCGID: _IOC(read, 'E', nr, size).
+        private const int KeyBitmapBytes = 96;
+        private const nuint EviocGbitKey = (2u << 30) | (KeyBitmapBytes << 16) | (0x45 << 8) | (0x20 + 1);
+        private const nuint EviocGid = (2u << 30) | (8 << 16) | (0x45 << 8) | 0x02;
+
         private readonly string _dir;
         private readonly TimeSpan _rescan;
-        private readonly Action _onEnd;
+        private readonly ISink _sink;
         private readonly CancellationTokenSource _stop = new();
         private readonly Dictionary<string, int> _open = [];
         private readonly Thread _thread;
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
 
-        public Watcher(string dir, TimeSpan rescan, Action onEnd)
+        public Watcher(string dir, TimeSpan rescan, ISink sink)
         {
             _dir = dir;
             _rescan = rescan;
-            _onEnd = onEnd;
+            _sink = sink;
             _thread = new Thread(Loop) { IsBackground = true, Name = "game-input" };
         }
 
@@ -97,7 +193,11 @@ public sealed class EvdevGameInput : IGameInput
         public void Dispose()
         {
             _stop.Cancel();
-            _thread.Join(TimeSpan.FromSeconds(2));
+            if (_thread.IsAlive)
+            {
+                _thread.Join(TimeSpan.FromSeconds(2));
+            }
+
             foreach (var fd in _open.Values)
             {
                 close(fd);
@@ -121,14 +221,16 @@ public sealed class EvdevGameInput : IGameInput
 
                 foreach (var (path, fd) in _open.ToList())
                 {
-                    if (!Drain(fd, buffer))
+                    if (!Drain(path, fd, buffer))
                     {
                         // The device went away.
                         close(fd);
                         _open.Remove(path);
+                        _sink.Closed(path);
                     }
                 }
 
+                _sink.Tick(_clock.Elapsed);
                 Thread.Sleep(15);
             }
         }
@@ -145,6 +247,7 @@ public sealed class EvdevGameInput : IGameInput
                         if (fd >= 0)
                         {
                             _open[path] = fd;
+                            _sink.Opened(path, ReadKeys(fd));
                         }
                     }
                 }
@@ -154,8 +257,28 @@ public sealed class EvdevGameInput : IGameInput
             }
         }
 
+        // What the device can send. A device that refuses the question has no keys and never takes part in a combo.
+        private static DeviceKeys ReadKeys(int fd)
+        {
+            var bits = new byte[KeyBitmapBytes];
+            if (ioctl(fd, EviocGbitKey, bits) < 0)
+            {
+                bits = new byte[KeyBitmapBytes];
+            }
+
+            var id = new byte[8];
+            ushort vendor = 0, product = 0;
+            if (ioctl(fd, EviocGid, id) >= 0)
+            {
+                vendor = BinaryPrimitives.ReadUInt16LittleEndian(id.AsSpan(2));
+                product = BinaryPrimitives.ReadUInt16LittleEndian(id.AsSpan(4));
+            }
+
+            return new DeviceKeys(bits, vendor, product);
+        }
+
         // Reads everything waiting on one device. False when the device is gone.
-        private bool Drain(int fd, byte[] buffer)
+        private bool Drain(string path, int fd, byte[] buffer)
         {
             while (true)
             {
@@ -173,10 +296,7 @@ public sealed class EvdevGameInput : IGameInput
 
                 foreach (var e in InputEvent.Parse(buffer.AsSpan(0, (int)n), out _))
                 {
-                    if (e.EndsGame)
-                    {
-                        _onEnd();
-                    }
+                    _sink.Event(path, e, _clock.Elapsed);
                 }
             }
         }
@@ -186,6 +306,9 @@ public sealed class EvdevGameInput : IGameInput
 
         [DllImport("libc", SetLastError = true)]
         private static extern nint read(int fd, byte[] buffer, nint count);
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int ioctl(int fd, nuint request, byte[] data);
 
         [DllImport("libc")]
         private static extern int close(int fd);

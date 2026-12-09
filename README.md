@@ -561,6 +561,33 @@ The update list gets an optional `notes` field per release (`"notes": ["bullet",
 
 Limits, honestly: notes only appear when the box is already running 0.6.23 or later, so the 0.6.22 to 0.6.23 update itself shows none. The old GitHub API fallback path shows no notes either; the update list is the only source.
 
+## Game sound and leaving a game (0.6.24)
+
+Why games were silent: RetroArch asks ALSA for its "default" device, and inside the flatpak sandbox "default" is PulseAudio. Couchbox runs no Pulse or PipeWire server, and the host's `/etc/asound.conf` (the TV or HDMI pick of `couchbox-sound`) is not visible in the sandbox, so opening the device failed. Now the launcher reads `/run/couchbox-sound/output` (strict, size-capped, never throws) and gives RetroArch an explicit `audio_device`; `/dev/snd` is visible in the sandbox and the launcher user is in the `audio` group.
+
+Device rules (`GameAudio`), only when `state=ok`:
+
+- Raspberry Pi vc4 HDMI card (`vc4hdmi0`, `vc4-hdmi-1`, ...): `sysdefault:CARD=<card>`. alsa-lib's `vc4-hdmi.conf` converts to the IEC958 form vc4 needs; plughw cannot, and "default" would be Pulse.
+- Any other card (PC HDA/SOF HDMI, analog, USB): `plughw:CARD=<card>,DEV=<device>`.
+- Card must match `[A-Za-z0-9_-]{1,32}`, device `0` to `99`. No file, `state=none` or anything odd: no `audio_device` line (RetroArch's old behaviour). The config also always sets `audio_enable`, `audio_mute_enable = false` and `audio_sync`.
+
+Settings > Games (only while the Games app is installed, behind the Settings PIN; also reachable from Settings > Controls > Leave a game):
+
+- Leave a game: Start + Select (default), LB + RB, or your own two buttons. Saved in the Games app's `config/leave-game.json`.
+- Record your own buttons: hold two pad buttons together for 2 seconds (up to 15 seconds to start). Codes `0x100` to `0x2ff`, two different ones on one device. While recording the page keeps every launcher command; only Esc on a keyboard or remote cancels.
+- Test game sound: plays the chime through the same `setpriv` + `flatpak run` sandbox and ALSA device a game uses (python3 and libasound from the RetroArch runtime, 15 second limit).
+
+Holding the two buttons for 2 seconds ends the game, on the pad that has them (a tap never does; letting go of either cancels; it fires once until both are let go). The Guide/Xbox button, Home, F12, Esc and Back still end a game at once. The launcher reads `/dev/input` without grabbing it. Codes per device, first match wins:
+
+| Device | Start + Select | LB + RB |
+| --- | --- | --- |
+| Has `BTN_START` (0x13b) and `BTN_SELECT` (0x13a) | 0x13b + 0x13a | `BTN_TL` 0x136 + `BTN_TR` 0x137 |
+| Vendor 045e, product 02e0 (Xbox One S Bluetooth; the 8BitDo Pro 2 shows up as this) | 0x137 (Start) + 0x136 (View) | 0x134 + 0x135 |
+| Has `BTN_BASE3` (0x128) and `BTN_BASE4` (0x129) (generic joystick-class pads, USB SNES pads) | 0x129 + 0x128 | `BTN_TOP2` 0x124 + `BTN_PINKIE` 0x125 |
+| Anything else | not offered (custom still works) | not offered |
+
+Devices with no key in `0x100` to `0x2ff` (keyboards, remotes, mice) never take part. RetroArch's own menu and hotkey combos stay off (`input_menu_toggle_gamepad_combo = 0`, hotkeys gated behind a key nobody has).
+
 ### Releasing
 
 CI builds and uploads artifacts only. To release: build (or take the CI artifacts of) all three targets, create a release tagged `vX.Y.Z` (pre-release is fine), and upload

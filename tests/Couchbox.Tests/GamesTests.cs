@@ -378,7 +378,9 @@ public class GameInputTests
         var path = Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/Apps/GameInput.cs");
         var source = string.Join('\n', File.ReadAllLines(path).Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !l.TrimStart().StartsWith("///", StringComparison.Ordinal)));
         Assert.DoesNotContain("EVIOCGRAB", source);
-        Assert.DoesNotContain("ioctl", source);
+        // The only questions asked of a device are the two read-only ones: its key bits and its id.
+        var calls = System.Text.RegularExpressions.Regex.Matches(source, @"\bioctl\(fd, (\w+),").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(["EviocGbitKey", "EviocGid"], calls);
     }
 
     [Fact]
@@ -441,8 +443,11 @@ public sealed class FakeInput : IGameInput
 
     public bool Watching { get; private set; }
 
-    public IDisposable Watch(Action endKeyPressed)
+    public LeaveGameSetting? LastSetting { get; private set; }
+
+    public IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave)
     {
+        LastSetting = leave;
         _callback = endKeyPressed;
         Watching = true;
         return new Stop(this);
@@ -482,7 +487,7 @@ public abstract class PlayerTestBase : IDisposable
         File.WriteAllText(Path.Combine(Games.RuntimeDir!, "wayland-0"), string.Empty);
         Directory.CreateDirectory(Path.Combine(Tmp.FullName, "roms"));
         File.WriteAllText(Path.Combine(Tmp.FullName, "roms", "Secret Title (USA).nes"), "rom");
-        Player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true);
+        Player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") });
     }
 
     protected AppsPaths Apps { get; }

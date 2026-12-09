@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Network;
 using Couchbox.Launcher.Updates;
 
@@ -10,6 +11,9 @@ public interface IRunningGame
 {
     /// <summary>Completes with the exit code when the game is over, however it ended.</summary>
     Task<int> Exited { get; }
+
+    /// <summary>The last few KB the process wrote to stderr, only when the runner was asked to keep them (the sound test). Never for games.</summary>
+    string ErrorText => string.Empty;
 
     /// <summary>Asks the whole process tree to stop (TERM), waits a moment, then makes sure.</summary>
     Task TerminateAsync();
@@ -47,6 +51,8 @@ public sealed class GamePlayer : IDisposable
     private readonly Action<string> _log;
     private readonly TimeSpan _keepAlive;
     private readonly Func<string, bool> _fileExists;
+    private readonly LeaveGameStore? _leave;
+    private readonly SoundPaths _sound;
     private readonly object _gate = new();
     private IRunningGame? _running;
     private IDisposable? _watch;
@@ -62,8 +68,12 @@ public sealed class GamePlayer : IDisposable
         TimeProvider? time = null,
         Action<string>? log = null,
         TimeSpan? keepAlive = null,
-        Func<string, bool>? fileExists = null)
+        Func<string, bool>? fileExists = null,
+        LeaveGameStore? leave = null,
+        SoundPaths? sound = null)
     {
+        _leave = leave;
+        _sound = sound ?? SoundPaths.Default;
         _fileExists = fileExists ?? File.Exists;
         _runner = runner;
         _input = input;
@@ -124,23 +134,19 @@ public sealed class GamePlayer : IDisposable
             }
 
             var core = Path.Combine(_apps.CoresDir, game.Core);
-            var runtime = _games.RuntimeDir
-                ?? (Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } fromEnv && Directory.Exists(fromEnv)
-                    ? fromEnv
-                    : $"/run/user/{getuid()}");
-            if (!File.Exists(core) || !File.Exists(Path.Combine(runtime, "wayland-0")))
+            var runtime = GameEnvironment.RuntimeDir(_games);
+            if (!File.Exists(core) || !File.Exists(Path.Combine(runtime, GameEnvironment.WaylandDisplay)))
             {
                 Release();
                 return LaunchOutcome.Unavailable;
             }
 
-            RetroArchConfig.Write(_games, _apps);
+            // An explicit ALSA device: inside the sandbox "default" is PulseAudio, which this box does not run.
+            var audio = GameAudio.Device(_sound);
+            _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
+            RetroArchConfig.Write(_games, _apps, audio);
             var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics());
-            var environment = new Dictionary<string, string>
-            {
-                ["XDG_RUNTIME_DIR"] = runtime,
-                ["WAYLAND_DISPLAY"] = "wayland-0",
-            };
+            var environment = GameEnvironment.For(runtime);
 
             var started = _time.GetUtcNow();
             var (file, startArgs) = GameLaunch.Command(FlatpakBinary, args, _fileExists(GameLaunch.SetprivBinary));
@@ -161,7 +167,8 @@ public sealed class GamePlayer : IDisposable
             _log("couchbox-games: a game started");
             InputActivity.Touch();
             _stamp = new Timer(_ => InputActivity.Touch(), null, _keepAlive, _keepAlive);
-            _watch = _input.Watch(() => _ = EndAsync());
+            // Read now, so a change in Settings applies to the next game.
+            _watch = _input.Watch(() => _ = EndAsync(), _leave?.Load() ?? LeaveGameSetting.Default);
             _ = WaitAsync(process, started);
             Changed?.Invoke();
             return LaunchOutcome.Started;
@@ -240,14 +247,14 @@ public sealed class GamePlayer : IDisposable
         _watch?.Dispose();
         _stamp?.Dispose();
     }
-
-    [DllImport("libc")]
-    private static extern uint getuid();
 }
 
 /// <summary>Starts the game with flatpak, and ends it by stopping every process under it.</summary>
-public sealed class FlatpakGameRunner : IGameRunner
+public sealed class FlatpakGameRunner(bool keepErrors = false) : IGameRunner
 {
+    /// <summary>The most stderr kept (the sound test's one-line reason).</summary>
+    public const int MaxErrorChars = 4096;
+
     public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment)
     {
         // Whatever the emulator prints (it names the game file) is read and thrown away: it must never reach the journal,
@@ -277,11 +284,24 @@ public sealed class FlatpakGameRunner : IGameRunner
                 return null;
             }
 
+            var errors = new System.Text.StringBuilder();
             process.OutputDataReceived += (_, _) => { };
-            process.ErrorDataReceived += (_, _) => { };
+            process.ErrorDataReceived += (_, e) =>
+            {
+                if (keepErrors && e.Data is not null)
+                {
+                    lock (errors)
+                    {
+                        if (errors.Length < MaxErrorChars)
+                        {
+                            errors.Append(e.Data).Append('\n');
+                        }
+                    }
+                }
+            };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            return new RunningProcess(process);
+            return new RunningProcess(process, errors);
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -294,9 +314,12 @@ public sealed class FlatpakGameRunner : IGameRunner
         private readonly Process _process;
         private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public RunningProcess(Process process)
+        private readonly System.Text.StringBuilder _errors;
+
+        public RunningProcess(Process process, System.Text.StringBuilder errors)
         {
             _process = process;
+            _errors = errors;
             process.StandardInput.Close();
             process.EnableRaisingEvents = true;
             process.Exited += (_, _) => _exited.TrySetResult(SafeExitCode());
@@ -307,6 +330,17 @@ public sealed class FlatpakGameRunner : IGameRunner
         }
 
         public Task<int> Exited => _exited.Task;
+
+        public string ErrorText
+        {
+            get
+            {
+                lock (_errors)
+                {
+                    return _errors.ToString();
+                }
+            }
+        }
 
         private int SafeExitCode()
         {

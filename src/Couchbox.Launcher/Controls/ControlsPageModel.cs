@@ -14,7 +14,7 @@ public enum ControlsPageKind
 public sealed record ControlsRow(string Label, string? Value, bool IsReset);
 
 /// <summary>
-/// Keys for the Controls pages. The Controls page has two buttons. The Mouse and Controller pages have one row per
+/// Keys for the Controls pages. The Controls page has two buttons (a third, Leave a game, while Games is installed). The Mouse and Controller pages have one row per
 /// button (Select steps its action forward, Left/Right step it back/forward) and a Reset to defaults button.
 /// Every change is saved at once. Back is left to the launcher.
 /// </summary>
@@ -53,13 +53,21 @@ public sealed class ControlsPageModel : INavPage
     private readonly ControlsStore _store;
     private readonly LauncherNavigation _nav;
 
-    public ControlsPageModel(ControlsPageKind kind, ControlsStore store, LauncherNavigation nav)
+    public const string LeaveGameTitle = "Leave a game";
+
+    private readonly bool _gamesInstalled;
+
+    /// <summary>The Controls menu has a third button, Leave a game, only while the Games app is installed.</summary>
+    public ControlsPageModel(ControlsPageKind kind, ControlsStore store, LauncherNavigation nav, bool gamesInstalled = false)
     {
         Kind = kind;
         _store = store;
         _nav = nav;
-        Focus = kind == ControlsPageKind.Menu ? Math.Clamp(nav.ControlsIndex, 0, 1) : 0;
+        _gamesInstalled = gamesInstalled;
+        Focus = kind == ControlsPageKind.Menu ? Math.Clamp(nav.ControlsIndex, 0, MenuCount - 1) : 0;
     }
+
+    private int MenuCount => _gamesInstalled ? 3 : 2;
 
     public ControlsPageKind Kind { get; }
 
@@ -85,7 +93,12 @@ public sealed class ControlsPageModel : INavPage
             var map = _store.Current;
             return Kind switch
             {
-                ControlsPageKind.Menu => [new(MouseTitle, null, false), new(ControllerTitle, null, false)],
+                ControlsPageKind.Menu =>
+                [
+                    new(MouseTitle, null, false),
+                    new(ControllerTitle, null, false),
+                    .. _gamesInstalled ? [new ControlsRow(LeaveGameTitle, null, false)] : Array.Empty<ControlsRow>(),
+                ],
                 ControlsPageKind.Mouse =>
                 [
                     .. MouseRows.Select(r => new ControlsRow(r.Label, Name(map.Get(r.Button)), false)),
@@ -163,7 +176,12 @@ public sealed class ControlsPageModel : INavPage
         if (Kind == ControlsPageKind.Menu)
         {
             _nav.ControlsIndex = Focus;
-            _nav.Go(Focus == 0 ? LauncherScreen.ControlsMouse : LauncherScreen.ControlsController);
+            _nav.Go(Focus switch
+            {
+                0 => LauncherScreen.ControlsMouse,
+                1 => LauncherScreen.ControlsController,
+                _ => LauncherScreen.GameSettings,
+            });
             return;
         }
 
