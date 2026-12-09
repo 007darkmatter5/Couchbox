@@ -350,6 +350,75 @@ img {
     margin-top: var(--space-section);
 }
 
+/* Settings > Updates > What's new: a dark card like the report box. It shrinks (never the buttons) on a short screen. */
+.settings-panel:has(.update-notes) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.stage:has(.update-notes) {
+    height: 100vh;
+    min-height: 0;
+}
+
+.update-notes {
+    flex: 0 1 auto;
+    max-height: 30vh;
+    min-height: 9vh;
+    overflow-y: auto;
+    box-sizing: border-box;
+    width: 60vw;
+    max-width: 100%;
+    padding: 1.4vh 2vw;
+    margin: 0 0 var(--space-section);
+    scroll-padding: var(--focus-pad);
+    background: #10141d;
+    border-radius: clamp(12px, 1.2vw, 24px);
+    font-size: clamp(1rem, 1.6vw, 2.2rem);
+    line-height: 1.4;
+    color: #e3e9f3;
+    transition: box-shadow 120ms ease;
+}
+
+.update-notes:focus {
+    outline: none;
+}
+
+.update-notes.focused {
+    box-shadow: 0 0 0 var(--focus-ring) #8eb6ff;
+}
+
+.update-notes-heading {
+    margin: 0.6vh 0 0.4vh;
+    font-size: clamp(1.05rem, 1.7vw, 2.4rem);
+    font-weight: 600;
+    color: #8eb6ff;
+}
+
+.update-notes ul {
+    margin: 0 0 1vh;
+    padding-left: 1.6em;
+}
+
+.update-notes li {
+    margin: 0.3vh 0;
+}
+
+.settings-panel:has(.update-notes) .settings-status {
+    margin-bottom: 1.5vh;
+}
+
+.settings-panel:has(.update-notes) .settings-buttons {
+    flex: 0 0 auto;
+    padding-bottom: var(--focus-pad);
+}
+
+.settings-status + .update-notes {
+    margin-top: 0;
+}
+
 /* Settings > Updates: download and save progress */
 .update-progress {
     position: relative;

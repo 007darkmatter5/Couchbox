@@ -5,7 +5,9 @@ The update list (updates.json, format couchbox-updates/1) is a small file on the
 Boxes download it through the normal release-download URL, which GitHub does not rate-limit like its REST API.
 When it is signed, the published updates.json is the signed envelope instead (boxes accept both at that URL).
 
-  build   --repo OWNER/REPO --out FILE [--serial N] [--prev FILE]
+  build   --repo OWNER/REPO --out FILE [--serial N] [--prev FILE] [--notes-dir DIR]
+          (each release gets "notes", its short "What's new" bullets: from the release body, else DIR/X.Y.Z.md;
+          see whats-new/README.md)
           lists the releases with the GitHub API (GITHUB_TOKEN or GH_TOKEN from the environment, never printed),
           downloads each SHA256SUMS.txt and writes the list. Any disagreement between SUMS, the API's asset
           digest and the asset size: exit non-zero and write nothing.
@@ -44,8 +46,83 @@ KEYID = re.compile(r"^[0-9a-f]{16}$")
 SUMS_LINE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(\S+)$")
 
 
+MAX_NOTES = 12
+MAX_NOTE_CHARS = 200
+WHATS_NEW_HEADING = re.compile(r"^\s{0,3}#{2,3}\s*what['’]s\s+new\s*:?\s*#*\s*$", re.IGNORECASE)
+ANY_HEADING = re.compile(r"^\s{0,3}#{1,6}(\s|$)")
+BULLET = re.compile(r"^[-*]\s+(.*)$")
+
+
 class Bad(Exception):
     pass
+
+
+def clean_bullet(text):
+    """Plain words only: no markdown, one line, at most MAX_NOTE_CHARS characters."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"`+", "", text)
+    text = re.sub(r"(\*\*|__)(.+?)\1", r"\2", text)
+    text = re.sub(r"\*(?=\S)(.+?)(?<=\S)\*", r"\1", text)
+    text = re.sub(r"(?<!\w)_(?=\S)(.+?)(?<=\S)_(?!\w)", r"\1", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > MAX_NOTE_CHARS:
+        text = text[:MAX_NOTE_CHARS - 1].rstrip() + "…"
+    return text
+
+
+def bullets_from_lines(lines):
+    """Lines starting with "- " or "* " are bullets; indented lines under one continue it. Headings are skipped."""
+    raw, cur = [], None
+    for line in lines:
+        line = line.rstrip()
+        if ANY_HEADING.match(line):
+            cur = None
+            continue
+        m = BULLET.match(line)
+        if m:
+            cur = [m.group(1)]
+            raw.append(cur)
+        elif cur is not None and line[:1] in (" ", "\t") and line.strip():
+            cur.append(line.strip())
+        elif line.strip():
+            cur = None
+    out = []
+    for parts in raw:
+        text = clean_bullet(" ".join(parts))
+        if text:
+            out.append(text)
+    return out[:MAX_NOTES]
+
+
+def notes_from_body(body):
+    """The bullets under a "## What's new" heading of a release body, up to the next heading."""
+    if not isinstance(body, str):
+        return []
+    lines = body.splitlines()
+    for i, line in enumerate(lines):
+        if WHATS_NEW_HEADING.match(line):
+            section = []
+            for nxt in lines[i + 1:]:
+                if ANY_HEADING.match(nxt):
+                    break
+                section.append(nxt)
+            return bullets_from_lines(section)
+    return []
+
+
+def notes_from_file(notes_dir, version):
+    if not notes_dir:
+        return []
+    try:
+        with open(os.path.join(notes_dir, version + ".md"), encoding="utf-8") as fh:
+            return bullets_from_lines(fh.read().splitlines())
+    except (OSError, ValueError):
+        return []
+
+
+def release_notes(body, notes_dir, version):
+    """The release body wins; the repo file whats-new/X.Y.Z.md is the fallback."""
+    return notes_from_body(body) or notes_from_file(notes_dir, version)
 
 
 def payload_name(version, target):
@@ -75,9 +152,9 @@ def check_digest(asset, actual_sha, actual_size, where):
         raise Bad("%s: GitHub says %d bytes, expected %d" % (where, size, actual_size))
 
 
-def build_list(api_releases, fetch, now, prev_serial=None, serial=None):
+def build_list(api_releases, fetch, now, prev_serial=None, serial=None, notes_dir=None):
     """api_releases: the GitHub releases API answer. fetch(url) -> bytes (downloads one release asset).
-    Returns the list as a dict. Raises Bad on any mismatch."""
+    notes_dir: folder with X.Y.Z.md fallback notes (None = none). Returns the list as a dict. Raises Bad on any mismatch."""
     entries = []
     for rel in api_releases:
         tag = rel.get("tag_name")
@@ -109,13 +186,17 @@ def build_list(api_releases, fetch, now, prev_serial=None, serial=None):
             targets[target] = {"name": name, "url": asset["browser_download_url"], "size": size, "sha256": sha}
         if not targets:
             continue
-        entries.append({
+        entry = {
             "version": version, "tag": tag, "prerelease": bool(rel.get("prerelease")),
             "channel": "prerelease" if rel.get("prerelease") else "stable",
             "published": rel.get("published_at") or "",
             "sums": {"url": sums_asset["browser_download_url"], "sha256": sums_sha},
             "targets": targets,
-        })
+        }
+        notes = release_notes(rel.get("body"), notes_dir, version)
+        if notes:
+            entry["notes"] = notes
+        entries.append(entry)
     entries.sort(key=lambda e: tuple(int(x) for x in e["version"].split(".")), reverse=True)
     if serial is None:
         serial = int(now)
@@ -164,6 +245,11 @@ def check_list(doc):
         sums = r.get("sums")
         if not isinstance(sums, dict) or not https_url(sums.get("url")) or not HEX64.match(str(sums.get("sha256"))):
             errs.append(where + ": bad sums")
+        if "notes" in r:
+            notes = r["notes"]
+            if (not isinstance(notes, list) or not 1 <= len(notes) <= MAX_NOTES
+                    or not all(isinstance(n, str) and n.strip() and len(n) <= MAX_NOTE_CHARS for n in notes)):
+                errs.append(where + ": bad notes")
         targets = r.get("targets")
         if not isinstance(targets, dict) or not targets:
             errs.append(where + ": no targets")
@@ -314,7 +400,7 @@ def gh(*args, check=True):
 
 def cmd_build(a):
     prev = serial_of(a.prev) if a.prev and os.path.isfile(a.prev) else None
-    doc = build_list(fetch_api_releases(a.repo), fetch_asset, time.time(), prev, a.serial)
+    doc = build_list(fetch_api_releases(a.repo), fetch_asset, time.time(), prev, a.serial, a.notes_dir)
     data = (json.dumps(doc, indent=1) + "\n").encode("utf-8")
     with open(a.out, "wb") as fh:
         fh.write(data)
@@ -381,7 +467,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Couchbox update list tool")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("build"); p.add_argument("--repo", required=True); p.add_argument("--out", required=True)
-    p.add_argument("--serial", type=int); p.add_argument("--prev"); p.set_defaults(fn=cmd_build)
+    p.add_argument("--serial", type=int); p.add_argument("--prev")
+    p.add_argument("--notes-dir", default="whats-new", dest="notes_dir"); p.set_defaults(fn=cmd_build)
     p = sub.add_parser("check"); p.add_argument("file"); p.add_argument("--keys"); p.set_defaults(fn=cmd_check)
     p = sub.add_parser("sign"); p.add_argument("file"); p.add_argument("--key", required=True)
     p.add_argument("--key-id", required=True, dest="key_id"); p.add_argument("--out"); p.set_defaults(fn=cmd_sign)

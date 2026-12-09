@@ -546,6 +546,21 @@ A release must carry, for the target it updates:
 
 The device downloads `SHA256SUMS.txt` over HTTPS from the same release and checks the payload against it before the new slot can be booted. The payload is streamed through SHA-256 straight into `xz -dc` and the slot's partition; it is never stored as a file.
 
+### What's new notes (0.6.23)
+
+When Check for updates says "Version X is ready", Settings > Updates on the TV and the `/updates` web page show a short, plain "What's new" list. If several versions were skipped, each newer version's notes are shown, newest first (at most 5 versions, at most 12 bullets each). No notes means nothing extra and no error. Update now keeps its PIN gating exactly as before.
+
+Where the notes of a version come from (first match wins):
+
+1. The GitHub release body: a heading line `## What's new` (`### What's new` and the curly apostrophe also work, any capitals), then bullet lines starting with `- ` or `* `, until the next heading or the end. An indented line under a bullet continues it.
+2. Otherwise the file `whats-new/X.Y.Z.md` in the repository (a plain list of `- ` bullets; blank lines and `#` lines are ignored). The update-list workflow reads it from the checkout.
+
+Each bullet is cleaned (markdown removed, spaces collapsed, empty ones dropped, cut at 200 characters with an ellipsis). `whats-new/README.md` explains the convention in plain words.
+
+The update list gets an optional `notes` field per release (`"notes": ["bullet", ...]`, 1 to 12 strings of at most 200 characters), only when the version has at least one bullet. `scripts/update-list.py build` takes `--notes-dir` (default `whats-new`) and `check` rejects a bad `notes`. The format stays `couchbox-updates/1`: older boxes ignore the field. The launcher never drops a release because of bad notes; it just ignores the bad parts.
+
+Limits, honestly: notes only appear when the box is already running 0.6.23 or later, so the 0.6.22 to 0.6.23 update itself shows none. The old GitHub API fallback path shows no notes either; the update list is the only source.
+
 ### Releasing
 
 CI builds and uploads artifacts only. To release: build (or take the CI artifacts of) all three targets, create a release tagged `vX.Y.Z` (pre-release is fine), and upload

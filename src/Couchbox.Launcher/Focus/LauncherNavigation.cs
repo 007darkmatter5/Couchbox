@@ -235,6 +235,29 @@ public sealed class LauncherNavigation
 
     public string SettingsFocusId => SettingsButtons[SettingsIndex];
 
+    private bool _updatesNotesShown;
+    private bool _notesFocused;
+
+    /// <summary>
+    /// Set by the Updates page while its "What's new" panel is on screen. The panel is then one more stop above
+    /// the buttons. When it goes away the highlight is back on a button.
+    /// </summary>
+    public bool UpdatesNotesShown
+    {
+        get => _updatesNotesShown;
+        set
+        {
+            _updatesNotesShown = value;
+            if (!value)
+            {
+                _notesFocused = false;
+            }
+        }
+    }
+
+    /// <summary>The highlight is on the "What's new" panel (never true while the panel is not shown).</summary>
+    public bool NotesFocused => _notesFocused && _updatesNotesShown;
+
     /// <summary>Which button of the Controls page has the highlight (0 Mouse buttons, 1 Controller buttons); kept for Back.</summary>
     public int ControlsIndex { get; set; }
 
@@ -278,6 +301,7 @@ public sealed class LauncherNavigation
     public void FocusSettingsButton(int index)
     {
         SettingsIndex = Math.Clamp(index, 0, SettingsButtons.Length - 1);
+        _notesFocused = false;
         Changed?.Invoke();
     }
 
@@ -747,6 +771,7 @@ public sealed class LauncherNavigation
                 {
                     Screen = LauncherScreen.Updates;
                     SettingsIndex = 0;
+                    _notesFocused = false;
                 }
                 else if (MenuFocusId == NetworkMenuId)
                 {
@@ -810,11 +835,25 @@ public sealed class LauncherNavigation
 
     private void ApplyToUpdates(NavCommand command)
     {
+        if (NotesFocused)
+        {
+            ApplyToNotes(command);
+            return;
+        }
+
         switch (command)
         {
             case NavCommand.Left:
             case NavCommand.Up:
-                SettingsIndex = Math.Max(0, SettingsIndex - 1);
+                if (SettingsIndex == 0 && _updatesNotesShown)
+                {
+                    _notesFocused = true;
+                }
+                else
+                {
+                    SettingsIndex = Math.Max(0, SettingsIndex - 1);
+                }
+
                 break;
             case NavCommand.Right:
             case NavCommand.Down:
@@ -822,6 +861,28 @@ public sealed class LauncherNavigation
                 break;
             case NavCommand.Select:
                 SettingsActivated?.Invoke(SettingsFocusId);
+                break;
+        }
+    }
+
+    // The highlight is on the "What's new" panel. The page's model scrolls it (Handle is true when it did,
+    // or when there is nothing to do); Down at the bottom leaves for the first button. Select does nothing.
+    private void ApplyToNotes(NavCommand command)
+    {
+        switch (command)
+        {
+            case NavCommand.Up:
+            case NavCommand.Left:
+                _ = Page?.Handle(command);
+                break;
+            case NavCommand.Down:
+            case NavCommand.Right:
+                if (Page?.Handle(command) != true)
+                {
+                    _notesFocused = false;
+                    SettingsIndex = 0;
+                }
+
                 break;
         }
     }

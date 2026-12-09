@@ -339,5 +339,107 @@ class PublishTests(Fixture):
             self.assertEqual(tool.main(["publish", path, "--repo", "o/r"]), 1)
 
 
+class NotesTests(Fixture):
+    def test_body_heading_variants(self):
+        for h in ("## What's new", "### What's new", "## WHAT'S NEW", "## What’s new", "## What's new:", "## What's new ##"):
+            self.assertEqual(tool.notes_from_body("Intro\n\n%s\n- one\n* two\n" % h), ["one", "two"], h)
+
+    def test_body_continuation_and_stop_at_heading(self):
+        body = "## What's new\n- first line\n  goes on\n\n- second\n## Other\n- not me\n"
+        self.assertEqual(tool.notes_from_body(body), ["first line goes on", "second"])
+
+    def test_body_crlf(self):
+        self.assertEqual(tool.notes_from_body("## What's new\r\n- a\r\n- b\r\n"), ["a", "b"])
+
+    def test_body_without_section_or_empty(self):
+        self.assertEqual(tool.notes_from_body("- just a list\n"), [])
+        self.assertEqual(tool.notes_from_body("## What's new\n\n## Next\n- x\n"), [])
+        self.assertEqual(tool.notes_from_body(None), [])
+        self.assertEqual(tool.notes_from_body(""), [])
+
+    def test_cleaning(self):
+        self.assertEqual(tool.clean_bullet("**Big** *news* _here_ `code` [link](http://x.y/z)  now"), "Big news here code link now")
+        self.assertEqual(tool.clean_bullet("snake_case_name stays"), "snake_case_name stays")
+        long = tool.clean_bullet("x" * 500)
+        self.assertEqual(len(long), 200)
+        self.assertTrue(long.endswith("…"))
+        self.assertEqual(len(tool.clean_bullet("y" * 200)), 200)
+
+    def test_cap_and_empty_dropped(self):
+        body = "## What's new\n" + "".join("- item %d\n" % i for i in range(20))
+        notes = tool.notes_from_body(body)
+        self.assertEqual(len(notes), 12)
+        self.assertEqual(notes[0], "item 0")
+        self.assertEqual(tool.notes_from_body("## What's new\n- ``\n- ok\n"), ["ok"])
+
+    def write_note(self, version, text):
+        d = os.path.join(self.dir, "whats-new")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, version + ".md"), "w") as fh:
+            fh.write(text)
+        return d
+
+    def test_file_fallback(self):
+        d = self.write_note("0.6.9", "# Heading\n\n- from file\n\n- second **one**\n")
+        api, fetch = self.releases({"version": "0.6.9"})
+        doc = tool.build_list(api, fetch, NOW, notes_dir=d)
+        self.assertEqual(doc["releases"][0]["notes"], ["from file", "second one"])
+
+    def test_body_wins_over_file(self):
+        d = self.write_note("0.6.9", "- from file\n")
+        api, fetch = self.releases({"version": "0.6.9"})
+        api[0]["body"] = "## What's new\n- from body\n"
+        doc = tool.build_list(api, fetch, NOW, notes_dir=d)
+        self.assertEqual(doc["releases"][0]["notes"], ["from body"])
+
+    def test_empty_body_section_falls_back_to_file(self):
+        d = self.write_note("0.6.9", "- from file\n")
+        api, fetch = self.releases({"version": "0.6.9"})
+        api[0]["body"] = "## What's new\n"
+        self.assertEqual(tool.build_list(api, fetch, NOW, notes_dir=d)["releases"][0]["notes"], ["from file"])
+
+    def test_notes_absent_when_none(self):
+        api, fetch = self.releases({"version": "0.6.9"}, {"version": "0.6.8"})
+        api[0]["body"] = "nothing here"
+        doc = tool.build_list(api, fetch, NOW, notes_dir=os.path.join(self.dir, "missing"))
+        self.assertTrue(all("notes" not in r for r in doc["releases"]))
+        self.assertEqual(tool.check_list(doc), [])
+        self.assertTrue(all("notes" not in r for r in tool.build_list(api, fetch, NOW)["releases"]))
+
+    def test_check_list_notes(self):
+        api, fetch = self.releases({"version": "0.6.9"})
+        doc = tool.build_list(api, fetch, NOW)
+        for good in (["a"], ["a"] * 12, ["x" * 200]):
+            doc["releases"][0]["notes"] = good
+            self.assertEqual(tool.check_list(doc), [], good)
+        for bad in ([], ["a"] * 13, [""], ["  "], [1], "text", {"a": 1}, None, ["x" * 201]):
+            doc["releases"][0]["notes"] = bad
+            self.assertTrue(tool.check_list(doc), bad)
+        del doc["releases"][0]["notes"]
+        self.assertEqual(tool.check_list(doc), [])
+
+    def test_format_unchanged_and_old_shape_intact(self):
+        api, fetch = self.releases({"version": "0.6.9"})
+        api[0]["body"] = "## What's new\n- hi\n"
+        doc = tool.build_list(api, fetch, NOW)
+        self.assertEqual(doc["format"], "couchbox-updates/1")
+        old = {k for k in doc["releases"][0] if k != "notes"}
+        self.assertEqual(old, {"version", "tag", "prerelease", "channel", "published", "sums", "targets"})
+
+    def test_build_command_passes_notes_dir(self):
+        d = self.write_note("0.6.9", "- cli note\n")
+        api, fetch = self.releases({"version": "0.6.9"})
+        out = os.path.join(self.dir, "out.json")
+        o1, o2 = tool.fetch_api_releases, tool.fetch_asset
+        tool.fetch_api_releases, tool.fetch_asset = lambda repo: api, fetch
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(tool.main(["build", "--repo", "o/r", "--out", out, "--notes-dir", d]), 0)
+        finally:
+            tool.fetch_api_releases, tool.fetch_asset = o1, o2
+        with open(out) as fh:
+            self.assertEqual(json.load(fh)["releases"][0]["notes"], ["cli note"])
+
+
 if __name__ == "__main__":
     unittest.main()

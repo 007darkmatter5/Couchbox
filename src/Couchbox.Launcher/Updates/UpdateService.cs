@@ -79,7 +79,7 @@ public sealed class UpdateService
             var saved = result.SavedListAt?.ToUnixTimeSeconds() ?? 0;
             SetLocalFor(mine, result.Offer is null
                 ? new UpdateStatus(UpdateState.UpToDate, SavedListAt: saved)
-                : new UpdateStatus(UpdateState.Available, result.Offer.Version.ToString(), SavedListAt: saved));
+                : new UpdateStatus(UpdateState.Available, result.Offer.Version.ToString(), SavedListAt: saved, Notes: result.Offer.Notes));
         }
         catch (FeedRateLimitedException e)
         {
