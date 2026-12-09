@@ -25,10 +25,10 @@ public sealed class ControlsPageModel : INavPage
     public const string MouseTitle = "Mouse buttons";
     public const string ControllerTitle = "Controller buttons";
 
-    private static readonly ControlAction[] Cycle =
-        [ControlAction.Select, ControlAction.Back, ControlAction.Home, ControlAction.Settings, ControlAction.Nothing];
+    private static readonly ControlAction[] Cycle = [.. ControlCommands.Actions];
 
-    private static readonly (MouseButton Button, string Label)[] MouseRows =
+    /// <summary>The mouse rows and their words; the computer page uses the same ones.</summary>
+    public static readonly (MouseButton Button, string Label)[] MouseRows =
     [
         (MouseButton.Left, "Left click"),
         (MouseButton.Right, "Right click"),
@@ -37,7 +37,7 @@ public sealed class ControlsPageModel : INavPage
         (MouseButton.Forward, "Forward button (side)"),
     ];
 
-    private static readonly (PadButton Button, string Label)[] PadRows =
+    public static readonly (PadButton Button, string Label)[] PadRows =
     [
         (PadButton.A, "A"),
         (PadButton.B, "B"),
@@ -112,6 +112,15 @@ public sealed class ControlsPageModel : INavPage
             };
         }
     }
+
+    /// <summary>
+    /// The "What each choice does" list beside the rows (read-only, never a focus stop). The pad page adds Leave a game while
+    /// the Games app is installed, since that combo is made of pad buttons; the mouse page has only the five actions.
+    /// </summary>
+    public IReadOnlyList<ControlCommand> Commands => ControlCommands.All(includeLeave: Kind == ControlsPageKind.Controller && _gamesInstalled);
+
+    /// <summary>The fixed things no row changes. Only the pad page has a D-pad.</summary>
+    public string? CommandsNote => Kind == ControlsPageKind.Controller ? ControlCommands.FixedText : null;
 
     public static string Name(ControlAction action) => action.ToString();
 

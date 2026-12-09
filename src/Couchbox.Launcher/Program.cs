@@ -176,6 +176,7 @@ builder.Services.AddSingleton(sp =>
     return new GameArtResolver(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<ScreenScraperLoginStore>(), http);
 });
 builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
+builder.Services.AddSingleton(sp => new GamesViewStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir));
 builder.Services.AddSingleton(sp => new GamePlayer(
     new FlatpakGameRunner(),
@@ -205,7 +206,9 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<FolderChangeNotifier>(),
         sp.GetRequiredService<RemoteMode>(),
         sp.GetRequiredService<Couchbox.Launcher.Look.LookStore>(),
-        sp.GetRequiredService<RomsFolderService>())),
+        sp.GetRequiredService<RomsFolderService>(),
+        sp.GetRequiredService<Couchbox.Launcher.Controls.ControlsStore>(),
+        sp.GetRequiredService<LeaveGameStore>())),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));

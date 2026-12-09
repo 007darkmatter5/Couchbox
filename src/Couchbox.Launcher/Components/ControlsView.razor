@@ -40,6 +40,9 @@
     </div>
 </section>
 
+@if (_model.Kind != ControlsPageKind.Menu)
+{
+<div class="controls-side">
 @if (_model.Kind == ControlsPageKind.Controller)
 {
     <svg class="pad-picture" viewBox="0 0 400 260" role="img" aria-label="Picture of a game controller">
@@ -64,6 +67,9 @@
         <text class="pad-letter" x="276" y="111" text-anchor="middle">X</text>
         <text class="pad-letter" x="324" y="111" text-anchor="middle">B</text>
     </svg>
+}
+<CommandList Commands="_model.Commands" Note="@_model.CommandsNote" />
+</div>
 }
 </div>
 

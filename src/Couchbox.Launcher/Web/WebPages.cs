@@ -40,6 +40,7 @@ public static class WebPages
         "/updates/check" or "/updates/update" => "/updates",
         "/background/upload" or "/background/reset" => "/background",
         "/games/roms/use" or "/games/roms/create" => "/games",
+        "/controllers/leave" or "/controllers/controller" or "/controllers/mouse" => "/controllers",
         "/pin" => "/pin",
         "/diagnostic/on" or "/diagnostic/off" => "/diagnostic",
         _ => null,
@@ -212,7 +213,12 @@ public static class WebPages
                     };
                     if (shared.Roms is { GamesInstalled: true })
                     {
-                        links.Insert(3, ("games", "/games", "Games"));
+                        links.Insert(3, ("games", "/games", "Retro Games"));
+                    }
+
+                    if (shared.Controls is not null)
+                    {
+                        links.Insert(links.FindIndex(l => l.Item1 == "pin"), ("controllers", "/controllers", "Controllers"));
                     }
 
                     foreach (var (id, href, label) in links)
@@ -1066,7 +1072,7 @@ public static class WebPages
 
         async Task BadRoms(HttpContext ctx, string text)
         {
-            await Show(ctx, "ROMs folder", "games", $"<p class=\"note bad\" role=\"status\">{Enc(text)}</p><p><a class=\"button plain\" href=\"/games\">Back to Games</a></p>", StatusCodes.Status400BadRequest);
+            await Show(ctx, "ROMs folder", "games", $"<p class=\"note bad\" role=\"status\">{Enc(text)}</p><p><a class=\"button plain\" href=\"/games\">Back to Retro Games</a></p>", StatusCodes.Status400BadRequest);
         }
 
         static string RomsLink(string folderId, string path) =>
@@ -1085,7 +1091,7 @@ public static class WebPages
                 .Append("<p>Pick the folder inside your Games folder that holds your games.</p>")
                 .Append("<p><strong>").Append(Enc(current ?? "Not chosen yet")).Append("</strong></p>")
                 .Append("<p><a class=\"button\" href=\"/games/roms\">Choose ROMs folder</a></p></section>");
-            await Show(ctx, "Games", "games", body.ToString());
+            await Show(ctx, "Retro Games", "games", body.ToString());
         });
 
         app.MapGet("/games/roms", async ctx =>
@@ -1223,12 +1229,17 @@ public static class WebPages
             var updates = shared.Updates;
             updates.Refresh();
             var body = new StringBuilder();
-            body.Append("<p>Version ").Append(Enc(updates.CurrentVersion.ToString())).Append("</p>")
-                .Append("<p class=\"note\" role=\"status\">").Append(Enc(updates.Message)).Append("</p>");
+            body.Append("<p>Version ").Append(Enc(updates.CurrentVersion.ToString())).Append("</p>");
             if (updates.Status.HasPercent)
             {
-                body.Append("<p><progress max=\"100\" value=\"").Append(updates.Status.ClampedPercent).Append("\"></progress> ")
-                    .Append(updates.Status.ClampedPercent).Append("%</p>");
+                // The status bar is the progress bar: the message sits on a fill that grows (see WebStyle.Fills).
+                body.Append("<p class=\"note progress fill-").Append(updates.Status.ClampedPercent).Append("\" role=\"status\">")
+                    .Append("<span role=\"progressbar\" aria-label=\"Update progress\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"")
+                    .Append(updates.Status.ClampedPercent).Append("\">").Append(Enc(updates.Message)).Append("</span></p>");
+            }
+            else
+            {
+                body.Append("<p class=\"note\" role=\"status\">").Append(Enc(updates.Message)).Append("</p>");
             }
 
             if (updates.Status is { State: UpdateState.Available, Notes: { Count: > 0 } notes })
@@ -1289,6 +1300,39 @@ public static class WebPages
             await shared.Updates.UpdateNowAsync();
             ctx.Response.Redirect("/updates");
         });
+
+        // ---- controllers: what each button choice does, and the same settings the TV has -------------
+
+        app.MapGet("/controllers", async ctx =>
+        {
+            if (shared.Controls is not { } controls)
+            {
+                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
+
+            await Show(ctx, "Controllers", "controllers", WebControllersPage.Render(controls, shared.Leave, shared.Roms is { GamesInstalled: true }, Csrf(ctx)));
+        });
+
+        // Each form changes one thing in the store the TV uses; a refused form changes nothing and says why.
+        void MapControllersPost(string path, Func<WebShared, IFormCollection, string?> save) =>
+            app.MapPost(path, async ctx =>
+            {
+                if (shared.Controls is null)
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                var problem = save(shared, await ctx.Request.ReadFormAsync());
+                Flash(ctx, problem ?? WebControllersPage.SavedText, problem is not null);
+                SeeOther(ctx, "/controllers");
+            });
+
+        MapControllersPost(WebControllersPage.LeavePath, (s, form) =>
+            s.Roms is { GamesInstalled: true } && s.Leave is { } leave ? WebControllersPage.SaveLeave(leave, form) : WebControllersPage.UnknownText);
+        MapControllersPost(WebControllersPage.PadPath, (s, form) => WebControllersPage.SaveButtons(s.Controls!, pad: true, form));
+        MapControllersPost(WebControllersPage.MousePath, (s, form) => WebControllersPage.SaveButtons(s.Controls!, pad: false, form));
 
         // ---- parental PIN ----------------------------------------------------------------------
 
@@ -1582,7 +1626,25 @@ public static class WebScript
 /// <summary>One small style sheet for the computer pages.</summary>
 public static class WebStyle
 {
-    public const string Css = """
+    /// <summary>The whole style sheet: the fixed rules, then one width class per percent (the page's CSP forbids inline styles).</summary>
+    public static readonly string Css = Base + Fills();
+
+    /// <summary>
+    /// .fill-0 to .fill-100: the darker blue part of a status bar, growing from the left. A hard-stop gradient needs no extra
+    /// element, so the message text stays the bar's own text.
+    /// </summary>
+    private static string Fills()
+    {
+        var css = new StringBuilder();
+        for (var p = 0; p <= 100; p++)
+        {
+            css.Append(".fill-").Append(p).Append(" { background-image: linear-gradient(90deg, #a9c9ff ").Append(p).Append("%, #e6f0ff ").Append(p).Append("%); }\n");
+        }
+
+        return css.ToString();
+    }
+
+    private const string Base = """
         body { margin: 0; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; background: #f4f5f7; color: #1b1f24; }
         header { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: #1b2430; color: #fff; flex-wrap: wrap; }
         .brand { font-weight: 700; font-size: 20px; }
@@ -1610,6 +1672,8 @@ public static class WebStyle
         form.row { margin: 0 0 8px; }
         .note { padding: 8px 12px; border-radius: 6px; background: #e6f0ff; margin: 0 0 12px; }
         .note.bad { background: #fde8e6; }
+        .note.progress { background-color: #e6f0ff; }
+        .note.progress span { display: block; }
         .err { display: block; color: #b3261e; font-weight: 400; }
         ul.shares { padding-left: 20px; }
         .whatsnew h3 { font-size: 16px; margin: 12px 0 4px; color: #2563c9; }

@@ -107,7 +107,17 @@ public class SettingsTests : TestContext
         {
             var bar = layout.Find(".update-progress[role=progressbar]");
             Assert.Equal("42", bar.GetAttribute("aria-valuenow"));
-            Assert.StartsWith("Saving the update", layout.Find(".settings-status").TextContent.Trim());
+            // The bar is the status line: its label is the whole message, and there is no second status line.
+            Assert.StartsWith("Saving the update", layout.Find(".update-progress-label").TextContent.Trim());
+            Assert.Empty(layout.FindAll(".settings-status"));
+        });
+
+        Publish("downloading", 51);
+        await layout.InvokeAsync(updates.Refresh);
+        layout.WaitForAssertion(() =>
+        {
+            Assert.Equal("Downloading… 51%", layout.Find(".update-progress-label").TextContent.Trim());
+            Assert.DoesNotContain("51%", layout.Find(".settings-panel").TextContent.Replace("Downloading… 51%", string.Empty));
         });
 
         Publish("saving", -1);

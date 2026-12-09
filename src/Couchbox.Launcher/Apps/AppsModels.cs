@@ -99,12 +99,12 @@ public static class AppsCodes
 /// <summary>The sentences the helper itself says. The page shows these as they are.</summary>
 public static class AppsSentences
 {
-    public const string NotEnoughRoom = "Not enough room. Games needs about 3 GB free.";
+    public const string NotEnoughRoom = "Not enough room. Retro Games needs about 3 GB free.";
     public const string NoNetwork = "Can't install right now. This needs a network connection.";
-    public const string PcsOnly = "Games works on PCs for now.";
+    public const string PcsOnly = "Retro Games works on PCs for now.";
     public const string Busy = "Something else is being installed. Try again in a little while.";
-    public const string CouldNotInstall = "Couldn't finish installing Games. Nothing on your box changed. Try again.";
-    public const string CouldNotRemove = "Couldn't finish removing Games. Try again.";
+    public const string CouldNotInstall = "Couldn't finish installing Retro Games. Nothing on your box changed. Try again.";
+    public const string CouldNotRemove = "Couldn't finish removing Retro Games. Try again.";
     public const string Unavailable = "The Store isn't available right now.";
 
     /// <summary>The one line the Store page shows when the online list could not be refreshed.</summary>

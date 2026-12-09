@@ -72,7 +72,7 @@ public class StoreUiTests : PlayerTestBase
     [Fact]
     public void Home_shows_games_after_store_once_installed()
     {
-        Assert.Equal(["Status", "Settings", "Store", "Games"], Render<Home>("/", installed: true).FindAll(".tile").Select(t => t.TextContent.Trim()));
+        Assert.Equal(["Status", "Settings", "Store", "Retro Games"], Render<Home>("/", installed: true).FindAll(".tile").Select(t => t.TextContent.Trim()));
     }
 
     [Fact]

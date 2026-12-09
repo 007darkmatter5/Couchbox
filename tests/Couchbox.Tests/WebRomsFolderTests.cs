@@ -176,15 +176,15 @@ public sealed class WebRomsFolderTests : IDisposable
     {
         await _web.TurnOnAsync();
         var cookie = await SignIn();
-        Assert.DoesNotContain(">Games</a>", (await Get("/updates", cookie)).Body);
+        Assert.DoesNotContain(">Retro Games</a>", (await Get("/updates", cookie)).Body);
         Assert.Equal(HttpStatusCode.NotFound, (await Get("/games", cookie)).Status);
         Assert.Equal(HttpStatusCode.NotFound, (await Get("/games/roms", cookie)).Status);
 
         Install();
         var page = await Get("/games", cookie);
         Assert.Equal(HttpStatusCode.OK, page.Status);
-        Assert.Contains("<a href=\"/games\" class=\"here\">Games</a>", page.Body);
-        Assert.Contains("<a href=\"/games\">Games</a>", (await Get("/updates", cookie)).Body);
+        Assert.Contains("<a href=\"/games\" class=\"here\">Retro Games</a>", page.Body);
+        Assert.Contains("<a href=\"/games\">Retro Games</a>", (await Get("/updates", cookie)).Body);
     }
 
     [Fact]

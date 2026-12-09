@@ -1,4 +1,5 @@
 @page "/settings/games"
+@using Couchbox.Launcher.Controls
 @inject LauncherNavigation Nav
 @inject LeaveGameStore Store
 @inject EvdevGameInput Recorder
@@ -6,12 +7,12 @@
 @inject IJSRuntime JS
 @implements IDisposable
 
-<PageTitle>Games</PageTitle>
+<PageTitle>Retro Games</PageTitle>
 
 <h1 class="settings-title">Settings</h1>
 
 <div class="controls-layout">
-<section class="controls-list" aria-label="Games">
+<section class="controls-list" aria-label="Retro Games">
     <h2 class="settings-heading">@GameSettingsPageModel.Title</h2>
     <div class="net-scroll controls-scroll">
     <div class="settings-buttons" role="list">
@@ -27,7 +28,6 @@
                 @GameSettingsPageModel.Text(rows[index])
             </button>
         }
-        <div class="controls-note" role="listitem">@GameSettingsPageModel.HelpText</div>
         @if (_model.Status is { } status)
         {
             <p class="settings-status" role="status" aria-live="polite">@status</p>
@@ -35,9 +35,14 @@
     </div>
     </div>
 </section>
+<div class="controls-side">
+    <CommandList Heading="How to leave a game" Commands="_leave" Note="@GameSettingsPageModel.HelpText" />
+</div>
 </div>
 
 @code {
+    private static readonly IReadOnlyList<Couchbox.Launcher.Controls.ControlCommand> _leave = [Couchbox.Launcher.Controls.ControlCommands.Leave];
+
     private GameSettingsPageModel _model = null!;
     private int _revealedFocus = -1;
 

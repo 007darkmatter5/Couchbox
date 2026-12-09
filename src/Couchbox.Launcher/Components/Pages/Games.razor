@@ -7,7 +7,7 @@
 @inject IServiceProvider Services
 @implements IDisposable
 
-<PageTitle>Games</PageTitle>
+<PageTitle>Retro Games</PageTitle>
 
 @if (_vm.Playing)
 {
@@ -15,7 +15,7 @@
 }
 else
 {
-    <h1 class="settings-title">Games</h1>
+    <h1 class="settings-title">Retro Games</h1>
 
     @if (_vm.Notice is { } notice)
     {
@@ -49,17 +49,17 @@ else
     <div class="net-scroll">
         @if (_vm.ShowBar)
         {
-            <div class="games-bar" role="toolbar" aria-label="Search and systems">
+            <div class="games-bar" role="toolbar" aria-label="Search, systems and view">
                 @for (var b = 0; b < _vm.Bar.Count; b++)
                 {
                     var bar = b;
                     var item = _vm.Bar[b];
-                    var selected = !item.IsSearch && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
+                    var selected = !item.IsSearch && item.Id != GamesViewModel.ViewId && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
                     <button type="button" @key="item.Id"
                             class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && !_vm.InPrompt && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
-                            aria-pressed="@(item.IsSearch ? null : selected.ToString().ToLowerInvariant())"
+                            aria-pressed="@(item.IsSearch || item.Id == GamesViewModel.ViewId ? null : selected.ToString().ToLowerInvariant())"
                             @onclick="() => _vm.ActivateBar(bar)">
-                        @(item.IsSearch ? _vm.SearchTileText : item.Label)
+                        @(item.IsSearch ? _vm.SearchTileText : item.Id == GamesViewModel.ViewId ? _vm.ViewChipText : item.Label)
                     </button>
                 }
             </div>
@@ -75,6 +75,46 @@ else
             }
         }
 
+        @if (_vm.IsList)
+        {
+            <div class="games-split">
+                <div class="games-list" role="list">
+                    @for (var i = 0; i < _vm.Games.Count; i++)
+                    {
+                        var index = i;
+                        var game = _vm.Games[i];
+                        <button type="button" @key="game.Path"
+                                class="games-row @(!_vm.InBar && !_vm.InPrompt && _vm.Keyboard is null && _vm.Index == index ? "focused" : null)"
+                                @onclick="() => _vm.Activate(index)">
+                            <span class="games-row-title">@game.Title</span>
+                            <span class="games-row-system">@game.SystemName</span>
+                        </button>
+                    }
+                </div>
+                @if (_vm.Highlighted is { } shown)
+                {
+                    var shownArt = _vm.ArtUrl(shown);
+                    <aside class="games-panel" aria-label="Highlighted game">
+                        <span class="games-frame">
+                            @if (shownArt is not null)
+                            {
+                                <img class="games-art" src="@shownArt" alt="" />
+                            }
+                            else
+                            {
+                                <span class="games-card">
+                                    <span class="games-card-title">@shown.Title</span>
+                                </span>
+                            }
+                        </span>
+                        <span class="app-tile-line">@shown.SystemName</span>
+                        <span class="app-tile-name games-panel-title">@shown.Title</span>
+                    </aside>
+                }
+            </div>
+        }
+        else
+        {
         <div class="app-grid" style="--cols:4" role="list">
             @for (var i = 0; i < _vm.Games.Count; i++)
             {
@@ -101,6 +141,7 @@ else
                 </button>
             }
         </div>
+        }
     </div>
 }
 
@@ -112,7 +153,8 @@ else
 
     protected override void OnInitialized()
     {
-        _vm = new GamesViewModel(Library, Player, Services.GetService(typeof(GameArtResolver)) as GameArtResolver);
+        _vm = new GamesViewModel(Library, Player, Services.GetService(typeof(GameArtResolver)) as GameArtResolver,
+            Services.GetService(typeof(GamesViewStore)) as GamesViewStore);
         _vm.Changed += OnChanged;
         _vm.AddFolderRequested += OnAddFolder;
         _vm.ChooseRomsRequested += OnChooseRoms;

@@ -71,7 +71,7 @@ public class GamesViewModelTests : GamesScreenBase
     public async Task The_bar_lists_only_the_systems_that_have_games_in_catalog_order()
     {
         var vm = await Open();
-        Assert.Equal(["Search", "All", "NES", "SNES"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "View"], vm.Bar.Select(b => b.Label));
 
         // Only SNES games: no NES chip.
         var snes = Directory.CreateTempSubdirectory("couchbox-snes-");
@@ -82,7 +82,7 @@ public class GamesViewModelTests : GamesScreenBase
             var lib = new GameLibrary(new MockFolderClient(), new FolderPaths { SharesDir = Path.Combine(Tmp.FullName, "none") }, paths, () => TestCatalog.Build().Find("games")!.GameSystems);
             var only = new GamesViewModel(lib, Player);
             await only.ScanAsync();
-            Assert.Equal(["Search", "All", "SNES"], only.Bar.Select(b => b.Label));
+            Assert.Equal(["Search", "All", "SNES", "View"], only.Bar.Select(b => b.Label));
         }
         finally
         {
@@ -123,6 +123,10 @@ public class GamesViewModelTests : GamesScreenBase
         Assert.Equal(2, vm.BarIndex);
         vm.Handle(NavCommand.Right);
         vm.Handle(NavCommand.Right);
+        vm.Handle(NavCommand.Right);
+        // The View chip is the last one in the bar.
+        Assert.Equal(4, vm.BarIndex);
+        vm.Handle(NavCommand.Left);
         Assert.Equal(3, vm.BarIndex);
         vm.Handle(NavCommand.Left);
         Assert.Equal(2, vm.BarIndex);

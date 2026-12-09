@@ -120,7 +120,7 @@ public class StoreViewModelTests : AppsTestBase
         var vm = Store("aarch64");
         await vm.RefreshAsync();
         Assert.Equal("Not for this box", vm.Tiles[0].State);
-        Assert.Equal("Games works on PCs for now.", vm.Tiles[0].Note);
+        Assert.Equal("Retro Games works on PCs for now.", vm.Tiles[0].Note);
         Assert.False(vm.Tiles[0].Supported);
     }
 
@@ -290,7 +290,7 @@ public class AppPageViewModelTests : AppsTestBase
         _client.Finish(false);
         await vm.RefreshAsync();
         Assert.Equal(AppView.Failed, vm.View);
-        Assert.Equal("Couldn't finish installing Games. Nothing on your box changed. Try again.", vm.FailureText);
+        Assert.Equal("Couldn't finish installing Retro Games. Nothing on your box changed. Try again.", vm.FailureText);
         Assert.Equal(["Try again", "Back"], vm.Buttons.Select(b => b.Label));
         Assert.Equal(AppPageViewModel.TryAgainId, vm.FocusId);
 

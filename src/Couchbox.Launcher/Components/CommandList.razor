@@ -1,0 +1,28 @@
+@using Couchbox.Launcher.Controls
+
+@* Read-only "What each choice does": never focusable, so the rows beside it keep their navigation. *@
+<aside class="command-list" aria-label="@Heading">
+    <h3 class="command-heading">@Heading</h3>
+    <dl class="command-items">
+        @foreach (var command in Commands)
+        {
+            <dt>@command.Name</dt>
+            <dd>@command.Description</dd>
+        }
+    </dl>
+    @if (Note is not null)
+    {
+        <p class="command-note">@Note</p>
+    }
+</aside>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ControlCommand> Commands { get; set; } = [];
+
+    [Parameter]
+    public string Heading { get; set; } = ControlCommands.HeadingText;
+
+    [Parameter]
+    public string? Note { get; set; }
+}

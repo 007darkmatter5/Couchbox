@@ -17,7 +17,7 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const int RecordRow = 1;
     public const int TestRow = 2;
 
-    public const string Title = "Games";
+    public const string Title = "Retro Games";
     public const string HelpText = "The Xbox/Guide button, Home, Back and Esc still work too.";
     public const string RecordLabel = "Record your own buttons";
     public const string TestLabel = "Test game sound";

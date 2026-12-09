@@ -280,7 +280,7 @@ public class CatalogTests
         Assert.Equal(["games", "tailscale"], catalog.Apps.Select(a => a.Id).ToArray());
         var games = catalog.Apps[0];
         Assert.Equal("games", games.Id);
-        Assert.Equal("Games", games.Name);
+        Assert.Equal("Retro Games", games.Name);
         Assert.Equal("Play your NES and SNES games", games.Short);
         Assert.Equal(["x86_64"], games.Architectures);
         Assert.Equal("app/org.libretro.RetroArch/x86_64/stable", games.Flatpak!.Ref);
@@ -735,7 +735,7 @@ public class AppsInstallTests : AppsTestBase
     {
         Assert.Equal(AppsJobStates.Failed, status.State);
         Assert.Equal(AppsSentences.CouldNotInstall, status.Message);
-        Assert.Equal("Couldn't finish installing Games. Nothing on your box changed. Try again.", status.Message);
+        Assert.Equal("Couldn't finish installing Retro Games. Nothing on your box changed. Try again.", status.Message);
         Assert.False(Directory.Exists(Paths.StagingDir));
         Assert.False(Directory.Exists(Paths.CoresDir));
         Assert.Empty(InstalledStore.Read(Paths).Where(a => a.Commit == TestCatalog.Commit));
@@ -772,7 +772,7 @@ public class AppsInstallTests : AppsTestBase
         var result = await NewCore().StartInstallAsync("games");
         Assert.False(result.Ok);
         Assert.Equal(AppsCodes.Space, result.Code);
-        Assert.Equal("Not enough room. Games needs about 3 GB free.", result.Message);
+        Assert.Equal("Not enough room. Retro Games needs about 3 GB free.", result.Message);
         Assert.Empty(System.Calls);
     }
 
@@ -783,7 +783,7 @@ public class AppsInstallTests : AppsTestBase
         var result = await NewCore().StartInstallAsync("games");
         Assert.False(result.Ok);
         Assert.Equal(AppsCodes.Arch, result.Code);
-        Assert.Equal("Games works on PCs for now.", result.Message);
+        Assert.Equal("Retro Games works on PCs for now.", result.Message);
     }
 
     [Fact]
