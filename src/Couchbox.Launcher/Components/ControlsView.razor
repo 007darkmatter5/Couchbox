@@ -4,6 +4,7 @@
 @inject ControlsStore Store
 @inject PadLights Lights
 @inject IJSRuntime JS
+@inject IServiceProvider Services
 @implements IDisposable
 
 <h1 class="settings-title">Settings</h1>
@@ -75,7 +76,8 @@
 
     protected override void OnInitialized()
     {
-        _model = new ControlsPageModel(Kind, Store, Nav);
+        var apps = (Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) as Couchbox.Launcher.Apps.AppsPaths) ?? Couchbox.Launcher.Apps.AppsPaths.Default;
+        _model = new ControlsPageModel(Kind, Store, Nav, Couchbox.Launcher.Apps.InstalledStore.IsInstalled(apps, Couchbox.Launcher.Apps.AppsCore.GamesId));
         _model.Changed += OnChanged;
         Store.Changed += OnChanged;
         Lights.Changed += OnChanged;

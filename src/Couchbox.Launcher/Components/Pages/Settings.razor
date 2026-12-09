@@ -48,6 +48,14 @@
             ROMs folder
         </button>
     }
+    @if (Nav.Menu.Contains(LauncherNavigation.GameSettingsMenuId))
+    {
+        <button type="button" @ref="_gameSettings"
+                class="setting-button @(Focused(LauncherNavigation.GameSettingsMenuId))"
+                @onclick="OpenGameSettings">
+            Games
+        </button>
+    }
     <button type="button" @ref="_boxArt"
             class="setting-button @(Focused(LauncherNavigation.BoxArtMenuId))"
             @onclick="OpenBoxArt">
@@ -108,6 +116,7 @@
     private ElementReference _romsFolder;
     private ElementReference _help;
     private ElementReference _pin;
+    private ElementReference _gameSettings;
     private ElementReference _diagnostic;
     private ElementReference _web;
     private ElementReference _tailscale;
@@ -147,6 +156,7 @@
             LauncherNavigation.BluetoothMenuId => _bluetooth,
             LauncherNavigation.ControlsMenuId => _controls,
             LauncherNavigation.RomsFolderMenuId => _romsFolder,
+            LauncherNavigation.GameSettingsMenuId => _gameSettings,
             LauncherNavigation.BoxArtMenuId => _boxArt,
             LauncherNavigation.BackgroundMenuId => _background,
             LauncherNavigation.HelpMenuId => _help,
@@ -177,6 +187,8 @@
     private void OpenBluetooth() => Open(Nav.MenuIndexOf(LauncherNavigation.BluetoothMenuId));
 
     private void OpenControls() => Open(Nav.MenuIndexOf(LauncherNavigation.ControlsMenuId));
+
+    private void OpenGameSettings() => Open(Nav.MenuIndexOf(LauncherNavigation.GameSettingsMenuId));
 
     private void OpenRomsFolder() => Open(Nav.MenuIndexOf(LauncherNavigation.RomsFolderMenuId));
 

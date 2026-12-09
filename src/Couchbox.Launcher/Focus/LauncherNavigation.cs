@@ -18,6 +18,16 @@ public interface INavPage
 }
 
 /// <summary>
+/// A page that has to tell the Esc key of a keyboard or remote apart from a pad's Back button (both are NavCommand.Back).
+/// Recording your own leave-game buttons is the one: the pad's Back may be one of the buttons being held.
+/// </summary>
+public interface IEscapeAware
+{
+    /// <summary>True if Esc was used (and nothing else should happen with it).</summary>
+    bool HandleEscape();
+}
+
+/// <summary>
 /// Two tiles on the home screen, Status and Settings. Back returns to the tiles and leaves the
 /// highlight where it was. Settings is a menu of two entries, Updates and Network; Back from
 /// either returns to the menu with the same entry highlighted. On the Updates screen the arrows
@@ -43,6 +53,7 @@ public sealed class LauncherNavigation
     public const string BluetoothMenuId = "bluetooth";
     public const string ControlsMenuId = "controls";
     public const string RomsFolderMenuId = "roms-folder";
+    public const string GameSettingsMenuId = "game-settings";
     public const string BoxArtMenuId = "boxart";
     public const string BackgroundMenuId = "background";
     public const string HelpMenuId = "help";
@@ -92,7 +103,7 @@ public sealed class LauncherNavigation
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder;
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -135,6 +146,7 @@ public sealed class LauncherNavigation
             if (_gamesAppInstalled)
             {
                 menu.Insert(menu.IndexOf(BoxArtMenuId), RomsFolderMenuId);
+                menu.Insert(menu.IndexOf(BoxArtMenuId), GameSettingsMenuId);
             }
 
             if (_tailscaleInstalled)
@@ -217,6 +229,12 @@ public sealed class LauncherNavigation
             _gamesAppInstalled = true;
             MenuIndex = MenuIndexOf(RomsFolderMenuId);
         }
+        else if (screen == LauncherScreen.GameSettings)
+        {
+            // From Controls > Leave a game: Back lands on the Settings menu with Games highlighted.
+            _gamesAppInstalled = true;
+            MenuIndex = MenuIndexOf(GameSettingsMenuId);
+        }
 
         Changed?.Invoke();
     }
@@ -258,7 +276,7 @@ public sealed class LauncherNavigation
     /// <summary>The highlight is on the "What's new" panel (never true while the panel is not shown).</summary>
     public bool NotesFocused => _notesFocused && _updatesNotesShown;
 
-    /// <summary>Which button of the Controls page has the highlight (0 Mouse buttons, 1 Controller buttons); kept for Back.</summary>
+    /// <summary>Which button of the Controls page has the highlight (0 Mouse buttons, 1 Controller buttons, 2 Leave a game); kept for Back.</summary>
     public int ControlsIndex { get; set; }
 
     /// <summary>Set by the Network or Status page while it is showing.</summary>
@@ -327,6 +345,7 @@ public sealed class LauncherNavigation
         LauncherScreen.BoxArt => "/settings/box-art",
         LauncherScreen.Background => "/settings/background",
         LauncherScreen.RomsFolder => "/settings/roms-folder",
+        LauncherScreen.GameSettings => "/settings/games",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -357,6 +376,7 @@ public sealed class LauncherNavigation
             "/settings/box-art" => LauncherScreen.BoxArt,
             "/settings/background" => LauncherScreen.Background,
             "/settings/roms-folder" => LauncherScreen.RomsFolder,
+            "/settings/games" => LauncherScreen.GameSettings,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -398,6 +418,11 @@ public sealed class LauncherNavigation
             // Only reachable once the Games app is installed (Settings menu), so the entry is there.
             _gamesAppInstalled = true;
             MenuIndex = MenuIndexOf(RomsFolderMenuId);
+        }
+        else if (Screen == LauncherScreen.GameSettings)
+        {
+            _gamesAppInstalled = true;
+            MenuIndex = MenuIndexOf(GameSettingsMenuId);
         }
         else if (Screen == LauncherScreen.BoxArt)
         {
@@ -482,7 +507,7 @@ public sealed class LauncherNavigation
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder;
+        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
     // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
@@ -610,6 +635,7 @@ public sealed class LauncherNavigation
 
                 break;
             case LauncherScreen.RomsFolder:
+            case LauncherScreen.GameSettings:
             case LauncherScreen.Background:
                 // The page owns its folder browser; Back from its main view returns to the menu with Background highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
@@ -792,6 +818,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == RomsFolderMenuId)
                 {
                     Screen = LauncherScreen.RomsFolder;
+                }
+                else if (MenuFocusId == GameSettingsMenuId)
+                {
+                    Screen = LauncherScreen.GameSettings;
                 }
                 else if (MenuFocusId == BoxArtMenuId)
                 {

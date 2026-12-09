@@ -384,7 +384,9 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         Install();
         var layout = Render<Settings>("/settings");
         var labels = Buttons(layout).ToList();
-        Assert.Equal(labels.IndexOf("Box art") - 1, labels.IndexOf("ROMs folder"));
+        // ROMs folder, then Games (0.6.24), then Box art.
+        Assert.Equal(labels.IndexOf("Box art") - 2, labels.IndexOf("ROMs folder"));
+        Assert.Equal(labels.IndexOf("Box art") - 1, labels.IndexOf("Games"));
 
         var at = _nav.Menu.ToList().IndexOf(LauncherNavigation.RomsFolderMenuId);
         for (var i = 0; i < at; i++)

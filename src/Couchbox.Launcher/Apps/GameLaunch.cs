@@ -14,7 +14,11 @@ public static class RetroArchConfig
 
     public const string AppId = "org.libretro.RetroArch";
 
-    public static string Build(AppsPaths paths)
+    // Only what GameAudio makes: the value goes between quotes in a settings file.
+    private static readonly System.Text.RegularExpressions.Regex SafeDevice = new("^[A-Za-z0-9_:=,-]{1,80}$");
+
+    /// <summary>The device is the explicit ALSA name from <see cref="GameAudio"/>; null leaves RetroArch to ALSA's default.</summary>
+    public static string Build(AppsPaths paths, string? audioDevice = null)
     {
         var lines = new List<(string Key, string Value)>
         {
@@ -26,6 +30,9 @@ public static class RetroArchConfig
             ("video_aspect_ratio_auto", "true"),
             ("video_font_enable", "false"),
             ("audio_driver", "alsa"),
+            ("audio_enable", "true"),
+            ("audio_mute_enable", "false"),
+            ("audio_sync", "true"),
             ("input_driver", "wayland"),
             ("input_joypad_driver", "udev"),
             ("input_autodetect_enable", "true"),
@@ -80,6 +87,11 @@ public static class RetroArchConfig
             ("input_player1_l", "q"),
             ("input_player1_r", "w"),
         };
+        if (audioDevice is not null && SafeDevice.IsMatch(audioDevice))
+        {
+            lines.Add(("audio_device", audioDevice));
+        }
+
         foreach (var name in new[]
         {
             "autoconfig", "cheats_applied", "config_override_load", "fast_forward", "patch_applied", "refresh_rate",
@@ -99,10 +111,10 @@ public static class RetroArchConfig
     }
 
     /// <summary>Writes the file fresh. It is in RAM and belongs to the launcher user.</summary>
-    public static void Write(GamesPaths games, AppsPaths paths)
+    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null)
     {
         Directory.CreateDirectory(games.RunDir);
-        File.WriteAllText(games.ConfigFile, Build(paths));
+        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice));
     }
 }
 
@@ -120,6 +132,23 @@ public static class GameLaunch
         setprivPresent
             ? (SetprivBinary, ["--ambient-caps=-all", "--inh-caps=-all", flatpak, .. flatpakArgs])
             : (flatpak, flatpakArgs);
+
+    /// <summary>
+    /// The sound test runs python3 from the same flatpak runtime, in the same sandbox as a game, so ALSA behaves the same.
+    /// Only the run folder (the script and the chime) is handed in.
+    /// </summary>
+    public static string[] SoundTestArgs(GamesPaths games, string device) =>
+    [
+        "run",
+        "--installation=couchbox",
+        "--nofilesystem=host",
+        $"--filesystem={games.RunDir}:ro",
+        "--command=python3",
+        RetroArchConfig.AppId,
+        Path.Combine(games.RunDir, GameSoundTest.ScriptName),
+        device,
+        Path.Combine(games.RunDir, GameSoundTest.ChimeName),
+    ];
 
     public static string[] FlatpakArgs(GamesPaths games, AppsPaths paths, GameEntry game, bool softwareGraphics)
     {

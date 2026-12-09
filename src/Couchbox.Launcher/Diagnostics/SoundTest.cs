@@ -90,7 +90,7 @@ public sealed class SoundTestService
         return label.Length == 0 ? null : label;
     }
 
-    private static string Text(Dictionary<string, string> values, string key)
+    internal static string Text(Dictionary<string, string> values, string key)
     {
         if (!values.TryGetValue(key, out var value))
         {
@@ -101,7 +101,7 @@ public sealed class SoundTestService
         return clean.Length > MaxText ? clean[..MaxText] : clean;
     }
 
-    private static Dictionary<string, string>? ReadKeyValues(string path)
+    internal static Dictionary<string, string>? ReadKeyValues(string path)
     {
         try
         {

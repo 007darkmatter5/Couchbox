@@ -134,6 +134,11 @@
 
         Nav.NoteInput();
         InputActivity.Touch();
+        if (key == "Escape" && Nav.Page is IEscapeAware escape && escape.HandleEscape())
+        {
+            return InvokeAsync(StateHasChanged);
+        }
+
         var command = KeyMap.FromKey(key);
         if (command is null || (repeat && KeyMap.IgnoreRepeat(command.Value)))
         {

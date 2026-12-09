@@ -1,0 +1,80 @@
+@page "/settings/games"
+@inject LauncherNavigation Nav
+@inject LeaveGameStore Store
+@inject EvdevGameInput Recorder
+@inject GameSoundTest SoundTest
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Games</PageTitle>
+
+<h1 class="settings-title">Settings</h1>
+
+<div class="controls-layout">
+<section class="controls-list" aria-label="Games">
+    <h2 class="settings-heading">@GameSettingsPageModel.Title</h2>
+    <div class="net-scroll controls-scroll">
+    <div class="settings-buttons" role="list">
+        @{
+            var rows = _model.Rows;
+        }
+        @for (var i = 0; i < rows.Count; i++)
+        {
+            var index = i;
+            <button type="button"
+                    class="setting-button controls-row @(_model.Focus == index ? "focused" : null)"
+                    @onclick="() => _model.Press(index)">
+                @GameSettingsPageModel.Text(rows[index])
+            </button>
+        }
+        <div class="controls-note" role="listitem">@GameSettingsPageModel.HelpText</div>
+        @if (_model.Status is { } status)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@status</p>
+        }
+    </div>
+    </div>
+</section>
+</div>
+
+@code {
+    private GameSettingsPageModel _model = null!;
+    private int _revealedFocus = -1;
+
+    protected override void OnInitialized()
+    {
+        _model = new GameSettingsPageModel(Store, Recorder, SoundTest);
+        _model.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_revealedFocus == _model.Focus)
+        {
+            return;
+        }
+
+        _revealedFocus = _model.Focus;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+
+        _model.Dispose();
+    }
+}
