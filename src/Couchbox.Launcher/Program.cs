@@ -178,13 +178,31 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new GamesViewStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir));
+builder.Services.AddSingleton<TidyGate>();
+builder.Services.AddSingleton<ITidyRootSource>(sp => new NetworkTidyRoots(
+    sp.GetRequiredService<IFolderClient>(), FolderPaths.Default, sp.GetRequiredService<RomsFolderStore>(), sp.GetRequiredService<GamesPaths>()));
+builder.Services.AddSingleton(sp =>
+{
+    var tidy = new GameTidyService(
+        sp.GetRequiredService<ITidyRootSource>(),
+        sp.GetRequiredService<GamesPaths>(),
+        sp.GetRequiredService<AppsPaths>(),
+        () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? [],
+        sp.GetRequiredService<TidyGate>(),
+        () => sp.GetRequiredService<GamePlayer>().IsPlaying,
+        sp.GetRequiredService<UpdateService>().CurrentVersion.ToString());
+    // The grid puts its highlight back on the last game played; when a tidy-up moves it, the highlight follows.
+    tidy.PathsMoved += moves => sp.GetRequiredService<GamePlayer>().Remap(moves);
+    return tidy;
+});
 builder.Services.AddSingleton(sp => new GamePlayer(
     new FlatpakGameRunner(),
     sp.GetRequiredService<EvdevGameInput>(),
     sp.GetRequiredService<GamesPaths>(),
     sp.GetRequiredService<AppsPaths>(),
     leave: sp.GetRequiredService<LeaveGameStore>(),
-    sound: sp.GetRequiredService<SoundPaths>()));
+    sound: sp.GetRequiredService<SoundPaths>(),
+    tidy: sp.GetRequiredService<TidyGate>()));
 // Settings > Games > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
 builder.Services.AddSingleton(sp => new GameSoundTest(
     new FlatpakGameRunner(keepErrors: true),

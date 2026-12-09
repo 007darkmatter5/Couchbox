@@ -31,6 +31,9 @@ public enum LaunchOutcome
     Offline,
     Unavailable,
     Busy,
+
+    /// <summary>Tidy-up is moving files in the Games folders: no game starts until it is done.</summary>
+    TidyBusy,
 }
 
 /// <summary>
@@ -52,6 +55,7 @@ public sealed class GamePlayer : IDisposable
     private readonly TimeSpan _keepAlive;
     private readonly Func<string, bool> _fileExists;
     private readonly LeaveGameStore? _leave;
+    private readonly TidyGate? _tidy;
     private readonly SoundPaths _sound;
     private readonly object _gate = new();
     private IRunningGame? _running;
@@ -70,8 +74,10 @@ public sealed class GamePlayer : IDisposable
         TimeSpan? keepAlive = null,
         Func<string, bool>? fileExists = null,
         LeaveGameStore? leave = null,
-        SoundPaths? sound = null)
+        SoundPaths? sound = null,
+        TidyGate? tidy = null)
     {
+        _tidy = tidy;
         _leave = leave;
         _sound = sound ?? SoundPaths.Default;
         _fileExists = fileExists ?? File.Exists;
@@ -110,6 +116,20 @@ public sealed class GamePlayer : IDisposable
 
     public void ClearNotice() => DidNotStart = false;
 
+    /// <summary>
+    /// A tidy-up moved games: the last-played highlight follows its game to the new place. Old full path to new, in memory only.
+    /// </summary>
+    public void Remap(IReadOnlyDictionary<string, string> moves)
+    {
+        lock (_gate)
+        {
+            if (LastPath is { } last && moves.TryGetValue(last, out var now))
+            {
+                LastPath = now;
+            }
+        }
+    }
+
     public async Task<LaunchOutcome> LaunchAsync(GameEntry game, CancellationToken ct = default)
     {
         lock (_gate)
@@ -119,8 +139,16 @@ public sealed class GamePlayer : IDisposable
                 return LaunchOutcome.Busy;
             }
 
-            // Claimed now, so two presses in a row can't start two games.
-            Current = game;
+            // Claimed now, so two presses in a row can't start two games. Never while tidy-up is moving files.
+            if (_tidy is not null ? !_tidy.TryClaimGame(() => Current = game) : false)
+            {
+                return LaunchOutcome.TidyBusy;
+            }
+
+            if (_tidy is null)
+            {
+                Current = game;
+            }
         }
 
         DidNotStart = false;

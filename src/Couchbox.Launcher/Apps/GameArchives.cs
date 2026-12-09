@@ -73,7 +73,27 @@ public static class GameArchives
         }
     }
 
-    private sealed record Item(string Name, bool IsDirectory, long Size, string? Crc, bool Locked);
+    /// <summary>One entry of an archive's table of contents: the name with '/' separators, its size and CRC32 (8 upper-case hex).</summary>
+    public sealed record Item(string Name, bool IsDirectory, long Size, string? Crc, bool Locked);
+
+    /// <summary>
+    /// The whole table of contents of a .zip or .7z, or null when it can't be read (not really an archive, empty,
+    /// too many entries, broken). Tidy-up uses it to tell a cartridge game from arcade chip dumps and from junk.
+    /// A password-protected game-looking entry is marked Locked. Never throws.
+    /// </summary>
+    public static List<Item>? ReadToc(string path, IReadOnlyList<GameSystem> systems)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var entries = path.EndsWith(".7z", StringComparison.OrdinalIgnoreCase) ? SevenZipEntries(stream) : ZipEntries(stream, systems);
+            return entries is { Count: > 0 } ? entries : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
     private static ArchiveLook Decide(List<Item> entries, IReadOnlyList<GameSystem> systems)
     {

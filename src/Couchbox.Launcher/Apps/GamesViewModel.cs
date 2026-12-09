@@ -537,6 +537,7 @@ public sealed class GamesViewModel : INavPage
         {
             LaunchOutcome.Offline => OfflineText,
             LaunchOutcome.Unavailable => DidNotStartText,
+            LaunchOutcome.TidyBusy => TidyGate.BusyText,
             _ => null,
         };
         Changed?.Invoke();
