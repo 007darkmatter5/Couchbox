@@ -705,11 +705,35 @@ public class GameSettingsPageTests : SoundComboBase
         public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment) => null;
     }
 
+    private sealed class Held : IGameRunner
+    {
+        public TaskCompletionSource<int> Exit { get; } = new();
+
+        public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment) => new Game(Exit.Task);
+
+        private sealed class Game(Task<int> exited) : IRunningGame
+        {
+            public Task<int> Exited => exited;
+
+            public string ErrorText => string.Empty;
+
+            public Task TerminateAsync() => Task.CompletedTask;
+        }
+    }
+
     private readonly Recorder _recorder = new();
 
-    private GameSettingsPageModel Make()
+    private GameSettingsPageModel Make(IGameRunner? runner = null, bool ready = false)
     {
-        var test = new GameSoundTest(new Fake(), Games, Apps, () => false, Sound);
+        var chime = Path.Combine(Tmp.FullName, "chime-src.wav");
+        if (ready)
+        {
+            File.WriteAllText(chime, "RIFF");
+            InstallGames();
+            Output("state=ok\ncard=Intel\ndevice=0\nlabel=Analog audio\n");
+        }
+
+        var test = new GameSoundTest(runner ?? new Fake(), Games, Apps, () => false, Sound, _ => true, chime, null, _ => { });
         return new GameSettingsPageModel(new LeaveGameStore(Games), _recorder, test);
     }
 
@@ -836,11 +860,25 @@ public class GameSettingsPageTests : SoundComboBase
     [Fact]
     public async Task Test_game_sound_shows_playing_then_the_result()
     {
-        var page = Make();
+        var held = new Held();
+        var page = Make(held, ready: true);
         page.FocusRow(2);
         page.Handle(NavCommand.Select);
         Assert.True(page.Testing);
         Assert.Equal("Playing…", page.Status);
+
+        held.Exit.SetResult(0);
+        await page.Pending;
+        Assert.False(page.Testing);
+        Assert.Equal("Played the test sound on Analog audio. If you heard it, games have sound too.", page.Status);
+    }
+
+    [Fact]
+    public async Task Test_game_sound_with_no_output_says_so()
+    {
+        var page = Make();
+        page.FocusRow(2);
+        page.Handle(NavCommand.Select);
         await page.Pending;
         Assert.False(page.Testing);
         Assert.Equal(GameSoundTest.NoOutputText, page.Status);
