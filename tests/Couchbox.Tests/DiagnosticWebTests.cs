@@ -212,7 +212,8 @@ public sealed class DiagnosticWebTests : IDisposable
         Assert.Contains("action=\"/diagnostic/on\"", off.Body);
         Assert.DoesNotContain("/diagnostic/off", off.Body.Replace("href=\"/diagnostic\"", ""));
         Assert.Contains("<option value=\"12\" selected>12 hours</option>", off.Body);
-        Assert.Contains("href=\"/diagnostic\" class=\"here\"", off.Body);
+        // 0.6.26: the header no longer lists pages; the page has a Back to Settings link to its tile.
+        Assert.Contains("from=diagnostic#tile-diagnostic\">Back to Settings</a>", off.Body);
 
         WriteStatus(true, 11 * 3600 + 52 * 60 + 20);
         var on = await Send(HttpMethod.Get, "/diagnostic", cookie);
@@ -443,12 +444,15 @@ public sealed class DiagnosticWebTests : IDisposable
     }
 
     [Fact]
-    public async Task The_navigation_on_every_page_links_to_diagnostic_mode()
+    public async Task The_settings_grid_links_to_diagnostic_mode_and_every_page_leads_back_to_it()
     {
         var cookie = await OnPageCookie();
+        var grid = (await Send(HttpMethod.Get, "/settings", cookie)).Body + (await Send(HttpMethod.Get, "/settings?page=2", cookie)).Body;
+        Assert.Contains("id=\"tile-diagnostic\"", grid);
+        Assert.Contains("href=\"/diagnostic\"", grid);
         foreach (var path in new[] { "/status", "/folders", "/updates", "/pin", "/diagnostic" })
         {
-            Assert.Contains("<a href=\"/diagnostic\"", (await Send(HttpMethod.Get, path, cookie)).Body);
+            Assert.Contains(">Back to Settings</a>", (await Send(HttpMethod.Get, path, cookie)).Body);
         }
     }
 

@@ -32,7 +32,20 @@ public static class GamepadMap
             return move;
         }
 
-        return PadTable.Lookup(padId, index) is { } button ? (map ?? Defaults).Get(button).ToNav() : null;
+        if (PadTable.Lookup(padId, index) is not { } button)
+        {
+            return null;
+        }
+
+        var action = (map ?? Defaults).Get(button);
+
+        // LB and RB turn the Settings page only while nobody gave them a job: a saved action always wins.
+        if (action == ControlAction.Nothing && button is PadButton.LB or PadButton.RB)
+        {
+            return button == PadButton.LB ? NavCommand.PagePrevious : NavCommand.PageNext;
+        }
+
+        return action.ToNav();
     }
 
     public static NavCommand? FromStick(double x, double y)

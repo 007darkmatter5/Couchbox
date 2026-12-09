@@ -607,15 +607,15 @@ public class BluetoothUiTests : TestContext
         _session.Unlock();
         layout.Render();
 
-        var labels = layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, labels);
+        var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, labels);
 
         for (var i = 0; i < 3; i++)
         {
-            await Key(layout, "ArrowDown");
+            await Key(layout, "ArrowRight");
         }
 
-        Assert.Equal("Bluetooth", layout.Find(".setting-button.focused").TextContent.Trim());
+        Assert.Equal("Bluetooth", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
         Assert.EndsWith("/settings/bluetooth", _fake.Uri);
         Assert.Equal(LauncherScreen.Bluetooth, _nav.Screen);
@@ -629,7 +629,7 @@ public class BluetoothUiTests : TestContext
         _nav.SyncFromPath("/settings");
         for (var i = 0; i < 3; i++)
         {
-            await Pad(layout, 13);
+            await Pad(layout, 15);
         }
 
         Assert.Equal(LauncherNavigation.BluetoothMenuId, _nav.MenuFocusId);

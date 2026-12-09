@@ -1358,14 +1358,14 @@ public class TailscaleNavigationTests
     }
 
     [Fact]
-    public void Down_walks_the_whole_menu_with_the_remote_and_back_goes_home()
+    public void Right_walks_the_whole_menu_with_the_remote_and_back_goes_home()
     {
         var nav = new LauncherNavigation();
         nav.SetTailscaleInstalled(true);
         nav.SyncFromPath("/settings");
         for (var i = 0; i < 20; i++)
         {
-            nav.Apply(NavCommand.Down);
+            nav.Apply(NavCommand.Right);
         }
 
         Assert.Equal("tailscale", nav.MenuFocusId);
@@ -2346,7 +2346,7 @@ public class TailnetImageTests
     [Fact]
     public void The_version_is_bumped_and_the_readme_uses_tailscale_as_the_worked_example()
     {
-        Assert.Contains("ImageVersion=0.6.25", TsRepo.Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.26", TsRepo.Read("image/mkosi.conf"));
         var readme = TsRepo.Read("README.md");
         Assert.Contains("Worked example: Tailscale (0.6.11)", readme);
         Assert.Contains("## Tailscale (0.6.11)", readme);

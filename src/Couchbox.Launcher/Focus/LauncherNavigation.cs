@@ -316,6 +316,21 @@ public sealed class LauncherNavigation
         }
     }
 
+    /// <summary>The page of the Settings grid that has the highlight (derived: nothing else remembers it).</summary>
+    public int MenuPage => SettingsGrid.PageOf(Math.Clamp(MenuIndex, 0, Menu.Count - 1));
+
+    public int MenuPageCount => SettingsGrid.PageCount(Menu.Count);
+
+    /// <summary>A mouse click on the page arrows: the highlight goes to the first tile of that page.</summary>
+    public void FocusMenuPage(int page)
+    {
+        if (Screen == LauncherScreen.Settings && page >= 0 && page < MenuPageCount)
+        {
+            MenuIndex = page * SettingsGrid.PageSize;
+            Changed?.Invoke();
+        }
+    }
+
     public void FocusSettingsButton(int index)
     {
         SettingsIndex = Math.Clamp(index, 0, SettingsButtons.Length - 1);
@@ -547,6 +562,13 @@ public sealed class LauncherNavigation
 
     private void ApplyOne(NavCommand command)
     {
+        // Paging belongs to the Settings grid alone. Everywhere else (pages that read "anything but Back" as theirs,
+        // the PIN pad, the tiles) it is dropped before any of them can see it.
+        if (command is NavCommand.PagePrevious or NavCommand.PageNext && (Screen != LauncherScreen.Settings || PadShowing))
+        {
+            return;
+        }
+
         Notice = null;
         if (PadShowing)
         {
@@ -782,15 +804,66 @@ public sealed class LauncherNavigation
 
     private void ApplyToMenu(NavCommand command)
     {
+        var count = Menu.Count;
+        MenuIndex = Math.Clamp(MenuIndex, 0, count - 1);
+        var page = SettingsGrid.PageOf(MenuIndex);
+        var row = SettingsGrid.RowOf(MenuIndex);
+        var col = SettingsGrid.ColOf(MenuIndex);
+        var lastOnPage = Math.Min(count - 1, ((page + 1) * SettingsGrid.PageSize) - 1);
         switch (command)
         {
             case NavCommand.Left:
-            case NavCommand.Up:
-                MenuIndex = Math.Max(0, MenuIndex - 1);
+                // Left of the first column turns back a page, landing at the end of the same row.
+                if (col > 0)
+                {
+                    MenuIndex--;
+                }
+                else if (page > 0)
+                {
+                    MenuIndex = SettingsGrid.Landing(page - 1, row, SettingsGrid.Columns - 1, count);
+                }
+
                 break;
             case NavCommand.Right:
+                // Right of the last column (or the last tile of the page) turns to the next page, at the start of the same row.
+                if (col < SettingsGrid.Columns - 1 && MenuIndex < lastOnPage)
+                {
+                    MenuIndex++;
+                }
+                else if (page + 1 < MenuPageCount)
+                {
+                    MenuIndex = SettingsGrid.Landing(page + 1, row, 0, count);
+                }
+
+                break;
+            case NavCommand.Up:
+                if (row > 0)
+                {
+                    MenuIndex -= SettingsGrid.Columns;
+                }
+
+                break;
             case NavCommand.Down:
-                MenuIndex = Math.Min(Menu.Count - 1, MenuIndex + 1);
+                // A shorter bottom row: land on its last tile. No bottom row at all: nothing.
+                if (row < SettingsGrid.Rows - 1 && (page * SettingsGrid.PageSize) + SettingsGrid.Columns <= count - 1)
+                {
+                    MenuIndex = Math.Min(MenuIndex + SettingsGrid.Columns, lastOnPage);
+                }
+
+                break;
+            case NavCommand.PagePrevious:
+                if (page > 0)
+                {
+                    MenuIndex = SettingsGrid.Landing(page - 1, row, col, count);
+                }
+
+                break;
+            case NavCommand.PageNext:
+                if (page + 1 < MenuPageCount)
+                {
+                    MenuIndex = SettingsGrid.Landing(page + 1, row, col, count);
+                }
+
                 break;
             case NavCommand.Select:
                 if (MenuFocusId == UpdatesMenuId)

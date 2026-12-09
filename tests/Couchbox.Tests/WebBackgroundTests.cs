@@ -183,14 +183,17 @@ public sealed class WebBackgroundTests : IDisposable
     }
 
     [Fact]
-    public async Task Page_is_in_the_menu_after_Updates_and_marked_here()
+    public async Task Page_is_a_tile_after_Updates_and_leads_back_to_its_own_tile()
     {
         await _web.TurnOnAsync();
-        var page = await Get("/background", await SignIn());
-        var nav = page.Body.Substring(page.Body.IndexOf("<nav>", StringComparison.Ordinal));
-        Assert.True(nav.IndexOf(">Updates</a>", StringComparison.Ordinal) < nav.IndexOf(">Background</a>", StringComparison.Ordinal));
-        Assert.Contains("<a href=\"/background\" class=\"here\">Background</a>", page.Body);
-        Assert.Contains("<a href=\"/background\">Background</a>", (await Get("/updates", await SignIn_Again(page))).Body);
+        var cookie = await SignIn();
+        var page = await Get("/background", cookie);
+        Assert.Contains("href=\"/settings?page=1&from=background#tile-background\">Back to Settings</a>", page.Body);
+
+        var grid = (await Get("/settings", cookie)).Body;
+        Assert.True(grid.IndexOf("id=\"tile-updates\"", StringComparison.Ordinal) < grid.IndexOf("id=\"tile-background\"", StringComparison.Ordinal));
+        var back = (await Get("/settings?page=1&from=background", cookie)).Body;
+        Assert.Contains("<a id=\"tile-background\" class=\"tile last\" autofocus href=\"/background\">", back);
     }
 
     // The account exists already; sign in again with it.

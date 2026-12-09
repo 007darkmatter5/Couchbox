@@ -10,4 +10,6 @@ public enum NavCommand
     Back,
     Home,
     OpenSettings,
+    PagePrevious,
+    PageNext,
 }

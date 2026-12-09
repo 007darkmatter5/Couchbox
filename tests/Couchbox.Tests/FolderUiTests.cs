@@ -869,8 +869,8 @@ public class FoldersSettingsWiringTests : TestContext
         _session.Unlock();
         layout.Render();
 
-        var labels = layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, labels);
+        var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
+        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, labels);
     }
 
     [Fact]
@@ -878,9 +878,9 @@ public class FoldersSettingsWiringTests : TestContext
     {
         var layout = Render<Settings>("/settings");
         await Digits(layout, "1234");
-        await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowDown");
-        Assert.Equal("Network folders", layout.Find(".setting-button.focused").TextContent.Trim());
+        await Key(layout, "ArrowRight");
+        await Key(layout, "ArrowRight");
+        Assert.Equal("Network folders", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
         Assert.EndsWith("/settings/folders", _fake.Uri);
         Assert.Equal(LauncherScreen.Folders, _nav.Screen);
