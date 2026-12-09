@@ -27,12 +27,18 @@
     }
 </div>
 
+@if (_credit is { Length: > 0 } credit)
+{
+    <span class="home-credit">@credit</span>
+}
+
 <span class="home-mark">Couchbox @Updates.CurrentVersion</span>
 
 @code {
     private readonly ElementReference[] _refs = new ElementReference[8];
     private string? _focusedId;
     private LookPicture? _picture;
+    private string? _credit;
 
     protected override void OnInitialized()
     {
@@ -43,6 +49,7 @@
         Nav.SetGamesInstalled(installed);
         // The background picture is read again on every visit to Home too.
         _picture = Look.Current;
+        _credit = _picture is null ? null : Look.Credit;
     }
 
     private static string Label(string id) => id switch
@@ -60,6 +67,7 @@
     private void OnLookChanged()
     {
         _picture = Look.Current;
+        _credit = _picture is null ? null : Look.Credit;
         _ = InvokeAsync(StateHasChanged);
     }
 

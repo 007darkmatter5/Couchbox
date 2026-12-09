@@ -83,7 +83,7 @@ builder.Services.AddSingleton<Couchbox.Launcher.Controls.ControlsStore>();
 builder.Services.AddSingleton(ShareChoicePaths.Default);
 builder.Services.AddSingleton<ShareChoiceService>();
 builder.Services.AddSingleton(Couchbox.Launcher.Look.LookPaths.Default);
-builder.Services.AddSingleton<Couchbox.Launcher.Look.LookStore>();
+Couchbox.Launcher.Look.RotationWiring.AddRotatingBackgrounds(builder.Services);
 builder.Services.AddSingleton(PinPaths.Default);
 builder.Services.AddSingleton<PinStore>();
 builder.Services.AddSingleton<PinSession>();
@@ -208,7 +208,8 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<Couchbox.Launcher.Look.LookStore>(),
         sp.GetRequiredService<RomsFolderService>(),
         sp.GetRequiredService<Couchbox.Launcher.Controls.ControlsStore>(),
-        sp.GetRequiredService<LeaveGameStore>())),
+        sp.GetRequiredService<LeaveGameStore>(),
+        sp.GetRequiredService<Couchbox.Launcher.Look.RotationControl>())),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));

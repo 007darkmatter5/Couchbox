@@ -31,11 +31,23 @@ public sealed class LookStore
         _process = process;
     }
 
-    /// <summary>Raised after a save or a reset, so Home can notice.</summary>
+    /// <summary>Raised after a save or a reset (and by rotating backgrounds when the picture changes), so Home can notice.</summary>
     public event Action? Changed;
 
-    /// <summary>The picture, or null when there is none (today's plain look).</summary>
-    public LookPicture? Current
+    /// <summary>Rotating backgrounds, when they exist. They show nothing while switched off.</summary>
+    public IRotationLook? Rotation { get; set; }
+
+    /// <summary>Tells Home the picture changed without a save: rotating backgrounds call this.</summary>
+    public void RaiseChanged() => Changed?.Invoke();
+
+    /// <summary>The rotated picture's credit, or null when the single picture (or none) is what Home shows.</summary>
+    public string? Credit => Rotation?.CurrentPicture is null ? null : Rotation.Credit;
+
+    /// <summary>What Home shows: the rotated picture while rotation is on and has one, else the single picture.</summary>
+    public LookPicture? Current => Rotation?.CurrentPicture ?? Single;
+
+    /// <summary>The one picture the household chose, or null when there is none (today's plain look). Rotation never touches it.</summary>
+    public LookPicture? Single
     {
         get
         {

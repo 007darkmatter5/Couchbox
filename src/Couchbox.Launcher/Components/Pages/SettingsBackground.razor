@@ -8,7 +8,7 @@
 
 <PageTitle>Background</PageTitle>
 
-<h1 class="settings-title">@(_vm.View == BackgroundView.Browse ? _vm.Title : "Background")</h1>
+<h1 class="settings-title">@(_vm.View == BackgroundView.Browse ? _vm.Title : _vm.View == BackgroundView.Main ? "Background" : _vm.SubTitle)</h1>
 
 <div class="net-scroll">
     @if (_vm.View == BackgroundView.Main)
@@ -18,12 +18,50 @@
             <p class="settings-status" role="status" aria-live="polite">@(_vm.Status ?? (_vm.HasPicture ? "Your own picture is set." : "The default look is in use."))</p>
 
             <div class="net-buttons">
-                <button type="button" class="setting-button @(_vm.MainFocusId == BackgroundViewModel.ChooseId ? "focused" : null)" @onclick="() => _vm.ActivateMain(BackgroundViewModel.ChooseId)">Choose a picture</button>
-                @if (_vm.HasPicture)
+                @foreach (var id in _vm.MainItems)
                 {
-                    <button type="button" class="setting-button @(_vm.MainFocusId == BackgroundViewModel.ResetId ? "focused" : null)" @onclick="() => _vm.ActivateMain(BackgroundViewModel.ResetId)">Reset to default</button>
+                    var itemId = id;
+                    <button type="button" @key="itemId" class="setting-button @(_vm.MainFocusId == itemId ? "focused" : null)" @onclick="() => _vm.ActivateMain(itemId)">@_vm.MainLabel(itemId)</button>
                 }
             </div>
+            @if (_vm.RotationStatus is { } rotationStatus)
+            {
+                <p class="settings-status" role="status" aria-live="polite">@rotationStatus</p>
+            }
+            @if (_vm.HasRotation)
+            {
+                <p class="net-help">@RotationText.KeyHelp</p>
+            }
+        </section>
+    }
+    else if (_vm.View is BackgroundView.Sources or BackgroundView.Themes or BackgroundView.Folders)
+    {
+        <section class="net-card" aria-label="@_vm.SubTitle">
+            @if (_vm.Status is { } subStatus)
+            {
+                <p class="settings-status" role="status" aria-live="polite">@subStatus</p>
+            }
+            @if (_vm.Busy is { } subBusy)
+            {
+                <p class="settings-status" role="status" aria-live="polite">@subBusy</p>
+            }
+            <div class="net-list" role="list">
+                @foreach (var choice in _vm.Choices)
+                {
+                    var choiceId = choice.Id;
+                    <button type="button" @key="choiceId" class="setting-button net-network @(_vm.SubFocusId == choiceId ? "focused" : null) @(choice.Locked ? "locked" : null)" @onclick="() => _vm.ActivateChoice(choiceId)">
+                        <span>@choice.Label</span>
+                        @if (choice.Detail is { } detail)
+                        {
+                            <span class="fold-detail">@detail</span>
+                        }
+                    </button>
+                }
+            </div>
+            @foreach (var note in _vm.SubNotes)
+            {
+                <p class="net-help">@note</p>
+            }
         </section>
     }
     else
@@ -76,7 +114,8 @@
             ? provider.Roots
             : BackgroundViewModel.RootsFrom(Folders, FolderPaths.Default);
         var limits = Services.GetService(typeof(BackgroundLimits)) as BackgroundLimits;
-        _vm = new BackgroundViewModel(Store, roots, limits);
+        var rotation = Services.GetService(typeof(RotationControl)) as RotationControl;
+        _vm = new BackgroundViewModel(Store, roots, limits, rotation: rotation);
         _vm.Changed += OnChanged;
         Nav.Page = _vm;
     }
@@ -86,7 +125,7 @@
     // Keep the focused row in view in a long list, like the other lists.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var marker = _vm.View + "/" + _vm.MainFocusId + "/" + _vm.FocusIndex + "/" + _vm.Title + "/" + _vm.Busy;
+        var marker = _vm.View + "/" + _vm.MainFocusId + "/" + _vm.SubFocusId + "/" + _vm.FocusIndex + "/" + _vm.Title + "/" + _vm.Busy;
         if (marker == _revealed)
         {
             return;
