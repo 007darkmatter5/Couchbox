@@ -82,6 +82,16 @@ window.couchboxInput = {
     }
     return { atTop: target <= 1, atBottom: target >= max - 1 };
   },
+  // Retro Games > Controls: is a controller with the "standard" mapping connected? (Only those send every button; see padButtonUsable.)
+  padReady() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const pad of pads) {
+      if (pad && pad.connected && pad.mapping === "standard") {
+        return true;
+      }
+    }
+    return false;
+  },
   start(dotNet) {
     const state = { dotNet, raf: 0, buttons: new Map(), stick: "" };
     const keys = new Set([

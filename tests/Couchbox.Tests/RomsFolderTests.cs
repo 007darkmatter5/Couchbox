@@ -727,7 +727,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     {
         LocalGame();
         var (layout, vm) = await GamesPage(false, Folder("games"));
-        Assert.Equal("Search|All|SNES|View: Tiles|ROMs folder|Games library", Chips(layout));
+        Assert.Equal("Search|All|SNES|Controls|View: Tiles|ROMs folder|Games library", Chips(layout));
         await Key(layout, "ArrowUp");
         Assert.True(vm.InBar);
         for (var i = 0; i < 6; i++)

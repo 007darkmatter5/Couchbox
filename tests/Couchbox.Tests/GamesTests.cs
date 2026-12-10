@@ -243,7 +243,7 @@ public class RetroArchConfigTests
             RetroArchConfig.Write(games, Apps);
             File.WriteAllText(games.ConfigFile, "tampered");
             RetroArchConfig.Write(games, Apps);
-            Assert.Equal(RetroArchConfig.Build(Apps), File.ReadAllText(games.ConfigFile));
+            Assert.Equal(RetroArchConfig.Build(Apps, null, games), File.ReadAllText(games.ConfigFile));
         }
         finally
         {
@@ -529,7 +529,7 @@ public class GamePlayerTests : PlayerTestBase
         Assert.True(Player.IsPlaying);
         Assert.Equal("Secret Title", Player.Current!.Title);
         Assert.True(Input.Watching);
-        Assert.Equal(RetroArchConfig.Build(Apps), File.ReadAllText(Games.ConfigFile));
+        Assert.Equal(RetroArchConfig.Build(Apps, null, Games), File.ReadAllText(Games.ConfigFile));
     }
 
     [Fact]

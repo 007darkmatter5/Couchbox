@@ -18,7 +18,7 @@ public static class RetroArchConfig
     private static readonly System.Text.RegularExpressions.Regex SafeDevice = new("^[A-Za-z0-9_:=,-]{1,80}$");
 
     /// <summary>The device is the explicit ALSA name from <see cref="GameAudio"/>; null leaves RetroArch to ALSA's default.</summary>
-    public static string Build(AppsPaths paths, string? audioDevice = null)
+    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null)
     {
         var lines = new List<(string Key, string Value)>
         {
@@ -92,6 +92,11 @@ public static class RetroArchConfig
             ("input_player1_select", "tab"),
             ("input_player1_l", "q"),
             ("input_player1_r", "w"),
+            // Per-console controller map (Retro Games, Controls): a core remap is written in this folder before the game, if one is set.
+            ("input_remapping_directory", ControllerRemap.Dir(games ?? GamesPaths.Default)),
+            ("auto_remaps_enable", "true"),
+            ("remap_save_on_exit", "false"),
+            ("input_remap_sort_by_controller_enable", "false"),
         };
         if (audioDevice is not null && SafeDevice.IsMatch(audioDevice))
         {
@@ -117,10 +122,12 @@ public static class RetroArchConfig
     }
 
     /// <summary>Writes the file fresh. It is in RAM and belongs to the launcher user.</summary>
-    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null)
+    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null)
     {
         Directory.CreateDirectory(games.RunDir);
-        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice));
+        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games));
+        // An earlier game's remap never stays: it is cleared, then written only if this game's console has a map that is not the standard one.
+        ControllerRemap.Apply(games, game, padMaps);
     }
 }
 

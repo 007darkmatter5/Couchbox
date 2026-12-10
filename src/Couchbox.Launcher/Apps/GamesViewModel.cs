@@ -7,7 +7,7 @@ namespace Couchbox.Launcher.Apps;
 public sealed record BarItem(string Id, string Label, bool IsSearch);
 
 /// <summary>
-/// The Games page: a bar (Search, All, one chip per system that has games, then View, ROMs folder, Games library) above the games, shown as a grid of
+/// The Games page: a bar (Search, All, one chip per system that has games, then Controls (the gear), View, ROMs folder, Games library) above the games, shown as a grid of
 /// tiles with box art or as a list (title and system per row, with the highlighted game's box art on the right). The View
 /// chip is the last one in the bar so the other chips keep their places; pressing it flips tiles and list, keeps the
 /// highlighted game and remembers the choice (<see cref="GamesViewStore"/>). Search and the chip combine, in both views.
@@ -32,6 +32,8 @@ public sealed class GamesViewModel : INavPage
     public const string RomsLabel = "ROMs folder";
     public const string LibraryId = "games-library";
     public const string LibraryLabel = "Games library";
+    public const string ControllerMapId = "controller-map";
+    public const string ControllerMapLabel = "Controls";
     public const string SearchLabel = "Search your games";
     public const string BackHintText = "Press Back to see all your games.";
     private const int Columns = 4;
@@ -78,6 +80,9 @@ public sealed class GamesViewModel : INavPage
 
     /// <summary>Raised when the ROMs folder chip or the "Choose ROMs folder" / "ROMs folder" button is pressed: open the picker (it asks for the PIN like Settings).</summary>
     public event Action? ChooseRomsRequested;
+
+    /// <summary>Raised when the Controls (gear) chip is pressed: open the Controller map (no PIN).</summary>
+    public event Action? ControllerMapRequested;
 
     /// <summary>Raised when the Games library chip or button is pressed: open the library (it asks for the PIN like Settings).</summary>
     public event Action? OpenLibraryRequested;
@@ -268,7 +273,7 @@ public sealed class GamesViewModel : INavPage
         _all = result.Games;
         var present = _all.Select(g => g.SystemId).ToHashSet();
         var systems = _library.Systems.Where(s => present.Contains(s.Id)).ToList();
-        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false)];
+        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ControllerMapId, ControllerMapLabel, false), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false)];
         if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
         {
             SystemFilter = null;
@@ -524,6 +529,12 @@ public sealed class GamesViewModel : INavPage
         if (item.Id == LibraryId)
         {
             OpenLibraryRequested?.Invoke();
+            return;
+        }
+
+        if (item.Id == ControllerMapId)
+        {
+            ControllerMapRequested?.Invoke();
             return;
         }
 

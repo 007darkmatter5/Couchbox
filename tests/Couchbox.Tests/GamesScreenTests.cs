@@ -71,7 +71,7 @@ public class GamesViewModelTests : GamesScreenBase
     public async Task The_bar_lists_only_the_systems_that_have_games_in_catalog_order()
     {
         var vm = await Open();
-        Assert.Equal(["Search", "All", "NES", "SNES", "View", "ROMs folder", "Games library"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library"], vm.Bar.Select(b => b.Label));
 
         // Only SNES games: no NES chip.
         var snes = Directory.CreateTempSubdirectory("couchbox-snes-");
@@ -82,7 +82,7 @@ public class GamesViewModelTests : GamesScreenBase
             var lib = new GameLibrary(new MockFolderClient(), new FolderPaths { SharesDir = Path.Combine(Tmp.FullName, "none") }, paths, () => TestCatalog.Build().Find("games")!.GameSystems);
             var only = new GamesViewModel(lib, Player);
             await only.ScanAsync();
-            Assert.Equal(["Search", "All", "SNES", "View", "ROMs folder", "Games library"], only.Bar.Select(b => b.Label));
+            Assert.Equal(["Search", "All", "SNES", "Controls", "View", "ROMs folder", "Games library"], only.Bar.Select(b => b.Label));
         }
         finally
         {
@@ -124,11 +124,14 @@ public class GamesViewModelTests : GamesScreenBase
         vm.Handle(NavCommand.Right);
         vm.Handle(NavCommand.Right);
         vm.Handle(NavCommand.Right);
-        // The ROMs folder chip is the last one in the bar, View just before it.
-        Assert.Equal(5, vm.BarIndex);
+        vm.Handle(NavCommand.Right);
+        // ROMs folder is the second to last chip in the bar, View before it, then Controls (the gear).
+        Assert.Equal(6, vm.BarIndex);
         Assert.Equal(GamesViewModel.RomsId, vm.Bar[vm.BarIndex].Id);
         vm.Handle(NavCommand.Left);
         Assert.Equal(GamesViewModel.ViewId, vm.Bar[vm.BarIndex].Id);
+        vm.Handle(NavCommand.Left);
+        Assert.Equal(GamesViewModel.ControllerMapId, vm.Bar[vm.BarIndex].Id);
         vm.Handle(NavCommand.Left);
         Assert.Equal(3, vm.BarIndex);
         vm.Handle(NavCommand.Left);

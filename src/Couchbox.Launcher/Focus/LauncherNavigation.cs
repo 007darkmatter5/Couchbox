@@ -18,6 +18,19 @@ public interface INavPage
 }
 
 /// <summary>
+/// A page that, for a moment, wants the next controller button for itself (Retro Games, Controls waiting for the button to use for a
+/// spot). While <see cref="Capturing"/> the layout offers it every pad button press first; true means the press was taken and must not
+/// do its normal job. Only a page that is showing can be capturing: the capture ends when the page is left.
+/// </summary>
+public interface IPadCapture
+{
+    bool Capturing { get; }
+
+    /// <summary>The Gamepad API button number that went down. True if taken (not passed to the launcher); false for the Guide button, which still goes Home.</summary>
+    bool TryCapture(int index, string? padId);
+}
+
+/// <summary>
 /// A page that has to tell the Esc key of a keyboard or remote apart from a pad's Back button (both are NavCommand.Back).
 /// Recording your own leave-game buttons is the one: the pad's Back may be one of the buttons being held.
 /// </summary>
@@ -246,11 +259,26 @@ public sealed class LauncherNavigation
         return was;
     }
 
-    // Back from the ROMs folder picker or the Games library (or the PIN pad in front of them) returns to Retro Games.
+    // Back from the ROMs folder picker, the Games library (or the PIN pad in front of them) or the Controller map returns to Retro Games.
     private void ReturnToGames()
     {
-        GamesReturnEntry = Screen == LauncherScreen.GamesLibrary ? Apps.GamesViewModel.LibraryId : Apps.GamesViewModel.RomsId;
+        GamesReturnEntry = Screen switch
+        {
+            LauncherScreen.GamesLibrary => Apps.GamesViewModel.LibraryId,
+            LauncherScreen.ControllerMap => Apps.GamesViewModel.ControllerMapId,
+            _ => Apps.GamesViewModel.RomsId,
+        };
         Screen = LauncherScreen.Games;
+    }
+
+    /// <summary>The system the Games page had filtered when Controls was opened (null for All): the Controller map starts on it. Taken once.</summary>
+    public string? ControllerMapSystem { get; set; }
+
+    public string? TakeControllerMapSystem()
+    {
+        var was = ControllerMapSystem;
+        ControllerMapSystem = null;
+        return was;
     }
 
     public int Index { get; private set; }
@@ -376,6 +404,7 @@ public sealed class LauncherNavigation
         LauncherScreen.RomsFolder => "/games/roms-folder",
         LauncherScreen.GameSettings => "/settings/games",
         LauncherScreen.GamesLibrary => "/games/library",
+        LauncherScreen.ControllerMap => "/games/controller-map",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -408,6 +437,7 @@ public sealed class LauncherNavigation
             "/games/roms-folder" => LauncherScreen.RomsFolder,
             "/settings/games" => LauncherScreen.GameSettings,
             "/games/library" => LauncherScreen.GamesLibrary,
+            "/games/controller-map" => LauncherScreen.ControllerMap,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -522,6 +552,17 @@ public sealed class LauncherNavigation
                 if (Screen == LauncherScreen.RomsFolder)
                 {
                     // Home always goes Home from the ROMs folder picker too (Back would go up a folder first).
+                    Screen = LauncherScreen.Home;
+                    GamesReturnEntry = null;
+                    Page = null;
+                    LockPinIfHome();
+                    break;
+                }
+
+                if (Screen == LauncherScreen.ControllerMap)
+                {
+                    // Home always goes Home from the Controller map, also while it waits for a button.
+                    (Page as Apps.ControllerMapViewModel)?.Close();
                     Screen = LauncherScreen.Home;
                     GamesReturnEntry = null;
                     Page = null;
@@ -711,6 +752,15 @@ public sealed class LauncherNavigation
                 // The page owns its folder browser (Back goes up one folder at a time); Back from its main view returns to Retro Games.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
+                    ReturnToGames();
+                }
+
+                break;
+            case LauncherScreen.ControllerMap:
+                // The page owns the keys while it waits for a controller button (Back cancels that); otherwise Back returns to Retro Games with Controls highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    (Page as Apps.ControllerMapViewModel)?.Close();
                     ReturnToGames();
                 }
 

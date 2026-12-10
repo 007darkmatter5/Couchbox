@@ -58,6 +58,9 @@ public sealed record GamesPaths
     /// <summary>Tiles or list on the Games page; see <see cref="GamesViewStore"/>.</summary>
     public string ViewFile => Path.Combine(ConfigDir, "games-view.json");
 
+    /// <summary>Which controller button each console button reads from (Retro Games, Controls); see <see cref="ControllerMapStore"/>.</summary>
+    public string ControllerMapFile => Path.Combine(ConfigDir, "controller-map.json");
+
     public string ConfigFile =>Path.Combine(RunDir, "retroarch.cfg");
 
     public string InputDir { get; init; } = "/dev/input";
