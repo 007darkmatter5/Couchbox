@@ -4,6 +4,7 @@ using Couchbox.Launcher.Components.Layout;
 using Couchbox.Launcher.Components.Pages;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
+using Couchbox.Launcher.Pin;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
@@ -52,8 +53,10 @@ public class StatusUiTests : TestContext
         Services.AddSingleton(new HardwareReportService(_paths));
         Services.AddSingleton(new SoundTestService(Sound));
 
-        // Arrive the way a person does: Status is highlighted on the tiles; press Enter.
+        // Arrive the way a person does: Settings is the last Home tile, Status the first Settings tile; Enter twice.
         var tiles = Services.GetRequiredService<LauncherNavigation>();
+        tiles.Apply(NavCommand.Right);
+        tiles.Apply(NavCommand.Select);
         tiles.Apply(NavCommand.Select);
         var nav = Services.GetRequiredService<FakeNavigationManager>();
         nav.NavigateTo("/status");
@@ -224,15 +227,15 @@ public class StatusUiTests : TestContext
     }
 
     [Fact]
-    public async Task Escape_goes_back_to_the_tiles_and_the_highlight_stays_on_Status()
+    public async Task Escape_goes_back_to_the_settings_grid_and_the_highlight_stays_on_Status()
     {
         var (layout, nav, tiles) = RenderStatus();
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("Escape", false));
 
-        Assert.Equal(LauncherScreen.Home, tiles.Screen);
-        Assert.Equal(LauncherNavigation.StatusId, tiles.FocusId);
-        Assert.True(new Uri(nav.Uri).AbsolutePath == "/");
+        Assert.Equal(LauncherScreen.Settings, tiles.Screen);
+        Assert.Equal(LauncherNavigation.StatusMenuId, tiles.MenuFocusId);
+        Assert.True(new Uri(nav.Uri).AbsolutePath == "/settings");
     }
 
     [Fact]
@@ -242,8 +245,54 @@ public class StatusUiTests : TestContext
 
         await layout.InvokeAsync(() => layout.Instance.OnPadButton(1));
 
-        Assert.Equal(LauncherScreen.Home, tiles.Screen);
-        Assert.Equal(LauncherNavigation.StatusId, tiles.FocusId);
+        Assert.Equal(LauncherScreen.Settings, tiles.Screen);
+        Assert.Equal(LauncherNavigation.StatusMenuId, tiles.MenuFocusId);
+    }
+
+    [Fact]
+    public async Task Status_shows_only_the_PIN_pad_until_the_PIN_is_entered_and_Esc_on_the_pad_goes_home()
+    {
+        _paths = new DiagnosticsPaths
+        {
+            ReportDir = Path.Combine(_dir.FullName, "reports"),
+            RunDir = Path.Combine(_dir.FullName, "run"),
+            StatusDir = Path.Combine(_dir.FullName, "status"),
+        };
+        Directory.CreateDirectory(_paths.ReportDir);
+        File.WriteAllText(_paths.LatestFile, Report);
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddMudServices();
+        Services.AddScoped<LauncherNavigation>();
+        var store = new PinStore(new PinPaths { Directory = Path.Combine(_dir.FullName, "pin") });
+        store.Create("1234");
+        var session = new PinSession();
+        Services.AddSingleton(store);
+        Services.AddSingleton(session);
+        Services.AddSingleton(_paths);
+        Services.AddSingleton(new HardwareReportService(_paths));
+        Services.AddSingleton(new SoundTestService(Sound));
+        var tiles = Services.GetRequiredService<LauncherNavigation>();
+        Services.GetRequiredService<FakeNavigationManager>().NavigateTo("/status");
+
+        var layout = RenderComponent<MainLayout>(p => p.Add(
+            l => l.Body,
+            (RenderFragment)(b =>
+            {
+                b.OpenComponent<Status>(0);
+                b.CloseComponent();
+            })));
+
+        Assert.True(tiles.NeedsPin);
+        Assert.Empty(layout.FindAll(".report-text"));
+        Assert.Equal("Enter your PIN to open Settings", layout.Find(".pin-prompt").TextContent.Trim());
+
+        foreach (var digit in "1234")
+        {
+            await layout.InvokeAsync(() => layout.Instance.OnText(digit.ToString()));
+        }
+
+        Assert.True(session.IsUnlocked);
+        Assert.NotEmpty(layout.FindAll(".report-text"));
     }
 
     [Fact]

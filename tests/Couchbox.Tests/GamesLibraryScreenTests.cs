@@ -85,10 +85,10 @@ public class GamesLibraryScreenTests : TidyTestBase
     {
         Install();
         var layout = Render<Settings>("/settings");
-        Assert.Equal(["Updates", "Network", "Network folders", "Bluetooth", "Controls", "ROMs folder", "Retro Games", "Box art"], Labels(layout));
+        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "ROMs folder", "Retro Games"], Labels(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(["Games library", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
-        Assert.Equal("Games library", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal(["Box art", "Games library", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
+        Assert.Equal("Box art", layout.Find(".settings-tile.focused").TextContent.Trim());
         Assert.Single(layout.FindAll(".settings-tile svg.settings-icon path"), p => p.GetAttribute("d")!.StartsWith("M3 5.5h6.5", StringComparison.Ordinal));
     }
 
@@ -98,7 +98,7 @@ public class GamesLibraryScreenTests : TidyTestBase
         var layout = Render<Settings>("/settings");
         Assert.DoesNotContain("Games library", Labels(layout));
         Assert.DoesNotContain(LauncherNavigation.GamesLibraryMenuId, _nav.Menu);
-        Assert.Equal(12 - 1, _nav.Menu.Count);
+        Assert.Equal(12, _nav.Menu.Count);
     }
 
     [Fact]

@@ -17,7 +17,7 @@ public enum StatusButton
 /// What the Status page shows and how the remote drives it. Left and Right always move a page. Down moves
 /// the highlight Refresh report -> Play test sound -> What this box can run and Up moves it back;
 /// Down on the last button and Up on the first scroll a chunk. Select presses Refresh report or Play test sound
-/// (the launcher opens the new screen for the last button). Back is left to the launcher (it returns to the tiles).
+/// (the launcher opens the new screen for the last button). Back is left to the launcher (it returns to the Settings grid).
 /// Opening the page only reads latest.txt; a new report is collected only when Refresh report is pressed,
 /// and the test sound plays only when Play test sound is pressed. The two never run at the same time:
 /// a press while the other is busy says so in the one message line above the report.

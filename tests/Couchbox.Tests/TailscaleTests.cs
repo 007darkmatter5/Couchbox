@@ -1332,6 +1332,7 @@ public class TailscaleNavigationTests
         nav.SyncFromPath("/settings");
         var expected = new[]
         {
+            (LauncherNavigation.StatusMenuId, LauncherScreen.Status),
             (LauncherNavigation.UpdatesMenuId, LauncherScreen.Updates), (LauncherNavigation.NetworkMenuId, LauncherScreen.Network),
             (LauncherNavigation.FoldersMenuId, LauncherScreen.Folders), (LauncherNavigation.BluetoothMenuId, LauncherScreen.Bluetooth),
             (LauncherNavigation.ControlsMenuId, LauncherScreen.Controls),
@@ -1354,7 +1355,7 @@ public class TailscaleNavigationTests
 
         Assert.Equal(LauncherNavigation.WebMenuIndex, nav.MenuIndexOf("web"));
         Assert.Equal(LauncherNavigation.TailscaleMenuIndex, nav.MenuIndexOf("tailscale"));
-        Assert.Equal(12, nav.MenuIndexOf("install"));
+        Assert.Equal(13, nav.MenuIndexOf("install"));
     }
 
     [Fact]
@@ -1368,6 +1369,9 @@ public class TailscaleNavigationTests
             nav.Apply(NavCommand.Right);
         }
 
+        // Right ends at the last column of page 2; Tailscale is the tile under it.
+        Assert.Equal("web", nav.MenuFocusId);
+        nav.Apply(NavCommand.Down);
         Assert.Equal("tailscale", nav.MenuFocusId);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Home, nav.Screen);

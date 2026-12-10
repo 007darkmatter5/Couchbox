@@ -57,7 +57,7 @@
         LauncherNavigation.SettingsId => "Settings",
         LauncherNavigation.StoreId => "Store",
         LauncherNavigation.GamesId => "Retro Games",
-        _ => "Status",
+        _ => id,
     };
 
     private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);

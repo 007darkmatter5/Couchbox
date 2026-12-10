@@ -157,7 +157,6 @@ public class RemoteKeyTests
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/status")]
     [InlineData("/store")]
     [InlineData("/games")]
     public void Menu_from_the_tiles_opens_settings_and_asks_for_the_pin(string path)

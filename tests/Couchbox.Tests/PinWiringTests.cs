@@ -208,10 +208,10 @@ public class PinUiTests : TestContext
     [Fact]
     public void The_settings_list_has_the_pin_entry_between_help_and_install()
     {
-        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation(new PinSession());
         nav.SetInstallOffered(true);
-        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web", "install"], nav.Menu);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web", "install"], nav.Menu);
     }
 }
 
@@ -247,9 +247,9 @@ public class PinNavigationTests
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/status")]
-    [InlineData("/status/can-run")]
-    public void Going_home_or_to_status_clears_the_unlock(string path)
+    [InlineData("/store")]
+    [InlineData("/games")]
+    public void Going_home_or_to_a_home_screen_clears_the_unlock(string path)
     {
         var (nav, session) = Make();
         nav.SyncFromPath("/settings/network");

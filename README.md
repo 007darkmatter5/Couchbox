@@ -1,6 +1,6 @@
 # Couchbox
 
-A small restart. The box boots straight into a full-screen tile launcher. There are three tiles, **Status**, **Settings** and **Store**, plus **Retro Games** once it has been installed from the Store (PCs only). Status shows the hardware report. Settings is a menu (Updates, Network, Help improve Couchbox, Parental PIN, and Install to this PC when it is offered) that asks for a parental PIN first. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings menu, then the tiles; Status goes straight back to the tiles).
+A small restart. The box boots straight into a full-screen tile launcher. The Home screen has these tiles, in this order: **Store**, **Retro Games** (once it has been installed from the Store, PCs only) and **Settings**, which is always last. Settings is a grid whose first tile is **Status** (the hardware report); then come Updates, Network, Help improve Couchbox, Parental PIN, and Install to this PC when it is offered. Settings asks for a parental PIN first, and that covers Status too. Back, Esc, or the controller's B button goes back one level (Updates or Network, then the Settings grid, then the tiles; Status goes back to the Settings grid).
 
 Nothing else is in this image. No Plex, themes, or HDMI-CEC control (the hardware report only says whether a CEC adapter is present). (The only on-screen keyboard is the small one used by Settings > Network.)
 
@@ -14,7 +14,7 @@ Everywhere in Settings the arrows (or the d-pad) move the highlight, Enter (or A
 
 ## Status: the hardware report
 
-Open the Status tile and the TV shows the hardware readiness report as plain text. It starts with a short summary, then the details behind it:
+Open Settings, then the Status tile (the first one, behind the parental PIN), and the TV shows the hardware readiness report as plain text. It starts with a short summary, then the details behind it:
 
 - GPU vendor and driver, and an honest video path: Intel Quick Sync on a PC that has a working VA-API driver, "no VA-API" on a Raspberry Pi (vc4/v3d), "virtual GPU" in QEMU, or "software fallback" when nothing hardware-assisted is available. The PC image includes `vainfo` and the Intel VA-API driver (`intel-media-va-driver-non-free`, which also makes the PC image use Debian's non-free repository) so Quick Sync can be tested; the Pi image does not. If either is missing, the report says that instead of guessing.
 - HDMI audio, **TV sound** (0.6.15: one plain sentence, see "Sound firmware (PCs)" below), game controllers, network (default route, reachability, DNS), kernel, Mesa (only if the package is there) and an HDMI-CEC adapter.
@@ -126,7 +126,7 @@ On a slow USB stick, Settings > Updates > Update now used to sit at "Downloading
 
 All of Settings is behind a 4-digit PIN.
 
-- **Once per visit.** Opening Settings from the tiles asks for the PIN. After that the Settings menu and every page in it (Updates, Network, Help improve Couchbox, Parental PIN, Install to this PC) are open until you go back to the tiles (Back, Esc or B from the Settings menu, or Home, Status). Next visit asks again. Ten minutes with no key press also locks it. A reload of the launcher starts a new visit.
+- **Once per visit.** Opening Settings from the tiles asks for the PIN. After that the Settings menu and every page in it (Updates, Network, Help improve Couchbox, Parental PIN, Install to this PC) are open until you go back to the tiles (Back, Esc or B from the Settings menu, or Home). Next visit asks again. Ten minutes with no key press also locks it. A reload of the launcher starts a new visit.
 - **First entry.** A box with no PIN shows "Set a parental PIN", then asks for it twice. Backing out of that screen goes to the tiles and sets nothing; Settings stays closed.
 - **Wrong tries.** 5 wrong tries lock the pad for 1 minute, and each further round of 5 doubles the wait.
 - **Change it.** Settings > Parental PIN: current PIN, new PIN, new PIN again. (Plex Home profile PINs are separate.)

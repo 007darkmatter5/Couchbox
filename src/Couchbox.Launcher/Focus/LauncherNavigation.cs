@@ -28,25 +28,25 @@ public interface IEscapeAware
 }
 
 /// <summary>
-/// Two tiles on the home screen, Status and Settings. Back returns to the tiles and leaves the
-/// highlight where it was. Settings is a menu of two entries, Updates and Network; Back from
-/// either returns to the menu with the same entry highlighted. On the Updates screen the arrows
+/// The home screen tiles are Store, Retro Games (once installed) and Settings, always last. Back returns to the tiles
+/// and leaves the highlight where it was. Settings is a grid whose first tile is Status; Back from
+/// any page returns to the grid with the same tile highlighted. On the Updates screen the arrows
 /// move a highlight between its two buttons and Select presses one. The Network screen has its
 /// own navigation (<see cref="INavPage"/>).
 /// </summary>
 public sealed class LauncherNavigation
 {
-    public const string StatusId = "status";
     public const string SettingsId = "settings";
 
     public const string StoreId = "store";
     public const string GamesId = "games";
 
-    /// <summary>The tiles that are always there. Games follows them once it is installed.</summary>
-    public static readonly string[] BaseTiles = [StatusId, SettingsId, StoreId];
+    /// <summary>The Home tile that is always first. Games follows it once installed; Settings is always last.</summary>
+    public static readonly string[] BaseTiles = [StoreId, SettingsId];
 
     private bool _gamesInstalled;
 
+    public const string StatusMenuId = "status";
     public const string UpdatesMenuId = "updates";
     public const string NetworkMenuId = "network";
     public const string FoldersMenuId = "folders";
@@ -66,23 +66,26 @@ public sealed class LauncherNavigation
     public const string TailscaleMenuId = "tailscale";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, ControlsMenuId, BoxArtMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
+    public static readonly string[] MenuEntries = [StatusMenuId, UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, ControlsMenuId, BoxArtMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
 
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
-    public const int FoldersMenuIndex = 2;
-    public const int BluetoothMenuIndex = 3;
-    public const int ControlsMenuIndex = 4;
-    public const int BoxArtMenuIndex = 5;
-    public const int BackgroundMenuIndex = 6;
-    public const int HelpMenuIndex = 7;
-    public const int PinMenuIndex = 8;
-    public const int DiagnosticMenuIndex = 9;
-    public const int WebMenuIndex = 10;
-    public const int InstallMenuIndex = 11;
+    public const int StatusMenuIndex = 0;
+    public const int UpdatesMenuIndex = 1;
+    public const int NetworkMenuIndex = 2;
+    public const int FoldersMenuIndex = 3;
+    public const int BluetoothMenuIndex = 4;
+    public const int ControlsMenuIndex = 5;
+    public const int BoxArtMenuIndex = 6;
+    public const int BackgroundMenuIndex = 7;
+    public const int HelpMenuIndex = 8;
+    public const int PinMenuIndex = 9;
+    public const int DiagnosticMenuIndex = 10;
+    public const int WebMenuIndex = 11;
+    public const int InstallMenuIndex = 12;
 
-    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 12 then) follows it.</summary>
-    public const int TailscaleMenuIndex = 11;
+    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 13 then) follows it.</summary>
+    public const int TailscaleMenuIndex = 12;
 
     private bool _installOffered;
     private bool _tailscaleInstalled;
@@ -101,7 +104,7 @@ public sealed class LauncherNavigation
 
     /// <summary>True on every Settings screen when a PIN session exists: they show only once the PIN is entered.</summary>
     public bool NeedsPin => _pin is not null
-        && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
+        && Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.GamesLibrary;
@@ -127,10 +130,10 @@ public sealed class LauncherNavigation
     /// <summary>Any key or button press, for the PIN's 10-minute idle limit.</summary>
     public void NoteInput() => _pin?.Touch();
 
-    // The PIN is asked once per Settings visit: back on Home (or Status) means asking again next time.
+    // The PIN is asked once per Settings visit: back on Home means asking again next time.
     private void LockPinIfHome()
     {
-        if (Screen is LauncherScreen.Home or LauncherScreen.Status or LauncherScreen.CanRun
+        if (Screen is LauncherScreen.Home
             or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Games)
         {
             _pin?.Lock();
@@ -200,8 +203,8 @@ public sealed class LauncherNavigation
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
 
-    /// <summary>The home tiles, left to right: Status, Settings, Store, and Games once it is installed.</summary>
-    public IReadOnlyList<string> Tiles => _gamesInstalled ? [.. BaseTiles, GamesId] : BaseTiles;
+    /// <summary>The home tiles, left to right: Store, Games once it is installed, then Settings (always last).</summary>
+    public IReadOnlyList<string> Tiles => _gamesInstalled ? [StoreId, GamesId, SettingsId] : BaseTiles;
 
     /// <summary>Set every time Home opens, from what is installed.</summary>
     public void SetGamesInstalled(bool installed)
@@ -409,13 +412,17 @@ public sealed class LauncherNavigation
         }
 
         LockPinIfHome();
-        if (Screen == LauncherScreen.Updates)
+        if (Screen is LauncherScreen.Status or LauncherScreen.CanRun)
         {
-            MenuIndex = 0;
+            MenuIndex = StatusMenuIndex;
+        }
+        else if (Screen == LauncherScreen.Updates)
+        {
+            MenuIndex = UpdatesMenuIndex;
         }
         else if (Screen == LauncherScreen.Network)
         {
-            MenuIndex = 1;
+            MenuIndex = NetworkMenuIndex;
         }
         else if (Screen == LauncherScreen.Folders)
         {
@@ -539,7 +546,7 @@ public sealed class LauncherNavigation
         Changed?.Invoke();
     }
 
-    private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
+    private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
         or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.GamesLibrary;
@@ -765,10 +772,10 @@ public sealed class LauncherNavigation
                     break;
                 }
 
-                // The Status page scrolls and presses Refresh; it leaves Back to the launcher.
+                // The Status page scrolls and presses Refresh; it leaves Back to the launcher (to the Settings grid).
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
-                    Screen = LauncherScreen.Home;
+                    Screen = LauncherScreen.Settings;
                 }
 
                 break;
@@ -819,7 +826,7 @@ public sealed class LauncherNavigation
                         SettingsId => LauncherScreen.Settings,
                         StoreId => LauncherScreen.Store,
                         GamesId => LauncherScreen.Games,
-                        _ => LauncherScreen.Status,
+                        _ => LauncherScreen.Home,
                     };
                     MenuIndex = 0;
                 }
@@ -895,7 +902,11 @@ public sealed class LauncherNavigation
 
                 break;
             case NavCommand.Select:
-                if (MenuFocusId == UpdatesMenuId)
+                if (MenuFocusId == StatusMenuId)
+                {
+                    Screen = LauncherScreen.Status;
+                }
+                else if (MenuFocusId == UpdatesMenuId)
                 {
                     Screen = LauncherScreen.Updates;
                     SettingsIndex = 0;

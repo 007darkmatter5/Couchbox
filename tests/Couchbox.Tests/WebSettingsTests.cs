@@ -711,8 +711,9 @@ public class WebSettingsTests : IDisposable
     {
         var nav = new LauncherNavigation();
         nav.SyncFromPath("/settings");
-        // Page 2 of the grid starts at Parental PIN; Web settings is its third tile.
+        // Page 2 of the grid starts at Help improve Couchbox; Web settings is its fourth tile.
         nav.Apply(NavCommand.PageNext);
+        nav.Apply(NavCommand.Right);
         nav.Apply(NavCommand.Right);
         nav.Apply(NavCommand.Right);
 

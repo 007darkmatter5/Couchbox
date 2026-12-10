@@ -608,12 +608,10 @@ public class BluetoothUiTests : TestContext
         layout.Render();
 
         var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, labels);
+        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background" }, labels);
 
-        for (var i = 0; i < 3; i++)
-        {
-            await Key(layout, "ArrowRight");
-        }
+        // Bluetooth is the first tile of the second row: one Down from Status.
+        await Key(layout, "ArrowDown");
 
         Assert.Equal("Bluetooth", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "Enter");
@@ -627,10 +625,7 @@ public class BluetoothUiTests : TestContext
         var layout = Render("/settings", unlock: true);
         // Rendered with the Bluetooth page as the body; the menu model is what the pad drives.
         _nav.SyncFromPath("/settings");
-        for (var i = 0; i < 3; i++)
-        {
-            await Pad(layout, 15);
-        }
+        await Pad(layout, 13);
 
         Assert.Equal(LauncherNavigation.BluetoothMenuId, _nav.MenuFocusId);
         await Pad(layout, 0);
@@ -646,15 +641,13 @@ public class BluetoothUiTests : TestContext
         Assert.Equal(LauncherNavigation.BluetoothMenuIndex, nav.MenuIndex);
         Assert.Equal(LauncherNavigation.BluetoothMenuId, nav.MenuFocusId);
         Assert.Equal("/settings/bluetooth", nav.Path);
-        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
-        Assert.Equal(3, LauncherNavigation.BluetoothMenuIndex);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(4, LauncherNavigation.BluetoothMenuIndex);
 
         // Right and Enter open it from the menu, like the others.
         var menu = new LauncherNavigation();
         menu.SyncFromPath("/settings");
-        menu.Apply(NavCommand.Right);
-        menu.Apply(NavCommand.Right);
-        menu.Apply(NavCommand.Right);
+        menu.Apply(NavCommand.Down);
         Assert.Equal(LauncherNavigation.BluetoothMenuId, menu.MenuFocusId);
         menu.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Bluetooth, menu.Screen);
