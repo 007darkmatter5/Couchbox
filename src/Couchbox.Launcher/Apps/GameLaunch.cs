@@ -29,10 +29,16 @@ public static class RetroArchConfig
             ("video_shader_enable", "false"),
             ("video_aspect_ratio_auto", "true"),
             ("video_font_enable", "false"),
+            // WHY: cage composites in software at the TV's size, so frame callbacks come at about 30 Hz on a 4K TV.
+            // With vsync on, RetroArch ran at half speed, the HDMI sound underran and restarted constantly and the TV
+            // stayed silent. With vsync off audio_sync paces the game; a Wayland compositor never tears.
+            ("video_vsync", "false"),
             ("audio_driver", "alsa"),
             ("audio_enable", "true"),
             ("audio_mute_enable", "false"),
             ("audio_sync", "true"),
+            // WHY: 64 ms (RetroArch's default) still underran every 20-30 s on a 4K software-rendered TV; 96 ms didn't in 30 s runs.
+            ("audio_latency", "96"),
             ("input_driver", "wayland"),
             ("input_joypad_driver", "udev"),
             ("input_autodetect_enable", "true"),
@@ -150,7 +156,7 @@ public static class GameLaunch
         Path.Combine(games.RunDir, GameSoundTest.ChimeName),
     ];
 
-    public static string[] FlatpakArgs(GamesPaths games, AppsPaths paths, GameEntry game, bool softwareGraphics)
+    public static string[] FlatpakArgs(GamesPaths games, AppsPaths paths, GameEntry game, bool softwareGraphics, bool verbose = false)
     {
         var args = new List<string>
         {
@@ -172,6 +178,15 @@ public static class GameLaunch
         [
             RetroArchConfig.AppId,
             "-f",
+        ]);
+        if (verbose)
+        {
+            // Only while Diagnostic mode is on: its log (filtered by FlatpakGameRunner) shows the sound and video setup.
+            args.Add("--verbose");
+        }
+
+        args.AddRange(
+        [
             "--config",
             games.ConfigFile,
             "-L",

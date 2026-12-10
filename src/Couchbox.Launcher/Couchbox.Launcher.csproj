@@ -10,6 +10,8 @@
   <ItemGroup>
     <!-- The libretro-thumbnails file names per system (see scripts/art-names.py). -->
     <EmbeddedResource Include="Apps/ArtNames/*.txt.gz" LogicalName="ArtNames.%(Filename)%(Extension)" />
+    <!-- The game lists tidy-up knows games by (see scripts/game-lists.py): NES and SNES by content, arcade by set name. -->
+    <EmbeddedResource Include="Apps/GameLists/*.txt.gz" LogicalName="GameLists.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MudBlazor" Version="9.14.0" />

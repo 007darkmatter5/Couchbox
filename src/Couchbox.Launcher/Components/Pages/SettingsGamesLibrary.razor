@@ -1,0 +1,116 @@
+@page "/settings/games-library"
+@inject LauncherNavigation Nav
+@inject TidyJobs Jobs
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Games library</PageTitle>
+
+<h1 class="settings-title">@_vm.Title</h1>
+
+<div class="net-scroll">
+    <section class="net-card" aria-label="@_vm.Title">
+        @if (_vm.Status is { } status)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@status</p>
+        }
+
+        @if (_vm.Busy is { } busy)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@busy</p>
+        }
+
+        @foreach (var line in _vm.Text)
+        {
+            <p class="net-help gl-line">@line</p>
+        }
+
+        @if (_vm.View == GlView.Working)
+        {
+            var percent = (int)Math.Round(_vm.ProgressFraction * 100);
+            <div class="update-progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@percent">
+                <div class="update-progress-bar" style="width: @(percent)%"></div>
+                <span class="update-progress-label">@percent%</span>
+            </div>
+        }
+
+        @if (_vm.View == GlView.List)
+        {
+            <div class="gl-list" role="list">
+                @foreach (var row in _vm.VisibleLines)
+                {
+                    <p class="gl-row" role="listitem">@row</p>
+                }
+            </div>
+        }
+
+        <div class="net-list" role="list">
+            @foreach (var item in _vm.VisibleItems)
+            {
+                var id = item.Id;
+                <button type="button" @key="id" role="listitem"
+                        class="setting-button net-network @(_vm.Keyboard is null && _vm.FocusId == id ? "focused" : null) @(item.Enabled ? null : "locked")"
+                        aria-disabled="@(item.Enabled ? null : "true")"
+                        @onclick="() => _vm.Click(id)">
+                    <span>@item.Label</span>
+                    @if (item.Detail is { } detail)
+                    {
+                        <span class="fold-detail">@detail</span>
+                    }
+                </button>
+            }
+        </div>
+    </section>
+</div>
+
+<OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKeyClick" />
+
+@code {
+    private GamesLibraryViewModel _vm = null!;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new GamesLibraryViewModel(Jobs);
+        _vm.Changed += OnChanged;
+        Nav.Page = _vm;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private Task OnKeyClick((int Row, int Column) key)
+    {
+        _vm.ClickKey(key.Row, key.Column);
+        return Task.CompletedTask;
+    }
+
+    // Keep the highlighted button in view, like the other lists.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.View + "/" + _vm.FocusId + "/" + _vm.Keyboard?.Text;
+        if (marker == _revealed)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.Dispose();
+    }
+}

@@ -154,7 +154,7 @@ else
     protected override void OnInitialized()
     {
         _vm = new GamesViewModel(Library, Player, Services.GetService(typeof(GameArtResolver)) as GameArtResolver,
-            Services.GetService(typeof(GamesViewStore)) as GamesViewStore);
+            Services.GetService(typeof(GamesViewStore)) as GamesViewStore, Services.GetService(typeof(GameTidyService)) as GameTidyService);
         _vm.Changed += OnChanged;
         _vm.AddFolderRequested += OnAddFolder;
         _vm.ChooseRomsRequested += OnChooseRoms;

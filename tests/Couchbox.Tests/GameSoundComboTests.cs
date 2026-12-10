@@ -111,6 +111,15 @@ public class RetroArchAudioConfigTests
         Assert.Contains("audio_sync = \"true\"\n", cfg);
     }
 
+    [Fact]
+    public void Vsync_is_off_and_the_audio_latency_is_96_ms_so_a_software_rendered_4K_TV_keeps_its_sound()
+    {
+        var cfg = RetroArchConfig.Build(new AppsPaths());
+        Assert.Contains("video_vsync = \"false\"\n", cfg);
+        Assert.Contains("audio_latency = \"96\"\n", cfg);
+        Assert.Equal(cfg, RetroArchConfig.Build(new AppsPaths(), "plughw:CARD=Intel,DEV=0").Replace("audio_device = \"plughw:CARD=Intel,DEV=0\"\n", string.Empty));
+    }
+
     [Theory]
     [InlineData("a\"b")]
     [InlineData("a\nb")]

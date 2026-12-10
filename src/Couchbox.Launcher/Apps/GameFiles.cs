@@ -110,6 +110,12 @@ public static class GameScanner
     /// <summary>Folders people keep box art in; never searched for games.</summary>
     public static readonly HashSet<string> ArtFolders = new(["boxart", "images", "media", "covers", "downloaded_images"], StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Folders tidy-up keeps at the top of a ROMs folder: new games waiting to be filed, and files that need a decision.
+    /// Their games are not tiles. (The log folder .couchbox-tidy is hidden, so it is skipped with the other dot names.)
+    /// </summary>
+    public static readonly HashSet<string> TidyFolders = new([TidyNames.NeedsAttentionFolder, TidyNames.ImportFolder], StringComparer.OrdinalIgnoreCase);
+
     private sealed class ScanState
     {
         public volatile bool TimedOut;
@@ -161,7 +167,7 @@ public static class GameScanner
                     if (entry is DirectoryInfo)
                     {
                         // Picture folders hold art, not games.
-                        if (ArtFolders.Contains(entry.Name))
+                        if (ArtFolders.Contains(entry.Name) || (depth == 0 && TidyFolders.Contains(entry.Name)))
                         {
                             continue;
                         }

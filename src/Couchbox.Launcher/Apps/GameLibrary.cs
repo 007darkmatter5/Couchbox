@@ -42,6 +42,16 @@ public sealed record GamesPaths
 
     public string RomsFile => Path.Combine(ConfigDir, "roms.json");
 
+    /// <summary>Tidy-up's own settings (style, prefer compressed copies). Removed with the app, like roms.json.</summary>
+    public string TidyFile => Path.Combine(ConfigDir, "tidy.json");
+
+    /// <summary>The undo logs (runs/) and the games a person named (identified.json). Kept across updates, like saves and art.</summary>
+    public string TidyDir { get; init; } = "/var/lib/couchbox/apps/games/tidy";
+
+    public string RunsDir => Path.Combine(TidyDir, "runs");
+
+    public string IdentifiedFile => Path.Combine(TidyDir, "identified.json");
+
     /// <summary>How a game is left with the pad alone (hold two buttons); see <see cref="LeaveGameStore"/>.</summary>
     public string LeaveFile => Path.Combine(ConfigDir, "leave-game.json");
 

@@ -533,6 +533,32 @@ public class GamePlayerTests : PlayerTestBase
     }
 
     [Fact]
+    public async Task The_emulator_is_asked_for_its_log_only_if_Diagnostic_mode_is_on_when_the_game_starts()
+    {
+        Assert.DoesNotContain("--verbose", GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false));
+        Assert.Equal(LaunchOutcome.Started, await Player.LaunchAsync(Rom));
+        Assert.DoesNotContain("--verbose", Runner.Started[0].Args);
+        await Player.EndAsync();
+
+        var on = false;
+        using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, diagnosticsOn: () => on);
+        on = true;
+        Assert.Equal(LaunchOutcome.Started, await player.LaunchAsync(Rom));
+        var args = Runner.Started[1].Args;
+        Assert.Contains("--verbose", args);
+        Assert.True(Array.IndexOf(args, "--verbose") > Array.IndexOf(args, "-f") && Array.IndexOf(args, "--verbose") < Array.IndexOf(args, "--config"));
+        Assert.Equal([.. GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false, verbose: true)], args.Skip(args.Length - GameLaunch.FlatpakArgs(Games, Apps, Rom, false, true).Length));
+
+        // Turning it off mid-game changes nothing until the next game.
+        on = false;
+        await player.EndAsync();
+        await Until(() => !player.IsPlaying);
+        Time.Advance(GamePlayer.IgnoreAfter + TimeSpan.FromSeconds(1));
+        Assert.Equal(LaunchOutcome.Started, await player.LaunchAsync(Rom));
+        Assert.DoesNotContain("--verbose", Runner.Started[2].Args);
+    }
+
+    [Fact]
     public async Task Without_setpriv_the_game_starts_with_flatpak_directly()
     {
         using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => false);

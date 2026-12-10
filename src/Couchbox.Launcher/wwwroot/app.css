@@ -890,6 +890,11 @@ img {
     font-size: clamp(18px, 2.6vh, 56px);
     font-weight: 700;
     pointer-events: none;
+    /* Painted over the Home picture: the picture and its veil are fixed inside .stage (its own stacking context), which
+       paints above anything not positioned, so the banner is positioned and one layer above the stage. It still takes
+       its own height out of the stage (see below), so the tiles and the corner marks are not covered or moved. */
+    position: relative;
+    z-index: 1;
 }
 
 .remote-banner ~ .stage {
@@ -1402,4 +1407,23 @@ img {
 
 .settings-pager-button:disabled {
     opacity: 0.35;
+}
+
+/* Settings > Games library (0.6.28): the "See the list" rows, and a greyed button (an older run that can't be undone yet). */
+.gl-list {
+    margin: 0 0 var(--space-2);
+}
+
+.gl-row {
+    margin: 0;
+    padding: 0.3vh 0;
+    font-size: clamp(0.95rem, 1.4vw, 1.8rem);
+    color: #d9e2f5;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.setting-button.locked {
+    opacity: 0.45;
 }

@@ -41,6 +41,7 @@ public static class WebPages
         "/background/upload" or "/background/reset" or "/background/rotation" or "/background/folders" or "/background/folder/use"
             or "/background/key" or "/background/key/remove" => "/background",
         "/games/roms/use" or "/games/roms/create" => "/games",
+        _ when Array.IndexOf(WebGamesLibrary.PostPaths, path) >= 0 => WebGamesLibrary.Path,
         "/controllers/leave" or "/controllers/controller" or "/controllers/mouse" => "/controllers",
         "/pin" => "/pin",
         "/diagnostic/on" or "/diagnostic/off" => "/diagnostic",
@@ -1268,6 +1269,8 @@ public static class WebPages
 
         static string RomsLink(string folderId, string path) =>
             "/games/roms?f=" + Uri.EscapeDataString(folderId) + (path.Length > 0 ? "&p=" + Uri.EscapeDataString(path) : "");
+
+        WebGamesLibrary.Map(app, shared, Csrf, Show, (ctx, text, error) => Flash(ctx, text, error));
 
         app.MapGet("/games", async ctx =>
         {
