@@ -178,7 +178,7 @@ public sealed class GamePlayer : IDisposable
             // An explicit ALSA device: inside the sandbox "default" is PulseAudio, which this box does not run.
             var audio = GameAudio.Device(_sound);
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
-            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps);
+            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn());
             var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn());
             var environment = GameEnvironment.For(runtime);
 
@@ -447,7 +447,7 @@ public static partial class GameLog
     /// <summary>At most this many lines per game, so a chatty core cannot flood the journal.</summary>
     public const int MaxLines = 200;
 
-    private static readonly string[] Tags = ["[ALSA]", "[Audio]", "[GL]", "[EGL]", "[Video]", "[Wayland]", "[Vulkan]", "[udev]"];
+    private static readonly string[] Tags = ["[ALSA]", "[Audio]", "[GL]", "[EGL]", "[Video]", "[Wayland]", "[Vulkan]", "[udev]", "[Autoconf]"];
 
     /// <summary>The line with paths and quoted names cut out, or null when it should not be logged.</summary>
     public static string? Keep(string line)

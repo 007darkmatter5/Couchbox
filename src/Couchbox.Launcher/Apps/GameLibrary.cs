@@ -65,6 +65,9 @@ public sealed record GamesPaths
 
     public string InputDir { get; init; } = "/dev/input";
 
+    /// <summary>The kernel's list of input devices (world-readable): where the Controller map finds the controllers.</summary>
+    public string ProcInputDevices { get; init; } = "/proc/bus/input/devices";
+
     /// <summary>Where the Wayland socket is (/run/user/&lt;uid&gt;). Null means: ask the environment, then the user id.</summary>
     public string? RuntimeDir { get; init; }
 

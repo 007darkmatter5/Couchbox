@@ -1,6 +1,7 @@
 @page "/games/controller-map"
 @inject LauncherNavigation Nav
 @inject GameLibrary Library
+@inject IControllerSource Source
 @inject ControllerMapStore Store
 @inject IJSRuntime JS
 @inject IServiceProvider Services
@@ -25,8 +26,51 @@ else
 }
 else
 {
-    var map = _vm.Map!;
+    var pickerFocused = _vm.Focus == MapFocusKind.Picker && _vm.Waiting is null;
     var chipsFocused = _vm.Focus == MapFocusKind.Chip && _vm.Waiting is null;
+    var anyPaired = _vm.Entries.Any(e => e.State == PickerState.PairedOff);
+    if (_vm.Entries.Count > 0)
+    {
+        <div class="games-bar map-picker" role="toolbar" aria-label="Controllers">
+            @for (var e = 0; e < _vm.Entries.Count; e++)
+            {
+                var index = e;
+                var entry = _vm.Entries[e];
+                var label = entry.State switch
+                {
+                    PickerState.SavedOnly => entry.Name + " (not connected)",
+                    PickerState.PairedOff => entry.Name + " (off)",
+                    _ => entry.Count > 1 ? entry.Name + " (" + entry.Count + " connected)" : entry.Name,
+                };
+                if (entry.Selectable)
+                {
+                    var picked = entry.Key is not null && entry.Key == _vm.SelectedKey;
+                    <button type="button" @key="@(index + ":" + entry.Name)"
+                            class="games-chip @(picked ? "selected" : null) @(entry.State != PickerState.Connected ? "dim" : null) @(pickerFocused && _vm.PickerIndex == index ? "focused" : null)"
+                            aria-pressed="@picked.ToString().ToLowerInvariant()"
+                            @onclick="() => _vm.ClickEntry(index)">@label</button>
+                }
+                else
+                {
+                    <span @key="@(index + ":" + entry.Name)" class="games-chip dim" aria-disabled="true">@label</span>
+                }
+            }
+        </div>
+        if (anyPaired)
+        {
+            <p class="map-picker-note">@ControllerMapViewModel.TurnOnText</p>
+        }
+
+        <p class="map-limits">@ControllerMapViewModel.LimitsText</p>
+    }
+
+    if (!_vm.Entries.Any(e => e.Selectable))
+    {
+        <p class="net-empty">@ControllerMapViewModel.NoControllerText</p>
+    }
+    else
+    {
+    var map = _vm.Map;
     <div class="games-bar" role="toolbar" aria-label="Systems">
         @for (var c = 0; c < _vm.Pads.Count; c++)
         {
@@ -40,7 +84,13 @@ else
         }
     </div>
 
-    <div class="net-scroll">
+    if (map is null)
+    {
+        <p class="map-unknown">@ControllerMapViewModel.UnknownControllerText</p>
+    }
+    else
+    {
+    <div class="net-scroll map-scroll">
         <div class="map-layout">
             <svg class="map-picture" viewBox="@pad.ViewBox" role="img" aria-label="@(pad.Name + " controller")">
                 <defs>@((MarkupString)pad.Defs)</defs>
@@ -75,6 +125,8 @@ else
             </div>
         </div>
     </div>
+    }
+    }
 }
 
 @code {
@@ -91,13 +143,17 @@ else
             _timeout = options.Timeout;
         }
 
-        _vm = new ControllerMapViewModel(Library.Systems, Store, Nav.TakeControllerMapSystem());
+        _vm = new ControllerMapViewModel(Library.Systems, Store, Source, Nav.TakeControllerMapSystem(), Nav.ControllerMapController);
         _vm.Changed += OnChanged;
         _vm.WaitChanged += OnWaitChanged;
         Nav.Page = _vm;
     }
 
-    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnChanged()
+    {
+        Nav.ControllerMapController = _vm.SelectedKey ?? Nav.ControllerMapController;
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     // A wait began: 10 seconds and it ends with "Nothing pressed." A wait that ended (a press, Back, Home) stops the clock.
     private void OnWaitChanged(bool waiting)
@@ -129,19 +185,51 @@ else
         await InvokeAsync(() => _vm.TimeOut());
     }
 
-    // About once a second: is a controller with the "standard" mapping connected? (Also ends a wait if it is unplugged.)
+    // About once a second: which controllers does the box see, and which does the browser see (with the "standard" mapping)? A controller
+    // that is unplugged mid-wait ends the wait. Every few seconds: which paired Bluetooth controllers are switched off?
     private async Task PollAsync(CancellationToken token)
     {
         try
         {
-            while (!token.IsCancellationRequested)
+            for (var tick = 0; !token.IsCancellationRequested; tick++)
             {
-                var ready = await JS.InvokeAsync<bool>("couchboxInput.padReady");
-                await InvokeAsync(() => _vm.SetPadReady(ready));
+                if (tick % 5 == 0)
+                {
+                    _ = PairedOffAsync(token);
+                }
+
+                var ids = await JS.InvokeAsync<string[]?>("couchboxInput.padIds") ?? [];
+                var connected = await Task.Run(Source.Connected, token);
+                await InvokeAsync(() =>
+                {
+                    _vm.SetPadIds(ids);
+                    _vm.Refresh(connected);
+                });
                 await Task.Delay(TimeSpan.FromSeconds(1), token);
             }
         }
         catch (Exception e) when (e is OperationCanceledException or JSDisconnectedException or InvalidOperationException or ObjectDisposedException)
+        {
+        }
+    }
+
+    // The Bluetooth helper's list of paired controllers that are off (nothing else of it is kept). No helper or no answer: none.
+    private async Task PairedOffAsync(CancellationToken token)
+    {
+        try
+        {
+            if (Services.GetService(typeof(IBtClient)) is not IBtClient client)
+            {
+                return;
+            }
+
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+            limit.CancelAfter(TimeSpan.FromSeconds(2));
+            var list = await client.ListAsync(limit.Token);
+            var names = list?.Devices.Where(d => d.Kind == BtKind.Controller && !d.Connected).Select(d => d.Name).ToList() ?? [];
+            await InvokeAsync(() => _vm.SetPairedOff(names));
+        }
+        catch (Exception e) when (e is OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException or System.Net.Sockets.SocketException or UnauthorizedAccessException)
         {
         }
     }
@@ -154,7 +242,7 @@ else
             _ = PollAsync(_poll.Token);
         }
 
-        var marker = _vm.Focus + ":" + _vm.ChipIndex + ":" + _vm.SpotId;
+        var marker = _vm.Focus + ":" + _vm.ChipIndex + ":" + _vm.SpotId + ":" + _vm.PickerIndex;
         if (_revealed == marker)
         {
             return;

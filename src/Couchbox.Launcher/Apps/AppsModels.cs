@@ -58,6 +58,9 @@ public sealed record AppsPaths
     /// <summary>The Flatpak installation named "couchbox" (see /etc/flatpak/installations.d/couchbox.conf).</summary>
     public string FlatpakDir => Path.Combine(AppsDir, "flatpak");
 
+    /// <summary>RetroArch's own joypad profiles (udev), as the flatpak installed them. "current" is the architecture's folder.</summary>
+    public string StockAutoconfigDir => Path.Combine(FlatpakDir, "app", RetroArchConfig.AppId, "current", "active", "files", "share", "libretro", "autoconfig", "udev");
+
     /// <summary>System apps: SYSTEMDIR/ID/app (the payload) and SYSTEMDIR/ID/state (kept across updates).</summary>
     public string SystemDir => Path.Combine(AppsDir, "system");
 

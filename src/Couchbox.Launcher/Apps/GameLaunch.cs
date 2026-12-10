@@ -18,7 +18,7 @@ public static class RetroArchConfig
     private static readonly System.Text.RegularExpressions.Regex SafeDevice = new("^[A-Za-z0-9_:=,-]{1,80}$");
 
     /// <summary>The device is the explicit ALSA name from <see cref="GameAudio"/>; null leaves RetroArch to ALSA's default.</summary>
-    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null)
+    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false)
     {
         var lines = new List<(string Key, string Value)>
         {
@@ -42,7 +42,8 @@ public static class RetroArchConfig
             ("input_driver", "wayland"),
             ("input_joypad_driver", "udev"),
             ("input_autodetect_enable", "true"),
-            ("joypad_autoconfig_dir", "/app/share/libretro/autoconfig"),
+            // The stock profiles, or the per-game folder of Couchbox's per-controller maps (see ControllerAutoconfig).
+            ("joypad_autoconfig_dir", autoconfigDir ?? ControllerAutoconfig.StockDirInApp),
             ("libretro_info_path", "/app/share/libretro/info"),
             ("assets_directory", "/app/share/libretro/assets/"),
             ("savefile_directory", paths.SavesDir),
@@ -92,11 +93,8 @@ public static class RetroArchConfig
             ("input_player1_select", "tab"),
             ("input_player1_l", "q"),
             ("input_player1_r", "w"),
-            // Per-console controller map (Retro Games, Controls): a core remap is written in this folder before the game, if one is set.
-            ("input_remapping_directory", ControllerRemap.Dir(games ?? GamesPaths.Default)),
-            ("auto_remaps_enable", "true"),
-            ("remap_save_on_exit", "false"),
-            ("input_remap_sort_by_controller_enable", "false"),
+            // Controller maps are joypad profiles now (joypad_autoconfig_dir): no core remap may stack on them.
+            ("auto_remaps_enable", "false"),
         };
         if (audioDevice is not null && SafeDevice.IsMatch(audioDevice))
         {
@@ -109,7 +107,8 @@ public static class RetroArchConfig
             "remap_load", "screenshot", "set_initial_disk", "when_menu_is_alive", "save_state",
         })
         {
-            lines.Add(("notification_show_" + name, "false"));
+            // Diagnostic mode only: the log then shows which profile each controller got ("[Autoconf] ... configured in port N").
+            lines.Add(("notification_show_" + name, name == "autoconfig" && verbose ? "true" : "false"));
         }
 
         var text = new StringBuilder();
@@ -122,12 +121,24 @@ public static class RetroArchConfig
     }
 
     /// <summary>Writes the file fresh. It is in RAM and belongs to the launcher user.</summary>
-    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null)
+    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null, bool verbose = false)
     {
         Directory.CreateDirectory(games.RunDir);
-        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games));
-        // An earlier game's remap never stays: it is cleared, then written only if this game's console has a map that is not the standard one.
-        ControllerRemap.Apply(games, game, padMaps);
+        // An earlier game's profiles never stay: the folder is cleared, then written only if a controller has a map of its own for this console.
+        var autoconfig = ControllerAutoconfig.Prepare(games, paths, game, padMaps);
+        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose));
+        // The 0.6.31 core remaps are gone: an old folder of them is removed so nothing stacks on the new profiles.
+        try
+        {
+            var old = Path.Combine(games.RunDir, "remaps");
+            if (Directory.Exists(old))
+            {
+                Directory.Delete(old, recursive: true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 }
 

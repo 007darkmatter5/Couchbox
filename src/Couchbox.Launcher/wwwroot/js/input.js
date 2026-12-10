@@ -82,15 +82,17 @@ window.couchboxInput = {
     }
     return { atTop: target <= 1, atBottom: target >= max - 1 };
   },
-  // Retro Games > Controls: is a controller with the "standard" mapping connected? (Only those send every button; see padButtonUsable.)
-  padReady() {
+  // Retro Games > Controls: the ids of the controllers with the "standard" mapping that the browser sees (only those send every button;
+  // see padButtonUsable). The launcher matches them to the controller picked on the page by their vendor and product ids.
+  padIds() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const ids = [];
     for (const pad of pads) {
       if (pad && pad.connected && pad.mapping === "standard") {
-        return true;
+        ids.push(pad.id || "");
       }
     }
-    return false;
+    return ids;
   },
   start(dotNet) {
     const state = { dotNet, raf: 0, buttons: new Map(), stick: "" };

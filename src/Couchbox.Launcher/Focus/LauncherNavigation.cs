@@ -274,6 +274,9 @@ public sealed class LauncherNavigation
     /// <summary>The system the Games page had filtered when Controls was opened (null for All): the Controller map starts on it. Taken once.</summary>
     public string? ControllerMapSystem { get; set; }
 
+    /// <summary>The controller the Controller map had picked last this session (it starts on it again if it is still there).</summary>
+    public Couchbox.Launcher.Apps.ControllerKey? ControllerMapController { get; set; }
+
     public string? TakeControllerMapSystem()
     {
         var was = ControllerMapSystem;

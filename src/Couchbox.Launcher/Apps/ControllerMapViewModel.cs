@@ -8,44 +8,72 @@ public enum MapFocusKind
     Chip,
     Spot,
     Reset,
+    Picker,
 }
 
 /// <summary>One line of the list beside the picture: "A: right button (Xbox B)".</summary>
 public sealed record MapLine(string ButtonId, string Text);
 
+public enum PickerState
+{
+    /// <summary>Plugged in or on, right now.</summary>
+    Connected,
+
+    /// <summary>Not here now, but it has a saved map: it can be looked at and reset.</summary>
+    SavedOnly,
+
+    /// <summary>Paired over Bluetooth but switched off: shown, not selectable.</summary>
+    PairedOff,
+}
+
+/// <summary>One controller of the picker row. <see cref="Key"/> is null for a paired controller that is off (games never saw it).</summary>
+public sealed record PickerEntry(ControllerKey? Key, string Name, PickerState State, int Count, bool KnownToGames)
+{
+    public bool Selectable => State != PickerState.PairedOff;
+}
+
 /// <summary>
-/// Retro Games, Controls: a row of system chips, the console's pad drawn with a spot for each button you can set, and a line for
-/// each spot saying which button of your controller it reads. Enter on a spot waits for the next controller button (it is taken
-/// by <see cref="TryCapture"/> before the launcher can use it); a button already used by another spot of the same console swaps
-/// with it. The d-pad is drawn but never set. Back (remote or Esc) cancels a wait, or else leaves; so does the page's 10 seconds.
-/// Only this page's own map changes: the launcher's buttons and the leave-a-game buttons are not touched.
+/// Retro Games, Controls: a row of the controllers the box sees, a row of system chips, the console's pad drawn with a spot for each
+/// button you can set, and a line for each spot saying which button of that controller it reads. Enter on a spot waits for the next
+/// button of the picked controller (it is taken by <see cref="TryCapture"/> before the launcher can use it); a button already used by
+/// another spot of the same console swaps with it. The d-pad is drawn but never set. Back (remote or Esc) cancels a wait, or else
+/// leaves; so does the page's 10 seconds. Only this page's own maps change: the launcher's buttons and the leave-a-game buttons are not touched.
 /// </summary>
 public sealed class ControllerMapViewModel : INavPage, IPadCapture
 {
     public const int WaitSeconds = 10;
     public const string ConnectText = "Connect a controller to set buttons.";
+    public const string PressFirstText = "Press any button on this controller once, then pick the button again.";
+    public const string NotConnectedText = "This controller is not connected. Turn it on to change its buttons.";
     public const string NothingPressedText = "Nothing pressed.";
     public const string CancelledText = "Cancelled.";
     public const string NotSavedText = "That could not be saved, so it only lasts until you leave this page.";
     public const string ResetLabel = "Reset";
     public const string NoSystemsText = "No systems to set up yet.";
+    public const string NoControllerText = "No controller found. Plug one in or turn it on, and it shows up here.";
+    public const string UnknownControllerText = "Games don't know this controller yet, so its buttons can't be set here.";
+    public const string TurnOnText = "Turn it on to set its buttons.";
+    public const string LimitsText = "Controllers of the same kind share one map. A controller can show up twice: once on a cable, once wireless.";
 
     private readonly ControllerMapStore _store;
-    private readonly Dictionary<string, ControllerMap> _maps = new();
+    private readonly IControllerSource _source;
+    private readonly Dictionary<(ControllerKey, string), ControllerMap> _maps = new();
     private readonly Dictionary<string, string> _lastSpot = new();
+    private IReadOnlyList<string> _padIds = [];
+    private IReadOnlyList<string> _pairedOff = [];
+    private IReadOnlyList<ConnectedController> _connected = [];
+    private ControllerKey? _selected;
 
-    public ControllerMapViewModel(IReadOnlyList<GameSystem> systems, ControllerMapStore store, string? preselect)
+    public ControllerMapViewModel(IReadOnlyList<GameSystem> systems, ControllerMapStore store, IControllerSource source, string? preselect, ControllerKey? preselectController = null)
     {
         _store = store;
+        _source = source;
         Pads = ControllerPads.All.OrderBy(p => IndexIn(systems, p.SystemId)).Where(p => IndexIn(systems, p.SystemId) < int.MaxValue).ToList();
-        foreach (var pad in Pads)
-        {
-            _maps[pad.SystemId] = store.Get(pad.SystemId) ?? new ControllerMap(pad);
-        }
-
         SelectedIndex = Math.Max(0, Pads.ToList().FindIndex(p => p.SystemId == preselect));
         Focus = MapFocusKind.Chip;
         ChipIndex = SelectedIndex;
+        _selected = preselectController;
+        Refresh(source.Connected());
     }
 
     private static int IndexIn(IReadOnlyList<GameSystem> systems, string id)
@@ -73,7 +101,31 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
 
     public SystemPad? Pad => Pads.Count == 0 ? null : Pads[SelectedIndex];
 
-    public ControllerMap? Map => Pad is { } pad ? _maps[pad.SystemId] : null;
+    /// <summary>Connected controllers first (the one on the lowest event number first), then ones with a saved map that are away, then paired ones that are off.</summary>
+    public IReadOnlyList<PickerEntry> Entries { get; private set; } = [];
+
+    public ControllerKey? SelectedKey => _selected;
+
+    public PickerEntry? SelectedEntry => _selected is null ? null : Entries.FirstOrDefault(e => e.Key == _selected);
+
+    /// <summary>Index into <see cref="Entries"/> of the entry the highlight is on (while <see cref="Focus"/> is Picker).</summary>
+    public int PickerIndex { get; private set; }
+
+    /// <summary>True when the picked controller's buttons can be set (or looked at): a controller games know.</summary>
+    public bool CanMap => SelectedEntry is { Key: not null, KnownToGames: true } or { State: PickerState.SavedOnly };
+
+    public ControllerMap? Map => Pad is { } pad && CanMap && _selected is { } key ? MapOf(key, pad) : null;
+
+    private ControllerMap MapOf(ControllerKey key, SystemPad pad)
+    {
+        if (!_maps.TryGetValue((key, pad.SystemId), out var map))
+        {
+            map = _store.Get(key, pad.SystemId) ?? new ControllerMap(pad);
+            _maps[(key, pad.SystemId)] = map;
+        }
+
+        return map;
+    }
 
     public MapFocusKind Focus { get; private set; }
 
@@ -87,8 +139,8 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
 
     public string? Message { get; private set; }
 
-    /// <summary>True while a standard-mapped controller is connected (the page asks the browser about once a second).</summary>
-    public bool PadReady { get; private set; }
+    /// <summary>True while the picked controller is connected and the browser can see it (the page asks the browser about once a second).</summary>
+    public bool PadReady => SelectedEntry is { State: PickerState.Connected, Key: { } key } && _padIds.Any(key.MatchesPadId);
 
     public bool Capturing => Waiting is not null;
 
@@ -103,34 +155,136 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
             ? pad.Buttons.Select(b => new MapLine(b.Id, b.Label + ": " + ControllerPads.Position(map.PositionOf(b.Id))!.Text)).ToList()
             : [];
 
-    /// <summary>The page asks the browser whether a standard controller is connected. If it goes away mid-wait the wait ends.</summary>
-    public void SetPadReady(bool ready)
+    // ---- the controllers --------------------------------------------------------------------
+
+    private static string Normal(string name) => string.Join(' ', name.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    private static bool Similar(string a, string b)
     {
-        if (PadReady == ready)
+        var x = Normal(a);
+        var y = Normal(b);
+        return x.Length > 0 && y.Length > 0 && (x == y || x.StartsWith(y, StringComparison.Ordinal) || y.StartsWith(x, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The controllers the box sees now (the page asks about once a second). A controller that goes away mid-wait ends the wait; one
+    /// that is picked and goes away with no saved map is dropped from the row and the first one is picked.
+    /// </summary>
+    public void Refresh(IReadOnlyList<ConnectedController> connected)
+    {
+        _connected = connected;
+        _store.AdoptLegacy(connected.OrderBy(c => c.Event).FirstOrDefault()?.Key);
+        var entries = new List<PickerEntry>();
+        foreach (var c in connected.OrderBy(c => c.Event).ThenBy(c => c.Key.Name, StringComparer.Ordinal))
         {
-            return;
+            entries.Add(new PickerEntry(c.Key, c.Friendly, PickerState.Connected, c.Count, c.KnownToGames));
         }
 
-        PadReady = ready;
-        if (!ready && Waiting is not null)
+        foreach (var record in _store.LoadAll())
         {
-            EndWait(ConnectText);
+            if (!connected.Any(c => c.Key == record.Key))
+            {
+                entries.Add(new PickerEntry(record.Key, _source.FriendlyName(record.Key), PickerState.SavedOnly, 0, true));
+            }
         }
-        else
+
+        foreach (var name in _pairedOff)
+        {
+            // Already connected (the radio's name and the kernel's may differ a little): not listed twice.
+            if (Normal(name).Length > 0 && !entries.Any(e => e.State == PickerState.Connected && (Similar(e.Name, name) || (e.Key is not null && Similar(e.Key.Name, name)))))
+            {
+                entries.Add(new PickerEntry(null, name, PickerState.PairedOff, 0, false));
+            }
+        }
+
+        var changed = !entries.SequenceEqual(Entries);
+        Entries = entries;
+        var before = _selected;
+        if (_selected is null || !Entries.Any(e => e.Key == _selected))
+        {
+            _selected = (Entries.FirstOrDefault(e => e.State == PickerState.Connected) ?? Entries.FirstOrDefault(e => e.Selectable))?.Key;
+        }
+
+        if (!Entries.Any(e => e.Selectable) && Focus == MapFocusKind.Picker)
+        {
+            Focus = MapFocusKind.Chip;
+        }
+
+        if (_selected != before)
+        {
+            changed = true;
+            SpotId = null;
+            if (Focus is MapFocusKind.Spot or MapFocusKind.Reset && !CanMap)
+            {
+                Focus = MapFocusKind.Chip;
+            }
+        }
+
+        PickerIndex = Math.Clamp(PickerIndex, 0, Math.Max(0, Entries.Count - 1));
+        if (Waiting is not null && !PadReady)
+        {
+            EndWait(SelectedEntry is { State: PickerState.Connected } ? PressFirstText : ConnectText);
+        }
+        else if (changed)
         {
             Changed?.Invoke();
         }
     }
 
+    /// <summary>Paired controllers that are switched off (names), from the Bluetooth helper. Nothing else about them is kept.</summary>
+    public void SetPairedOff(IReadOnlyList<string> names)
+    {
+        if (_pairedOff.SequenceEqual(names))
+        {
+            return;
+        }
+
+        _pairedOff = names;
+        Refresh(_connected);
+    }
+
+    /// <summary>The browser's connected controllers (their ids, standard mapping only). If the picked one goes away mid-wait the wait ends.</summary>
+    public void SetPadIds(IReadOnlyList<string> ids)
+    {
+        var was = PadReady;
+        _padIds = ids;
+        if (was != PadReady)
+        {
+            if (!PadReady && Waiting is not null)
+            {
+                EndWait(SelectedEntry is { State: PickerState.Connected } ? PressFirstText : ConnectText);
+            }
+            else
+            {
+                Changed?.Invoke();
+            }
+        }
+    }
+
+    private IReadOnlyList<int> Selectable => Entries.Select((e, i) => (e, i)).Where(p => p.e.Selectable).Select(p => p.i).ToList();
+
+    private void ChooseController(int entryIndex)
+    {
+        if (entryIndex < 0 || entryIndex >= Entries.Count || !Entries[entryIndex].Selectable)
+        {
+            return;
+        }
+
+        _selected = Entries[entryIndex].Key;
+        PickerIndex = entryIndex;
+        SpotId = null;
+    }
+
     // ---- capture --------------------------------------------------------------------------
 
     /// <summary>
-    /// A controller button went down while a wait is on. Buttons 0 to 11 are taken (and never reach the launcher). The d-pad is ignored
-    /// but still not passed on. The Guide button (16) is not taken: it goes Home as always. False means the launcher may use it.
+    /// A controller button went down while a wait is on. Buttons 0 to 11 of the picked controller are taken (and never reach the
+    /// launcher). The d-pad is ignored but still not passed on, and so is any button of another controller. The Guide button (16) is
+    /// not taken: it goes Home as always. False means the launcher may use it.
     /// </summary>
     public bool TryCapture(int index, string? padId)
     {
-        if (Waiting is not { } buttonId || Pad is not { } pad || Map is not { } map)
+        if (Waiting is not { } buttonId || Pad is not { } pad || Map is not { } map || _selected is not { } key)
         {
             return false;
         }
@@ -140,13 +294,13 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
             return false;
         }
 
-        if (ControllerPads.PositionOfIndex(index) is not { } place)
+        if (!key.MatchesPadId(padId) || ControllerPads.PositionOfIndex(index) is not { } place)
         {
             return true;
         }
 
         map.Set(buttonId, place.Name);
-        var saved = _store.Save(map);
+        var saved = _store.Save(key, map);
         var label = pad.Name + " " + pad.Find(buttonId)!.Label;
         _lastSpot[pad.SystemId] = buttonId;
         EndWait(label + " is now your " + place.Text + ".", saved ? null : NotSavedText);
@@ -214,6 +368,9 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
     {
         switch (Focus)
         {
+            case MapFocusKind.Picker:
+                ChooseController(PickerIndex);
+                break;
             case MapFocusKind.Chip:
                 Choose(ChipIndex);
                 break;
@@ -242,19 +399,19 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
 
     private void ResetSelected()
     {
-        if (Pad is not { } pad || Map is not { } map)
+        if (Pad is not { } pad || Map is not { } map || _selected is not { } key)
         {
             return;
         }
 
         map.Reset();
-        var saved = _store.Save(map);
-        Message = pad.Name + " is back to the standard layout." + (saved ? string.Empty : " " + NotSavedText);
+        var saved = _store.Save(key, map);
+        Message = SelectedEntry!.Name + " " + pad.Name + " is back to the standard layout." + (saved ? string.Empty : " " + NotSavedText);
     }
 
     private void BeginWait(string buttonId)
     {
-        if (Pad is not { } pad || pad.Find(buttonId) is not { } button)
+        if (Pad is not { } pad || pad.Find(buttonId) is not { } button || !CanMap)
         {
             return;
         }
@@ -263,12 +420,12 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
         Focus = MapFocusKind.Spot;
         if (!PadReady)
         {
-            Message = ConnectText;
+            Message = SelectedEntry is { State: PickerState.Connected } ? PressFirstText : NotConnectedText;
             return;
         }
 
         Waiting = buttonId;
-        Message = "Press the button on your controller for " + pad.Name + " " + button.Label + ". Back on the remote cancels.";
+        Message = "Press the button on " + SelectedEntry!.Name + " for " + pad.Name + " " + button.Label + ". Back on the remote cancels.";
         WaitChanged?.Invoke(true);
     }
 
@@ -283,6 +440,24 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
 
         switch (Focus)
         {
+            case MapFocusKind.Picker:
+                var order = Selectable;
+                var at = order.ToList().IndexOf(PickerIndex);
+                if (command == NavCommand.Left && at > 0)
+                {
+                    PickerIndex = order[at - 1];
+                }
+                else if (command == NavCommand.Right && at >= 0 && at < order.Count - 1)
+                {
+                    PickerIndex = order[at + 1];
+                }
+                else if (command == NavCommand.Down)
+                {
+                    Focus = MapFocusKind.Chip;
+                    ChipIndex = SelectedIndex;
+                }
+
+                break;
             case MapFocusKind.Chip:
                 if (command == NavCommand.Left)
                 {
@@ -292,7 +467,13 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
                 {
                     ChipIndex = Math.Min(Pads.Count - 1, ChipIndex + 1);
                 }
-                else if (command == NavCommand.Down)
+                else if (command == NavCommand.Up && Entries.Any(e => e.Selectable))
+                {
+                    Focus = MapFocusKind.Picker;
+                    var selected = Entries.ToList().FindIndex(e => e.Key is not null && e.Key == _selected);
+                    PickerIndex = selected >= 0 ? selected : Selectable[0];
+                }
+                else if (command == NavCommand.Down && CanMap)
                 {
                     Focus = MapFocusKind.Spot;
                     SpotId = EnterSpot(pad);
@@ -399,6 +580,20 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
     }
 
     // ---- mouse ----------------------------------------------------------------------------
+
+    /// <summary>A click on a controller of the picker row (an index into <see cref="Entries"/>).</summary>
+    public void ClickEntry(int index)
+    {
+        if (Waiting is not null || index < 0 || index >= Entries.Count || !Entries[index].Selectable)
+        {
+            return;
+        }
+
+        Message = null;
+        Focus = MapFocusKind.Picker;
+        ChooseController(index);
+        Changed?.Invoke();
+    }
 
     /// <summary>A click on a system chip.</summary>
     public void ClickChip(int index)

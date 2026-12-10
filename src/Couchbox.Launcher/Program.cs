@@ -178,6 +178,7 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new GamesViewStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new ControllerMapStore(sp.GetRequiredService<GamesPaths>()));
+builder.Services.AddSingleton<IControllerSource>(sp => new ControllerSource(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<AppsPaths>()));
 builder.Services.AddSingleton(sp => new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir));
 builder.Services.AddSingleton<TidyGate>();
 builder.Services.AddSingleton<ITidyRootSource>(sp => new NetworkTidyRoots(

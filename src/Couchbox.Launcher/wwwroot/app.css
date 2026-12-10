@@ -1491,3 +1491,47 @@ img {
     color: #8f9ab0;
     font-size: clamp(0.95rem, 1.3vw, 1.8rem);
 }
+
+/* Controller map (0.6.33): the controller picker row, its notes, and room under the list for the focus ring (the footnote used to touch it). */
+.map-picker {
+    padding-top: 0;
+}
+
+.games-chip.dim {
+    opacity: 0.55;
+}
+
+.games-chip.dim.focused {
+    opacity: 1;
+}
+
+.map-picker-note,
+.map-limits {
+    margin: var(--space-1) 0 0;
+    padding: 0 max(10px, var(--focus-pad));
+    color: #8f9ab0;
+    font-size: clamp(0.95rem, 1.3vw, 1.8rem);
+}
+
+.map-unknown {
+    margin: var(--space-2) 0 0;
+    padding: 0 max(10px, var(--focus-pad));
+    font-size: clamp(1.1rem, 1.7vw, 2.4rem);
+    color: #b7c0d0;
+}
+
+.net-scroll.map-scroll {
+    max-height: 56vh;
+}
+
+.remote-banner ~ .stage .net-scroll.map-scroll {
+    max-height: calc(56vh - var(--remote-banner-h));
+}
+
+.map-lines {
+    padding-bottom: var(--focus-pad);
+}
+
+.map-note {
+    margin: calc(var(--focus-ring) + 2vh) 0 calc(var(--focus-ring) + 2vh);
+}
