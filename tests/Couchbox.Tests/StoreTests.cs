@@ -8,14 +8,14 @@ namespace Couchbox.Tests;
 public class StoreNavigationTests
 {
     [Fact]
-    public void Home_has_status_settings_and_store_and_games_only_once_installed()
+    public void Home_has_store_and_settings_and_games_only_once_installed()
     {
         var nav = new LauncherNavigation();
-        Assert.Equal(["status", "settings", "store"], nav.Tiles);
+        Assert.Equal(["store", "settings"], nav.Tiles);
         nav.SetGamesInstalled(true);
-        Assert.Equal(["status", "settings", "store", "games"], nav.Tiles);
+        Assert.Equal(["store", "games", "settings"], nav.Tiles);
         nav.SetGamesInstalled(false);
-        Assert.Equal(3, nav.Tiles.Count);
+        Assert.Equal(2, nav.Tiles.Count);
     }
 
     [Fact]
@@ -23,8 +23,6 @@ public class StoreNavigationTests
     {
         var nav = new LauncherNavigation();
         nav.SetGamesInstalled(true);
-        nav.Apply(NavCommand.Right);
-        nav.Apply(NavCommand.Right);
         Assert.Equal(LauncherNavigation.StoreId, nav.FocusId);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Store, nav.Screen);

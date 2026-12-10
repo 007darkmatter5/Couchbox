@@ -587,6 +587,24 @@ public class GamePlayerTests : PlayerTestBase
         Assert.Contains("--env=LIBGL_ALWAYS_SOFTWARE=1", Runner.Started[0].Args);
     }
 
+    [Theory]
+    [InlineData("renderer=gpu reason=auto driver=i915 virt=none")]
+    [InlineData("renderer=gpu reason=cmdline driver=none virt=none")]
+    public async Task GPU_graphics_from_the_kiosk_add_no_software_switch(string line)
+    {
+        File.WriteAllText(Games.GraphicsFile, line + "\n");
+        await Player.LaunchAsync(Rom);
+        Assert.DoesNotContain("--env=LIBGL_ALWAYS_SOFTWARE=1", Runner.Started[0].Args);
+    }
+
+    [Fact]
+    public async Task The_new_software_line_still_counts_as_software()
+    {
+        File.WriteAllText(Games.GraphicsFile, "renderer=software reason=fallback driver=i915 virt=none failed=page\n");
+        await Player.LaunchAsync(Rom);
+        Assert.Contains("--env=LIBGL_ALWAYS_SOFTWARE=1", Runner.Started[0].Args);
+    }
+
     [Fact]
     public async Task The_launcher_ignores_input_while_playing_and_for_a_second_after()
     {

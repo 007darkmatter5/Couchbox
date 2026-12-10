@@ -15,13 +15,13 @@ namespace Couchbox.Tests;
 /// <summary>0.6.26: Settings is a paged 4 x 2 tile grid. Focus is still one index into the menu; the page is derived from it.</summary>
 public class SettingsGridNavigationTests
 {
-    // 14 entries: the 11 base ones plus ROMs folder, Retro Games and Games library. Page 1 holds 8, page 2 holds 6.
+    // 15 entries: Status, the 11 other base ones, plus ROMs folder, Retro Games and Games library. Page 1 holds 8, page 2 holds 7.
     private static LauncherNavigation Menu13()
     {
         var nav = new LauncherNavigation();
         nav.SetGamesAppInstalled(true);
         nav.SyncFromPath("/settings");
-        Assert.Equal(14, nav.Menu.Count);
+        Assert.Equal(15, nav.Menu.Count);
         return nav;
     }
 
@@ -50,7 +50,7 @@ public class SettingsGridNavigationTests
     }
 
     [Fact]
-    public void Fourteen_entries_are_page_one_of_two_with_eight_and_six()
+    public void Fifteen_entries_are_page_one_of_two_with_eight_and_seven()
     {
         var nav = Menu13();
         Assert.Equal(2, nav.MenuPageCount);
@@ -59,7 +59,7 @@ public class SettingsGridNavigationTests
         Assert.Equal(0, nav.MenuPage);
         nav.FocusMenu(8);
         Assert.Equal(1, nav.MenuPage);
-        nav.FocusMenu(13);
+        nav.FocusMenu(14);
         Assert.Equal(1, nav.MenuPage);
     }
 
@@ -69,7 +69,7 @@ public class SettingsGridNavigationTests
         var nav = At(Menu13(), 3);
         nav.Apply(NavCommand.Right);
         Assert.Equal(8, nav.MenuIndex);
-        // Second row, last column -> page 2, second row, first column (index 12 exists: 13 entries).
+        // Second row, last column -> page 2, second row, first column (index 12 exists: 15 entries).
         At(nav, 7);
         nav.Apply(NavCommand.Right);
         Assert.Equal(12, nav.MenuIndex);
@@ -78,21 +78,21 @@ public class SettingsGridNavigationTests
     [Fact]
     public void Right_into_a_short_page_is_clamped_to_the_last_tile_that_exists()
     {
-        // 14 entries: page 2's second row holds indexes 12 and 13, so the first of them exists.
+        // 15 entries: page 2's second row holds indexes 12 to 14, so the first of them exists.
         var nav = new LauncherNavigation();
         nav.SetGamesAppInstalled(true);
         nav.SyncFromPath("/settings");
-        Assert.Equal(14, nav.Menu.Count);
+        Assert.Equal(15, nav.Menu.Count);
         At(nav, 7).Apply(NavCommand.Right);
         Assert.Equal(12, nav.MenuIndex);
 
-        // 11 entries: page 2 has only 8..10, so the second row (12) is clamped to the last tile.
+        // 12 entries: page 2 has only 8..11, so the second row (12) is clamped to the last tile.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
-        Assert.Equal(11, small.Menu.Count);
+        Assert.Equal(12, small.Menu.Count);
         At(small, 7).Apply(NavCommand.Right);
-        // Page 2 has indexes 8..10: row 1 would be 12, clamped to 10.
-        Assert.Equal(10, small.MenuIndex);
+        // Page 2 has indexes 8..11: row 1 would be 12, clamped to 11.
+        Assert.Equal(11, small.MenuIndex);
     }
 
     [Fact]
@@ -104,16 +104,16 @@ public class SettingsGridNavigationTests
         // Last column of the last page: nothing beyond, nothing happens.
         nav.Apply(NavCommand.Right);
         Assert.Equal(11, nav.MenuIndex);
-        // The very last tile (alone on its row) has no page beyond either.
-        At(nav, 13).Apply(NavCommand.Right);
-        Assert.Equal(13, nav.MenuIndex);
+        // The very last tile has no page beyond either.
+        At(nav, 14).Apply(NavCommand.Right);
+        Assert.Equal(14, nav.MenuIndex);
         Assert.Equal(1, nav.MenuPage);
 
         // A short last page: Right on its last tile (not in the last column) has nowhere to go.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
-        At(small, 10).Apply(NavCommand.Right);
-        Assert.Equal(10, small.MenuIndex);
+        At(small, 11).Apply(NavCommand.Right);
+        Assert.Equal(11, small.MenuIndex);
     }
 
     [Fact]
@@ -147,12 +147,12 @@ public class SettingsGridNavigationTests
     [Fact]
     public void Down_into_a_shorter_bottom_row_lands_on_the_last_tile_of_the_page()
     {
-        // Page 2 of 14: top row 8..11, bottom row 12..13: from the last column Down lands on the last tile.
+        // Page 2 of 15: top row 8..11, bottom row 12..14: from the last column Down lands on the last tile.
         var nav = At(Menu13(), 11);
         nav.Apply(NavCommand.Down);
-        Assert.Equal(13, nav.MenuIndex);
+        Assert.Equal(14, nav.MenuIndex);
         nav.Apply(NavCommand.Up);
-        Assert.Equal(9, nav.MenuIndex);
+        Assert.Equal(10, nav.MenuIndex);
         // A page with no bottom row at all: Down does nothing.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
@@ -181,19 +181,19 @@ public class SettingsGridNavigationTests
         // Clamped: second row, last column of page 1 -> page 2 only has one tile on its second row.
         At(nav, 7);
         nav.Apply(NavCommand.PageNext);
-        Assert.Equal(13, nav.MenuIndex);
+        Assert.Equal(14, nav.MenuIndex);
     }
 
     [Fact]
     public void Select_opens_the_focused_tile_on_either_page_and_back_from_the_grid_goes_home()
     {
-        var nav = At(Menu13(), 10);
+        var nav = At(Menu13(), 11);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         Assert.Equal(LauncherScreen.Help, nav.Screen);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
-        Assert.Equal(10, nav.MenuIndex);
+        Assert.Equal(11, nav.MenuIndex);
         Assert.Equal(1, nav.MenuPage);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Home, nav.Screen);
@@ -221,8 +221,8 @@ public class SettingsGridNavigationTests
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
         Assert.Equal(id, nav.MenuFocusId);
         Assert.Equal(SettingsGrid.PageOf(index), nav.MenuPage);
-        // With Games, Tailscale and Install on (15 entries) every one of these is on page 2.
-        Assert.Equal(1, nav.MenuPage);
+        // With Games, Tailscale and Install on (17 entries) every one of these is past page 1.
+        Assert.True(nav.MenuPage >= 1);
     }
 
     [Theory]
@@ -491,7 +491,8 @@ public class SettingsGridPageTests : TestContext
         Assert.Equal(8, layout.FindAll(".settings-tile svg.settings-icon").Count);
         Assert.Empty(layout.FindAll(".settings-buttons, .setting-button"));
         Assert.Equal("list", layout.Find(".settings-grid").GetAttribute("role"));
-        Assert.Equal("Updates", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Status", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Status", Labels(layout)[0]);
         Assert.Contains("Page 1 of 2", layout.Find(".settings-pager-text").TextContent);
         Assert.Equal("polite", layout.Find(".settings-pager-text").GetAttribute("aria-live"));
         Assert.True(layout.Find("button[aria-label='Previous page']").HasAttribute("disabled"));
@@ -507,17 +508,17 @@ public class SettingsGridPageTests : TestContext
             await Key(layout, "ArrowRight");
         }
 
-        Assert.Equal("Bluetooth", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Network folders", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "ArrowRight");
-        Assert.Equal(["Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
-        Assert.Equal("Parental PIN", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal(["Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
+        Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
         Assert.Contains("Page 2 of 2", layout.Find(".settings-pager-text").TextContent);
         Assert.False(layout.Find("button[aria-label='Previous page']").HasAttribute("disabled"));
         Assert.True(layout.Find("button[aria-label='Next page']").HasAttribute("disabled"));
 
         await Key(layout, "ArrowLeft");
         Assert.Equal(8, Labels(layout).Length);
-        Assert.Equal("Bluetooth", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Network folders", layout.Find(".settings-tile.focused").TextContent.Trim());
     }
 
     [Fact]
@@ -525,9 +526,9 @@ public class SettingsGridPageTests : TestContext
     {
         var layout = Render();
         await Key(layout, "PageDown");
-        Assert.Equal("Parental PIN", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "PageUp");
-        Assert.Equal("Updates", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Status", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "ChannelDown");
         Assert.Contains("Page 2 of 2", layout.Markup);
         await Pad(layout, 4);
@@ -541,10 +542,10 @@ public class SettingsGridPageTests : TestContext
     {
         var layout = Render();
         await layout.InvokeAsync(() => layout.Find("button[aria-label='Next page']").Click());
-        Assert.Equal("Parental PIN", layout.Find(".settings-tile.focused").TextContent.Trim());
-        Assert.Equal(3, Labels(layout).Length);
+        Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal(4, Labels(layout).Length);
         await layout.InvokeAsync(() => layout.Find("button[aria-label='Previous page']").Click());
-        Assert.Equal("Updates", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Status", layout.Find(".settings-tile.focused").TextContent.Trim());
     }
 
     [Fact]

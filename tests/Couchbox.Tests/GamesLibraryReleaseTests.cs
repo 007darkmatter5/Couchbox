@@ -21,9 +21,9 @@ public sealed class GamesLibraryReleaseTests
     private static readonly DateTimeOffset Now = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
 
     [Fact]
-    public void The_image_version_is_0_6_28()
+    public void The_image_version_is_0_6_29()
     {
-        Assert.Contains("ImageVersion=0.6.28", Repo("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.29", Repo("image/mkosi.conf"));
     }
 
     [Fact]

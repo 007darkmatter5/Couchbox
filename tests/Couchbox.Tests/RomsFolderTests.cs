@@ -383,13 +383,15 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     {
         Install();
         var layout = Render<Settings>("/settings");
-        var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToList();
-        // ROMs folder, then Games (0.6.24), then Box art.
-        Assert.Equal(labels.IndexOf("Box art") - 2, labels.IndexOf("ROMs folder"));
-        Assert.Equal(labels.IndexOf("Box art") - 1, labels.IndexOf("Retro Games"));
+        // ROMs folder, then Games (0.6.24), then Box art (the first tile of page 2 now), in the menu order.
+        var menu = _nav.Menu.ToList();
+        Assert.Equal(menu.IndexOf(LauncherNavigation.BoxArtMenuId) - 2, menu.IndexOf(LauncherNavigation.RomsFolderMenuId));
+        Assert.Equal(menu.IndexOf(LauncherNavigation.BoxArtMenuId) - 1, menu.IndexOf(LauncherNavigation.GameSettingsMenuId));
+        Assert.Contains("ROMs folder", layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()));
 
-        // The grid is four across: Down is the second row (Controls), one Right more is ROMs folder.
+        // The grid is four across: Down is the second row (Bluetooth), two Rights more is ROMs folder.
         await Key(layout, "ArrowDown");
+        await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
 
         Assert.Equal("ROMs folder", layout.Find(".settings-tile.focused").TextContent.Trim());

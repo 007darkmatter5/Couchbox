@@ -870,7 +870,7 @@ public class FoldersSettingsWiringTests : TestContext
         layout.Render();
 
         var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background", "Help improve Couchbox" }, labels);
+        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background" }, labels);
     }
 
     [Fact]
@@ -878,6 +878,7 @@ public class FoldersSettingsWiringTests : TestContext
     {
         var layout = Render<Settings>("/settings");
         await Digits(layout, "1234");
+        await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
         Assert.Equal("Network folders", layout.Find(".settings-tile.focused").TextContent.Trim());
@@ -930,18 +931,18 @@ public class FoldersSettingsWiringTests : TestContext
     }
 
     [Fact]
-    public void Folders_is_the_third_entry_in_the_navigation_model()
+    public void Folders_is_the_fourth_entry_in_the_navigation_model()
     {
-        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation();
         nav.SyncFromPath("/settings/folders");
         Assert.Equal(LauncherScreen.Folders, nav.Screen);
-        Assert.Equal(2, nav.MenuIndex);
+        Assert.Equal(3, nav.MenuIndex);
         Assert.Equal("/settings/folders", nav.Path);
-        Assert.Equal(3, LauncherNavigation.BluetoothMenuIndex);
-        Assert.Equal(4, LauncherNavigation.ControlsMenuIndex);
-        Assert.Equal(5, LauncherNavigation.BoxArtMenuIndex);
-        Assert.Equal(6, LauncherNavigation.BackgroundMenuIndex);
-        Assert.Equal(7, LauncherNavigation.HelpMenuIndex);
+        Assert.Equal(4, LauncherNavigation.BluetoothMenuIndex);
+        Assert.Equal(5, LauncherNavigation.ControlsMenuIndex);
+        Assert.Equal(6, LauncherNavigation.BoxArtMenuIndex);
+        Assert.Equal(7, LauncherNavigation.BackgroundMenuIndex);
+        Assert.Equal(8, LauncherNavigation.HelpMenuIndex);
     }
 }

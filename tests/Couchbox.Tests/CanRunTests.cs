@@ -168,7 +168,9 @@ public class CanRunUiTests : TestContext
         where T : IComponent
     {
         var tiles = Services.GetRequiredService<LauncherNavigation>();
-        tiles.Apply(NavCommand.Select); // Home -> Status
+        tiles.Apply(NavCommand.Right);
+        tiles.Apply(NavCommand.Select); // Home -> Settings
+        tiles.Apply(NavCommand.Select); // Settings -> Status (first tile)
         var nav = Services.GetRequiredService<FakeNavigationManager>();
         nav.NavigateTo(path);
         var layout = RenderComponent<MainLayout>(p => p.Add(
@@ -428,8 +430,8 @@ public class StatusButtonsTests : TestContext
         Assert.Equal("/status", new Uri(nav.Uri).AbsolutePath);
 
         await layout.InvokeAsync(() => layout.Instance.OnKey("Escape", false));
-        Assert.Equal(LauncherScreen.Home, tiles.Screen);
-        Assert.Equal(LauncherNavigation.StatusId, tiles.FocusId);
+        Assert.Equal(LauncherScreen.Settings, tiles.Screen);
+        Assert.Equal(LauncherNavigation.StatusMenuId, tiles.MenuFocusId);
     }
 
     [Fact]
@@ -482,6 +484,9 @@ public class StatusButtonsTests : TestContext
 
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Status, nav.Screen);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Settings, nav.Screen);
+        Assert.Equal(LauncherNavigation.StatusMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Home, nav.Screen);
     }

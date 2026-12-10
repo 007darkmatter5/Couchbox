@@ -1,9 +1,7 @@
 #!/bin/bash
-# TEMPORARY: forced software rendering until the GPU path is verified on real
-# hardware (GEEKOM IT15 white screen, 0.4.2 to 0.4.4).
-# To re-enable the GPU path: add couchbox.gpu=1 to the kernel command line, or
-# create /var/lib/couchbox/couchbox-gpu-on. The kiosk script then sets
-# COUCHBOX_GPU=1 and this script passes no GPU-disabling flags.
+# The kiosk script picks the renderer (Intel graphics: GPU; everything else, or after a
+# GPU failure on this image version: software) and sets COUCHBOX_GPU: 1 means the GPU, and
+# this script passes no GPU-disabling flags; anything else means software.
 # Since 0.4.9 the Chromium profile (and XDG config/cache) live in RAM under
 # /run/couchbox, so nothing of the browser is kept between boots and a slow
 # stick sees no profile writes or component-update downloads. The launcher

@@ -114,7 +114,7 @@ public sealed class LookScreensTests : TestContext
         Assert.Equal("Couchbox 0.6.21", layout.Find(".home-mark").TextContent.Trim());
         Assert.Empty(layout.FindAll("header"));
         Assert.Empty(layout.FindAll(".wordmark"));
-        Assert.Equal(["Status", "Settings", "Store"], layout.FindAll(".tile").Select(t => t.TextContent.Trim()));
+        Assert.Equal(["Store", "Settings"], layout.FindAll(".tile").Select(t => t.TextContent.Trim()));
     }
 
     [Fact]
@@ -198,10 +198,11 @@ public sealed class LookScreensTests : TestContext
         var layout = Render<Settings>("/settings");
         var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
         Assert.Equal(labels.ToList().IndexOf("Box art") + 1, labels.ToList().IndexOf("Background"));
-        Assert.Equal("Help improve Couchbox", labels[labels.ToList().IndexOf("Background") + 1]);
+        Assert.Equal("Help improve Couchbox", _nav.Menu[_nav.MenuIndexOf(LauncherNavigation.BackgroundMenuId) + 1] == LauncherNavigation.HelpMenuId ? "Help improve Couchbox" : "");
 
-        // Second row of the grid: Controls, Box art, Background.
+        // Second row of the grid: Bluetooth, Controls, Box art, Background.
         await Key(layout, "ArrowDown");
+        await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
 
@@ -222,15 +223,15 @@ public sealed class LookScreensTests : TestContext
     [Fact]
     public void The_menu_indexes_and_the_route_know_background()
     {
-        Assert.Equal(["updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
-        Assert.Equal(5, LauncherNavigation.BoxArtMenuIndex);
-        Assert.Equal(6, LauncherNavigation.BackgroundMenuIndex);
-        Assert.Equal(7, LauncherNavigation.HelpMenuIndex);
-        Assert.Equal(8, LauncherNavigation.PinMenuIndex);
-        Assert.Equal(9, LauncherNavigation.DiagnosticMenuIndex);
-        Assert.Equal(10, LauncherNavigation.WebMenuIndex);
-        Assert.Equal(11, LauncherNavigation.InstallMenuIndex);
-        Assert.Equal(11, LauncherNavigation.TailscaleMenuIndex);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(6, LauncherNavigation.BoxArtMenuIndex);
+        Assert.Equal(7, LauncherNavigation.BackgroundMenuIndex);
+        Assert.Equal(8, LauncherNavigation.HelpMenuIndex);
+        Assert.Equal(9, LauncherNavigation.PinMenuIndex);
+        Assert.Equal(10, LauncherNavigation.DiagnosticMenuIndex);
+        Assert.Equal(11, LauncherNavigation.WebMenuIndex);
+        Assert.Equal(12, LauncherNavigation.InstallMenuIndex);
+        Assert.Equal(12, LauncherNavigation.TailscaleMenuIndex);
 
         var nav = new LauncherNavigation(new PinSession());
         nav.SyncFromPath("/settings/background");

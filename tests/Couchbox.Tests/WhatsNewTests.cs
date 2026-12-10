@@ -295,6 +295,7 @@ public sealed class WhatsNewTests : IDisposable
         var nav = new LauncherNavigation();
         nav.Apply(NavCommand.Right);
         nav.Apply(NavCommand.Select);
+        nav.Apply(NavCommand.Right); // Status -> Updates
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Updates, nav.Screen);
         nav.UpdatesNotesShown = notes;

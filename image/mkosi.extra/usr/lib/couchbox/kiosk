@@ -1,36 +1,238 @@
 #!/bin/bash
-# TEMPORARY: forced software rendering until the GPU path is verified on real
-# hardware (GEEKOM IT15 white screen, 0.4.2 to 0.4.4).
-# To re-enable the GPU path: add the word couchbox.gpu=1 to the kernel command
-# line, or create the file /var/lib/couchbox/couchbox-gpu-on on the data
-# partition (not on /boot: the couch user cannot read the ESP).
+# Picks the renderer, then runs cage. The first rule that matches wins (0.6.29):
+#   1. couchbox.gpu=0 on the kernel command line          -> software (cmdline-off)
+#   2. the file /var/lib/couchbox/couchbox-gpu-off exists  -> software (flagfile-off)
+#   3. the GPU failed before on this image version         -> software (fallback)
+#   4. couchbox.gpu=1 on the kernel command line           -> GPU (cmdline)
+#   5. the file /var/lib/couchbox/couchbox-gpu-on exists   -> GPU (flagfile)
+#   6. an Intel graphics driver (i915 or xe) is present    -> GPU (auto)
+#   7. anything else (AMD, Raspberry Pi, VMs, no card)     -> software (auto)
+# The flag files live on the data partition (not on /boot: couch cannot read the ESP).
 #
-# cage has to pick its renderer before it starts. kiosk-session reads
-# COUCHBOX_GPU to decide Chromium's flags.
-# COUCHBOX_CMDLINE_FILE, COUCHBOX_GPU_FLAG and COUCHBOX_RUN_DIR exist for the
-# tests only; systemd never sets them.
+# On the GPU path a watchdog makes sure the screen is never left black: cage runs in its own
+# process group; if the first page of the launcher is not shown within 180 seconds, or cage
+# exits before the page, or cage exits twice after it (a crash loop), the failure is
+# remembered in /var/lib/couchbox/graphics/gpu-failed for THIS image version, everything is
+# killed and this script starts over, which then lands on software (fallback). An image
+# update changes the version, so the GPU is tried again after an update.
+#
+# cage has to pick its renderer before it starts. kiosk-session reads COUCHBOX_GPU to decide
+# Chromium's flags. The software path is the old one, unchanged.
+# These exist for the tests only; systemd never sets them: COUCHBOX_CMDLINE_FILE,
+# COUCHBOX_GPU_FLAG, COUCHBOX_GPU_OFF_FLAG, COUCHBOX_RUN_DIR, COUCHBOX_CAGE, COUCHBOX_DRM_DIR,
+# COUCHBOX_GPU_STATE, COUCHBOX_OS_RELEASE, COUCHBOX_PAGE_SHOWN, COUCHBOX_GPU_PAGE_TIMEOUT,
+# COUCHBOX_GPU_KILL_WAIT.
 cmdline_file=${COUCHBOX_CMDLINE_FILE:-/proc/cmdline}
 gpu_flag=${COUCHBOX_GPU_FLAG:-/var/lib/couchbox/couchbox-gpu-on}
+gpu_off_flag=${COUCHBOX_GPU_OFF_FLAG:-/var/lib/couchbox/couchbox-gpu-off}
 run_dir=${COUCHBOX_RUN_DIR:-/run/couchbox}
 cage=${COUCHBOX_CAGE:-/usr/bin/cage}
+drm_dir=${COUCHBOX_DRM_DIR:-/sys/class/drm}
+state_file=${COUCHBOX_GPU_STATE:-/var/lib/couchbox/graphics/gpu-failed}
+os_release=${COUCHBOX_OS_RELEASE:-/etc/os-release}
+page_file=${COUCHBOX_PAGE_SHOWN:-$run_dir/page-shown}
+page_timeout=${COUCHBOX_GPU_PAGE_TIMEOUT:-180}
+kill_wait=${COUCHBOX_GPU_KILL_WAIT:-5}
+boot_state="$run_dir/gpu-failed"   # the same memory for this boot only, if the data partition can't be written
+exits_file="$run_dir/gpu-exits"
 
-gpu_reason=""
-if [[ -r $cmdline_file ]] && grep -Eq '(^|[[:space:]])couchbox\.gpu=1([[:space:]]|$)' "$cmdline_file" 2>/dev/null; then
-  gpu_reason=cmdline
-elif [[ -e $gpu_flag ]]; then
-  gpu_reason=flagfile
+log() { echo "couchbox-kiosk: $*" >&2; }
+
+image_version=""
+if [[ -r $os_release ]]; then
+  image_version=$(sed -n 's/^IMAGE_VERSION=//p' "$os_release" 2>/dev/null | head -n 1)
+  image_version=${image_version//\"/}
 fi
 
-if [[ -n $gpu_reason ]]; then
-  export COUCHBOX_GPU=1
-  msg="renderer=gpu reason=$gpu_reason"
+# The remembered failure ("what"), or nothing. Only honoured for this image version.
+remembered_failure() {
+  local v="" f="" line
+  if [[ -r $state_file ]]; then
+    while IFS= read -r line; do
+      case $line in
+        version=*) v=${line#version=} ;;
+        failed=*) f=${line#failed=} ;;
+      esac
+    done <"$state_file"
+    if [[ $v == "$image_version" && -n $f ]]; then
+      printf '%s' "$f"
+      return 0
+    fi
+    rm -f "$state_file" 2>/dev/null || true
+  fi
+  if [[ -r $boot_state ]]; then
+    f=$(head -n 1 "$boot_state" 2>/dev/null)
+    [[ -n $f ]] && printf '%s' "${f#failed=}"
+  fi
+  return 0
+}
+
+# Returns 0 only if the failure was written down somewhere.
+record_failure() {
+  local what=$1 ok=1 tmp
+  tmp="$state_file.tmp.$$"
+  if { mkdir -p "$(dirname "$state_file")" \
+       && printf 'version=%s\nfailed=%s\ntime=%s\n' "$image_version" "$what" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$tmp" \
+       && mv -f "$tmp" "$state_file"; } 2>/dev/null; then
+    ok=0
+  else
+    rm -f "$tmp" 2>/dev/null || true
+  fi
+  if { mkdir -p "$run_dir" && printf 'failed=%s\n' "$what" >"$boot_state"; } 2>/dev/null; then
+    ok=0
+  fi
+  return $ok
+}
+
+drivers=""
+if [[ -d $drm_dir ]]; then
+  list=""
+  for card in "$drm_dir"/card*; do
+    name=${card##*/}
+    [[ $name =~ ^card[0-9]+$ ]] || continue
+    link=$(readlink "$card/device/driver" 2>/dev/null) || continue
+    drv=${link##*/}
+    if [[ $drv == virtio-pci ]]; then
+      # On virtio machines the card is the PCI device; the real driver is on the virtio child.
+      for vlink in "$card"/device/virtio*/driver; do
+        vdrv=$(readlink "$vlink" 2>/dev/null) || continue
+        [[ -n ${vdrv##*/} ]] && { drv=${vdrv##*/}; break; }
+      done
+    fi
+    [[ -n $drv ]] && list+="$drv"$'\n'
+  done
+  drivers=$(printf '%s' "$list" | sort -u | paste -sd, -)
+fi
+
+cmdline_has() {
+  [[ -r $cmdline_file ]] && grep -Eq "(^|[[:space:]])couchbox\\.gpu=$1([[:space:]]|\$)" "$cmdline_file" 2>/dev/null
+}
+
+renderer=software
+failed=""
+if cmdline_has 0; then
+  reason=cmdline-off
+elif [[ -e $gpu_off_flag ]]; then
+  reason=flagfile-off
+elif failed=$(remembered_failure); [[ -n $failed ]]; then
+  reason=fallback
+elif cmdline_has 1; then
+  renderer=gpu; reason=cmdline
+elif [[ -e $gpu_flag ]]; then
+  renderer=gpu; reason=flagfile
+elif [[ ,$drivers, == *,i915,* || ,$drivers, == *,xe,* ]]; then
+  renderer=gpu; reason=auto
 else
+  reason=auto
+fi
+
+virt=$(systemd-detect-virt 2>/dev/null)
+msg="renderer=$renderer reason=$reason driver=${drivers:-none} virt=${virt:-none}"
+[[ -n $failed ]] && msg+=" failed=$failed"
+{ mkdir -p "$run_dir" && printf '%s\n' "$msg" >"$run_dir/graphics"; } 2>/dev/null || true
+log "$msg"
+
+if [[ $renderer == software ]]; then
   export WLR_RENDERER=pixman
   export LIBGL_ALWAYS_SOFTWARE=1
   export COUCHBOX_GPU=0
-  virt=$(systemd-detect-virt 2>/dev/null)
-  msg="renderer=software reason=default virt=${virt:-none}"
+  exec "$cage" -- /usr/lib/couchbox/kiosk-session
 fi
-{ mkdir -p "$run_dir" && printf '%s\n' "$msg" >"$run_dir/graphics"; } 2>/dev/null || true
-echo "couchbox-kiosk: $msg" >&2
-exec "$cage" -- /usr/lib/couchbox/kiosk-session
+
+# ---- GPU path with the watchdog ----
+export COUCHBOX_GPU=1
+
+# Seconds (maybe with decimals) to microseconds.
+to_usec() {
+  local t=$1 i f
+  i=${t%%.*}; f=""
+  [[ $t == *.* ]] && f=${t#*.}
+  f=${f}000000; f=${f:0:6}
+  echo $(( 10#${i:-0} * 1000000 + 10#$f ))
+}
+
+group_alive() { kill -0 -- "-$1" 2>/dev/null; }
+
+# TERM the whole group, KILL what is left after kill_wait seconds.
+kill_group() {
+  local pg=$1 n=0 max
+  group_alive "$pg" || return 0
+  kill -TERM -- "-$pg" 2>/dev/null || true
+  max=$(( $(to_usec "$kill_wait") / 100000 ))
+  while group_alive "$pg" && (( n < max )); do
+    sleep 0.1
+    n=$((n + 1))
+  done
+  group_alive "$pg" && kill -KILL -- "-$pg" 2>/dev/null
+  return 0
+}
+
+mkdir -p "$run_dir" 2>/dev/null || true
+rm -f "$run_dir/gpu-watch-fired" 2>/dev/null || true
+had_page=0
+[[ -e $page_file ]] && had_page=1
+
+set -m   # every background job gets its own process group
+"$cage" -- /usr/lib/couchbox/kiosk-session &
+cage_pid=$!
+watcher=""
+trap 'kill_group "$cage_pid"; exit 143' TERM INT
+
+if (( had_page == 0 )); then
+  (
+    deadline=$(to_usec "$page_timeout")
+    start=${EPOCHREALTIME/./}
+    step=0.1
+    (( deadline >= 10000000 )) && step=1
+    while [[ ! -e $page_file ]]; do
+      now=${EPOCHREALTIME/./}
+      (( now - start >= deadline )) && break
+      kill -0 "$cage_pid" 2>/dev/null || exit 0
+      sleep "$step"
+    done
+    [[ -e $page_file ]] && exit 0
+    kill -0 "$cage_pid" 2>/dev/null || exit 0
+    log "gpu failed (page not shown in ${page_timeout} s), switching to software"
+    record_failure page || true
+    : >"$run_dir/gpu-watch-fired" 2>/dev/null
+    kill_group "$cage_pid"
+  ) &
+  watcher=$!
+fi
+
+wait "$cage_pid"
+status=$?
+[[ -n $watcher ]] && wait "$watcher" 2>/dev/null
+kill_group "$cage_pid"
+
+if [[ -e $run_dir/gpu-watch-fired ]]; then
+  failure=page   # the watcher already recorded and logged it
+elif (( status == 143 || status == 130 || status == 129 )); then
+  exit "$status"   # stopped from outside, not a failure
+elif [[ -e $page_file ]]; then
+  echo x >>"$exits_file" 2>/dev/null || true
+  count=$(wc -l <"$exits_file" 2>/dev/null || echo 0)
+  if (( ${count:-0} >= 2 )); then
+    failure=cage-crashloop
+    log "gpu failed (cage exited $count times after the page was shown), switching to software"
+    record_failure "$failure" || true
+  else
+    log "cage exited (status $status) on the gpu path"
+    # Always non-zero so Restart=on-failure restarts the kiosk (a 0 exit would leave the screen black).
+    (( status == 0 )) && status=1
+    exit "$status"
+  fi
+else
+  failure=cage-exit
+  log "gpu failed (cage exited with status $status before the page was shown), switching to software"
+  record_failure "$failure" || true
+fi
+
+# A failure was recorded: choose again right now, unless it could not be written anywhere
+# (then re-exec would loop on the GPU, so leave it to systemd's restart).
+if [[ -n $(remembered_failure) ]]; then
+  unset COUCHBOX_GPU
+  exec "$0"
+fi
+(( status == 0 )) && status=1
+exit "$status"

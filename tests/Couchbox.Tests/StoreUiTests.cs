@@ -66,13 +66,13 @@ public class StoreUiTests : PlayerTestBase
     [Fact]
     public void Home_shows_a_games_tile_only_when_installed()
     {
-        Assert.Equal(["Status", "Settings", "Store"], Render<Home>("/").FindAll(".tile").Select(t => t.TextContent.Trim()));
+        Assert.Equal(["Store", "Settings"], Render<Home>("/").FindAll(".tile").Select(t => t.TextContent.Trim()));
     }
 
     [Fact]
     public void Home_shows_games_after_store_once_installed()
     {
-        Assert.Equal(["Status", "Settings", "Store", "Retro Games"], Render<Home>("/", installed: true).FindAll(".tile").Select(t => t.TextContent.Trim()));
+        Assert.Equal(["Store", "Retro Games", "Settings"], Render<Home>("/", installed: true).FindAll(".tile").Select(t => t.TextContent.Trim()));
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class StoreUiTests : PlayerTestBase
         var paths = DataPaths;
         Directory.CreateDirectory(paths.AppsDir);
         InstalledStore.Write(paths, [new InstalledApp("tailnet", "1.2.3", "system", "", "", [], DateTimeOffset.UtcNow)]);
-        Assert.Equal(["Status", "Settings", "Store"], Render<Home>("/").FindAll(".tile").Select(t => t.TextContent.Trim()));
+        Assert.Equal(["Store", "Settings"], Render<Home>("/").FindAll(".tile").Select(t => t.TextContent.Trim()));
     }
 
     [Fact]

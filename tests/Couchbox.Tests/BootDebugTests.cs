@@ -108,55 +108,145 @@ public class KioskGraphicsTests : IDisposable
 
     public KioskGraphicsTests()
     {
-        // The fake cage just records what the kiosk script decided.
-        _b.Fake("cage", "{ echo \"WLR=${WLR_RENDERER-unset}\"; echo \"GL=${LIBGL_ALWAYS_SOFTWARE-unset}\"; echo \"GPU=${COUCHBOX_GPU-unset}\"; } > \"$TEST_OUT\"");
+        // The fake cage records every start (and what the script decided) in the calls file, then behaves
+        // like the cage-gpu body when it was started for the GPU. A software start just ends.
+        _b.Fake("cage", "{ echo \"WLR=${WLR_RENDERER-unset} GL=${LIBGL_ALWAYS_SOFTWARE-unset} GPU=${COUCHBOX_GPU-unset}\"; } >> \"$TEST_OUT\"\n"
+            + "if [ \"${COUCHBOX_GPU-}\" = 1 ]; then . \"$TEST_DIR/cage-gpu\"; fi");
+        // By default a GPU cage shows its page at once and ends well.
+        _b.Put("cage-gpu", ": > \"$COUCHBOX_PAGE_SHOWN\"\nexit 0\n");
         _b.Fake("systemd-detect-virt", "echo none; exit 1");
         _b.Put("cmdline", "BOOT_IMAGE=/vmlinuz root=/dev/sda2 quiet\n");
+        _b.Put("os-release", "ID=couchbox\nIMAGE_VERSION=0.6.29\n");
     }
 
     public void Dispose() => _b.Dispose();
 
-    private (string Decision, string Graphics, string Err) Kiosk(string? cmdline = null, bool flag = false)
+    private void Drm(params string[] drivers)
+    {
+        Directory.CreateDirectory(_b.P("drm"));
+        for (var i = 0; i < drivers.Length; i++)
+        {
+            var dev = _b.P($"drm/card{i}/device");
+            Directory.CreateDirectory(dev);
+            Directory.CreateDirectory(_b.P($"sysdrv/{drivers[i]}"));
+            File.CreateSymbolicLink(Path.Combine(dev, "driver"), _b.P($"sysdrv/{drivers[i]}"));
+            // A connector entry next to the card must be ignored.
+            Directory.CreateDirectory(_b.P($"drm/card{i}-HDMI-A-1/device"));
+        }
+    }
+
+    private string GpuState => _b.P("data/graphics/gpu-failed");
+
+    private Dictionary<string, string> Env() => new()
+    {
+        ["TEST_OUT"] = _b.P("decision"),
+        ["TEST_DIR"] = _b.Dir,
+        ["COUCHBOX_CAGE"] = _b.P("bin/cage"),
+        ["COUCHBOX_CMDLINE_FILE"] = _b.P("cmdline"),
+        ["COUCHBOX_GPU_FLAG"] = _b.P("gpu-on"),
+        ["COUCHBOX_GPU_OFF_FLAG"] = _b.P("gpu-off"),
+        ["COUCHBOX_RUN_DIR"] = _b.P("run/couchbox"),
+        ["COUCHBOX_DRM_DIR"] = _b.P("drm"),
+        ["COUCHBOX_GPU_STATE"] = GpuState,
+        ["COUCHBOX_OS_RELEASE"] = _b.P("os-release"),
+        ["COUCHBOX_PAGE_SHOWN"] = _b.P("run/couchbox/page-shown"),
+        ["COUCHBOX_GPU_PAGE_TIMEOUT"] = "5",
+        ["COUCHBOX_GPU_KILL_WAIT"] = "1",
+    };
+
+    private (string Calls, string Graphics, string Err) Kiosk(string? cmdline = null, bool flag = false, bool offFlag = false,
+        Dictionary<string, string>? extra = null)
     {
         if (cmdline is not null)
         {
             _b.Put("cmdline", cmdline);
         }
 
-        var flagPath = _b.P("gpu-on");
         if (flag)
         {
-            File.WriteAllText(flagPath, "");
+            File.WriteAllText(_b.P("gpu-on"), "");
         }
 
-        var (exit, _, err) = _b.Run(ScriptBox.Lib("kiosk"), new()
+        if (offFlag)
         {
-            ["TEST_OUT"] = _b.P("decision"),
-            ["COUCHBOX_CAGE"] = _b.P("bin/cage"),
-            ["COUCHBOX_CMDLINE_FILE"] = _b.P("cmdline"),
-            ["COUCHBOX_GPU_FLAG"] = flagPath,
-            ["COUCHBOX_RUN_DIR"] = _b.P("run/couchbox"),
-        });
-        Assert.Equal(0, exit);
+            File.WriteAllText(_b.P("gpu-off"), "");
+        }
+
+        var env = Env();
+        foreach (var (k, v) in extra ?? [])
+        {
+            env[k] = v;
+        }
+
+        var (exit, _, err) = _b.Run(ScriptBox.Lib("kiosk"), env);
+        var decided = File.ReadAllText(_b.P("decision"));
+        // A GPU cage that ends well after its page was shown makes the script exit non-zero on purpose.
+        Assert.Equal(decided.TrimEnd().EndsWith("GPU=1") ? 1 : 0, exit);
         return (File.ReadAllText(_b.P("decision")), File.ReadAllText(_b.P("run/couchbox/graphics")).TrimEnd(), err);
     }
 
+    private static int Starts(string calls) => calls.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
+
     [Fact]
-    public void Software_is_the_default_even_when_no_virtualisation_is_detected()
+    public void Software_is_the_default_when_there_is_no_graphics_card_at_all()
     {
         var (decision, graphics, err) = Kiosk();
         Assert.Contains("WLR=pixman", decision);
         Assert.Contains("GL=1", decision);
         Assert.Contains("GPU=0", decision);
-        Assert.Equal("renderer=software reason=default virt=none", graphics);
-        Assert.Contains("couchbox-kiosk: renderer=software reason=default", err);
+        Assert.Equal("renderer=software reason=auto driver=none virt=none", graphics);
+        Assert.Contains("couchbox-kiosk: renderer=software reason=auto", err);
     }
 
     [Fact]
     public void Software_notes_the_virtualisation_that_was_detected()
     {
         _b.Fake("systemd-detect-virt", "echo kvm");
-        Assert.Equal("renderer=software reason=default virt=kvm", Kiosk().Graphics);
+        Drm("virtio_gpu");
+        Assert.Equal("renderer=software reason=auto driver=virtio_gpu virt=kvm", Kiosk().Graphics);
+    }
+
+    [Theory]
+    [InlineData("i915")]
+    [InlineData("xe")]
+    public void Intel_graphics_pick_the_gpu_by_themselves(string driver)
+    {
+        Drm(driver);
+        var (decision, graphics, err) = Kiosk();
+        Assert.Contains("WLR=unset", decision);
+        Assert.Contains("GL=unset", decision);
+        Assert.Contains("GPU=1", decision);
+        Assert.Equal($"renderer=gpu reason=auto driver={driver} virt=none", graphics);
+        Assert.Contains($"couchbox-kiosk: renderer=gpu reason=auto driver={driver}", err);
+    }
+
+    [Theory]
+    [InlineData("virtio_gpu")]
+    [InlineData("bochs-drm")]
+    [InlineData("amdgpu")]
+    [InlineData("radeon")]
+    [InlineData("nouveau")]
+    [InlineData("simpledrm")]
+    public void Every_other_driver_stays_on_software(string driver)
+    {
+        Drm(driver);
+        var (decision, graphics, _) = Kiosk();
+        Assert.Contains("GPU=0", decision);
+        Assert.Equal($"renderer=software reason=auto driver={driver} virt=none", graphics);
+    }
+
+    [Fact]
+    public void A_Raspberry_Pi_with_two_cards_stays_on_software_and_lists_both()
+    {
+        Drm("v3d", "vc4");
+        Assert.Equal("renderer=software reason=auto driver=v3d,vc4 virt=none", Kiosk().Graphics);
+    }
+
+    [Fact]
+    public void Intel_next_to_another_card_still_picks_the_gpu()
+    {
+        Drm("i915", "virtio_gpu");
+        Assert.Equal("renderer=gpu reason=auto driver=i915,virtio_gpu virt=none", Kiosk().Graphics);
     }
 
     [Fact]
@@ -166,17 +256,17 @@ public class KioskGraphicsTests : IDisposable
         Assert.Contains("WLR=unset", decision);
         Assert.Contains("GL=unset", decision);
         Assert.Contains("GPU=1", decision);
-        Assert.Equal("renderer=gpu reason=cmdline", graphics);
+        Assert.Equal("renderer=gpu reason=cmdline driver=none virt=none", graphics);
         Assert.Contains("couchbox-kiosk: renderer=gpu reason=cmdline", err);
     }
 
     [Theory]
     [InlineData("couchbox.gpu=10")]
     [InlineData("xcouchbox.gpu=1")]
-    [InlineData("couchbox.gpu=0")]
+    [InlineData("couchbox.gpu=01")]
     public void Only_the_exact_word_counts(string cmdline)
     {
-        Assert.StartsWith("renderer=software", Kiosk(cmdline + "\n").Graphics);
+        Assert.StartsWith("renderer=software reason=auto", Kiosk(cmdline + "\n").Graphics);
     }
 
     [Fact]
@@ -185,7 +275,164 @@ public class KioskGraphicsTests : IDisposable
         var (decision, graphics, _) = Kiosk(flag: true);
         Assert.Contains("GPU=1", decision);
         Assert.Contains("WLR=unset", decision);
-        Assert.Equal("renderer=gpu reason=flagfile", graphics);
+        Assert.Equal("renderer=gpu reason=flagfile driver=none virt=none", graphics);
+    }
+
+    [Fact]
+    public void The_command_line_off_word_beats_the_on_flag_and_Intel_graphics()
+    {
+        Drm("i915");
+        var (decision, graphics, _) = Kiosk("quiet couchbox.gpu=0\n", flag: true);
+        Assert.Contains("GPU=0", decision);
+        Assert.Equal("renderer=software reason=cmdline-off driver=i915 virt=none", graphics);
+    }
+
+    [Fact]
+    public void The_off_flag_file_beats_the_on_flag_the_command_line_and_Intel_graphics()
+    {
+        Drm("i915");
+        var (decision, graphics, _) = Kiosk("quiet couchbox.gpu=1\n", flag: true, offFlag: true);
+        Assert.Contains("GPU=0", decision);
+        Assert.Equal("renderer=software reason=flagfile-off driver=i915 virt=none", graphics);
+    }
+
+    [Fact]
+    public void The_command_line_off_word_beats_the_off_flag_file()
+    {
+        Assert.StartsWith("renderer=software reason=cmdline-off", Kiosk("couchbox.gpu=0\n", offFlag: true).Graphics);
+    }
+
+    [Fact]
+    public void A_remembered_failure_for_this_version_keeps_the_gpu_off_even_with_the_on_flag()
+    {
+        Drm("i915");
+        _b.Put("data/graphics/gpu-failed", "version=0.6.29\nfailed=page\ntime=2026-12-09T10:00:00Z\n");
+        var (decision, graphics, err) = Kiosk("couchbox.gpu=1\n", flag: true);
+        Assert.Contains("GPU=0", decision);
+        Assert.Equal("renderer=software reason=fallback driver=i915 virt=none failed=page", graphics);
+        Assert.Contains("failed=page", err);
+        Assert.True(File.Exists(GpuState));
+    }
+
+    [Fact]
+    public void A_failure_from_another_version_is_ignored_and_the_file_removed()
+    {
+        Drm("i915");
+        _b.Put("data/graphics/gpu-failed", "version=0.6.28\nfailed=page\ntime=2026-12-09T10:00:00Z\n");
+        var (decision, graphics, _) = Kiosk();
+        Assert.Contains("GPU=1", decision);
+        Assert.Equal("renderer=gpu reason=auto driver=i915 virt=none", graphics);
+        Assert.False(File.Exists(GpuState));
+    }
+
+    [Fact]
+    public void A_cage_that_ends_at_once_on_the_gpu_is_remembered_and_the_next_start_is_software()
+    {
+        Drm("i915");
+        _b.Put("cage-gpu", "exit 3\n");
+        var (decision, graphics, err) = Kiosk();
+        var lines = decision.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal("WLR=unset GL=unset GPU=1", lines[0]);
+        Assert.Equal("WLR=pixman GL=1 GPU=0", lines[1]);
+        Assert.Equal("renderer=software reason=fallback driver=i915 virt=none failed=cage-exit", graphics);
+        var state = File.ReadAllText(GpuState);
+        Assert.Contains("version=0.6.29\n", state);
+        Assert.Contains("failed=cage-exit\n", state);
+        Assert.Contains("time=", state);
+        Assert.Contains("couchbox-kiosk: gpu failed", err);
+        Assert.Contains("switching to software", err);
+    }
+
+    [Fact]
+    public void A_page_that_never_shows_kills_the_whole_cage_group_and_lands_on_software()
+    {
+        Drm("i915");
+        // cage with a child that would live for a long time, like kiosk-session and Chromium.
+        _b.Put("cage-gpu", "sleep 60 &\necho $! > \"$TEST_DIR/child.pid\"\nsleep 60\n");
+        var (decision, graphics, err) = Kiosk(extra: new() { ["COUCHBOX_GPU_PAGE_TIMEOUT"] = "0.4" });
+        Assert.Equal(2, Starts(decision));
+        Assert.Equal("renderer=software reason=fallback driver=i915 virt=none failed=page", graphics);
+        Assert.Contains("failed=page", File.ReadAllText(GpuState));
+        Assert.Contains("page not shown in 0.4 s", err);
+        var stat = $"/proc/{File.ReadAllText(_b.P("child.pid")).Trim()}/stat";
+        Assert.True(!File.Exists(stat) || File.ReadAllText(stat).Split(')').Last().TrimStart().StartsWith('Z'), "the child of cage is still running");
+    }
+
+    [Fact]
+    public void A_page_that_shows_keeps_the_gpu_and_writes_no_failure()
+    {
+        Drm("i915");
+        _b.Put("cage-gpu", ": > \"$COUCHBOX_PAGE_SHOWN\"\nsleep 0.5\nexit 0\n");
+        var (decision, graphics, _) = Kiosk(extra: new() { ["COUCHBOX_PAGE_SHOWN"] = _b.P("run/page-shown") });
+        Assert.Equal(1, Starts(decision));
+        Assert.Equal("renderer=gpu reason=auto driver=i915 virt=none", graphics);
+        Assert.False(File.Exists(GpuState));
+        Assert.False(File.Exists(_b.P("run/couchbox/gpu-failed")));
+    }
+
+    [Fact]
+    public void The_second_cage_exit_after_the_page_was_shown_is_a_crash_loop()
+    {
+        Drm("i915");
+        _b.Put("run/couchbox/gpu-exits", "x\n");
+        _b.Put("run/couchbox/page-shown", "5\n");
+        _b.Put("cage-gpu", "exit 1\n");
+        var (decision, graphics, _) = Kiosk();
+        Assert.Equal(2, Starts(decision));
+        Assert.Equal("renderer=software reason=fallback driver=i915 virt=none failed=cage-crashloop", graphics);
+        Assert.Contains("failed=cage-crashloop", File.ReadAllText(GpuState));
+    }
+
+    [Fact]
+    public void A_virtio_card_reports_the_virtio_child_driver_and_stays_on_software()
+    {
+        var dev = _b.P("drm/card0/device");
+        Directory.CreateDirectory(Path.Combine(dev, "virtio0"));
+        Directory.CreateDirectory(_b.P("sysdrv/virtio-pci"));
+        Directory.CreateDirectory(_b.P("sysdrv/virtio_gpu"));
+        File.CreateSymbolicLink(Path.Combine(dev, "driver"), _b.P("sysdrv/virtio-pci"));
+        File.CreateSymbolicLink(Path.Combine(dev, "virtio0", "driver"), _b.P("sysdrv/virtio_gpu"));
+        var (decision, graphics, _) = Kiosk();
+        Assert.Contains("GPU=0", decision);
+        Assert.Equal("renderer=software reason=auto driver=virtio_gpu virt=none", graphics);
+    }
+
+    [Fact]
+    public void A_first_cage_exit_with_status_zero_after_the_page_was_shown_still_exits_non_zero()
+    {
+        Drm("i915");
+        _b.Put("run/couchbox/page-shown", "5\n");
+        _b.Put("cage-gpu", "exit 0\n");
+        var (exit, _, _) = _b.Run(ScriptBox.Lib("kiosk"), Env());
+        Assert.NotEqual(0, exit);
+        Assert.Single(File.ReadAllLines(_b.P("run/couchbox/gpu-exits")));
+        Assert.False(File.Exists(GpuState));
+    }
+
+    [Fact]
+    public void The_first_cage_exit_after_the_page_was_shown_is_only_counted()
+    {
+        Drm("i915");
+        _b.Put("run/couchbox/page-shown", "5\n");
+        _b.Put("cage-gpu", "exit 1\n");
+        var (exit, _, _) = _b.Run(ScriptBox.Lib("kiosk"), Env());
+        Assert.Equal(1, exit);
+        Assert.Single(File.ReadAllLines(_b.P("run/couchbox/gpu-exits")));
+        Assert.False(File.Exists(GpuState));
+        Assert.Equal("renderer=gpu reason=auto driver=i915 virt=none", File.ReadAllText(_b.P("run/couchbox/graphics")).TrimEnd());
+    }
+
+    [Fact]
+    public void An_unwritable_state_folder_never_stops_the_kiosk()
+    {
+        Drm("i915");
+        _b.Put("cage-gpu", "exit 3\n");
+        // The state path sits under a plain file, so it can't be created; the per-boot copy still sends us to software.
+        _b.Put("blocker", "");
+        var (decision, graphics, _) = Kiosk(extra: new() { ["COUCHBOX_GPU_STATE"] = _b.P("blocker/graphics/gpu-failed") });
+        Assert.Equal(2, Starts(decision));
+        Assert.Equal("renderer=software reason=fallback driver=i915 virt=none failed=cage-exit", graphics);
     }
 }
 
@@ -1084,11 +1331,21 @@ public class BootDebugStaticTests
     [Theory]
     [InlineData("kiosk")]
     [InlineData("kiosk-session")]
-    public void The_kiosk_scripts_carry_the_temporary_software_rendering_note(string name)
+    public void The_kiosk_scripts_no_longer_say_software_is_forced(string name)
     {
         var text = File.ReadAllText(ScriptBox.Lib(name));
-        Assert.Contains("TEMPORARY: forced software rendering", text);
+        Assert.DoesNotContain("TEMPORARY", text);
+        Assert.Contains("COUCHBOX_GPU", text);
+    }
+
+    [Fact]
+    public void The_kiosk_script_names_the_switches_and_the_graphics_folder_exists()
+    {
+        var text = File.ReadAllText(ScriptBox.Lib("kiosk"));
         Assert.Contains("couchbox.gpu=1", text);
+        Assert.Contains("couchbox-gpu-off", text);
+        Assert.Contains("/var/lib/couchbox/graphics/gpu-failed", text);
+        Assert.Contains("d /var/lib/couchbox/graphics 0755 couch couch -", File.ReadAllText(ScriptBox.Image("mkosi.extra/etc/tmpfiles.d/couchbox.conf")));
     }
 
     [Fact]
@@ -1299,7 +1556,7 @@ public class SplashPageTests
     {
         var conf = File.ReadAllText(ScriptBox.Image("mkosi.conf"));
         Assert.Matches(@"(?m)^\s+foot$", conf);
-        Assert.Contains("ImageVersion=0.6.28", conf);
+        Assert.Contains("ImageVersion=0.6.29", conf);
         Assert.DoesNotContain("plymouth", conf);
         var postinst = File.ReadAllText(ScriptBox.Image("mkosi.postinst.chroot"));
         Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-splash", postinst.Replace("\\\n", " "));
