@@ -68,11 +68,18 @@ else
                 {
                     var bar = b;
                     var item = _vm.Bar[b];
-                    var selected = !item.IsSearch && item.Id != GamesViewModel.ViewId && item.Id != GamesViewModel.RomsId && item.Id != GamesViewModel.LibraryId && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
+                    var plain = item.IsSearch || item.Id == GamesViewModel.ViewId || item.Id == GamesViewModel.RomsId || item.Id == GamesViewModel.LibraryId || item.Id == GamesViewModel.ControllerMapId;
+                    var gear = item.Id == GamesViewModel.ControllerMapId;
+                    var selected = !plain && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
                     <button type="button" @key="item.Id"
                             class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && !_vm.InPrompt && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
-                            aria-pressed="@(item.IsSearch || item.Id == GamesViewModel.ViewId || item.Id == GamesViewModel.RomsId || item.Id == GamesViewModel.LibraryId ? null : selected.ToString().ToLowerInvariant())"
+                            aria-pressed="@(plain ? null : selected.ToString().ToLowerInvariant())"
+                            aria-label="@(gear ? "Controller map" : null)"
                             @onclick="() => _vm.ActivateBar(bar)">
+                        @if (gear)
+                        {
+                            <svg class="games-gear" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="3.4" stroke-dasharray="2.25 2.25" /><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="2.4" /><circle cx="12" cy="12" r="2.4" fill="currentColor" /></svg>
+                        }
                         @(item.IsSearch ? _vm.SearchTileText : item.Id == GamesViewModel.ViewId ? _vm.ViewChipText : item.Label)
                     </button>
                 }
@@ -174,6 +181,7 @@ else
         _vm.ChooseRomsRequested += OnChooseRoms;
         Nav.Page = _vm;
         _vm.OpenLibraryRequested += OnOpenLibrary;
+        _vm.ControllerMapRequested += OnOpenControllerMap;
         // Back from the ROMs folder picker or the Games library: the highlight returns to that chip (or button).
         if (Nav.TakeGamesReturnEntry() is { } entry)
         {
@@ -204,6 +212,14 @@ else
     private void OnOpenLibrary() => _ = InvokeAsync(() =>
     {
         Nav.Go(LauncherScreen.GamesLibrary);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The Controls (gear) chip: open the Controller map (no PIN; Back returns here with the gear highlighted). It starts on the system filtered now.
+    private void OnOpenControllerMap() => _ = InvokeAsync(() =>
+    {
+        Nav.ControllerMapSystem = _vm.SystemFilter;
+        Nav.Go(LauncherScreen.ControllerMap);
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -242,6 +258,7 @@ else
         _vm.AddFolderRequested -= OnAddFolder;
         _vm.ChooseRomsRequested -= OnChooseRoms;
         _vm.OpenLibraryRequested -= OnOpenLibrary;
+        _vm.ControllerMapRequested -= OnOpenControllerMap;
         _vm.Forget();
     }
 }

@@ -178,6 +178,12 @@
 
         Nav.NoteInput();
         InputActivity.Touch();
+        if (Nav.Page is IPadCapture { Capturing: true } capture && capture.TryCapture(index, padId))
+        {
+            // Retro Games, Controls is waiting for a button: this press is its, and does nothing else (Guide is not taken and still goes Home).
+            return InvokeAsync(StateHasChanged);
+        }
+
         var command = GamepadMap.FromButton(
             index,
             padId,
@@ -207,6 +213,11 @@
 
         Nav.NoteInput();
         InputActivity.Touch();
+        if (Nav.Page is IPadCapture { Capturing: true })
+        {
+            return Task.CompletedTask;
+        }
+
         var command = GamepadMap.FromStick(x, y);
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }

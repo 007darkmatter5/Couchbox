@@ -1,0 +1,195 @@
+@page "/games/controller-map"
+@inject LauncherNavigation Nav
+@inject GameLibrary Library
+@inject ControllerMapStore Store
+@inject IJSRuntime JS
+@inject IServiceProvider Services
+@implements IDisposable
+
+<PageTitle>Controller map</PageTitle>
+
+<h1 class="settings-title">Controller map</h1>
+
+@if (_vm.Message is { } message)
+{
+    <p class="settings-status" role="status" aria-live="polite">@message</p>
+}
+else
+{
+    <p class="settings-status map-help" role="status" aria-live="polite">Pick a button on the picture, then press the button on your controller you want for it.</p>
+}
+
+@if (_vm.Pad is not { } pad)
+{
+    <p class="net-empty">@ControllerMapViewModel.NoSystemsText</p>
+}
+else
+{
+    var map = _vm.Map!;
+    var chipsFocused = _vm.Focus == MapFocusKind.Chip && _vm.Waiting is null;
+    <div class="games-bar" role="toolbar" aria-label="Systems">
+        @for (var c = 0; c < _vm.Pads.Count; c++)
+        {
+            var chip = c;
+            var system = _vm.Pads[c];
+            var selected = _vm.SelectedIndex == c;
+            <button type="button" @key="system.SystemId"
+                    class="games-chip @(selected ? "selected" : null) @(chipsFocused && _vm.ChipIndex == c ? "focused" : null)"
+                    aria-pressed="@selected.ToString().ToLowerInvariant()"
+                    @onclick="() => _vm.ClickChip(chip)">@system.Name</button>
+        }
+    </div>
+
+    <div class="net-scroll">
+        <div class="map-layout">
+            <svg class="map-picture" viewBox="@pad.ViewBox" role="img" aria-label="@(pad.Name + " controller")">
+                @((MarkupString)pad.Body)
+                @foreach (var b in pad.Buttons)
+                {
+                    var id = b.Id;
+                    var on = _vm.Focus == MapFocusKind.Spot && _vm.SpotId == id;
+                    var waiting = _vm.Waiting == id;
+                    <g @key="@(pad.SystemId + id)" class="pad-spot @(on ? "focused" : null) @(waiting ? "waiting" : null)" role="button"
+                       aria-label="@(pad.Name + " " + b.Label)" @onclick="() => _vm.ClickSpot(id)">
+                        @if (b.Wide)
+                        {
+                            <rect x="@Num(b.X - 28)" y="@Num(b.Y - 13)" width="56" height="26" rx="13" />
+                        }
+                        else
+                        {
+                            <circle cx="@Num(b.X)" cy="@Num(b.Y)" r="22" />
+                        }
+                        <text x="@Num(b.X)" y="@Num(b.Y + 5)" text-anchor="middle">@b.Label</text>
+                    </g>
+                }
+            </svg>
+
+            <div class="map-side">
+                <ul class="map-lines" aria-label="@(pad.Name + " buttons")">
+                    @foreach (var line in _vm.Lines)
+                    {
+                        var id = line.ButtonId;
+                        <li @key="@(pad.SystemId + id)" class="map-line @(_vm.Focus == MapFocusKind.Spot && _vm.SpotId == id ? "focused" : null)"
+                            @onclick="() => _vm.ClickSpot(id)">@line.Text</li>
+                    }
+                </ul>
+                <p class="map-note">The d-pad and the left stick always move around.</p>
+                <button type="button" class="setting-button map-reset @(_vm.Focus == MapFocusKind.Reset && _vm.Waiting is null ? "focused" : null)"
+                        @onclick="_vm.ClickReset">@_vm.ResetText</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private ControllerMapViewModel _vm = null!;
+    private CancellationTokenSource? _wait;
+    private CancellationTokenSource? _poll;
+    private string? _revealed;
+    private TimeSpan _timeout = TimeSpan.FromSeconds(ControllerMapViewModel.WaitSeconds);
+
+    private static string Num(double value) => value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    protected override void OnInitialized()
+    {
+        if (Services.GetService(typeof(ControllerWaitOptions)) is ControllerWaitOptions options)
+        {
+            _timeout = options.Timeout;
+        }
+
+        _vm = new ControllerMapViewModel(Library.Systems, Store, Nav.TakeControllerMapSystem());
+        _vm.Changed += OnChanged;
+        _vm.WaitChanged += OnWaitChanged;
+        Nav.Page = _vm;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // A wait began: 10 seconds and it ends with "Nothing pressed." A wait that ended (a press, Back, Home) stops the clock.
+    private void OnWaitChanged(bool waiting)
+    {
+        _wait?.Cancel();
+        _wait?.Dispose();
+        _wait = null;
+        if (!waiting)
+        {
+            return;
+        }
+
+        var source = new CancellationTokenSource();
+        _wait = source;
+        _ = RunWaitAsync(source.Token);
+    }
+
+    private async Task RunWaitAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(_timeout, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await InvokeAsync(() => _vm.TimeOut());
+    }
+
+    // About once a second: is a controller with the "standard" mapping connected? (Also ends a wait if it is unplugged.)
+    private async Task PollAsync(CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var ready = await JS.InvokeAsync<bool>("couchboxInput.padReady");
+                await InvokeAsync(() => _vm.SetPadReady(ready));
+                await Task.Delay(TimeSpan.FromSeconds(1), token);
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or JSDisconnectedException or InvalidOperationException or ObjectDisposedException)
+        {
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _poll = new CancellationTokenSource();
+            _ = PollAsync(_poll.Token);
+        }
+
+        var marker = _vm.Focus + ":" + _vm.ChipIndex + ":" + _vm.SpotId;
+        if (_revealed == marker)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        // Leaving the page (Back, Home, a reload) always lets go of a wait and of the polling.
+        _vm.Close();
+        _wait?.Cancel();
+        _wait?.Dispose();
+        _poll?.Cancel();
+        _poll?.Dispose();
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.WaitChanged -= OnWaitChanged;
+    }
+}

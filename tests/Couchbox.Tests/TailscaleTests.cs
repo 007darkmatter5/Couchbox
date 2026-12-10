@@ -2350,7 +2350,7 @@ public class TailnetImageTests
     [Fact]
     public void The_version_is_bumped_and_the_readme_uses_tailscale_as_the_worked_example()
     {
-        Assert.Contains("ImageVersion=0.6.30", TsRepo.Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.31", TsRepo.Read("image/mkosi.conf"));
         var readme = TsRepo.Read("README.md");
         Assert.Contains("Worked example: Tailscale (0.6.11)", readme);
         Assert.Contains("## Tailscale (0.6.11)", readme);

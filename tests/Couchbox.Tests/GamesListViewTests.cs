@@ -57,7 +57,7 @@ public class GamesListViewTests : GamesScreenBase
 
         vm.Handle(NavCommand.Up);
         Assert.True(vm.InBar);
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 5; i++)
         {
             vm.Handle(NavCommand.Right);
         }

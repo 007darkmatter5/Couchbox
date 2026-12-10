@@ -50,6 +50,9 @@ public enum LauncherScreen
     /// <summary>Retro Games, Games library, behind the PIN (tidy up my library, Needs attention, Undo, Import).</summary>
     GamesLibrary,
 
+    /// <summary>Retro Games, Controls: which button of your controller each button of a console's pad reads (no PIN).</summary>
+    ControllerMap,
+
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
     Install,
 

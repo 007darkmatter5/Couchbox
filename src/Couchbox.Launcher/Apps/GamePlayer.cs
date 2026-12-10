@@ -57,6 +57,7 @@ public sealed class GamePlayer : IDisposable
     private readonly LeaveGameStore? _leave;
     private readonly TidyGate? _tidy;
     private readonly Func<bool> _diagnosticsOn;
+    private readonly ControllerMapStore? _padMaps;
     private readonly SoundPaths _sound;
     private readonly object _gate = new();
     private IRunningGame? _running;
@@ -77,8 +78,10 @@ public sealed class GamePlayer : IDisposable
         LeaveGameStore? leave = null,
         SoundPaths? sound = null,
         TidyGate? tidy = null,
-        Func<bool>? diagnosticsOn = null)
+        Func<bool>? diagnosticsOn = null,
+        ControllerMapStore? padMaps = null)
     {
+        _padMaps = padMaps;
         _diagnosticsOn = diagnosticsOn ?? (() => false);
         _tidy = tidy;
         _leave = leave;
@@ -175,7 +178,7 @@ public sealed class GamePlayer : IDisposable
             // An explicit ALSA device: inside the sandbox "default" is PulseAudio, which this box does not run.
             var audio = GameAudio.Device(_sound);
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
-            RetroArchConfig.Write(_games, _apps, audio);
+            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps);
             var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn());
             var environment = GameEnvironment.For(runtime);
 
