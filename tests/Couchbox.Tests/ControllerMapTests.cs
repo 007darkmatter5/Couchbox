@@ -904,6 +904,13 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
             Assert.DoesNotContain("<script", text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotMatch("(?i)(href|src)\\s*=\\s*[\"']https?:", text);
             Assert.DoesNotMatch("(?i)url\\(\\s*[\"']?https?:", text);
+            Assert.DoesNotContain("Narrow", text);
+            foreach (var b in pad.Buttons)
+            {
+                // The image ships Liberation Sans (not Narrow): labels that need another face are outlines, not text.
+                Assert.DoesNotContain("Narrow", b.Art);
+                Assert.DoesNotContain("Narrow", b.FocusArt);
+            }
         }
     }
 
