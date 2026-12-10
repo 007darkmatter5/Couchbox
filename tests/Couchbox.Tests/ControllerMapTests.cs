@@ -8,6 +8,7 @@ using Couchbox.Launcher.Focus;
 using Couchbox.Launcher.Folders;
 using Couchbox.Launcher.Pin;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 using Xunit;
@@ -744,9 +745,9 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     public async Task The_mouse_opens_the_map_and_it_starts_on_the_filtered_system()
     {
         var (layout, vm) = await GamesPage();
-        layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "SNES").Click();
+        await layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "SNES").ClickAsync(new MouseEventArgs());
         Assert.Equal("snes", vm.SystemFilter);
-        layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "Controls").Click();
+        await layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "Controls").ClickAsync(new MouseEventArgs());
         Assert.Equal(LauncherScreen.ControllerMap, _nav.Screen);
         Assert.False(_nav.NeedsPin);
         Assert.Equal("snes", _nav.TakeControllerMapSystem());
@@ -824,7 +825,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         Assert.Equal(4, layout.FindAll(".map-line").Count);
         Assert.NotEmpty(layout.FindAll("svg.map-picture"));
         Assert.Equal("Reset NES", layout.Find(".map-reset").TextContent.Trim());
-        layout.FindAll(".games-chip")[1].Click();
+        await layout.FindAll(".games-chip")[1].ClickAsync(new MouseEventArgs());
         Assert.Equal(8, layout.FindAll(".pad-spot").Count);
         Assert.Equal("Reset SNES", layout.Find(".map-reset").TextContent.Trim());
         Assert.Contains("A: right button (Xbox B)", layout.Markup);
@@ -836,7 +837,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     {
         var (layout, _) = await MapPage();
         AssertPicture(layout, "img/pads/nes.svg", "-10.5 15.1 2654.5 1260.8", "nes-glow");
-        layout.FindAll(".games-chip")[1].Click();
+        await layout.FindAll(".games-chip")[1].ClickAsync(new MouseEventArgs());
         AssertPicture(layout, "img/pads/snes.svg", "-48 -48 2360 1076", "snes-glow", "snes-silClip");
     }
 
@@ -879,7 +880,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     public async Task The_snes_shoulder_spots_carry_their_clip()
     {
         var (layout, _) = await MapPage();
-        layout.FindAll(".games-chip")[1].Click();
+        await layout.FindAll(".games-chip")[1].ClickAsync(new MouseEventArgs());
         Assert.Equal("url(#snes-silClip)", layout.FindAll(".pad-spot").First(g => g.GetAttribute("aria-label") == "SNES L").GetAttribute("clip-path"));
         Assert.Null(layout.FindAll(".pad-spot").First(g => g.GetAttribute("aria-label") == "SNES A").GetAttribute("clip-path"));
     }
@@ -1044,15 +1045,15 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     public async Task The_mouse_picks_a_spot_a_chip_and_Reset()
     {
         var (layout, vm) = await MapPage();
-        layout.FindAll(".games-chip")[1].Click();
-        layout.FindAll(".pad-spot").First(s => s.GetAttribute("aria-label") == "SNES Y").Click();
+        await layout.FindAll(".games-chip")[1].ClickAsync(new MouseEventArgs());
+        await layout.FindAll(".pad-spot").First(s => s.GetAttribute("aria-label") == "SNES Y").ClickAsync(new MouseEventArgs());
         Assert.Equal("y", vm.Waiting);
         await Pad(layout, 3);
         Assert.Equal("SNES Y is now your top button (Xbox Y).", vm.Message);
         Assert.Equal("y", vm.SpotId);
         Assert.Equal("top", vm.Map!.PositionOf("y"));
         Assert.Equal("left", vm.Map.PositionOf("x"));
-        layout.Find(".map-reset").Click();
+        await layout.Find(".map-reset").ClickAsync(new MouseEventArgs());
         Assert.Equal("SNES is back to the standard layout.", vm.Message);
         layout.Render();
         Assert.Equal("SNES is back to the standard layout.", layout.Find(".settings-status").TextContent.Trim());
