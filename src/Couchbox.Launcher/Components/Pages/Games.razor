@@ -37,12 +37,26 @@ else
         }
     }
 
+    @if (_vm.ShowRomsButton)
+    {
+        <div class="net-buttons">
+            <button type="button" class="setting-button @(_vm.InPrompt && !_vm.InLibraryButton && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateChooseRoms">@GamesViewModel.RomsLabel</button>
+        </div>
+    }
+
     @if (_vm.ShowRomsPrompt)
     {
         <p class="net-empty">@_vm.RomsPromptTitle</p>
         <p class="net-help">@GamesViewModel.ChooseRomsLine</p>
         <div class="net-buttons">
-            <button type="button" class="setting-button @(_vm.InPrompt && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateChooseRoms">@GamesViewModel.ChooseRomsButton</button>
+            <button type="button" class="setting-button @(_vm.InPrompt && !_vm.InLibraryButton && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateChooseRoms">@GamesViewModel.ChooseRomsButton</button>
+        </div>
+    }
+
+    @if (_vm.ShowLibraryButton)
+    {
+        <div class="net-buttons">
+            <button type="button" class="setting-button @(_vm.InLibraryButton && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateLibrary">@GamesViewModel.LibraryLabel</button>
         </div>
     }
 
@@ -54,10 +68,10 @@ else
                 {
                     var bar = b;
                     var item = _vm.Bar[b];
-                    var selected = !item.IsSearch && item.Id != GamesViewModel.ViewId && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
+                    var selected = !item.IsSearch && item.Id != GamesViewModel.ViewId && item.Id != GamesViewModel.RomsId && item.Id != GamesViewModel.LibraryId && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
                     <button type="button" @key="item.Id"
                             class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && !_vm.InPrompt && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
-                            aria-pressed="@(item.IsSearch || item.Id == GamesViewModel.ViewId ? null : selected.ToString().ToLowerInvariant())"
+                            aria-pressed="@(item.IsSearch || item.Id == GamesViewModel.ViewId || item.Id == GamesViewModel.RomsId || item.Id == GamesViewModel.LibraryId ? null : selected.ToString().ToLowerInvariant())"
                             @onclick="() => _vm.ActivateBar(bar)">
                         @(item.IsSearch ? _vm.SearchTileText : item.Id == GamesViewModel.ViewId ? _vm.ViewChipText : item.Label)
                     </button>
@@ -159,7 +173,14 @@ else
         _vm.AddFolderRequested += OnAddFolder;
         _vm.ChooseRomsRequested += OnChooseRoms;
         Nav.Page = _vm;
-        // Looks again every time the page opens. It runs apart from the page.
+        _vm.OpenLibraryRequested += OnOpenLibrary;
+        // Back from the ROMs folder picker or the Games library: the highlight returns to that chip (or button).
+        if (Nav.TakeGamesReturnEntry() is { } entry)
+        {
+            _vm.FocusEntry(entry);
+        }
+
+        // Looks again every time the page opens (so a new pick shows its games). It runs apart from the page.
         _ = _vm.ScanAsync();
     }
 
@@ -172,10 +193,17 @@ else
         Navigation.NavigateTo(Nav.Path);
     });
 
-    // The prompt's button: open the ROMs folder picker, behind the same PIN as Settings.
+    // The ROMs folder chip and the prompt's button: open the ROMs folder picker (it asks for the PIN like Settings; Back returns here).
     private void OnChooseRoms() => _ = InvokeAsync(() =>
     {
         Nav.Go(LauncherScreen.RomsFolder);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The Games library chip and button: open the library (PIN like Settings; Back returns here).
+    private void OnOpenLibrary() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.GamesLibrary);
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -213,6 +241,7 @@ else
         _vm.Changed -= OnChanged;
         _vm.AddFolderRequested -= OnAddFolder;
         _vm.ChooseRomsRequested -= OnChooseRoms;
+        _vm.OpenLibraryRequested -= OnOpenLibrary;
         _vm.Forget();
     }
 }

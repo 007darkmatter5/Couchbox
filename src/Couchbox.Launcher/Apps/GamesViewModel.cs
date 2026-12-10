@@ -7,7 +7,7 @@ namespace Couchbox.Launcher.Apps;
 public sealed record BarItem(string Id, string Label, bool IsSearch);
 
 /// <summary>
-/// The Games page: a bar (Search, All, one chip per system that has games, then View) above the games, shown as a grid of
+/// The Games page: a bar (Search, All, one chip per system that has games, then View, ROMs folder, Games library) above the games, shown as a grid of
 /// tiles with box art or as a list (title and system per row, with the highlighted game's box art on the right). The View
 /// chip is the last one in the bar so the other chips keep their places; pressing it flips tiles and list, keeps the
 /// highlighted game and remembers the choice (<see cref="GamesViewStore"/>). Search and the chip combine, in both views.
@@ -28,6 +28,10 @@ public sealed class GamesViewModel : INavPage
     public const string SearchId = "search";
     public const string AllId = "all";
     public const string ViewId = "view";
+    public const string RomsId = "roms-folder";
+    public const string RomsLabel = "ROMs folder";
+    public const string LibraryId = "games-library";
+    public const string LibraryLabel = "Games library";
     public const string SearchLabel = "Search your games";
     public const string BackHintText = "Press Back to see all your games.";
     private const int Columns = 4;
@@ -40,6 +44,7 @@ public sealed class GamesViewModel : INavPage
     private TileGrid _grid = new(Columns);
     private IReadOnlyList<GameEntry> _all = [];
     private CancellationTokenSource? _scan;
+    private string? _focusEntry;
 
     private readonly GameTidyService? _tidy;
 
@@ -71,8 +76,11 @@ public sealed class GamesViewModel : INavPage
     /// <summary>Raised when the empty page's button is pressed: open Settings so a Games folder can be added.</summary>
     public event Action? AddFolderRequested;
 
-    /// <summary>Raised when "Choose ROMs folder" is pressed: open the picker (it asks for the PIN like Settings).</summary>
+    /// <summary>Raised when the ROMs folder chip or the "Choose ROMs folder" / "ROMs folder" button is pressed: open the picker (it asks for the PIN like Settings).</summary>
     public event Action? ChooseRomsRequested;
+
+    /// <summary>Raised when the Games library chip or button is pressed: open the library (it asks for the PIN like Settings).</summary>
+    public event Action? OpenLibraryRequested;
 
     public bool Scanning { get; private set; } = true;
 
@@ -143,13 +151,40 @@ public sealed class GamesViewModel : INavPage
 
     public string RomsPromptTitle => State == LibraryState.RomsFolderMissing ? RomsMissingTitle : ChooseRomsTitle;
 
+    /// <summary>
+    /// A "ROMs folder" button for the page with no games where a Games folder answers (so the pick can be changed). Not for
+    /// "no folder" (the picker has nothing to browse; that page keeps "Add a Games folder") nor "offline" (nothing to look in).
+    /// </summary>
+    public bool ShowRomsButton => !Scanning && _all.Count == 0 && State == LibraryState.Empty;
+
+    /// <summary>The button below the text: the prompt's, or the empty page's.</summary>
+    public bool ShowRomsAction => ShowRomsPrompt || ShowRomsButton;
+
+    /// <summary>
+    /// A "Games library" button below the ROMs folder button, for the pages with no games (and so no bar) that have the
+    /// ROMs folder button. With games the bar has the chip.
+    /// </summary>
+    public bool ShowLibraryButton => ShowRomsAction && _all.Count == 0;
+
     /// <summary>True while the highlight is on the prompt's button.</summary>
     public bool InPrompt { get; private set; }
+
+    /// <summary>True while the highlight is on the "Games library" button (below the prompt's button).</summary>
+    public bool InLibraryButton { get; private set; }
+
+    /// <summary>A mouse click on the "Games library" button.</summary>
+    public void ActivateLibrary()
+    {
+        if (!Playing && ShowLibraryButton && Keyboard is null)
+        {
+            OpenLibraryRequested?.Invoke();
+        }
+    }
 
     /// <summary>A mouse click on the prompt's button.</summary>
     public void ActivateChooseRoms()
     {
-        if (!Playing && ShowRomsPrompt && Keyboard is null)
+        if (!Playing && ShowRomsAction && Keyboard is null)
         {
             ChooseRomsRequested?.Invoke();
         }
@@ -198,6 +233,9 @@ public sealed class GamesViewModel : INavPage
     /// <summary>The picture for this game, or null while it is not known (the tile draws a title card).</summary>
     public string? ArtUrl(GameEntry game) => _art?.ArtUrl(game);
 
+    /// <summary>Back from the ROMs folder picker or the Games library: after the next scan the highlight is on that chip (or button).</summary>
+    public void FocusEntry(string id) => _focusEntry = id;
+
     /// <summary>Looks again. Runs apart from the page, so the screen never waits for a slow folder.</summary>
     public Task ScanAsync()
     {
@@ -230,7 +268,7 @@ public sealed class GamesViewModel : INavPage
         _all = result.Games;
         var present = _all.Select(g => g.SystemId).ToHashSet();
         var systems = _library.Systems.Where(s => present.Contains(s.Id)).ToList();
-        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ViewId, "View", false)];
+        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false)];
         if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
         {
             SystemFilter = null;
@@ -238,9 +276,27 @@ public sealed class GamesViewModel : INavPage
 
         BarIndex = Math.Clamp(BarIndex, 0, Bar.Count - 1);
         Scanning = false;
-        InPrompt = ShowRomsPrompt;
+        InPrompt = ShowRomsAction;
+        InLibraryButton = false;
         var last = _player.LastPath is { } p ? _all.ToList().FindIndex(g => g.Path == p) : -1;
         Refilter(last >= 0 ? _all[last].Path : null);
+        if (_focusEntry is { } entry)
+        {
+            // Back from the ROMs folder picker or the Games library: the highlight is on the entry that opened it.
+            _focusEntry = null;
+            if (ShowBar)
+            {
+                InBar = true;
+                InPrompt = false;
+                BarIndex = Math.Max(0, Bar.ToList().FindIndex(b => b.Id == entry));
+            }
+            else
+            {
+                InPrompt = ShowRomsAction;
+                InLibraryButton = entry == LibraryId && ShowLibraryButton;
+            }
+        }
+
         if (_all.Count > 0)
         {
             _art?.Request(_all, token);
@@ -358,11 +414,26 @@ public sealed class GamesViewModel : INavPage
         }
 
         var used = true;
-        if (InPrompt && ShowRomsPrompt)
+        if (InPrompt && ShowRomsAction)
         {
             if (command == NavCommand.Select)
             {
-                ChooseRomsRequested?.Invoke();
+                if (InLibraryButton)
+                {
+                    OpenLibraryRequested?.Invoke();
+                }
+                else
+                {
+                    ChooseRomsRequested?.Invoke();
+                }
+            }
+            else if (command == NavCommand.Down && ShowLibraryButton && !InLibraryButton)
+            {
+                InLibraryButton = true;
+            }
+            else if (command == NavCommand.Up && InLibraryButton)
+            {
+                InLibraryButton = false;
             }
             else if (command == NavCommand.Down && ShowBar)
             {
@@ -403,7 +474,7 @@ public sealed class GamesViewModel : INavPage
                     InBar = Games.Count == 0;
                     break;
                 case NavCommand.Up:
-                    InPrompt = ShowRomsPrompt;
+                    InPrompt = ShowRomsAction;
                     break;
                 default:
                     used = false;
@@ -441,6 +512,18 @@ public sealed class GamesViewModel : INavPage
         if (item.Id == ViewId)
         {
             ToggleView();
+            return;
+        }
+
+        if (item.Id == RomsId)
+        {
+            ChooseRomsRequested?.Invoke();
+            return;
+        }
+
+        if (item.Id == LibraryId)
+        {
+            OpenLibraryRequested?.Invoke();
             return;
         }
 

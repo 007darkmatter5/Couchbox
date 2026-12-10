@@ -379,41 +379,119 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     }
 
     [Fact]
-    public async Task The_settings_entry_shows_right_before_Box_art_while_Games_is_installed_and_opens()
+    public void Settings_has_no_ROMs_folder_tile_with_Games_installed_and_the_picker_needs_the_pin()
     {
         Install();
         var layout = Render<Settings>("/settings");
-        // ROMs folder, then Games (0.6.24), then Box art (the first tile of page 2 now), in the menu order.
-        var menu = _nav.Menu.ToList();
-        Assert.Equal(menu.IndexOf(LauncherNavigation.BoxArtMenuId) - 2, menu.IndexOf(LauncherNavigation.RomsFolderMenuId));
-        Assert.Equal(menu.IndexOf(LauncherNavigation.BoxArtMenuId) - 1, menu.IndexOf(LauncherNavigation.GameSettingsMenuId));
-        Assert.Contains("ROMs folder", layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()));
+        Assert.DoesNotContain(layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()), t => t == "ROMs folder");
+        Assert.DoesNotContain("roms-folder", _nav.Menu);
+        Assert.Contains(LauncherNavigation.GameSettingsMenuId, _nav.Menu);
+        Assert.Contains(LauncherNavigation.BoxArtMenuId, _nav.Menu);
 
-        // The grid is four across: Down is the second row (Bluetooth), two Rights more is ROMs folder.
-        await Key(layout, "ArrowDown");
-        await Key(layout, "ArrowRight");
-        await Key(layout, "ArrowRight");
+        // The route opens the picker straight away, with a PIN session that is locked.
+        var nav = new LauncherNavigation(new PinSession());
+        nav.SyncFromPath("/games/roms-folder");
+        Assert.Equal(LauncherScreen.RomsFolder, nav.Screen);
+        Assert.Equal("/games/roms-folder", nav.Path);
+        Assert.True(nav.NeedsPin);
 
-        Assert.Equal("ROMs folder", layout.Find(".settings-tile.focused").TextContent.Trim());
-        await Key(layout, "Enter");
-        Assert.EndsWith("/settings/roms-folder", _fake.Uri);
-        Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
+        // The old address is just Home now.
+        nav.SyncFromPath("/settings/roms-folder");
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
     }
 
     [Fact]
-    public void Clicking_the_entry_opens_it_and_the_route_needs_the_pin()
+    public void Go_to_the_picker_and_the_library_needs_the_pin_only_with_a_locked_session_and_a_stale_menu_index_stays_safe()
     {
-        Install();
-        var layout = Render<Settings>("/settings");
-        layout.FindAll(".settings-tile").First(b => b.TextContent.Trim() == "ROMs folder").Click();
-        Assert.EndsWith("/settings/roms-folder", _fake.Uri);
-
-        var nav = new LauncherNavigation(new PinSession());
-        nav.SyncFromPath("/settings/roms-folder");
+        var session = new PinSession();
+        var nav = new LauncherNavigation(session);
+        Assert.False(session.IsUnlocked);
+        nav.Go(LauncherScreen.RomsFolder);
         Assert.Equal(LauncherScreen.RomsFolder, nav.Screen);
-        Assert.Equal("/settings/roms-folder", nav.Path);
         Assert.True(nav.NeedsPin);
-        Assert.Equal(LauncherNavigation.RomsFolderMenuId, nav.MenuFocusId);
+        nav.Go(LauncherScreen.GamesLibrary);
+        Assert.True(nav.NeedsPin);
+        session.Unlock();
+        Assert.True(nav.NeedsPin);
+        nav.Go(LauncherScreen.RomsFolder);
+        Assert.True(nav.NeedsPin);
+        Assert.True(session.IsUnlocked);
+
+        // No PIN session at all: nothing is asked.
+        var open = new LauncherNavigation();
+        open.Go(LauncherScreen.RomsFolder);
+        Assert.False(open.NeedsPin);
+        open.Go(LauncherScreen.GamesLibrary);
+        Assert.False(open.NeedsPin);
+
+        // The Settings menu index was not touched and still points at a real tile.
+        Assert.InRange(nav.MenuIndex, 0, nav.Menu.Count - 1);
+        Assert.NotNull(nav.MenuFocusId);
+
+        // Settings screens still ask.
+        var settings = new LauncherNavigation(new PinSession());
+        settings.SyncFromPath("/settings");
+        Assert.True(settings.NeedsPin);
+        settings.SyncFromPath("/settings/games");
+        Assert.True(settings.NeedsPin);
+    }
+
+    [Fact]
+    public void Back_at_the_top_of_the_picker_goes_to_Games_and_Home_goes_Home()
+    {
+        var session = new PinSession();
+        var nav = new LauncherNavigation(session);
+        nav.SyncFromPath("/games/roms-folder");
+        session.Unlock();
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal("/games", nav.Path);
+        Assert.Equal(GamesViewModel.RomsId, nav.TakeGamesReturnEntry());
+        Assert.Null(nav.TakeGamesReturnEntry());
+
+        nav.SyncFromPath("/games/roms-folder");
+        session.Unlock();
+        nav.Apply(NavCommand.Home);
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
+        Assert.Null(nav.TakeGamesReturnEntry());
+        Assert.False(session.IsUnlocked);
+
+        // The Menu key (Settings) from the picker leaves through Home and asks for the PIN there.
+        var pinned = new LauncherNavigation(new PinSession());
+        pinned.SyncFromPath("/games/roms-folder");
+        pinned.Apply(NavCommand.OpenSettings);
+        Assert.Equal(LauncherScreen.Settings, pinned.Screen);
+        Assert.True(pinned.NeedsPin);
+        Assert.Null(pinned.TakeGamesReturnEntry());
+    }
+
+    [Fact]
+    public void Esc_on_the_PIN_pad_in_front_of_the_picker_returns_to_Games_not_to_Settings_or_Home()
+    {
+        var nav = new LauncherNavigation(new PinSession());
+        nav.Go(LauncherScreen.RomsFolder);
+        Assert.True(nav.NeedsPin);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal("/games", nav.Path);
+        Assert.Equal(GamesViewModel.RomsId, nav.TakeGamesReturnEntry());
+
+        // The same for the Games library, and Home from the pad goes Home.
+        nav.Go(LauncherScreen.GamesLibrary);
+        Assert.True(nav.NeedsPin);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal(GamesViewModel.LibraryId, nav.TakeGamesReturnEntry());
+        nav.Go(LauncherScreen.RomsFolder);
+        nav.Apply(NavCommand.Home);
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
+        Assert.Null(nav.TakeGamesReturnEntry());
+
+        // A Settings screen's pad still goes Home.
+        var settings = new LauncherNavigation(new PinSession());
+        settings.SyncFromPath("/settings");
+        settings.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Home, settings.Screen);
     }
 
     // ---- The page and its browser ----
@@ -421,7 +499,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     [Fact]
     public void The_page_shows_not_chosen_yet_and_one_button()
     {
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games"));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
         Assert.Contains("Pick the folder inside your Games folder that holds your games.", layout.Markup);
         Assert.Contains("Not chosen yet", layout.Markup);
         Assert.Equal(["Choose ROMs folder"], Buttons(layout));
@@ -433,7 +511,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     {
         Dir("shares/games/ROMs");
         new RomsFolderStore(Games).Save(new RomsPick("games", "ROMs"));
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games"));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
         await Until(layout, () => layout.Markup.Contains("games / ROMs"));
     }
 
@@ -446,7 +524,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         File.WriteAllText(Path.Combine(Tmp.FullName, "shares/games/readme.txt"), "x");
         Dir("shares/media/Pictures");
         Dir("shares/off/ROMs");
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true,
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true,
             Folder("games"), Folder("media", "Movies, shows and music"), Folder("off", state: FolderState.Offline));
         await Open(layout, "games");
         Assert.Contains("Games folders", layout.Markup);
@@ -470,22 +548,39 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     }
 
     [Fact]
-    public async Task Back_from_the_first_level_returns_to_the_page_and_from_there_to_Settings()
+    public async Task Back_from_the_first_level_returns_to_the_page_and_from_there_to_Retro_Games()
     {
         Dir("shares/games");
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games"));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
         await Open(layout, "games");
         await Key(layout, "Escape");
         await Until(layout, () => Buttons(layout).SequenceEqual(["Choose ROMs folder"]));
         await Key(layout, "Escape");
-        Assert.Equal(LauncherScreen.Settings, _nav.Screen);
+        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+    }
+
+    [Fact]
+    public async Task Home_from_inside_a_subfolder_goes_Home_and_Back_there_goes_up_first()
+    {
+        Dir("shares/games/ROMs/nes");
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
+        Assert.True(_nav.NeedsPin);
+        await Open(layout, "games");
+        await Open(layout, "ROMs");
+        await Open(layout, "Use this folder", "nes");
+        await Key(layout, "Escape");
+        await Until(layout, () => Rows(layout).SequenceEqual(["ROMs"]));
+        Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
+        await Open(layout, "Use this folder", "nes");
+        await layout.InvokeAsync(() => _nav.Apply(NavCommand.Home));
+        Assert.Equal(LauncherScreen.Home, _nav.Screen);
     }
 
     [Fact]
     public async Task Create_ROMs_folder_makes_it_opens_it_and_the_next_row_is_Use_this_folder()
     {
         Dir("shares/games/Other");
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games"));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
         await Open(layout, "games");
         await Open(layout, "Create ROMs folder", "Other");
         Assert.Equal("Create ROMs folder", Focused(layout));
@@ -502,7 +597,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     public async Task Back_after_Create_shows_the_parent_again_without_Create_and_with_ROMs_focused()
     {
         Dir("shares/games/Other");
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games"));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
         await Open(layout, "games");
         await Open(layout, "Create ROMs folder", "Other");
         await Key(layout, "Enter");
@@ -517,7 +612,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     public async Task A_read_only_folder_without_ROMs_says_why_and_offers_no_Create()
     {
         Dir("shares/games/Other");
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games", access: FolderAccess.ReadOnly));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games", access: FolderAccess.ReadOnly));
         await Open(layout, "games");
         await Open(layout, "Other");
         Assert.Contains(RomsFolderService.ReadOnlyText, layout.Markup);
@@ -528,7 +623,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     [Fact]
     public async Task No_Games_folder_says_to_add_one()
     {
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("media", "Movies, shows and music"));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("media", "Movies, shows and music"));
         await Key(layout, "Enter");
         await Until(layout, () => layout.Markup.Contains(RomsFolderService.NoGamesFolderText));
         Assert.Empty(Rows(layout));
@@ -538,7 +633,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     public async Task A_folder_that_will_not_open_says_so_and_the_mouse_drives_the_browser()
     {
         Dir("shares/games/ROMs");
-        var layout = Render<SettingsRomsFolder>("/settings/roms-folder", true, Folder("games"), Folder("bad"));
+        var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"), Folder("bad"));
         layout.Find(".setting-button").Click();
         await Until(layout, () => Rows(layout).Length == 2);
         Assert.Equal(["games", "bad"], Rows(layout));
@@ -570,10 +665,11 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         Assert.Equal("Choose ROMs folder", Focused(layout));
 
         await Key(layout, "Enter");
-        Assert.EndsWith("/settings/roms-folder", _fake.Uri);
+        Assert.EndsWith("/games/roms-folder", _fake.Uri);
         Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
         Assert.True(_nav.NeedsPin);
-        Assert.Contains("Enter your PIN", layout.Markup);
+        Assert.NotEmpty(layout.FindAll(".pin-pad"));
+        Assert.Empty(layout.FindAll(".net-card"));
     }
 
     [Fact]
@@ -585,7 +681,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         Assert.Equal(LibraryState.RomsFolderMissing, vm.State);
         Assert.Contains("Couldn't find your ROMs folder.", layout.Markup);
         layout.Find(".setting-button").Click();
-        Assert.EndsWith("/settings/roms-folder", _fake.Uri);
+        Assert.EndsWith("/games/roms-folder", _fake.Uri);
     }
 
     [Fact]
@@ -613,5 +709,232 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         Dir("shares/games/Other");
         var (_, vm) = await GamesPage(true, Folder("games"));
         Assert.False(vm.Handle(NavCommand.Back));
+    }
+
+    // ---- The ROMs folder entry inside Retro Games (0.6.30) ----
+
+    private string Chips(IRenderedComponent<MainLayout> layout) =>
+        string.Join("|", layout.FindAll(".games-chip").Select(c => c.TextContent.Trim()));
+
+    private void LocalGame()
+    {
+        Directory.CreateDirectory(Games.LocalGamesDir);
+        File.WriteAllText(Path.Combine(Games.LocalGamesDir, "Alpha.smc"), "x");
+    }
+
+    [Fact]
+    public async Task The_bar_ends_with_a_ROMs_folder_chip_that_the_keys_reach_and_open_the_picker_behind_the_pin()
+    {
+        LocalGame();
+        var (layout, vm) = await GamesPage(false, Folder("games"));
+        Assert.Equal("Search|All|SNES|View: Tiles|ROMs folder|Games library", Chips(layout));
+        await Key(layout, "ArrowUp");
+        Assert.True(vm.InBar);
+        for (var i = 0; i < 6; i++)
+        {
+            await Key(layout, "ArrowRight");
+        }
+
+        // Right stops at the last chip, Games library; ROMs folder is just before it, View before that.
+        Assert.Equal("Games library", layout.Find(".games-chip.focused").TextContent.Trim());
+        await Key(layout, "ArrowLeft");
+        Assert.Equal("ROMs folder", layout.Find(".games-chip.focused").TextContent.Trim());
+        await Key(layout, "ArrowLeft");
+        Assert.StartsWith("View", layout.Find(".games-chip.focused").TextContent.Trim());
+        await Key(layout, "ArrowRight");
+        await Key(layout, "Enter");
+        Assert.EndsWith("/games/roms-folder", _fake.Uri);
+        Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
+        Assert.True(_nav.NeedsPin);
+        Assert.NotEmpty(layout.FindAll(".pin-pad"));
+    }
+
+    [Fact]
+    public async Task The_mouse_opens_the_picker_from_the_ROMs_folder_chip()
+    {
+        LocalGame();
+        var (layout, _) = await GamesPage(false, Folder("games"));
+        layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "ROMs folder").Click();
+        Assert.EndsWith("/games/roms-folder", _fake.Uri);
+        Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
+        Assert.True(_nav.NeedsPin);
+    }
+
+    [Fact]
+    public async Task The_chip_is_not_a_filter_and_a_filter_still_clears_with_Back_first()
+    {
+        LocalGame();
+        var (_, vm) = await GamesPage(true, Folder("games"));
+        vm.Handle(NavCommand.Up);
+        vm.Handle(NavCommand.Right);
+        vm.Handle(NavCommand.Right);
+        vm.Handle(NavCommand.Select);
+        Assert.Equal("snes", vm.SystemFilter);
+        // Back clears the chip before anything else (the page stays), then it goes Home as before.
+        Assert.True(vm.Handle(NavCommand.Back));
+        Assert.Null(vm.SystemFilter);
+        Assert.False(vm.Handle(NavCommand.Back));
+    }
+
+    [Fact]
+    public async Task Coming_back_from_the_picker_rescans_and_puts_the_highlight_on_the_ROMs_folder_chip()
+    {
+        LocalGame();
+        var vm = new GamesViewModel(new GameLibrary(_client = new MockFolderClient(Folder("games")), _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }), Player);
+        vm.FocusEntry(GamesViewModel.RomsId);
+        await vm.ScanAsync();
+        Assert.True(vm.InBar);
+        Assert.Equal(GamesViewModel.RomsId, vm.Bar[vm.BarIndex].Id);
+
+        // Without the flag the highlight is on the first game as always.
+        var fresh = new GamesViewModel(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }), Player);
+        await fresh.ScanAsync();
+        Assert.False(fresh.InBar);
+
+        // A new pick shows its games: the library is scanned again each time the page opens.
+        Dir("shares/games/ROMs");
+        File.WriteAllText(Path.Combine(Tmp.FullName, "shares/games/ROMs/Beta.sfc"), "x");
+        new RomsFolderStore(Games).Save(new RomsPick("games", "ROMs"));
+        await fresh.ScanAsync();
+        Assert.Contains(fresh.Games, g => g.Title == "Beta");
+    }
+
+    [Fact]
+    public async Task The_prompt_button_opens_the_same_picker_behind_the_pin_and_back_comes_with_the_button_focused()
+    {
+        Dir("shares/games/Other");
+        var (layout, _) = await GamesPage(false, Folder("games"));
+        Assert.Equal(["Choose ROMs folder", "Games library"], Buttons(layout));
+        await Key(layout, "Enter");
+        Assert.EndsWith("/games/roms-folder", _fake.Uri);
+        Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
+        Assert.True(_nav.NeedsPin);
+        Assert.NotEmpty(layout.FindAll(".pin-pad"));
+        _nav.Page = null;
+        _nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+        Assert.Equal(GamesViewModel.RomsId, _nav.TakeGamesReturnEntry());
+
+        var again = new GamesViewModel(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }), Player);
+        again.FocusEntry(GamesViewModel.RomsId);
+        await again.ScanAsync();
+        Assert.True(again.InPrompt);
+    }
+
+    [Fact]
+    public async Task A_Games_folder_with_no_games_shows_a_ROMs_folder_button_that_opens_the_picker()
+    {
+        Dir("shares/games/ROMs");
+        var (layout, vm) = await GamesPage(false, Folder("games"));
+        Assert.Equal(LibraryState.Empty, vm.State);
+        Assert.Contains("No NES or SNES games in your Games folder yet.", layout.Markup);
+        Assert.Equal(["ROMs folder", "Games library"], Buttons(layout));
+        Assert.Equal("ROMs folder", Focused(layout));
+        await Key(layout, "Enter");
+        Assert.EndsWith("/games/roms-folder", _fake.Uri);
+        Assert.Equal(LauncherScreen.RomsFolder, _nav.Screen);
+        Assert.True(_nav.NeedsPin);
+    }
+
+    [Fact]
+    public async Task The_mouse_works_on_the_empty_page_button_too()
+    {
+        Dir("shares/games/ROMs");
+        var (layout, _) = await GamesPage(false, Folder("games"));
+        layout.Find(".setting-button").Click();
+        Assert.EndsWith("/games/roms-folder", _fake.Uri);
+    }
+
+    [Fact]
+    public async Task With_no_Games_folder_the_page_keeps_Add_a_Games_folder_and_has_no_ROMs_button()
+    {
+        var (layout, vm) = await GamesPage(false);
+        Assert.Equal(LibraryState.NoFolder, vm.State);
+        Assert.Equal(["Add a Games folder"], Buttons(layout));
+        Assert.False(vm.ShowRomsButton);
+        Assert.False(vm.ShowBar);
+    }
+
+    [Fact]
+    public async Task An_offline_Games_folder_has_no_ROMs_button_and_no_bar()
+    {
+        var (layout, vm) = await GamesPage(false, Folder("games", state: FolderState.Offline));
+        Assert.Equal(LibraryState.Offline, vm.State);
+        Assert.Empty(Buttons(layout));
+        Assert.False(vm.ShowRomsButton);
+    }
+
+    // ---- Games library entry (moved from Settings in 0.6.30) ----
+
+    [Fact]
+    public async Task The_Games_library_chip_is_last_and_the_keys_open_it_behind_the_pin_and_Back_returns_with_the_chip_focused()
+    {
+        LocalGame();
+        var (layout, vm) = await GamesPage(false, Folder("games"));
+        await Key(layout, "ArrowUp");
+        for (var i = 0; i < 6; i++)
+        {
+            await Key(layout, "ArrowRight");
+        }
+
+        Assert.Equal("Games library", layout.Find(".games-chip.focused").TextContent.Trim());
+        Assert.Null(layout.Find(".games-chip.focused").GetAttribute("aria-pressed"));
+        await Key(layout, "Enter");
+        Assert.EndsWith("/games/library", _fake.Uri);
+        Assert.Equal(LauncherScreen.GamesLibrary, _nav.Screen);
+        Assert.True(_nav.NeedsPin);
+        Assert.NotEmpty(layout.FindAll(".pin-pad"));
+
+        // Esc on the pad: back to Retro Games; the page opens again, looks again and the highlight is on the chip.
+        await Key(layout, "Escape");
+        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+        await Until(layout, () => _nav.Page is GamesViewModel { Scanning: false } and not null && !ReferenceEquals(_nav.Page, vm));
+        layout.Render();
+        Assert.Equal("Games library", layout.Find(".games-chip.focused").TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task With_the_PIN_unlocked_the_Games_library_chip_opens_the_library_page_state_and_the_mouse_works_too()
+    {
+        LocalGame();
+        var (layout, _) = await GamesPage(true, Folder("games"));
+        layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "Games library").Click();
+        Assert.EndsWith("/games/library", _fake.Uri);
+        Assert.Equal(LauncherScreen.GamesLibrary, _nav.Screen);
+        Assert.True(_nav.NeedsPin);
+        layout.Render();
+        Assert.NotEmpty(layout.FindAll(".pin-pad"));
+        // The pad's PIN unlocks the session and the page shows.
+        _session.Unlock();
+        layout.Render();
+        Assert.Empty(layout.FindAll(".pin-pad"));
+    }
+
+    [Fact]
+    public async Task The_page_with_no_games_has_a_Games_library_button_below_the_ROMs_folder_button_for_keys_and_mouse()
+    {
+        Dir("shares/games/ROMs");
+        var (layout, vm) = await GamesPage(false, Folder("games"));
+        Assert.Equal(["ROMs folder", "Games library"], Buttons(layout));
+        Assert.Equal("ROMs folder", Focused(layout));
+        await Key(layout, "ArrowDown");
+        Assert.Equal("Games library", Focused(layout));
+        await Key(layout, "ArrowUp");
+        Assert.Equal("ROMs folder", Focused(layout));
+        await Key(layout, "ArrowDown");
+        await Key(layout, "Enter");
+        Assert.EndsWith("/games/library", _fake.Uri);
+        Assert.Equal(LauncherScreen.GamesLibrary, _nav.Screen);
+        Assert.True(vm.ShowLibraryButton);
+    }
+
+    [Fact]
+    public async Task The_mouse_opens_the_Games_library_from_its_button_on_the_page_with_no_games()
+    {
+        Dir("shares/games/ROMs");
+        var (layout, _) = await GamesPage(false, Folder("games"));
+        layout.FindAll(".setting-button").First(b => b.TextContent.Trim() == "Games library").Click();
+        Assert.EndsWith("/games/library", _fake.Uri);
+        Assert.Equal(LauncherScreen.GamesLibrary, _nav.Screen);
     }
 }

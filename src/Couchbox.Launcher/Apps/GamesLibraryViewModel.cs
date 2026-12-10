@@ -26,7 +26,7 @@ public enum GlView
 public sealed record GlItem(string Id, string Label, string? Detail = null, bool Enabled = true);
 
 /// <summary>
-/// Settings > Games library on the TV. Every key and every mouse click ends in the same few calls on <see cref="TidyJobs"/>
+/// Retro Games > Games library on the TV. Every key and every mouse click ends in the same few calls on <see cref="TidyJobs"/>
 /// and <see cref="GameTidyService"/>, which the web page uses too. A run goes on in the service on its own task, so leaving
 /// this page (Back or Home) never stops it, and coming back shows its progress or what it ended with.
 /// Back goes one level up and puts the highlight back on the item that was opened. Nothing here logs a path or a name.

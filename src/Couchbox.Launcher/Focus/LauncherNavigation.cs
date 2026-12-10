@@ -52,10 +52,8 @@ public sealed class LauncherNavigation
     public const string FoldersMenuId = "folders";
     public const string BluetoothMenuId = "bluetooth";
     public const string ControlsMenuId = "controls";
-    public const string RomsFolderMenuId = "roms-folder";
     public const string GameSettingsMenuId = "game-settings";
     public const string BoxArtMenuId = "boxart";
-    public const string GamesLibraryMenuId = "games-library";
     public const string BackgroundMenuId = "background";
     public const string HelpMenuId = "help";
 
@@ -107,7 +105,8 @@ public sealed class LauncherNavigation
         && Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.GamesLibrary;
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.GameSettings
+            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -145,14 +144,11 @@ public sealed class LauncherNavigation
     {
         get
         {
-            // ROMs folder sits right before Box art, and only while the Games app is installed.
+            // Retro Games settings sit right before Box art, and only while the Games app is installed.
             var menu = MenuEntries.ToList();
             if (_gamesAppInstalled)
             {
-                menu.Insert(menu.IndexOf(BoxArtMenuId), RomsFolderMenuId);
                 menu.Insert(menu.IndexOf(BoxArtMenuId), GameSettingsMenuId);
-                // Games library sits right after Box art.
-                menu.Insert(menu.IndexOf(BoxArtMenuId) + 1, GamesLibraryMenuId);
             }
 
             if (_tailscaleInstalled)
@@ -179,7 +175,7 @@ public sealed class LauncherNavigation
         MenuIndex = Math.Clamp(MenuIndex, 0, Menu.Count - 1);
     }
 
-    /// <summary>Set when Settings opens: the ROMs folder entry shows only while the Games app is installed.</summary>
+    /// <summary>Set when Settings opens: the Retro Games entry shows only while the Games app is installed.</summary>
     public void SetGamesAppInstalled(bool installed)
     {
         var focus = MenuFocusId;
@@ -229,12 +225,6 @@ public sealed class LauncherNavigation
         {
             MenuIndex = FoldersMenuIndex;
         }
-        else if (screen == LauncherScreen.RomsFolder)
-        {
-            // From the Games page's prompt: same PIN rule as Settings; Back lands on the menu with this entry.
-            _gamesAppInstalled = true;
-            MenuIndex = MenuIndexOf(RomsFolderMenuId);
-        }
         else if (screen == LauncherScreen.GameSettings)
         {
             // From Controls > Leave a game: Back lands on the Settings menu with Games highlighted.
@@ -243,6 +233,24 @@ public sealed class LauncherNavigation
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>Set when Back leaves the ROMs folder picker or the Games library for Retro Games: the id of the entry that opened it ("roms-folder" or "games-library"). The Games page that opens next takes it.</summary>
+    public string? GamesReturnEntry { get; private set; }
+
+    /// <summary>The entry to highlight once after coming back from the picker or the library, or null. The Games page asks when it opens.</summary>
+    public string? TakeGamesReturnEntry()
+    {
+        var was = GamesReturnEntry;
+        GamesReturnEntry = null;
+        return was;
+    }
+
+    // Back from the ROMs folder picker or the Games library (or the PIN pad in front of them) returns to Retro Games.
+    private void ReturnToGames()
+    {
+        GamesReturnEntry = Screen == LauncherScreen.GamesLibrary ? Apps.GamesViewModel.LibraryId : Apps.GamesViewModel.RomsId;
+        Screen = LauncherScreen.Games;
     }
 
     public int Index { get; private set; }
@@ -365,9 +373,9 @@ public sealed class LauncherNavigation
         LauncherScreen.ControlsController => "/settings/controls/controller",
         LauncherScreen.BoxArt => "/settings/box-art",
         LauncherScreen.Background => "/settings/background",
-        LauncherScreen.RomsFolder => "/settings/roms-folder",
+        LauncherScreen.RomsFolder => "/games/roms-folder",
         LauncherScreen.GameSettings => "/settings/games",
-        LauncherScreen.GamesLibrary => "/settings/games-library",
+        LauncherScreen.GamesLibrary => "/games/library",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -397,9 +405,9 @@ public sealed class LauncherNavigation
             "/settings/controls/controller" => LauncherScreen.ControlsController,
             "/settings/box-art" => LauncherScreen.BoxArt,
             "/settings/background" => LauncherScreen.Background,
-            "/settings/roms-folder" => LauncherScreen.RomsFolder,
+            "/games/roms-folder" => LauncherScreen.RomsFolder,
             "/settings/games" => LauncherScreen.GameSettings,
-            "/settings/games-library" => LauncherScreen.GamesLibrary,
+            "/games/library" => LauncherScreen.GamesLibrary,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -440,21 +448,10 @@ public sealed class LauncherNavigation
                 ControlsIndex = Screen == LauncherScreen.ControlsMouse ? 0 : 1;
             }
         }
-        else if (Screen == LauncherScreen.RomsFolder)
-        {
-            // Only reachable once the Games app is installed (Settings menu), so the entry is there.
-            _gamesAppInstalled = true;
-            MenuIndex = MenuIndexOf(RomsFolderMenuId);
-        }
         else if (Screen == LauncherScreen.GameSettings)
         {
             _gamesAppInstalled = true;
             MenuIndex = MenuIndexOf(GameSettingsMenuId);
-        }
-        else if (Screen == LauncherScreen.GamesLibrary)
-        {
-            _gamesAppInstalled = true;
-            MenuIndex = MenuIndexOf(GamesLibraryMenuId);
         }
         else if (Screen == LauncherScreen.BoxArt)
         {
@@ -522,6 +519,16 @@ public sealed class LauncherNavigation
                     break;
                 }
 
+                if (Screen == LauncherScreen.RomsFolder)
+                {
+                    // Home always goes Home from the ROMs folder picker too (Back would go up a folder first).
+                    Screen = LauncherScreen.Home;
+                    GamesReturnEntry = null;
+                    Page = null;
+                    LockPinIfHome();
+                    break;
+                }
+
                 if (Screen == LauncherScreen.GamesLibrary && Page is Apps.GamesLibraryViewModel library)
                 {
                     // Home always goes Home from every Games library screen. A look is stopped; a run goes on in the service.
@@ -549,7 +556,7 @@ public sealed class LauncherNavigation
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.GamesLibrary;
+        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.GameSettings;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
     // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
@@ -572,16 +579,17 @@ public sealed class LauncherNavigation
 
     private void OpenSettingsMenu()
     {
+        if (Screen == LauncherScreen.GamesLibrary && Page is Apps.GamesLibraryViewModel library && !PadShowing)
+        {
+            // The Menu key leaves the Games library (a look is stopped; a run goes on in the service), then goes through Home to Settings.
+            library.LeaveForHome();
+            Screen = LauncherScreen.Home;
+            Page = null;
+            LockPinIfHome();
+        }
+
         if (InSettings)
         {
-            if (Screen == LauncherScreen.GamesLibrary && Page is Apps.GamesLibraryViewModel library && !PadShowing)
-            {
-                library.LeaveForHome();
-                Screen = LauncherScreen.Settings;
-                Page = null;
-                return;
-            }
-
             BackUntil(true);
             return;
         }
@@ -611,7 +619,15 @@ public sealed class LauncherNavigation
             // Settings altogether. Nothing here reaches the page behind it.
             if (Page?.Handle(command) != true && command == NavCommand.Back)
             {
-                Screen = LauncherScreen.Home;
+                if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary)
+                {
+                    // Entered from Retro Games: Esc on the pad goes back there, with that entry highlighted.
+                    ReturnToGames();
+                }
+                else
+                {
+                    Screen = LauncherScreen.Home;
+                }
             }
 
             LockPinIfHome();
@@ -692,8 +708,22 @@ public sealed class LauncherNavigation
 
                 break;
             case LauncherScreen.RomsFolder:
-            case LauncherScreen.GameSettings:
+                // The page owns its folder browser (Back goes up one folder at a time); Back from its main view returns to Retro Games.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    ReturnToGames();
+                }
+
+                break;
             case LauncherScreen.GamesLibrary:
+                // The library steps back through its own screens; Back from its main screen returns to Retro Games.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    ReturnToGames();
+                }
+
+                break;
+            case LauncherScreen.GameSettings:
             case LauncherScreen.Background:
                 // The page owns its folder browser; Back from its main view returns to the menu with Background highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
@@ -761,6 +791,7 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Home;
+                    GamesReturnEntry = null;
                 }
 
                 break;
@@ -928,17 +959,9 @@ public sealed class LauncherNavigation
                 {
                     Screen = LauncherScreen.Controls;
                 }
-                else if (MenuFocusId == RomsFolderMenuId)
-                {
-                    Screen = LauncherScreen.RomsFolder;
-                }
                 else if (MenuFocusId == GameSettingsMenuId)
                 {
                     Screen = LauncherScreen.GameSettings;
-                }
-                else if (MenuFocusId == GamesLibraryMenuId)
-                {
-                    Screen = LauncherScreen.GamesLibrary;
                 }
                 else if (MenuFocusId == BoxArtMenuId)
                 {

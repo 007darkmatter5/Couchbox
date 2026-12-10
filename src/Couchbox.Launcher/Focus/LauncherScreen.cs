@@ -41,13 +41,13 @@ public enum LauncherScreen
     /// <summary>Settings, Background (the Home picture).</summary>
     Background,
 
-    /// <summary>Settings, ROMs folder (which folder of the Games network folder holds the games).</summary>
+    /// <summary>Retro Games, ROMs folder, behind the PIN (which folder of the Games network folder holds the games).</summary>
     RomsFolder,
 
     /// <summary>Settings, Games (leave a game, record your own buttons, test game sound; only while Games is installed).</summary>
     GameSettings,
 
-    /// <summary>Settings, Games library (tidy up my library, Needs attention, Undo; only while Games is installed).</summary>
+    /// <summary>Retro Games, Games library, behind the PIN (tidy up my library, Needs attention, Undo, Import).</summary>
     GamesLibrary,
 
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
