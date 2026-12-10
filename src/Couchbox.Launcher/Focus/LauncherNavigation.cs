@@ -55,6 +55,7 @@ public sealed class LauncherNavigation
     public const string RomsFolderMenuId = "roms-folder";
     public const string GameSettingsMenuId = "game-settings";
     public const string BoxArtMenuId = "boxart";
+    public const string GamesLibraryMenuId = "games-library";
     public const string BackgroundMenuId = "background";
     public const string HelpMenuId = "help";
 
@@ -103,7 +104,7 @@ public sealed class LauncherNavigation
         && Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings;
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.GamesLibrary;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -147,6 +148,8 @@ public sealed class LauncherNavigation
             {
                 menu.Insert(menu.IndexOf(BoxArtMenuId), RomsFolderMenuId);
                 menu.Insert(menu.IndexOf(BoxArtMenuId), GameSettingsMenuId);
+                // Games library sits right after Box art.
+                menu.Insert(menu.IndexOf(BoxArtMenuId) + 1, GamesLibraryMenuId);
             }
 
             if (_tailscaleInstalled)
@@ -361,6 +364,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Background => "/settings/background",
         LauncherScreen.RomsFolder => "/settings/roms-folder",
         LauncherScreen.GameSettings => "/settings/games",
+        LauncherScreen.GamesLibrary => "/settings/games-library",
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
@@ -392,6 +396,7 @@ public sealed class LauncherNavigation
             "/settings/background" => LauncherScreen.Background,
             "/settings/roms-folder" => LauncherScreen.RomsFolder,
             "/settings/games" => LauncherScreen.GameSettings,
+            "/settings/games-library" => LauncherScreen.GamesLibrary,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
@@ -438,6 +443,11 @@ public sealed class LauncherNavigation
         {
             _gamesAppInstalled = true;
             MenuIndex = MenuIndexOf(GameSettingsMenuId);
+        }
+        else if (Screen == LauncherScreen.GamesLibrary)
+        {
+            _gamesAppInstalled = true;
+            MenuIndex = MenuIndexOf(GamesLibraryMenuId);
         }
         else if (Screen == LauncherScreen.BoxArt)
         {
@@ -488,7 +498,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -499,6 +509,16 @@ public sealed class LauncherNavigation
                 if (Screen == LauncherScreen.Games && Page is Apps.GamesViewModel { ReadyToLeave: true })
                 {
                     // Home always goes Home, even with the search keyboard open or a search on (Back would only clear those).
+                    Screen = LauncherScreen.Home;
+                    Page = null;
+                    LockPinIfHome();
+                    break;
+                }
+
+                if (Screen == LauncherScreen.GamesLibrary && Page is Apps.GamesLibraryViewModel library)
+                {
+                    // Home always goes Home from every Games library screen. A look is stopped; a run goes on in the service.
+                    library.LeaveForHome();
                     Screen = LauncherScreen.Home;
                     Page = null;
                     LockPinIfHome();
@@ -522,7 +542,7 @@ public sealed class LauncherNavigation
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings;
+        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.GamesLibrary;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
     // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
@@ -547,6 +567,14 @@ public sealed class LauncherNavigation
     {
         if (InSettings)
         {
+            if (Screen == LauncherScreen.GamesLibrary && Page is Apps.GamesLibraryViewModel library && !PadShowing)
+            {
+                library.LeaveForHome();
+                Screen = LauncherScreen.Settings;
+                Page = null;
+                return;
+            }
+
             BackUntil(true);
             return;
         }
@@ -658,6 +686,7 @@ public sealed class LauncherNavigation
                 break;
             case LauncherScreen.RomsFolder:
             case LauncherScreen.GameSettings:
+            case LauncherScreen.GamesLibrary:
             case LauncherScreen.Background:
                 // The page owns its folder browser; Back from its main view returns to the menu with Background highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
@@ -895,6 +924,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == GameSettingsMenuId)
                 {
                     Screen = LauncherScreen.GameSettings;
+                }
+                else if (MenuFocusId == GamesLibraryMenuId)
+                {
+                    Screen = LauncherScreen.GamesLibrary;
                 }
                 else if (MenuFocusId == BoxArtMenuId)
                 {

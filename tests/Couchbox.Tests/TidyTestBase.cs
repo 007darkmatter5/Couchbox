@@ -9,7 +9,18 @@ public sealed class FakeTidyRoots : ITidyRootSource
 {
     public List<TidyRoot> List { get; } = [];
 
-    public Task<IReadOnlyList<TidyRoot>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<TidyRoot>>(List.ToList());
+    /// <summary>While set, a look at the folders waits for it: lets a test hold a preview in "Looking at your games…".</summary>
+    public Task? Hold { get; set; }
+
+    public async Task<IReadOnlyList<TidyRoot>> ListAsync(CancellationToken ct = default)
+    {
+        if (Hold is { } hold)
+        {
+            await hold.WaitAsync(ct);
+        }
+
+        return List.ToList();
+    }
 }
 
 /// <summary>Writes a stored (uncompressed) 7z with one file, so the tests can make .7z games without a 7z program.</summary>
@@ -120,7 +131,7 @@ public abstract class TidyTestBase : IDisposable
 
     private DateTimeOffset NextTime() => new DateTimeOffset(2026, 12, 8, 15, 0, 0, TimeSpan.Zero).AddSeconds(++_tick);
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         NoOverwrite.UseKernelNoReplace = true;
         Tmp.Delete(true);

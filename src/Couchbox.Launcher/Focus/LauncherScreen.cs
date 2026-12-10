@@ -47,6 +47,9 @@ public enum LauncherScreen
     /// <summary>Settings, Games (leave a game, record your own buttons, test game sound; only while Games is installed).</summary>
     GameSettings,
 
+    /// <summary>Settings, Games library (tidy up my library, Needs attention, Undo; only while Games is installed).</summary>
+    GamesLibrary,
+
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
     Install,
 

@@ -9,6 +9,9 @@ namespace Couchbox.Launcher.Apps;
 /// </summary>
 public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier identifier, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null)
 {
+    /// <summary>Shown when the box's own games folder (which the launcher can't write) holds games that were left out.</summary>
+    public const string BoxNote = "The games on the box itself can't be tidied.";
+
     /// <summary>RetroArch's save files for a game: .srm .rtc .sav .state .state1.. .state.auto, and the same with .png.</summary>
     private static readonly Regex SaveSuffix = new(@"^\.(srm|rtc|sav|state\d*|state\.auto)(\.png)?$", RegexOptions.CultureInvariant);
 
@@ -86,6 +89,18 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
 
             var w = new RootWork(root);
             var library = TidyWalker.Walk(root.Path, "", true, sys, _limits, ct);
+            if (root.IsBox && !root.Writable)
+            {
+                // The box's own folder is root-owned on a real box, so it is left out like an offline folder; one
+                // line says so, but only when there is something in it that would have been looked at.
+                if (library.Files.Count > 0)
+                {
+                    plan.Notes.Add(BoxNote);
+                }
+
+                continue;
+            }
+
             if (library.Truncated || library.TimedOut)
             {
                 plan.Notes.Add("There are a lot of games here, so some may not have been looked at yet.");

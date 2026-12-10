@@ -195,6 +195,7 @@ builder.Services.AddSingleton(sp =>
     tidy.PathsMoved += moves => sp.GetRequiredService<GamePlayer>().Remap(moves);
     return tidy;
 });
+builder.Services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyService>()));
 builder.Services.AddSingleton(sp => new GamePlayer(
     new FlatpakGameRunner(),
     sp.GetRequiredService<EvdevGameInput>(),
@@ -227,7 +228,8 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<RomsFolderService>(),
         sp.GetRequiredService<Couchbox.Launcher.Controls.ControlsStore>(),
         sp.GetRequiredService<LeaveGameStore>(),
-        sp.GetRequiredService<Couchbox.Launcher.Look.RotationControl>())),
+        sp.GetRequiredService<Couchbox.Launcher.Look.RotationControl>(),
+        sp.GetRequiredService<TidyJobs>())),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));

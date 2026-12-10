@@ -41,9 +41,19 @@ public sealed class GamesViewModel : INavPage
     private IReadOnlyList<GameEntry> _all = [];
     private CancellationTokenSource? _scan;
 
-    public GamesViewModel(GameLibrary library, GamePlayer player, GameArtResolver? art = null, GamesViewStore? viewStore = null)
+    private readonly GameTidyService? _tidy;
+
+    public GamesViewModel(GameLibrary library, GamePlayer player, GameArtResolver? art = null, GamesViewStore? viewStore = null, GameTidyService? tidy = null)
     {
         _library = library;
+        _tidy = tidy;
+        if (_tidy is not null)
+        {
+            // A tidy-up (here or from the web page) renamed games: look again so the grid shows the new places. The
+            // player has already moved the last-played path (it is subscribed first), so the highlight stays on its game.
+            _tidy.PathsMoved += OnPathsMoved;
+        }
+
         _player = player;
         _art = art;
         _viewStore = viewStore;
@@ -240,6 +250,8 @@ public sealed class GamesViewModel : INavPage
     }
 
     private void OnArtFound(string key) => Changed?.Invoke();
+
+    private void OnPathsMoved(IReadOnlyDictionary<string, string> moves) => _ = ScanAsync();
 
     private void OnPlayerChanged()
     {
@@ -546,6 +558,11 @@ public sealed class GamesViewModel : INavPage
     public void Forget()
     {
         _scan?.Cancel();
+        if (_tidy is not null)
+        {
+            _tidy.PathsMoved -= OnPathsMoved;
+        }
+
         _player.Changed -= OnPlayerChanged;
         if (_art is not null)
         {

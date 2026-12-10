@@ -31,6 +31,11 @@ public static class WebSettingsGrid
         }
 
         tiles.Add(new("background", "/background", "Background", "Pick the picture behind the home screen"));
+        if (gamesInstalled)
+        {
+            tiles.Add(new("games-library", "/games-library", "Games library", "Tidy up your game files, with undo"));
+        }
+
         if (controls)
         {
             tiles.Add(new("controllers", "/controllers", "Controllers", "Choose what each controller button does"));
@@ -72,6 +77,7 @@ public static class WebSettingsGrid
             "folders" => "<path d=\"M3 6.5h6l2 2.5h10V19H3z\"/>",
             "updates" => "<path d=\"M20 12a8 8 0 1 1-2.5-5.8M20 4v4.5h-4.5\"/>",
             "games" => "<rect x=\"3\" y=\"4.5\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M10 8.5v4l3.5-2zM8 20h8M12 16.5V20\"/>",
+            "games-library" => "<path d=\"M3 5.5h6.5l2 2.5H21V19H3z\"/><path d=\"M7.5 15l2.5-3 2 2 2-2.5 2.5 3.5\"/>",
             "background" => "<rect x=\"3.5\" y=\"4\" width=\"17\" height=\"16\" rx=\"2\"/><circle cx=\"9\" cy=\"9.5\" r=\"1.6\"/><path d=\"M4 17l5-4.5 3.5 3 3-2.5 4.5 4\"/>",
             "controllers" => "<path d=\"M6.5 8h11a4.5 4.5 0 0 1 4.4 5.4l-.7 3.2a2.4 2.4 0 0 1-4 1.2L15 16H9l-2.2 1.8a2.4 2.4 0 0 1-4-1.2l-.7-3.2A4.5 4.5 0 0 1 6.5 8zM8 10.5v3M6.5 12h3\"/>",
             "pin" => "<rect x=\"5.5\" y=\"11\" width=\"13\" height=\"9\" rx=\"1.8\"/><path d=\"M8.5 11V8a3.5 3.5 0 0 1 7 0v3\"/>",

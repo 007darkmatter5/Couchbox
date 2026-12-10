@@ -14,6 +14,7 @@ public sealed record AttentionPreview(string From, string To, string? Note);
 public sealed class GameTidyService
 {
     public const string ReadOnlyText = "This Games folder is read-only. Change it to read and write in Settings, Network folders.";
+    public const string BoxText = TidyPlanner.BoxNote;
     public const string OfflineText = "One Games folder is offline and was skipped.";
     public const string NewerFirstText = "Undo the newer tidy-up first";
 
@@ -94,7 +95,7 @@ public sealed class GameTidyService
             notes.Add(OfflineText);
         }
 
-        if (online.Any(r => !r.Writable))
+        if (online.Any(r => !r.Writable && !r.IsBox))
         {
             notes.Add(ReadOnlyText);
         }
@@ -121,7 +122,7 @@ public sealed class GameTidyService
         var runs = await Task.Run(() => RunSummaries(), ct);
         var interrupted = runs.FirstOrDefault(r => r.State is RunState.Interrupted or RunState.Stopped);
         return new TidyStatus(needs, runs.Where(r => r.State != RunState.Undone).ToList(), interrupted, importCount, unsupported, notes,
-            online.Any(r => !r.Writable), roots.Any(r => r.Offline), Working, Settings);
+            online.Any(r => !r.Writable && !r.IsBox), roots.Any(r => r.Offline), Working, Settings);
     }
 
     private void EnsureSettled(List<TidyRoot> online)
@@ -653,7 +654,7 @@ public sealed class GameTidyService
         var (root, rel, rec, newest) = hit;
         if (!root.Writable)
         {
-            return (null, ReadOnlyText, null);
+            return (null, root.IsBox ? BoxText : ReadOnlyText, null);
         }
 
         if (rec is not null && rec.Run.Id != newest?.Id)

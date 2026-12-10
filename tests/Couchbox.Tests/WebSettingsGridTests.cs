@@ -135,7 +135,7 @@ public sealed class WebSettingsGridTests : IDisposable
     }
 
     private static string[] TileIds(string html) =>
-        Regex.Matches(html, "<a id=\"tile-([a-z]+)\"").Select(m => m.Groups[1].Value).ToArray();
+        Regex.Matches(html, "<a id=\"tile-([a-z-]+)\"").Select(m => m.Groups[1].Value).ToArray();
 
     [Fact]
     public async Task Sign_in_and_the_front_door_land_on_settings_and_it_needs_a_sign_in()
@@ -165,8 +165,8 @@ public sealed class WebSettingsGridTests : IDisposable
 
         InstallGames();
         var first = await Get("/settings", cookie);
-        Assert.Equal(["status", "folders", "updates", "games", "background", "controllers"], TileIds(first.Body));
-        Assert.Equal(["pin", "diagnostic"], TileIds((await Get("/settings?page=2", cookie)).Body));
+        Assert.Equal(["status", "folders", "updates", "games", "background", "games-library"], TileIds(first.Body));
+        Assert.Equal(["controllers", "pin", "diagnostic"], TileIds((await Get("/settings?page=2", cookie)).Body));
         Assert.Contains("Check for and install a new version", first.Body);
         Assert.Contains("Retro Games", first.Body);
     }
@@ -190,7 +190,7 @@ public sealed class WebSettingsGridTests : IDisposable
         InstallGames();
         var body = (await Get("/settings" + query, cookie)).Body;
         Assert.Contains($"Page {expected} of 2", body);
-        Assert.Equal(expected == 1 ? "status" : "pin", TileIds(body)[0]);
+        Assert.Equal(expected == 1 ? "status" : "controllers", TileIds(body)[0]);
     }
 
     [Fact]
@@ -218,11 +218,11 @@ public sealed class WebSettingsGridTests : IDisposable
         var cookie = await SignIn();
         InstallGames();
 
-        // 8 tiles: status, folders, updates, games, background, controllers | pin, diagnostic.
+        // 9 tiles: status, folders, updates, games, background, games-library | controllers, pin, diagnostic.
         foreach (var (path, id, page) in new[]
         {
             ("/status", "status", 1), ("/folders", "folders", 1), ("/folders/add", "folders", 1), ("/updates", "updates", 1),
-            ("/updates/update", "updates", 1), ("/games", "games", 1), ("/background", "background", 1), ("/controllers", "controllers", 1),
+            ("/updates/update", "updates", 1), ("/games", "games", 1), ("/background", "background", 1), ("/controllers", "controllers", 2),
             ("/pin", "pin", 2), ("/diagnostic", "diagnostic", 2),
         })
         {

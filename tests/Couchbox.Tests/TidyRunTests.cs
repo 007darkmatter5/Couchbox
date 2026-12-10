@@ -366,17 +366,43 @@ public class TidySafetyTests : TidyTestBase
     }
 
     [Fact]
-    public async Task The_box_folder_is_tidied_too_and_a_box_folder_that_cannot_be_written_blocks_like_a_read_only_one()
+    public async Task The_box_folder_is_tidied_too_and_a_box_folder_that_cannot_be_written_is_left_out_with_a_note()
     {
         File.WriteAllBytes(Path.Combine(BoxDir, "z.nes"), Rom("nes", Memory));
         RootList.List.Add(new TidyRoot(TidyRoot.BoxId, "This box", BoxDir, true));
         await TidyAsync();
         Assert.True(File.Exists(Path.Combine(BoxDir, "NES", Memory + ".nes")));
 
+        // An unwritable box folder no longer blocks the network folder: it is left out, with one line.
         File.WriteAllBytes(Path.Combine(BoxDir, "q.nes"), Rom("nes", NinjaMuncher));
         RootList.List[1] = new TidyRoot(TidyRoot.BoxId, "This box", BoxDir, false);
+        Put("a.nes", Rom("nes", BoxBoy));
         var p = await PreviewAsync();
-        Assert.False(p.CanApply);
+        Assert.True(p.CanApply);
+        Assert.Null(p.Blocked);
+        Assert.Equal(1, p.Moved);
+        Assert.Contains("The games on the box itself can't be tidied.", p.Notes);
+        var r = await Svc.ApplyAsync(p.Id);
+        Assert.Equal(TidyOutcome.Done, r.Outcome);
+        Assert.True(Has("NES/" + BoxBoy + ".nes"));
+        Assert.True(File.Exists(Path.Combine(BoxDir, "q.nes")));
+    }
+
+    [Fact]
+    public async Task An_unwritable_box_folder_with_nothing_in_it_says_nothing_and_a_read_only_network_folder_still_blocks()
+    {
+        RootList.List.Add(new TidyRoot(TidyRoot.BoxId, "This box", BoxDir, false));
+        Put("a.nes", Rom("nes", BoxBoy));
+        var p = await PreviewAsync();
+        Assert.True(p.CanApply);
+        Assert.DoesNotContain("The games on the box itself can't be tidied.", p.Notes);
+
+        RootList.List[0] = Root with { Writable = false };
+        File.WriteAllBytes(Path.Combine(BoxDir, "q.nes"), Rom("nes", NinjaMuncher));
+        var blocked = await PreviewAsync();
+        Assert.False(blocked.CanApply);
+        Assert.Equal(GameTidyService.ReadOnlyText, blocked.Blocked);
+        Assert.Contains("The games on the box itself can't be tidied.", blocked.Notes);
     }
 
     [Fact]
