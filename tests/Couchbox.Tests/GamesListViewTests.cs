@@ -23,15 +23,17 @@ public class GamesListViewTests : GamesScreenBase
 
     private static void PressView(GamesViewModel vm)
     {
-        vm.ActivateBar(vm.Bar.Count - 1);
+        vm.ActivateBar(vm.Bar.Count - 3);
         Assert.Equal(GamesViewModel.ViewId, vm.Bar[vm.BarIndex].Id);
     }
 
     [Fact]
-    public async Task The_view_chip_is_the_last_one_in_the_bar_and_says_what_is_showing()
+    public async Task The_view_chip_comes_before_the_ROMs_folder_and_Games_library_chips_and_says_what_is_showing()
     {
         var vm = await Open();
-        Assert.Equal(GamesViewModel.ViewId, vm.Bar[^1].Id);
+        Assert.Equal(GamesViewModel.ViewId, vm.Bar[^3].Id);
+        Assert.Equal(GamesViewModel.RomsId, vm.Bar[^2].Id);
+        Assert.Equal(GamesViewModel.LibraryId, vm.Bar[^1].Id);
         Assert.Equal("View: Tiles", vm.ViewChipText);
         Assert.False(vm.IsList);
 

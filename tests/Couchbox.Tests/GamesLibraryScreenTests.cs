@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>The Settings tile and the real page: remote keys, controller buttons, Back, Esc and Home, with the PIN in front.</summary>
+/// <summary>The Games library (moved from Settings into Retro Games in 0.6.30) and the real page: remote keys, controller buttons, Back, Esc and Home, with the PIN in front.</summary>
 public class GamesLibraryScreenTests : TidyTestBase
 {
     private sealed class Host : TestContext
@@ -78,68 +78,109 @@ public class GamesLibraryScreenTests : TidyTestBase
     private static string[] Labels(IRenderedComponent<MainLayout> layout) =>
         layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
 
-    // ---- the tile ----
+    // ---- no tile in Settings ----
 
     [Fact]
-    public async Task The_tile_is_right_after_Box_art_only_while_Games_is_installed_and_has_its_own_picture()
+    public async Task Settings_has_no_Games_library_tile_even_with_Games_installed_and_the_other_tiles_keep_their_order()
     {
         Install();
         var layout = Render<Settings>("/settings");
-        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "ROMs folder", "Retro Games"], Labels(layout));
+        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Retro Games", "Box art"], Labels(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(["Box art", "Games library", "Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
-        Assert.Equal("Box art", layout.Find(".settings-tile.focused").TextContent.Trim());
-        Assert.Single(layout.FindAll(".settings-tile svg.settings-icon path"), p => p.GetAttribute("d")!.StartsWith("M3 5.5h6.5", StringComparison.Ordinal));
+        Assert.Equal(["Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
+        Assert.DoesNotContain("games-library", _nav.Menu);
+        Assert.Equal(13, _nav.Menu.Count);
     }
 
     [Fact]
-    public void Without_Games_there_is_no_tile()
+    public void Without_Games_there_is_no_tile_either()
     {
         var layout = Render<Settings>("/settings");
         Assert.DoesNotContain("Games library", Labels(layout));
-        Assert.DoesNotContain(LauncherNavigation.GamesLibraryMenuId, _nav.Menu);
+        Assert.DoesNotContain("games-library", _nav.Menu);
         Assert.Equal(12, _nav.Menu.Count);
     }
 
     [Fact]
-    public void The_tile_is_in_the_menu_order_and_opens_the_screen_behind_the_PIN()
+    public void A_stale_saved_menu_index_or_the_old_address_is_safe()
     {
-        var nav = new LauncherNavigation();
+        var nav = new LauncherNavigation(new PinSession());
         nav.SetGamesAppInstalled(true);
-        var menu = nav.Menu.ToList();
-        Assert.Equal(menu.IndexOf(LauncherNavigation.BoxArtMenuId) + 1, menu.IndexOf(LauncherNavigation.GamesLibraryMenuId));
-        Assert.Equal(LauncherNavigation.BackgroundMenuId, menu[menu.IndexOf(LauncherNavigation.GamesLibraryMenuId) + 1]);
-
-        nav.SyncFromPath("/settings");
-        nav.FocusMenu(nav.MenuIndexOf(LauncherNavigation.GamesLibraryMenuId));
-        nav.Apply(NavCommand.Select);
-        Assert.Equal(LauncherScreen.GamesLibrary, nav.Screen);
-        Assert.Equal("/settings/games-library", nav.Path);
-        Assert.False(new LauncherNavigation(new PinSession()).NeedsPin);
-        var withPin = new LauncherNavigation(new PinSession());
-        withPin.SetGamesAppInstalled(true);
-        withPin.SyncFromPath("/settings/games-library");
-        Assert.True(withPin.NeedsPin);
-        Assert.Equal(LauncherNavigation.GamesLibraryMenuId, withPin.MenuFocusId);
+        nav.FocusMenu(nav.Menu.Count - 1);
+        nav.SetGamesAppInstalled(false);
+        Assert.InRange(nav.MenuIndex, 0, nav.Menu.Count - 1);
+        Assert.NotNull(nav.MenuFocusId);
+        nav.SyncFromPath("/settings/games-library");
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
     }
 
     [Fact]
-    public void The_page_shows_only_the_PIN_pad_until_the_PIN_is_in()
+    public void The_library_screen_needs_the_PIN_only_with_a_locked_session_and_Home_locks_it_again()
+    {
+        Assert.False(new LauncherNavigation().Screen == LauncherScreen.GamesLibrary);
+        var none = new LauncherNavigation();
+        none.Go(LauncherScreen.GamesLibrary);
+        Assert.False(none.NeedsPin);
+
+        var session = new PinSession();
+        var nav = new LauncherNavigation(session);
+        nav.SyncFromPath("/games/library");
+        Assert.Equal(LauncherScreen.GamesLibrary, nav.Screen);
+        Assert.Equal("/games/library", nav.Path);
+        Assert.True(nav.NeedsPin);
+        Assert.False(session.IsUnlocked);
+        session.Unlock();
+        Assert.True(nav.NeedsPin);
+        nav.Apply(NavCommand.Home);
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
+        Assert.False(session.IsUnlocked);
+    }
+
+    [Fact]
+    public void Back_and_Esc_on_the_pad_and_the_page_return_to_Games_with_the_library_entry_and_Home_goes_Home()
+    {
+        var session = new PinSession();
+        var nav = new LauncherNavigation(session);
+        nav.Go(LauncherScreen.GamesLibrary);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal("/games", nav.Path);
+        Assert.Equal(GamesViewModel.LibraryId, nav.TakeGamesReturnEntry());
+
+        nav.Go(LauncherScreen.GamesLibrary);
+        session.Unlock();
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal(GamesViewModel.LibraryId, nav.TakeGamesReturnEntry());
+
+        nav.Go(LauncherScreen.GamesLibrary);
+        session.Unlock();
+        nav.Apply(NavCommand.Home);
+        Assert.Equal(LauncherScreen.Home, nav.Screen);
+        Assert.Null(nav.TakeGamesReturnEntry());
+    }
+
+    [Fact]
+    public async Task The_page_shows_only_the_PIN_pad_until_the_PIN_is_in()
     {
         Install();
-        var layout = Render<SettingsGamesLibrary>("/settings/games-library", unlock: false);
+        var layout = Render<SettingsGamesLibrary>("/games/library", unlock: false);
         Assert.Empty(layout.FindAll(".net-card"));
-        Assert.NotEmpty(layout.FindAll(".pin-pad, .pinpad, .pin"));
+        Assert.NotEmpty(layout.FindAll(".pin-pad"));
+        // Esc on the pad returns to Retro Games, not to Settings or Home.
+        await Key(layout, "Escape");
+        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+        Assert.Equal(GamesViewModel.LibraryId, _nav.TakeGamesReturnEntry());
     }
 
     // ---- keys ----
 
     [Fact]
-    public async Task Remote_keys_walk_through_the_screens_and_Esc_goes_one_level_up_each_time_ending_at_the_Settings_tile()
+    public async Task Remote_keys_walk_through_the_screens_and_Esc_goes_one_level_up_each_time_ending_at_Retro_Games()
     {
         Install();
         Put("a.nes", Rom("nes", BoxBoy));
-        var layout = Render<SettingsGamesLibrary>("/settings/games-library");
+        var layout = Render<SettingsGamesLibrary>("/games/library");
         Assert.Equal(["Tidy up my library", "Style: Couchbox style", "Prefer compressed copies: On"], Buttons(layout));
 
         await Key(layout, "Enter");
@@ -161,10 +202,11 @@ public class GamesLibraryScreenTests : TidyTestBase
         Assert.Equal("Tidy up my library", layout.Find(".setting-button.focused").TextContent.Trim());
         Assert.True(Has("a.nes"));
 
-        // Esc from the main screen leaves to Settings with the tile highlighted.
+        // Esc from the main screen leaves to Retro Games with the Games library entry to be highlighted.
         await Key(layout, "Escape");
-        Assert.Equal(LauncherScreen.Settings, _nav.Screen);
-        Assert.Equal(LauncherNavigation.GamesLibraryMenuId, _nav.MenuFocusId);
+        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+        Assert.Equal("/games", _nav.Path);
+        Assert.Equal(GamesViewModel.LibraryId, _nav.TakeGamesReturnEntry());
     }
 
     [Fact]
@@ -172,7 +214,7 @@ public class GamesLibraryScreenTests : TidyTestBase
     {
         Install();
         Put("a.nes", Rom("nes", BoxBoy));
-        var layout = Render<SettingsGamesLibrary>("/settings/games-library");
+        var layout = Render<SettingsGamesLibrary>("/games/library");
         await Pad(layout, 13);
         Assert.Equal("Style: Couchbox style", layout.Find(".setting-button.focused").TextContent.Trim());
         await Pad(layout, 12);
@@ -184,7 +226,7 @@ public class GamesLibraryScreenTests : TidyTestBase
         Assert.Empty(layout.FindAll(".gl-list"));
         await Pad(layout, 1);
         await Pad(layout, 1);
-        Assert.Equal(LauncherScreen.Settings, _nav.Screen);
+        Assert.Equal(LauncherScreen.Games, _nav.Screen);
     }
 
     [Fact]
@@ -192,7 +234,7 @@ public class GamesLibraryScreenTests : TidyTestBase
     {
         Install();
         Put("a.nes", Rom("nes", BoxBoy));
-        var layout = Render<SettingsGamesLibrary>("/settings/games-library");
+        var layout = Render<SettingsGamesLibrary>("/games/library");
         await Key(layout, "Enter");
         layout.WaitForAssertion(() => Assert.Contains("will be moved or renamed", layout.Markup));
         await Key(layout, "ArrowDown");
@@ -205,7 +247,7 @@ public class GamesLibraryScreenTests : TidyTestBase
         Assert.Null(_jobs.Preview);
 
         var again = new LauncherNavigation();
-        again.SyncFromPath("/settings/games-library");
+        again.SyncFromPath("/games/library");
         Assert.Equal(LauncherScreen.GamesLibrary, again.Screen);
     }
 
@@ -215,7 +257,7 @@ public class GamesLibraryScreenTests : TidyTestBase
         Install();
         Put("a.nes", Rom("nes", BoxBoy));
         Put("b.nes", Rom("nes", Memory));
-        var layout = Render<SettingsGamesLibrary>("/settings/games-library");
+        var layout = Render<SettingsGamesLibrary>("/games/library");
         await Key(layout, "Enter");
         layout.WaitForAssertion(() => Assert.Contains("will be moved or renamed", layout.Markup));
         await Key(layout, "ArrowDown");

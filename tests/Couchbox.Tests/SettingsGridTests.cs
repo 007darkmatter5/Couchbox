@@ -15,13 +15,14 @@ namespace Couchbox.Tests;
 /// <summary>0.6.26: Settings is a paged 4 x 2 tile grid. Focus is still one index into the menu; the page is derived from it.</summary>
 public class SettingsGridNavigationTests
 {
-    // 15 entries: Status, the 11 other base ones, plus ROMs folder, Retro Games and Games library. Page 1 holds 8, page 2 holds 7.
+    // 14 entries: Status, the 11 other base ones, Retro Games and Tailscale (Games library is no longer here, 0.6.30). Page 1 holds 8, page 2 holds 6.
     private static LauncherNavigation Menu13()
     {
         var nav = new LauncherNavigation();
         nav.SetGamesAppInstalled(true);
+        nav.SetTailscaleInstalled(true);
         nav.SyncFromPath("/settings");
-        Assert.Equal(15, nav.Menu.Count);
+        Assert.Equal(14, nav.Menu.Count);
         return nav;
     }
 
@@ -50,7 +51,7 @@ public class SettingsGridNavigationTests
     }
 
     [Fact]
-    public void Fifteen_entries_are_page_one_of_two_with_eight_and_seven()
+    public void Fourteen_entries_are_page_one_of_two_with_eight_and_six()
     {
         var nav = Menu13();
         Assert.Equal(2, nav.MenuPageCount);
@@ -59,7 +60,7 @@ public class SettingsGridNavigationTests
         Assert.Equal(0, nav.MenuPage);
         nav.FocusMenu(8);
         Assert.Equal(1, nav.MenuPage);
-        nav.FocusMenu(14);
+        nav.FocusMenu(13);
         Assert.Equal(1, nav.MenuPage);
     }
 
@@ -69,7 +70,7 @@ public class SettingsGridNavigationTests
         var nav = At(Menu13(), 3);
         nav.Apply(NavCommand.Right);
         Assert.Equal(8, nav.MenuIndex);
-        // Second row, last column -> page 2, second row, first column (index 12 exists: 15 entries).
+        // Second row, last column -> page 2, second row, first column (index 12 exists: 14 entries).
         At(nav, 7);
         nav.Apply(NavCommand.Right);
         Assert.Equal(12, nav.MenuIndex);
@@ -78,11 +79,12 @@ public class SettingsGridNavigationTests
     [Fact]
     public void Right_into_a_short_page_is_clamped_to_the_last_tile_that_exists()
     {
-        // 15 entries: page 2's second row holds indexes 12 to 14, so the first of them exists.
+        // 14 entries: page 2's second row holds indexes 12 and 13, so the first of them exists.
         var nav = new LauncherNavigation();
         nav.SetGamesAppInstalled(true);
+        nav.SetTailscaleInstalled(true);
         nav.SyncFromPath("/settings");
-        Assert.Equal(15, nav.Menu.Count);
+        Assert.Equal(14, nav.Menu.Count);
         At(nav, 7).Apply(NavCommand.Right);
         Assert.Equal(12, nav.MenuIndex);
 
@@ -105,8 +107,8 @@ public class SettingsGridNavigationTests
         nav.Apply(NavCommand.Right);
         Assert.Equal(11, nav.MenuIndex);
         // The very last tile has no page beyond either.
-        At(nav, 14).Apply(NavCommand.Right);
-        Assert.Equal(14, nav.MenuIndex);
+        At(nav, 13).Apply(NavCommand.Right);
+        Assert.Equal(13, nav.MenuIndex);
         Assert.Equal(1, nav.MenuPage);
 
         // A short last page: Right on its last tile (not in the last column) has nowhere to go.
@@ -147,12 +149,12 @@ public class SettingsGridNavigationTests
     [Fact]
     public void Down_into_a_shorter_bottom_row_lands_on_the_last_tile_of_the_page()
     {
-        // Page 2 of 15: top row 8..11, bottom row 12..14: from the last column Down lands on the last tile.
+        // Page 2 of 14: top row 8..11, bottom row 12..13: from the last column Down lands on the last tile.
         var nav = At(Menu13(), 11);
         nav.Apply(NavCommand.Down);
-        Assert.Equal(14, nav.MenuIndex);
+        Assert.Equal(13, nav.MenuIndex);
         nav.Apply(NavCommand.Up);
-        Assert.Equal(10, nav.MenuIndex);
+        Assert.Equal(9, nav.MenuIndex);
         // A page with no bottom row at all: Down does nothing.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
@@ -181,19 +183,19 @@ public class SettingsGridNavigationTests
         // Clamped: second row, last column of page 1 -> page 2 only has one tile on its second row.
         At(nav, 7);
         nav.Apply(NavCommand.PageNext);
-        Assert.Equal(14, nav.MenuIndex);
+        Assert.Equal(13, nav.MenuIndex);
     }
 
     [Fact]
     public void Select_opens_the_focused_tile_on_either_page_and_back_from_the_grid_goes_home()
     {
-        var nav = At(Menu13(), 11);
+        var nav = At(Menu13(), 9);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         Assert.Equal(LauncherScreen.Help, nav.Screen);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
-        Assert.Equal(11, nav.MenuIndex);
+        Assert.Equal(9, nav.MenuIndex);
         Assert.Equal(1, nav.MenuPage);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Home, nav.Screen);
@@ -231,7 +233,6 @@ public class SettingsGridNavigationTests
     [InlineData("/settings/folders", LauncherNavigation.FoldersMenuId)]
     [InlineData("/settings/bluetooth", LauncherNavigation.BluetoothMenuId)]
     [InlineData("/settings/controls", LauncherNavigation.ControlsMenuId)]
-    [InlineData("/settings/roms-folder", LauncherNavigation.RomsFolderMenuId)]
     [InlineData("/settings/games", LauncherNavigation.GameSettingsMenuId)]
     [InlineData("/settings/box-art", LauncherNavigation.BoxArtMenuId)]
     [InlineData("/settings/background", LauncherNavigation.BackgroundMenuId)]
@@ -267,16 +268,10 @@ public class SettingsGridNavigationTests
     [Fact]
     public void The_pages_that_set_the_focus_on_their_own_exit_paths_land_on_page_two()
     {
-        // 0.6.26 with Games and Tailscale on: Box art is the last tile of page 1; ROMs folder and Retro Games are on page 1 too.
+        // 0.6.30 with Games and Tailscale on: Box art is the last tile of page 1; Retro Games is on page 1 too.
         var nav = new LauncherNavigation();
         nav.SetGamesAppInstalled(true);
         nav.SetTailscaleInstalled(true);
-
-        nav.Go(LauncherScreen.RomsFolder);
-        Assert.Equal(LauncherNavigation.RomsFolderMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Back);
-        Assert.Equal(LauncherScreen.Settings, nav.Screen);
-        Assert.Equal(LauncherNavigation.RomsFolderMenuId, nav.MenuFocusId);
 
         nav.Go(LauncherScreen.GameSettings);
         Assert.Equal(LauncherNavigation.GameSettingsMenuId, nav.MenuFocusId);

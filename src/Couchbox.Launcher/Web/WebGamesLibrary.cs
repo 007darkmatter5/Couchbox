@@ -5,7 +5,7 @@ using Couchbox.Launcher.Apps;
 namespace Couchbox.Launcher.Web;
 
 /// <summary>
-/// The computer's Games library page (/games-library): the same things as the TV's Settings > Games library, on the same
+/// The computer's Games library page (/games-library): the same things as the TV's Retro Games > Games library, on the same
 /// <see cref="TidyJobs"/> and <see cref="GameTidyService"/>. Plain server-rendered forms (the page's CSP allows no inline
 /// style or script). A tidy-up runs in the service on its own task: the POST starts it, the page shows its progress with a
 /// meta refresh (like the Updates page) and shows what it ended with when it is done. Leaving the page never stops a run.

@@ -909,13 +909,14 @@ public class GameSettingsPageTests : SoundComboBase
 public class GameSettingsNavigationTests
 {
     [Fact]
-    public void Games_is_in_the_settings_menu_only_while_installed_right_after_roms_folder()
+    public void Games_is_in_the_settings_menu_only_while_installed_right_before_box_art()
     {
         var nav = new LauncherNavigation();
         Assert.DoesNotContain("game-settings", nav.Menu);
         nav.SetGamesAppInstalled(true);
         var menu = nav.Menu.ToList();
-        Assert.Equal(menu.IndexOf("roms-folder") + 1, menu.IndexOf("game-settings"));
+        Assert.Equal(menu.IndexOf("boxart") - 1, menu.IndexOf("game-settings"));
+        Assert.DoesNotContain("roms-folder", menu);
         Assert.Equal("boxart", menu[menu.IndexOf("game-settings") + 1]);
         nav.SetGamesAppInstalled(false);
         Assert.DoesNotContain("game-settings", nav.Menu);

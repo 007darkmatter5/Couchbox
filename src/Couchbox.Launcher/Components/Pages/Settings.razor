@@ -47,7 +47,7 @@
         // Looked at again every time Settings opens. Without the service the menu is the usual three.
         // Tailscale shows only while its app is installed (installed.json is a small file; looked at each time).
         Nav.SetTailscaleInstalled(Couchbox.Launcher.Apps.InstalledStore.IsInstalled((Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) as Couchbox.Launcher.Apps.AppsPaths) ?? Couchbox.Launcher.Apps.AppsPaths.Default, Couchbox.Launcher.Apps.TailscaleHelper.AppId));
-        // ROMs folder likewise: only while the Games app is installed.
+        // Retro Games likewise: only while the Games app is installed.
         Nav.SetGamesAppInstalled(Couchbox.Launcher.Apps.InstalledStore.IsInstalled((Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) as Couchbox.Launcher.Apps.AppsPaths) ?? Couchbox.Launcher.Apps.AppsPaths.Default, Couchbox.Launcher.Apps.AppsCore.GamesId));
         Nav.SetInstallOffered((Services.GetService(typeof(InstallService)) as InstallService)?.Detect().Offered ?? false);
     }
@@ -102,10 +102,8 @@
         LauncherNavigation.FoldersMenuId => "Network folders",
         LauncherNavigation.BluetoothMenuId => "Bluetooth",
         LauncherNavigation.ControlsMenuId => "Controls",
-        LauncherNavigation.RomsFolderMenuId => "ROMs folder",
         LauncherNavigation.GameSettingsMenuId => "Retro Games",
         LauncherNavigation.BoxArtMenuId => "Box art",
-        LauncherNavigation.GamesLibraryMenuId => "Games library",
         LauncherNavigation.BackgroundMenuId => "Background",
         LauncherNavigation.HelpMenuId => "Help improve Couchbox",
         LauncherNavigation.PinMenuId => "Parental PIN",

@@ -14,7 +14,7 @@ public enum TidyStyle
     Plain,
 }
 
-/// <summary>What Settings > Games library keeps: the style and "Prefer compressed copies" (on by default).</summary>
+/// <summary>What the Games library keeps: the style and "Prefer compressed copies" (on by default).</summary>
 public sealed record TidySettings(TidyStyle Style, bool PreferCompressed)
 {
     public static TidySettings Default { get; } = new(TidyStyle.Couchbox, true);
