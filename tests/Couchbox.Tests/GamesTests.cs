@@ -479,6 +479,7 @@ public abstract class PlayerTestBase : IDisposable
             GraphicsFile = Path.Combine(Tmp.FullName, "graphics"),
             LocalGamesDir = Path.Combine(Tmp.FullName, "local"),
             ConfigDir = Path.Combine(Tmp.FullName, "config"),
+            ProcInputDevices = Path.Combine(Tmp.FullName, "proc-input-devices"),
         };
         Directory.CreateDirectory(Apps.CoresDir);
         Directory.CreateDirectory(Games.RuntimeDir!);

@@ -1,6 +1,3 @@
-using System.Text;
-using System.Text.Json;
-
 namespace Couchbox.Launcher.Apps;
 
 /// <summary>
@@ -46,7 +43,7 @@ public static class ControllerPads
         new("r3", 11, 15, "right stick click"),
     ];
 
-    /// <summary>The RetroPad ids in the order RetroArch's remap file names them.</summary>
+    /// <summary>The RetroPad ids in the order RetroArch's autoconfig files name them (input_NAME_btn, input_NAME_axis).</summary>
     public static readonly string[] RetroNames = ["b", "y", "select", "start", "up", "down", "left", "right", "a", "x", "l", "r", "l2", "r2", "l3", "r3"];
 
     public static PadPosition? Position(string? name) => Positions.FirstOrDefault(p => p.Name == name);
@@ -95,14 +92,6 @@ public static class ControllerPads
     public static readonly IReadOnlyList<SystemPad> All = [Nes, Snes];
 
     public static SystemPad? For(string? systemId) => All.FirstOrDefault(p => p.SystemId == systemId);
-
-    /// <summary>The RetroArch core's "library_name" (the folder and file name of its remap), by core file. Unknown core: no remap.</summary>
-    public static string? LibraryName(string? coreFile) => coreFile switch
-    {
-        "fceumm_libretro.so" => "FCEUmm",
-        "snes9x_libretro.so" => "Snes9x",
-        _ => null,
-    };
 }
 
 /// <summary>
@@ -155,6 +144,18 @@ public sealed class ControllerMap
         return other;
     }
 
+    /// <summary>A copy that can change without changing this one.</summary>
+    public ControllerMap Copy()
+    {
+        var copy = new ControllerMap(Pad);
+        foreach (var b in Pad.Buttons)
+        {
+            copy._at[b.Id] = _at[b.Id];
+        }
+
+        return copy;
+    }
+
     /// <summary>
     /// Builds a map from saved words. A missing or unknown word keeps that button's default; if that (or the file) leaves two
     /// buttons on one place the whole map is the default.
@@ -176,210 +177,5 @@ public sealed class ControllerMap
         }
 
         return map;
-    }
-}
-
-/// <summary>
-/// controller-map.json in the Games app's config folder: {"maps":{"snes":{"a":"bottom","b":"right", ...}}}, one entry per console that
-/// is not at its standard layout. Strict and never throws: a missing, big, odd or unreadable file means the standard layout; a console
-/// or word this version does not know is ignored. Written through a temp file and a rename, readable by the launcher user only.
-/// </summary>
-public sealed class ControllerMapStore(GamesPaths paths)
-{
-    public const int MaxBytes = 16 * 1024;
-
-    /// <summary>The saved (non-default) maps by console id.</summary>
-    public IReadOnlyDictionary<string, ControllerMap> LoadAll()
-    {
-        var result = new Dictionary<string, ControllerMap>();
-        try
-        {
-            var info = new FileInfo(paths.ControllerMapFile);
-            if (!info.Exists || info.Length > MaxBytes)
-            {
-                return result;
-            }
-
-            using var doc = JsonDocument.Parse(File.ReadAllBytes(paths.ControllerMapFile));
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("maps", out var maps)
-                || maps.ValueKind != JsonValueKind.Object)
-            {
-                return result;
-            }
-
-            foreach (var system in maps.EnumerateObject())
-            {
-                if (ControllerPads.For(system.Name) is not { } pad || system.Value.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                var words = new Dictionary<string, string?>();
-                foreach (var button in system.Value.EnumerateObject())
-                {
-                    words[button.Name] = button.Value.ValueKind == JsonValueKind.String ? button.Value.GetString() : null;
-                }
-
-                var map = ControllerMap.FromWords(pad, words);
-                if (!map.IsDefault)
-                {
-                    result[pad.SystemId] = map;
-                }
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
-        {
-            result.Clear();
-        }
-
-        return result;
-    }
-
-    /// <summary>The map of one console: the saved one, or the standard layout. Null for a console with no picture.</summary>
-    public ControllerMap? Get(string? systemId)
-    {
-        if (ControllerPads.For(systemId) is not { } pad)
-        {
-            return null;
-        }
-
-        return LoadAll().TryGetValue(pad.SystemId, out var map) ? map : new ControllerMap(pad);
-    }
-
-    /// <summary>Saves one console's map (the standard layout removes its entry). False when it could not be written.</summary>
-    public bool Save(ControllerMap map)
-    {
-        var all = LoadAll().ToDictionary(p => p.Key, p => p.Value);
-        if (map.IsDefault)
-        {
-            all.Remove(map.Pad.SystemId);
-        }
-        else
-        {
-            all[map.Pad.SystemId] = map;
-        }
-
-        var temp = paths.ControllerMapFile + ".tmp";
-        try
-        {
-            Directory.CreateDirectory(paths.ConfigDir);
-            using (var stream = File.Create(temp))
-            {
-                using var json = new Utf8JsonWriter(stream);
-                json.WriteStartObject();
-                json.WriteStartObject("maps");
-                foreach (var pad in ControllerPads.All.Where(p => all.ContainsKey(p.SystemId)))
-                {
-                    json.WriteStartObject(pad.SystemId);
-                    foreach (var b in pad.Buttons)
-                    {
-                        json.WriteString(b.Id, all[pad.SystemId].PositionOf(b.Id));
-                    }
-
-                    json.WriteEndObject();
-                }
-
-                json.WriteEndObject();
-                json.WriteEndObject();
-            }
-
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
-            File.Move(temp, paths.ControllerMapFile, overwrite: true);
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-}
-
-/// <summary>
-/// RetroArch's core remap file for one console's map. In the file the KEY is the button RetroArch got from the pad (after its udev
-/// autoconfig, so bottom is "b") and the VALUE is the RetroPad button the core is given; -1 is nothing. Only player 1 (RetroArch
-/// remaps per port, so the keyboard or remote's player-1 keys move with it).
-/// </summary>
-public static class ControllerRemap
-{
-    public const string FolderName = "remaps";
-
-    public static string Dir(GamesPaths games) => Path.Combine(games.RunDir, FolderName);
-
-    /// <summary>The file's text for a map that is not the standard layout (the caller writes nothing for the standard one).</summary>
-    public static string Text(ControllerMap map)
-    {
-        // Physical RetroPad id (what the pad gives) -> RetroPad id the core gets, for the places a button was given to.
-        var fed = new Dictionary<int, int>();
-        foreach (var b in map.Pad.Buttons)
-        {
-            if (ControllerPads.Position(map.PositionOf(b.Id)) is { } place)
-            {
-                fed[place.RetroId] = b.RetroId;
-            }
-        }
-
-        var targets = fed.Values.ToHashSet();
-        var value = new int[16];
-        for (var id = 0; id < 16; id++)
-        {
-            value[id] = id;
-        }
-
-        foreach (var place in ControllerPads.Positions)
-        {
-            if (fed.TryGetValue(place.RetroId, out var target))
-            {
-                value[place.RetroId] = target;
-            }
-            else if (targets.Contains(place.RetroId))
-            {
-                // Its own job now belongs to another place: give nothing, so one press never does two things.
-                value[place.RetroId] = -1;
-            }
-        }
-
-        var text = new StringBuilder();
-        text.Append("input_libretro_device_p1 = \"1\"\n");
-        text.Append("input_remap_port_p1 = \"0\"\n");
-        for (var id = 0; id < 16; id++)
-        {
-            text.Append("input_player1_btn_").Append(ControllerPads.RetroNames[id]).Append(" = \"")
-                .Append(value[id].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append("\"\n");
-        }
-
-        return text.ToString();
-    }
-
-    /// <summary>
-    /// Clears every remap of an earlier game, then writes this game's if its console's map is not the standard layout and the core
-    /// is known. Never throws: a game must start even if the folder can't be written (it then plays with the standard layout).
-    /// </summary>
-    public static void Apply(GamesPaths games, GameEntry? game, ControllerMapStore? store)
-    {
-        try
-        {
-            var dir = Dir(games);
-            if (Directory.Exists(dir))
-            {
-                Directory.Delete(dir, recursive: true);
-            }
-
-            if (game is null || store?.Get(game.SystemId) is not { IsDefault: false } map || ControllerPads.LibraryName(game.Core) is not { } library)
-            {
-                return;
-            }
-
-            var folder = Path.Combine(dir, library);
-            Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, library + ".rmp"), Text(map));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-        }
     }
 }
