@@ -1449,47 +1449,20 @@ img {
     max-width: 880px;
 }
 
-.map-picture .pad-body {
-    fill: #171c27;
-    stroke: #2c3548;
-    stroke-width: 3;
-}
-
-.map-picture .pad-inset {
-    fill: #10141d;
-}
-
-.map-picture .pad-dpad {
-    fill: #2c3548;
-}
-
 .pad-spot {
     cursor: none;
 }
 
-.pad-spot rect,
-.pad-spot circle {
-    fill: #222a3b;
-    stroke: #5b6a88;
-    stroke-width: 2;
-}
-
 .pad-spot text {
-    fill: #f4f7fb;
-    font-size: 15px;
     pointer-events: none;
 }
 
-.pad-spot.focused rect,
-.pad-spot.focused circle {
-    stroke: #8eb6ff;
-    stroke-width: 5;
+.pad-spot.waiting [stroke="#8eb6ff"] {
+    stroke: #3dbe8c;
 }
 
-.pad-spot.waiting rect,
-.pad-spot.waiting circle {
-    fill: #1f4f43;
-    stroke: #3dbe8c;
+.pad-spot.waiting [fill="#8eb6ff"] {
+    fill: #3dbe8c;
 }
 
 .map-side {

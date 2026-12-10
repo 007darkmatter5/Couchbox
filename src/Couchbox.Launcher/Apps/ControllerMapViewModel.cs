@@ -336,11 +336,11 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
         }
     }
 
-    // Coming down from the chips or up from Reset: the spot you were on, else the top-most one (left-most first).
+    // Coming down from the chips or up from Reset: the spot you were on, else the pad's entry spot, else the top-most one (left-most first).
     private string EnterSpot(SystemPad pad) =>
         _lastSpot.TryGetValue(pad.SystemId, out var last) && pad.Find(last) is not null
             ? last
-            : pad.Buttons.OrderBy(b => b.Y).ThenBy(b => b.X).First().Id;
+            : pad.EntryId is { } entry && pad.Find(entry) is not null ? entry : pad.Buttons.OrderBy(b => b.Y).ThenBy(b => b.X).First().Id;
 
     /// <summary>The spot that lies in the direction, preferring the ones straight ahead. Every spot can be reached.</summary>
     private static SystemButton? Nearest(SystemPad pad, SystemButton from, NavCommand command)
