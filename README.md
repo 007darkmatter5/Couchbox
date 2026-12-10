@@ -621,6 +621,13 @@ Devices with no key in `0x100` to `0x2ff` (keyboards, remotes, mice) never take 
 - **Computer forms.** `/games-library` (main, and it turns into the progress, preview, confirm and result pages by itself), `/games-library/needs`, `/games-library/identify`, `/games-library/undo`. Every POST has the antiforgery token; there is no script and no inline style. The preview list is a plain GET form (`?q=` and `?group=`).
 - **Diagnostic mode banner.** The banner is now positioned with a z-index above the stage, so a Home background picture (fixed inside the stage) no longer paints over it.
 
+## Graphics (0.6.29)
+
+- **Automatic.** The kiosk script picks the renderer at every start, first match wins: `couchbox.gpu=0` on the kernel command line (software, `cmdline-off`); the file `/var/lib/couchbox/couchbox-gpu-off` (software, `flagfile-off`); a remembered GPU failure for this image version (software, `fallback`); `couchbox.gpu=1` (GPU, `cmdline`); `/var/lib/couchbox/couchbox-gpu-on` (GPU, `flagfile`); an Intel card (driver `i915` or `xe`, read from `/sys/class/drm/cardN/device/driver`) (GPU, `auto`); anything else, including AMD, Raspberry Pi, virtual machines and no card (software, `auto`).
+- **The line.** `/run/couchbox/graphics` and the journal: `renderer=gpu reason=auto driver=i915 virt=none`, `renderer=software reason=auto driver=virtio_gpu virt=kvm`, and after a failure `renderer=software reason=fallback driver=i915 virt=none failed=page`.
+- **Safe fallback.** On the GPU path cage runs in its own process group. If the launcher's first page (`/run/couchbox/page-shown`) is not there 180 s after cage started (`failed=page`), if cage exits before the page (`failed=cage-exit`), or if cage exits a second time after the page (`failed=cage-crashloop`, counted in `/run/couchbox/gpu-exits`), the whole group is stopped (TERM, KILL after 5 s), the failure is written to `/var/lib/couchbox/graphics/gpu-failed` (`version=`, `failed=`, `time=`) and the kiosk script starts itself again, which now lands on software. The memory only counts for the image version it was written on, so an update tries the GPU again. To forget it by hand, delete that file.
+- **Games.** Games get `LIBGL_ALWAYS_SOFTWARE=1` only when the line says `renderer=software`. A game that crashes at once on the GPU is not retried in software by itself.
+
 ### Releasing
 
 CI builds and uploads artifacts only. To release: build (or take the CI artifacts of) all three targets, create a release tagged `vX.Y.Z` (pre-release is fine), and upload

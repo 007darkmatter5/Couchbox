@@ -914,7 +914,7 @@ public class RefreshPathTests : IDisposable
         Assert.Contains("d /run/couchbox-diag 0755 root root -", tmpfiles);
         Assert.Contains("d /run/couchbox 0755 couch couch -", tmpfiles);
 
-        Assert.Contains("ImageVersion=0.6.28", File.ReadAllText(Path.Combine(root, "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.29", File.ReadAllText(Path.Combine(root, "image/mkosi.conf")));
     }
 
     [Fact]
