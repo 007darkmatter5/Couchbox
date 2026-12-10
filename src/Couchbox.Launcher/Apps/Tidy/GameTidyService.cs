@@ -564,7 +564,7 @@ public sealed class GameTidyService
         {
             Reasons.NameOnly => [AttentionAction.Confirm, AttentionAction.Identify, AttentionAction.PutBack],
             Reasons.Duplicate => [AttentionAction.KeepThisCopy, AttentionAction.PutBack],
-            Reasons.TargetTaken => [AttentionAction.Identify, AttentionAction.PutBack],
+            Reasons.TargetTaken or Reasons.SavesTaken => [AttentionAction.Identify, AttentionAction.PutBack],
             Reasons.CouldNotIdentify => [AttentionAction.Identify, AttentionAction.PutBack],
             _ => [AttentionAction.PutBack],
         };
@@ -769,7 +769,13 @@ public sealed class GameTidyService
         var step = plan.Steps.Select(s => s.Line).FirstOrDefault(l => l.Kind is StepKinds.Game or StepKinds.Convert7z);
         if (step is null)
         {
-            var why = plan.Steps.Select(s => s.Line).FirstOrDefault(l => l.Kind == StepKinds.NeedsAttention && l.Reason == Reasons.TargetTaken);
+            var needs = plan.Steps.Select(s => s.Line).Where(l => l.Kind == StepKinds.NeedsAttention).ToList();
+            if (needs.Any(l => l.Reason == Reasons.SavesTaken))
+            {
+                return (null, "Both copies have saves with the same name, so they can't be swapped. Couchbox didn't move anything.", null);
+            }
+
+            var why = needs.FirstOrDefault(l => l.Reason == Reasons.TargetTaken);
             return (null, why is not null ? "That name is already used in your library." : "It is already where it belongs.", null);
         }
 

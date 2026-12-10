@@ -143,6 +143,7 @@ public static class Reasons
     public const string NameOnly = "name-only";
     public const string Duplicate = "duplicate";
     public const string TargetTaken = "taken";
+    public const string SavesTaken = "saves-taken";
     public const string NotAGameFile = "not-a-game";
     public const string SeveralGames = "several";
     public const string Converted = "converted";
@@ -152,6 +153,7 @@ public static class Reasons
 
     public const string CouldNotIdentifyText = "Couldn't identify";
     public const string TargetTakenText = "Target name taken";
+    public const string SavesTakenText = "Its saves would replace another game's saves";
     public const string NotAGameFileText = "Not a game file";
     public const string SeveralGamesText = "More than one game inside";
     public const string ConvertedText = "Converted to .zip, original kept";

@@ -1244,7 +1244,7 @@ public sealed class GamesLibraryViewModel : INavPage, IDisposable
 
     private async Task AfterOne(AttentionResult result)
     {
-        Busy = null;
+        // Busy stays on until LoadAttentionAsync has swapped in the fresh list (it clears Busy), so nobody sees "done" over a stale list.
         _back.Clear();
         View = GlView.Attention;
         _back.Push((GlView.Main, NeedsId));

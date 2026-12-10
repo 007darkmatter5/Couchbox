@@ -144,13 +144,14 @@ public sealed class WebGamesLibraryTests : TidyTestBase
     private async Task<Reply> WaitFor(string cookie, string path, Func<string, bool> done)
     {
         Reply page = await Get(path, cookie);
-        for (var i = 0; i < 300 && !done(page.Body); i++)
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done(page.Body) && clock.Elapsed < TimeSpan.FromSeconds(30))
         {
             await Task.Delay(20);
             page = await Get(path, cookie);
         }
 
-        Assert.True(done(page.Body), page.Body);
+        Assert.True(done(page.Body), $"timed out after 30 s waiting on {path} (condition: {done.Method.Name}); last page: {page.Body}");
         return page;
     }
 

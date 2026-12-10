@@ -186,6 +186,45 @@ public class TidyDuplicateTests : TidyTestBase
     }
 
     [Fact]
+    public async Task Keep_this_copy_instead_is_refused_when_both_copies_have_saves_and_nothing_moves()
+    {
+        Put("a/x.sfc", Rom("snes", TriStar));
+        Zip("b/y.zip", ("y.sfc", Rom("snes", TriStar)));
+        Directory.CreateDirectory(Apps.SavesDir);
+        File.WriteAllText(Path.Combine(Apps.SavesDir, "x.srm"), "mine");
+        File.WriteAllText(Path.Combine(Apps.SavesDir, TriStar + ".srm"), "kept copy's");
+        await TidyAsync();
+        var item = await OneAttentionAsync("x.sfc");
+        var result = await Svc.KeepThisCopyAsync(item.Id);
+        Assert.False(result.Ok);
+        Assert.Equal("Both copies have saves with the same name, so they can't be swapped. Couchbox didn't move anything.", result.Message);
+        Assert.True(Has("Needs attention/x.sfc"));
+        Assert.True(Has($"SNES/{TriStar}.zip"));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(Apps.SavesDir, "x.srm")));
+        Assert.Equal("kept copy's", File.ReadAllText(Path.Combine(Apps.SavesDir, TriStar + ".srm")));
+    }
+
+    [Fact]
+    public async Task Keep_this_copy_instead_moves_the_save_of_the_Needs_attention_copy_and_undo_restores_it()
+    {
+        Put("a/x.sfc", Rom("snes", TriStar));
+        Zip("b/y.zip", ("y.sfc", Rom("snes", TriStar)));
+        Directory.CreateDirectory(Apps.SavesDir);
+        File.WriteAllText(Path.Combine(Apps.SavesDir, "x.srm"), "mine");
+        await TidyAsync();
+        var item = await OneAttentionAsync("x.sfc");
+        var result = await Svc.KeepThisCopyAsync(item.Id);
+        Assert.True(result.Ok, result.Message);
+        Assert.True(Has($"SNES/{TriStar}.sfc"));
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(Apps.SavesDir, TriStar + ".srm")));
+        Assert.False(File.Exists(Path.Combine(Apps.SavesDir, "x.srm")));
+
+        Assert.True((await Svc.UndoAsync(result.RunId!)).Ok);
+        Assert.Equal("mine", File.ReadAllText(Path.Combine(Apps.SavesDir, "x.srm")));
+        Assert.False(File.Exists(Path.Combine(Apps.SavesDir, TriStar + ".srm")));
+    }
+
+    [Fact]
     public async Task Keep_this_copy_instead_swaps_the_two_and_can_be_undone()
     {
         Put("a/x.sfc", Rom("snes", TriStar));

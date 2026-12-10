@@ -985,7 +985,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             if (SaveTargetTaken(pairs))
             {
                 // Moving into Needs attention keeps the name, so its saves still match.
-                AddNeeds(c, Reasons.TargetTaken, Reasons.TargetTakenText);
+                AddNeeds(c, Reasons.SavesTaken, Reasons.SavesTakenText);
                 return;
             }
 

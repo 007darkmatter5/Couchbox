@@ -124,7 +124,7 @@ public class TidyFollowTests : TidyTestBase
         Save("smb.srm", "old");
         Save(BoxBoy + ".srm", "someone else's");
         var p = await PreviewAsync();
-        Assert.Equal(Reasons.TargetTakenText, RowReasons(p).Single());
+        Assert.Equal(Reasons.SavesTakenText, RowReasons(p).Single());
         await Svc.ApplyAsync(p.Id);
         Assert.True(Has("Needs attention/smb.nes"));
         Assert.Equal("old", File.ReadAllText(Path.Combine(Apps.SavesDir, "smb.srm")));

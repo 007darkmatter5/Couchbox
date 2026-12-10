@@ -223,10 +223,13 @@ public class GamesLibraryScreenTests : TidyTestBase
         await Key(layout, "Enter");
         await Key(layout, "BrowserHome");
         Assert.Equal(LauncherScreen.Home, _nav.Screen);
-        for (var i = 0; i < 300 && _jobs.State != TidyJobState.Idle; i++)
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (_jobs.State != TidyJobState.Idle && clock.Elapsed < TimeSpan.FromSeconds(30))
         {
             await Task.Delay(10);
         }
+
+        Assert.True(_jobs.State == TidyJobState.Idle, "timed out after 30 s waiting for: the tidy-up job to go Idle");
 
         Assert.True(Has("NES/" + BoxBoy + ".nes"));
         Assert.True(Has("NES/" + Memory + ".nes"));

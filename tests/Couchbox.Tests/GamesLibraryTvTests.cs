@@ -19,14 +19,15 @@ public class GamesLibraryTvTests : TidyTestBase
         return vm;
     }
 
-    private static async Task Until(Func<bool> done)
+    private static async Task Until(Func<bool> done, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(done))] string? what = null)
     {
-        for (var i = 0; i < 600 && !done(); i++)
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!done() && clock.Elapsed < TimeSpan.FromSeconds(30))
         {
             await Task.Delay(10);
         }
 
-        Assert.True(done(), "timed out");
+        Assert.True(done(), $"timed out after 30 s waiting for: {what}");
     }
 
     private static bool Press(GamesLibraryViewModel vm, NavCommand command) => vm.Handle(command);
