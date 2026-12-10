@@ -43,23 +43,19 @@ else
     <div class="net-scroll">
         <div class="map-layout">
             <svg class="map-picture" viewBox="@pad.ViewBox" role="img" aria-label="@(pad.Name + " controller")">
-                @((MarkupString)pad.Body)
+                <defs>@((MarkupString)pad.Defs)</defs>
+                @{
+                    var box = pad.ViewBox.Split(' ');
+                }
+                <image href="@pad.ArtUrl" x="@box[0]" y="@box[1]" width="@box[2]" height="@box[3]" />
                 @foreach (var b in pad.Buttons)
                 {
                     var id = b.Id;
                     var on = _vm.Focus == MapFocusKind.Spot && _vm.SpotId == id;
                     var waiting = _vm.Waiting == id;
                     <g @key="@(pad.SystemId + id)" class="pad-spot @(on ? "focused" : null) @(waiting ? "waiting" : null)" role="button"
-                       aria-label="@(pad.Name + " " + b.Label)" @onclick="() => _vm.ClickSpot(id)">
-                        @if (b.Wide)
-                        {
-                            <rect x="@Num(b.X - 28)" y="@Num(b.Y - 13)" width="56" height="26" rx="13" />
-                        }
-                        else
-                        {
-                            <circle cx="@Num(b.X)" cy="@Num(b.Y)" r="22" />
-                        }
-                        <text x="@Num(b.X)" y="@Num(b.Y + 5)" text-anchor="middle">@b.Label</text>
+                       clip-path="@b.Clip" aria-label="@(pad.Name + " " + b.Label)" @onclick="() => _vm.ClickSpot(id)">
+                        @((MarkupString)(on || waiting ? b.FocusArt : b.Art))
                     </g>
                 }
             </svg>
@@ -87,8 +83,6 @@ else
     private CancellationTokenSource? _poll;
     private string? _revealed;
     private TimeSpan _timeout = TimeSpan.FromSeconds(ControllerMapViewModel.WaitSeconds);
-
-    private static string Num(double value) => value.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
     protected override void OnInitialized()
     {

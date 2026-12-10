@@ -321,6 +321,14 @@ public class ControllerMapViewModelTests : PlayerTestBase
         Assert.Equal(["Select: Back/View button", "Start: Start/Menu button", "B: bottom button (Xbox A)", "A: right button (Xbox B)"], Open("nes").Lines.Select(l => l.Text));
     }
 
+    [Fact]
+    public void The_nes_pad_is_entered_at_B_as_in_0_6_31()
+    {
+        var vm = Open("nes");
+        Go(vm, NavCommand.Down);
+        Assert.Equal("b", vm.SpotId);
+    }
+
     // The arrows that walk from one spot to another, found by a breadth first search over the model's own neighbours.
     internal static List<NavCommand>? PathTo(SystemPad pad, string from, string to)
     {
@@ -821,6 +829,81 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         Assert.Equal("Reset SNES", layout.Find(".map-reset").TextContent.Trim());
         Assert.Contains("A: right button (Xbox B)", layout.Markup);
         Assert.Equal("snes", vm.Pad!.SystemId);
+    }
+
+    [Fact]
+    public async Task The_picture_is_the_approved_art_file_with_the_defs_and_spots_on_top()
+    {
+        var (layout, _) = await MapPage();
+        AssertPicture(layout, "img/pads/nes.svg", "-10.5 15.1 2654.5 1260.8", "nes-glow");
+        layout.FindAll(".games-chip")[1].Click();
+        AssertPicture(layout, "img/pads/snes.svg", "-48 -48 2360 1076", "snes-glow", "snes-silClip");
+    }
+
+    private static void AssertPicture(IRenderedComponent<MainLayout> layout, string url, string box, params string[] defs)
+    {
+        var svg = layout.Find("svg.map-picture");
+        Assert.Equal(box, svg.GetAttribute("viewBox"));
+        var image = svg.QuerySelector("image")!;
+        Assert.Equal(url, image.GetAttribute("href"));
+        var parts = box.Split(' ');
+        Assert.Equal(parts[0], image.GetAttribute("x"));
+        Assert.Equal(parts[1], image.GetAttribute("y"));
+        Assert.Equal(parts[2], image.GetAttribute("width"));
+        Assert.Equal(parts[3], image.GetAttribute("height"));
+        foreach (var id in defs)
+        {
+            Assert.NotNull(svg.QuerySelector("defs #" + id));
+        }
+    }
+
+    [Fact]
+    public async Task A_focused_spot_shows_the_focus_art_and_the_others_do_not()
+    {
+        var (layout, vm) = await MapPage();
+        Assert.DoesNotContain("#8eb6ff", layout.Find("svg.map-picture").InnerHtml);
+        await Key(layout, "ArrowDown");
+        var focused = layout.Find(".pad-spot.focused");
+        Assert.Contains("stroke=\"#8eb6ff\"", focused.InnerHtml);
+        foreach (var other in layout.FindAll(".pad-spot").Where(g => !g.ClassList.Contains("focused")))
+        {
+            Assert.DoesNotContain("#8eb6ff", other.InnerHtml);
+        }
+
+        vm.ClickSpot("a");
+        Assert.NotEmpty(layout.FindAll(".pad-spot.waiting"));
+        Assert.Contains("stroke=\"#8eb6ff\"", layout.Find(".pad-spot.waiting").InnerHtml);
+    }
+
+    [Fact]
+    public async Task The_snes_shoulder_spots_carry_their_clip()
+    {
+        var (layout, _) = await MapPage();
+        layout.FindAll(".games-chip")[1].Click();
+        Assert.Equal("url(#snes-silClip)", layout.FindAll(".pad-spot").First(g => g.GetAttribute("aria-label") == "SNES L").GetAttribute("clip-path"));
+        Assert.Null(layout.FindAll(".pad-spot").First(g => g.GetAttribute("aria-label") == "SNES A").GetAttribute("clip-path"));
+    }
+
+    [Fact]
+    public void Every_spot_centre_is_inside_its_view_box_and_the_art_files_are_safe()
+    {
+        foreach (var pad in ControllerPads.All)
+        {
+            var v = pad.ViewBox.Split(' ').Select(t => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            foreach (var b in pad.Buttons)
+            {
+                Assert.InRange(b.X, v[0], v[0] + v[2]);
+                Assert.InRange(b.Y, v[1], v[1] + v[3]);
+            }
+
+            var file = Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/wwwroot", pad.ArtUrl);
+            Assert.True(File.Exists(file), file);
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("nintendo", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("<script", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotMatch("(?i)(href|src)\\s*=\\s*[\"']https?:", text);
+            Assert.DoesNotMatch("(?i)url\\(\\s*[\"']?https?:", text);
+        }
     }
 
     [Fact]

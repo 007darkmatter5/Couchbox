@@ -10,14 +10,20 @@ namespace Couchbox.Launcher.Apps;
 /// </summary>
 public sealed record PadPosition(string Name, int Index, int RetroId, string Text);
 
-/// <summary>One button of a classic console pad. <see cref="RetroId"/> is the RetroPad id the core reads it as.</summary>
-public sealed record SystemButton(string Id, string Label, int RetroId, string DefaultPosition, double X, double Y, bool Wide);
+/// <summary>
+/// One button of a classic console pad. <see cref="RetroId"/> is the RetroPad id the core reads it as. <see cref="X"/> and <see cref="Y"/>
+/// are its centre in the pad's view box (for arrow-key moves). <see cref="Art"/> is its drawing as it is normally, <see cref="FocusArt"/>
+/// as it is when picked (or waiting); <see cref="Clip"/> is an optional clip-path value for the spot's group.
+/// </summary>
+public sealed record SystemButton(string Id, string Label, int RetroId, string DefaultPosition, double X, double Y, bool Wide, string Art, string FocusArt, string? Clip);
 
 /// <summary>
-/// A console's classic pad: its buttons (the mappable ones, with where they sit on the picture) and the picture's drawing (inline SVG
-/// made for Couchbox, no logos). Adding a system (Genesis ...) is adding one of these to <see cref="ControllerPads.All"/>.
+/// A console's classic pad: its buttons (the mappable ones, with where they sit on the picture) and the picture's drawing: a static
+/// SVG file made for Couchbox, no logos (<see cref="ArtUrl"/>, covering <see cref="ViewBox"/>), the inline <see cref="Defs"/> the buttons
+/// use, and the buttons on top. <see cref="EntryId"/> is the spot the highlight enters first (null: the top-most). Adding a system
+/// (Genesis ...) is adding one of these to <see cref="ControllerPads.All"/>.
 /// </summary>
-public sealed record SystemPad(string SystemId, string Name, string ViewBox, string Body, IReadOnlyList<SystemButton> Buttons)
+public sealed record SystemPad(string SystemId, string Name, string ViewBox, string ArtUrl, string Defs, IReadOnlyList<SystemButton> Buttons, string? EntryId = null)
 {
     public SystemButton? Find(string id) => Buttons.FirstOrDefault(b => b.Id == id);
 }
@@ -48,42 +54,41 @@ public static class ControllerPads
     /// <summary>The place a Gamepad API standard button number (0 to 11) is on the controller, or null (d-pad, Guide, anything else).</summary>
     public static PadPosition? PositionOfIndex(int index) => Positions.FirstOrDefault(p => p.Index == index);
 
-    private static SystemButton Round(string id, string label, int retro, string position, double x, double y) => new(id, label, retro, position, x, y, false);
+    private static SystemButton Round(string id, string label, int retro, string position, double x, double y, string art, string focus, string? clip = null)
+        => new(id, label, retro, position, x, y, false, art, focus, clip);
 
-    private static SystemButton Wide(string id, string label, int retro, string position, double x, double y) => new(id, label, retro, position, x, y, true);
-
-    private const string NesDPad =
-        "<rect class=\"pad-dpad\" x=\"62\" y=\"88\" width=\"66\" height=\"22\" rx=\"4\"/><rect class=\"pad-dpad\" x=\"84\" y=\"66\" width=\"22\" height=\"66\" rx=\"4\"/>";
-
-    private const string SnesDPad =
-        "<rect class=\"pad-dpad\" x=\"62\" y=\"98\" width=\"66\" height=\"22\" rx=\"4\"/><rect class=\"pad-dpad\" x=\"84\" y=\"76\" width=\"22\" height=\"66\" rx=\"4\"/>";
+    private static SystemButton Wide(string id, string label, int retro, string position, double x, double y, string art, string focus, string? clip = null)
+        => new(id, label, retro, position, x, y, true, art, focus, clip);
 
     public static readonly SystemPad Nes = new(
         "nes",
         "NES",
-        "0 0 400 200",
-        "<rect class=\"pad-body\" x=\"15\" y=\"30\" width=\"370\" height=\"140\" rx=\"14\"/><rect class=\"pad-inset\" x=\"125\" y=\"92\" width=\"150\" height=\"52\" rx=\"6\"/>" + NesDPad,
+        ControllerPadArt.NesViewBox,
+        "img/pads/nes.svg",
+        ControllerPadArt.NesDefs,
         [
-            Wide("select", "Select", 2, "back", 165, 130),
-            Wide("start", "Start", 3, "start", 235, 130),
-            Round("b", "B", 0, "bottom", 290, 112),
-            Round("a", "A", 8, "right", 345, 112),
-        ]);
+            Wide("select", "Select", 2, "back", 1052, 842.6, ControllerPadArt.NesSelect, ControllerPadArt.NesSelectFocus),
+            Wide("start", "Start", 3, "start", 1352, 842.6, ControllerPadArt.NesStart, ControllerPadArt.NesStartFocus),
+            Round("b", "B", 0, "bottom", 1822.5, 842.6, ControllerPadArt.NesB, ControllerPadArt.NesBFocus),
+            Round("a", "A", 8, "right", 2158.5, 842.6, ControllerPadArt.NesA, ControllerPadArt.NesAFocus),
+        ],
+        EntryId: "b");
 
     public static readonly SystemPad Snes = new(
         "snes",
         "SNES",
-        "0 0 400 240",
-        "<rect class=\"pad-body\" x=\"15\" y=\"50\" width=\"370\" height=\"150\" rx=\"60\"/>" + SnesDPad,
+        ControllerPadArt.SnesViewBox,
+        "img/pads/snes.svg",
+        ControllerPadArt.SnesDefs,
         [
-            Wide("l", "L", 10, "lb", 65, 36),
-            Wide("r", "R", 11, "rb", 335, 36),
-            Wide("select", "Select", 2, "back", 150, 135),
-            Wide("start", "Start", 3, "start", 210, 135),
-            Round("y", "Y", 1, "left", 272, 120),
-            Round("x", "X", 9, "top", 316, 85),
-            Round("b", "B", 0, "bottom", 316, 155),
-            Round("a", "A", 8, "right", 360, 120),
+            Wide("l", "L", 10, "lb", 647.5, 16.5, ControllerPadArt.SnesL, ControllerPadArt.SnesLFocus, ControllerPadArt.SnesLClip),
+            Wide("r", "R", 11, "rb", 1690, 21.5, ControllerPadArt.SnesR, ControllerPadArt.SnesRFocus, ControllerPadArt.SnesRClip),
+            Wide("select", "Select", 2, "back", 974, 590, ControllerPadArt.SnesSelect, ControllerPadArt.SnesSelectFocus),
+            Wide("start", "Start", 3, "start", 1200, 589.5, ControllerPadArt.SnesStart, ControllerPadArt.SnesStartFocus),
+            Round("y", "Y", 1, "left", 1610.6, 479.5, ControllerPadArt.SnesY, ControllerPadArt.SnesYFocus),
+            Round("x", "X", 9, "top", 1801.5, 352.6, ControllerPadArt.SnesX, ControllerPadArt.SnesXFocus),
+            Round("b", "B", 0, "bottom", 1808.3, 656.8, ControllerPadArt.SnesB, ControllerPadArt.SnesBFocus),
+            Round("a", "A", 8, "right", 1999.2, 529.9, ControllerPadArt.SnesA, ControllerPadArt.SnesAFocus),
         ]);
 
     /// <summary>Every console that has a picture. A system the Games app plays but is not here has no controller map.</summary>
