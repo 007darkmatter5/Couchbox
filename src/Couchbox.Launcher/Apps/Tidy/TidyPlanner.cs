@@ -1004,10 +1004,16 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             });
             FollowArt(c, step, folder, newBase);
             FollowBoxArt(c, step, newBase);
+            // The note is shown once per game, however many save files it has.
+            var savesNoted = false;
             foreach (var (from, to) in pairs)
             {
-                Add(new JournalLine { Type = "plan", Kind = StepKinds.Save, Root = TidyRoot.SavesId, From = from, To = to }, step)
-                    .Notes.Add("Its saves are renamed too");
+                var save = Add(new JournalLine { Type = "plan", Kind = StepKinds.Save, Root = TidyRoot.SavesId, From = from, To = to }, step);
+                if (!savesNoted)
+                {
+                    save.Notes.Add("Its saves are renamed too");
+                    savesNoted = true;
+                }
             }
 
             if (convert)

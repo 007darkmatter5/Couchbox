@@ -197,13 +197,20 @@ builder.Services.AddSingleton(sp =>
 });
 builder.Services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyService>()));
 builder.Services.AddSingleton(sp => new GamePlayer(
-    new FlatpakGameRunner(),
+    // Filtered emulator log lines (sound/video setup, warnings, errors; no paths) go to the journal via stdout,
+    // but only for a game started while Diagnostic mode is on.
+    new FlatpakGameRunner(log: Console.WriteLine),
     sp.GetRequiredService<EvdevGameInput>(),
     sp.GetRequiredService<GamesPaths>(),
     sp.GetRequiredService<AppsPaths>(),
     leave: sp.GetRequiredService<LeaveGameStore>(),
     sound: sp.GetRequiredService<SoundPaths>(),
-    tidy: sp.GetRequiredService<TidyGate>()));
+    tidy: sp.GetRequiredService<TidyGate>(),
+    diagnosticsOn: () =>
+    {
+        var remote = sp.GetRequiredService<RemoteMode>();
+        return remote.ReadStatus().IsActive(remote.Now);
+    }));
 // Settings > Games > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
 builder.Services.AddSingleton(sp => new GameSoundTest(
     new FlatpakGameRunner(keepErrors: true),

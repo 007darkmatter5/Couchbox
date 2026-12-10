@@ -120,6 +120,32 @@ public class TidyNeedsAttentionTests : TidyTestBase
         Assert.Equal("Undo the newer tidy-up first", item.Blocked);
         Assert.False((await Svc.PutBackAsync(item.Id)).Ok);
     }
+
+    [Fact]
+    public async Task A_one_file_action_does_not_block_other_files_of_the_same_tidy_up()
+    {
+        Put("a/Samsara Naga.nes", new byte[40]);
+        PutText("a/page.zip", "<html>");
+        Put("a/zzz nothing.nes", new byte[40]);
+        await TidyAsync();
+        var first = await OneAttentionAsync("Samsara Naga.nes");
+        var confirmed = await Svc.ConfirmAsync(first.Id);
+        Assert.True(confirmed.Ok, confirmed.Message);
+
+        var second = await OneAttentionAsync("page.zip");
+        Assert.Null(second.Blocked);
+        Assert.Contains(AttentionAction.PutBack, second.Actions);
+        var back = await Svc.PutBackAsync(second.Id);
+        Assert.True(back.Ok, back.Message);
+        Assert.True(Has("a/page.zip"));
+
+        // A new full tidy-up blocks what is left of the older ones as before.
+        Put("b.nes", Rom("nes", BoxBoy));
+        await TidyAsync();
+        var left = await OneAttentionAsync("zzz nothing.nes");
+        Assert.Equal("Undo the newer tidy-up first", left.Blocked);
+        Assert.Empty(left.Actions);
+    }
 }
 
 public class TidyArcadeTests : TidyTestBase

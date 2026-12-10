@@ -452,12 +452,13 @@ public sealed class WebGamesLibraryTests : TidyTestBase
         Assert.True(Has("a/page.zip"));
         Assert.Contains("Put back.", (await Get("/games-library/needs", cookie)).Body);
 
-        // The put-back is now the newest run, so the older run's other files wait ("Undo the newer tidy-up first").
+        // The put-back was a small run on another file, so the older run's other files are still open to action.
         var name = (await Svc.GetNeedsAttentionAsync()).Single(i => i.FileName == "Samsara Naga.nes");
-        Assert.Equal("Undo the newer tidy-up first", name.Blocked);
+        Assert.Null(name.Blocked);
+        Assert.Contains(AttentionAction.Confirm, name.Actions);
         await Post(cookie, "/games-library/needs/act", ("item", name.Id), ("action", "confirm"));
-        Assert.False(Has("NES/Samsara Naga (Japan).nes"));
-        Assert.Contains("Undo the newer tidy-up first.", (await Get("/games-library/needs", cookie)).Body);
+        Assert.True(Has("NES/Samsara Naga (Japan).nes"));
+        Assert.DoesNotContain("Undo the newer tidy-up first.", (await Get("/games-library/needs", cookie)).Body);
 
         // A made-up action does nothing.
         var other = (await Svc.GetNeedsAttentionAsync()).First();

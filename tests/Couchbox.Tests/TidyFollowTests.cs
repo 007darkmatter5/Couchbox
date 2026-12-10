@@ -76,7 +76,8 @@ public class TidyFollowTests : TidyTestBase
         }
 
         var p = await PreviewAsync();
-        Assert.Contains(p.Groups.Single(g => g.Id == "moved").Rows.Single().Notes!, n => n.Contains("saves"));
+        // Eight save files, but the note is shown once for the game.
+        Assert.Single(p.Groups.Single(g => g.Id == "moved").Rows.Single().Notes!, n => n.Contains("saves"));
         var r = await Svc.ApplyAsync(p.Id);
         foreach (var s in new[] { ".srm", ".rtc", ".sav", ".state", ".state3", ".state.auto", ".srm.png", ".state1.png" })
         {

@@ -56,6 +56,7 @@ public sealed class GamePlayer : IDisposable
     private readonly Func<string, bool> _fileExists;
     private readonly LeaveGameStore? _leave;
     private readonly TidyGate? _tidy;
+    private readonly Func<bool> _diagnosticsOn;
     private readonly SoundPaths _sound;
     private readonly object _gate = new();
     private IRunningGame? _running;
@@ -75,8 +76,10 @@ public sealed class GamePlayer : IDisposable
         Func<string, bool>? fileExists = null,
         LeaveGameStore? leave = null,
         SoundPaths? sound = null,
-        TidyGate? tidy = null)
+        TidyGate? tidy = null,
+        Func<bool>? diagnosticsOn = null)
     {
+        _diagnosticsOn = diagnosticsOn ?? (() => false);
         _tidy = tidy;
         _leave = leave;
         _sound = sound ?? SoundPaths.Default;
@@ -173,7 +176,7 @@ public sealed class GamePlayer : IDisposable
             var audio = GameAudio.Device(_sound);
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
             RetroArchConfig.Write(_games, _apps, audio);
-            var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics());
+            var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn());
             var environment = GameEnvironment.For(runtime);
 
             var started = _time.GetUtcNow();
@@ -278,15 +281,17 @@ public sealed class GamePlayer : IDisposable
 }
 
 /// <summary>Starts the game with flatpak, and ends it by stopping every process under it.</summary>
-public sealed class FlatpakGameRunner(bool keepErrors = false) : IGameRunner
+public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? log = null) : IGameRunner
 {
     /// <summary>The most stderr kept (the sound test's one-line reason).</summary>
     public const int MaxErrorChars = 4096;
 
     public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment)
     {
-        // Whatever the emulator prints (it names the game file) is read and thrown away: it must never reach the journal,
-        // which crash reports are cut from.
+        // Whatever the emulator prints names the game file; it only reaches the journal, filtered and with paths cut,
+        // while Diagnostic mode is on. GamePlayer decides once per launch: it adds --verbose only then, and this runner
+        // logs only when it sees that argument. Otherwise the output is read and thrown away.
+        var logging = log is not null && args.Contains("--verbose");
         var info = new ProcessStartInfo(file)
         {
             UseShellExecute = false,
@@ -313,9 +318,21 @@ public sealed class FlatpakGameRunner(bool keepErrors = false) : IGameRunner
             }
 
             var errors = new System.Text.StringBuilder();
-            process.OutputDataReceived += (_, _) => { };
+            var forwarded = 0;
+            void Forward(string? line)
+            {
+                if (!logging || line is null || GameLog.Keep(line) is not { } kept || Interlocked.Increment(ref forwarded) > GameLog.MaxLines)
+                {
+                    return;
+                }
+
+                log!("couchbox-games: retroarch: " + kept);
+            }
+
+            process.OutputDataReceived += (_, e) => Forward(e.Data);
             process.ErrorDataReceived += (_, e) =>
             {
+                Forward(e.Data);
                 if (keepErrors && e.Data is not null)
                 {
                     lock (errors)
@@ -419,6 +436,38 @@ public sealed class FlatpakGameRunner(bool keepErrors = false) : IGameRunner
         [DllImport("libc", SetLastError = true)]
         private static extern int kill(int pid, int signal);
     }
+}
+
+/// <summary>Which emulator log lines may reach the journal, and in what form.</summary>
+public static partial class GameLog
+{
+    /// <summary>At most this many lines per game, so a chatty core cannot flood the journal.</summary>
+    public const int MaxLines = 200;
+
+    private static readonly string[] Tags = ["[ALSA]", "[Audio]", "[GL]", "[EGL]", "[Video]", "[Wayland]", "[Vulkan]", "[udev]"];
+
+    /// <summary>The line with paths and quoted names cut out, or null when it should not be logged.</summary>
+    public static string? Keep(string line)
+    {
+        var wanted = line.StartsWith("[WARN]", StringComparison.Ordinal) || line.StartsWith("[ERROR]", StringComparison.Ordinal)
+            || Tags.Any(t => line.Contains(t, StringComparison.Ordinal));
+        if (!wanted)
+        {
+            return null;
+        }
+
+        var text = Quoted().Replace(line, m => m.Groups["device"].Success ? m.Value : "\"…\"");
+        text = PathLike().Replace(text, "…");
+        return text.Length > 300 ? text[..300] : text;
+    }
+
+    // Quoted values (file names, playlist paths), except ALSA device names, which are what we need to see.
+    // The device alternative comes first and is matched whole, so a kept name's closing quote can't pair with the next opening one.
+    [System.Text.RegularExpressions.GeneratedRegex("\"(?<device>(?:plug)?hw:[^\"]*|sysdefault:[^\"]*)\"|\"[^\"]*\"")]
+    private static partial System.Text.RegularExpressions.Regex Quoted();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"/[^\s""']+")]
+    private static partial System.Text.RegularExpressions.Regex PathLike();
 }
 
 /// <summary>The processes under one process, from /proc.</summary>

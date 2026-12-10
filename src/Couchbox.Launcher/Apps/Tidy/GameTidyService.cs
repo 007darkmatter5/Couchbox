@@ -547,7 +547,7 @@ public sealed class GameTidyService
                         _items[id] = (root.Id, rel);
                     }
 
-                    result.Add(MakeItem(id, root, rel, rec, newest));
+                    result.Add(MakeItem(id, root, rel, rec, runs));
                 }
             }
 
@@ -555,7 +555,7 @@ public sealed class GameTidyService
         }, ct);
     }
 
-    private static AttentionItem MakeItem(string id, TidyRoot root, string rel, Record? rec, RunLog? newest)
+    private static AttentionItem MakeItem(string id, TidyRoot root, string rel, Record? rec, List<RunLog> runs)
     {
         var code = rec?.Step.Reason ?? Reasons.CouldNotIdentify;
         var text = rec?.Step.Text ?? Reasons.CouldNotIdentifyText;
@@ -575,13 +575,49 @@ public sealed class GameTidyService
         }
 
         string? blocked = null;
-        if (rec is not null && rec.Run != newest && !(rec.Run.Id == newest?.Id))
+        if (rec is not null && IsBlockedByNewer(runs, rec, root.Id, rel))
         {
             blocked = NewerFirstText;
             actions = [];
         }
 
         return new AttentionItem(id, name, text, code, rec?.Step.Name, rec?.Step.System, actions, blocked, root.Label);
+    }
+
+    /// <summary>
+    /// File history stays in order (design 8.1), but one-file actions don't block each other: an item is blocked only by
+    /// a newer, not-undone run that is a full tidy-up or an import, or that touched this same file (or the kept copy of
+    /// its duplicate pair). Small one-file runs on other files leave it alone.
+    /// </summary>
+    private static bool IsBlockedByNewer(List<RunLog> runs, Record rec, string rootId, string rel)
+    {
+        foreach (var run in runs)
+        {
+            if (run.Id == rec.Run.Id)
+            {
+                return false;
+            }
+
+            if (run.State == RunState.Undone)
+            {
+                continue;
+            }
+
+            if (run.Kind is TidyRunKind.Tidy or TidyRunKind.Import)
+            {
+                return true;
+            }
+
+            var keeper = rec.Step.Keeper;
+            bool Same(string? path) => path is not null
+                && (string.Equals(path, rel, StringComparison.OrdinalIgnoreCase) || (keeper is not null && string.Equals(path, keeper, StringComparison.OrdinalIgnoreCase)));
+            if (run.Steps.Values.Any(st => (st.Root is null || st.Root == rootId) && (Same(st.From) || Same(st.To))))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private (TidyRoot Root, string Rel, Record? Rec, RunLog? Newest)? Resolve(string itemId, List<TidyRoot> roots, List<RunLog> runs)
@@ -657,7 +693,7 @@ public sealed class GameTidyService
             return (null, root.IsBox ? BoxText : ReadOnlyText, null);
         }
 
-        if (rec is not null && rec.Run.Id != newest?.Id)
+        if (rec is not null && IsBlockedByNewer(runs, rec, root.Id, rel))
         {
             return (null, NewerFirstText + ".", null);
         }
