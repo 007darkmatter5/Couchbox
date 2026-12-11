@@ -88,8 +88,31 @@ public static class ControllerPads
             Round("a", "A", 8, "right", 1999.2, 529.9, ControllerPadArt.SnesA, ControllerPadArt.SnesAFocus),
         ]);
 
-    /// <summary>Every console that has a picture. A system the Games app plays but is not here has no controller map.</summary>
-    public static readonly IReadOnlyList<SystemPad> All = [Nes, Snes];
+    /// <summary>
+    /// Arcade (MAME 2010): a control panel with a joystick (the d-pad / left stick, drawn, never set), six buttons in two rows and
+    /// Coin and Start. RetroIds are what the controller's autoconfig profile gives each place BEFORE the fixed core remap of
+    /// <see cref="ArcadeLaunch.ButtonTargets"/> turns them into the core's Button 1..6 / Coin / Start.
+    /// </summary>
+    public static readonly SystemPad Arcade = new(
+        Catalog.ArcadeId,
+        "Arcade",
+        ControllerPadArt.ArcadeViewBox,
+        "img/pads/arcade.svg",
+        ControllerPadArt.ArcadeDefs,
+        [
+            Round("b1", "Button 1", 0, "bottom", 1150, 400, ControllerPadArt.ArcadeB1, ControllerPadArt.ArcadeB1Focus),
+            Round("b2", "Button 2", 8, "right", 1440, 365, ControllerPadArt.ArcadeB2, ControllerPadArt.ArcadeB2Focus),
+            Round("b3", "Button 3", 1, "left", 1730, 330, ControllerPadArt.ArcadeB3, ControllerPadArt.ArcadeB3Focus),
+            Round("b4", "Button 4", 9, "top", 1110, 690, ControllerPadArt.ArcadeB4, ControllerPadArt.ArcadeB4Focus),
+            Round("b5", "Button 5", 10, "lb", 1400, 655, ControllerPadArt.ArcadeB5, ControllerPadArt.ArcadeB5Focus),
+            Round("b6", "Button 6", 11, "rb", 1690, 620, ControllerPadArt.ArcadeB6, ControllerPadArt.ArcadeB6Focus),
+            Round("coin", "Coin", 2, "back", 330, 830, ControllerPadArt.ArcadeCoin, ControllerPadArt.ArcadeCoinFocus),
+            Round("start", "Start", 3, "start", 640, 830, ControllerPadArt.ArcadeStart, ControllerPadArt.ArcadeStartFocus),
+        ],
+        EntryId: "b1");
+
+    /// <summary>Every system that has a picture. A system the Games app plays but is not here has no controller map.</summary>
+    public static readonly IReadOnlyList<SystemPad> All = [Nes, Snes, Arcade];
 
     public static SystemPad? For(string? systemId) => All.FirstOrDefault(p => p.SystemId == systemId);
 }
