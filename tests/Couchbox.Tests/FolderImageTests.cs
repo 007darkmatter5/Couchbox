@@ -91,7 +91,7 @@ public class FolderImageTests
     public void Install_to_this_pc_carries_the_folder_list_and_never_touches_the_live_mount_points()
     {
         var script = Read("image/mkosi.extra/usr/lib/couchbox/install-disk");
-        Assert.Contains("for dir in keys share pin chromium network mounts; do", script);
+        Assert.Contains("for dir in keys share pin chromium network mounts bluetooth; do", script);
         Assert.Contains("cp -a \"/var/lib/couchbox/$dir\" \"$DATA/\"", script);
 
         // "shares" only ever appears in comments: no copy, du, find or ls goes near it.

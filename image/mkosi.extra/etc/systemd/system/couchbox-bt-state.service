@@ -1,0 +1,21 @@
+[Unit]
+Description=Keep Bluetooth pairings on the data partition
+Documentation=https://github.com/007darkmatter5/Couchbox
+DefaultDependencies=no
+RequiresMountsFor=/var/lib/couchbox
+After=local-fs.target var-lib-couchbox.mount
+Before=bluetooth.service couchbox-btd.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Bind-mounts /var/lib/couchbox/bluetooth onto /var/lib/bluetooth. On the first boot of 0.6.35 it
+# copies the pairings in from the other slot. Always exits 0; bluetooth.service never waits on a failure.
+ExecStart=/usr/lib/couchbox/couchbox-bt-state
+TimeoutStartSec=60
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=bluetooth.service

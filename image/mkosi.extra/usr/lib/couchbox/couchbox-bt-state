@@ -1,0 +1,147 @@
+#!/bin/bash
+# Keep Bluetooth pairings across A/B updates (0.6.35). Runs as root, once per boot, before
+# bluetooth.service (couchbox-bt-state.service).
+#
+# BlueZ keeps link keys and LTKs in /var/lib/bluetooth/<adapter>/<device>/info. That is on the root
+# slot, so every update used to boot a slot with no pairings. The real directory lives on the data
+# partition, /var/lib/couchbox/bluetooth (root:root, 0700), and is bind-mounted onto /var/lib/bluetooth.
+#
+# First boot of 0.6.35, when /var/lib/couchbox/bluetooth does not exist yet, the pairings are copied in:
+#   1. from the running root's /var/lib/bluetooth, if it has adapter directories;
+#   2. else from the other slot (the previous version), mounted read-only (ro,noload) in a private
+#      directory under /run and always unmounted again. The other slot is never written to.
+# Directories become 0700, files 0600, owner root:root. Symlinks and anything else that is not a plain
+# directory or file are skipped, and nothing is followed. More than 10 MB is not copied (it is tiny).
+# The copy is built beside the target and renamed into place, so a crash never leaves a half copy
+# that would count as "migrated".
+#
+# Never blocks boot or bluetoothd: every failure is one log line and exit 0. If the data partition is
+# not mounted, /var/lib/bluetooth stays as it is. Log lines never contain a Bluetooth address
+# (only counts).
+#
+# For tests: COUCHBOX_BT_DATA (/var/lib/couchbox), COUCHBOX_BT_TARGET (/var/lib/bluetooth),
+# COUCHBOX_BT_OTHER_ROOT (a directory used as the other slot's root instead of mounting it),
+# COUCHBOX_BT_SLOT (the slot helper), COUCHBOX_BT_RUN (/run), COUCHBOX_BT_NO_MOUNTCHECK=1 (the data
+# dir need not be a mount point) and COUCHBOX_BT_NO_BIND=1 (do not bind mount).
+set -u
+
+DATA=${COUCHBOX_BT_DATA:-/var/lib/couchbox}
+TARGET=${COUCHBOX_BT_TARGET:-/var/lib/bluetooth}
+SLOT=${COUCHBOX_BT_SLOT:-/usr/lib/couchbox/slot}
+RUN=${COUCHBOX_BT_RUN:-/run}
+LIMIT=$((10 * 1024 * 1024))
+STATE=$DATA/bluetooth
+SOURCE_KIND=
+
+log() { echo "couchbox-bt-state: $*"; }
+
+tmp=
+mnt=
+cleanup() {
+  if [[ -n $mnt ]] && mountpoint -q "$mnt" 2>/dev/null; then
+    umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
+  fi
+  [[ -z $mnt ]] || rmdir "$mnt" 2>/dev/null || true
+  [[ -z $tmp ]] || rm -rf "$tmp" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# Adapter directories of a BlueZ state dir: real (not symlinked) directories at the top.
+count_adapters() { find -P "$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l; }
+count_devices() { find -P "$1" -mindepth 2 -maxdepth 2 -type d ! -name cache 2>/dev/null | wc -l; }
+
+# copy_tree SRC DST: plain directories (0700) and files (0600) only, owned by root.
+copy_tree() {
+  local src=$1 dst=$2 rel
+  mkdir -p "$dst" && chmod 0700 "$dst" || return 1
+  while IFS= read -r -d '' rel; do
+    mkdir -m 0700 -- "$dst/$rel" || return 1
+  done < <(cd "$src" && find -P . -mindepth 1 -type d -printf '%P\0' 2>/dev/null)
+  while IFS= read -r -d '' rel; do
+    # find -P lists only real files; a symlink is never listed, so none is followed.
+    install -m 0600 -- "$src/$rel" "$dst/$rel" || return 1
+  done < <(cd "$src" && find -P . -mindepth 1 -type f -printf '%P\0' 2>/dev/null)
+  chown -R root:root "$dst" 2>/dev/null || true
+}
+
+migrate() {
+  local src size staging kind=
+  if (( $(count_adapters "$TARGET") > 0 )); then
+    src=$TARGET
+    kind="the running system"
+  elif [[ -n ${COUCHBOX_BT_OTHER_ROOT:-} ]]; then
+    src=$COUCHBOX_BT_OTHER_ROOT/var/lib/bluetooth
+    kind="the other slot"
+  else
+    # Not in $(...): the mount must belong to this shell so the exit trap unmounts it.
+    other_slot_source || { log "no earlier pairings found"; return 0; }
+    src=$mnt/var/lib/bluetooth
+    kind="the other slot"
+  fi
+  if [[ ! -d $src ]] || (( $(count_adapters "$src") == 0 )); then
+    log "no earlier pairings found"
+    return 0
+  fi
+  size=$(du -sb "$src" 2>/dev/null | cut -f1)
+  if [[ ! $size =~ ^[0-9]+$ ]] || (( size > LIMIT )); then
+    log "earlier pairings not copied (size check failed)"
+    return 0
+  fi
+  staging=$DATA/bluetooth.new
+  tmp=$staging
+  rm -rf "$staging"
+  if copy_tree "$src" "$staging" && mv -T "$staging" "$STATE"; then
+    tmp=
+    log "copied $(count_devices "$STATE") device(s) on $(count_adapters "$STATE") adapter(s) from $kind"
+  else
+    log "copying earlier pairings failed, starting with no pairings"
+  fi
+  return 0
+}
+
+# Mounts the other slot read-only at $mnt (set in this shell, so the exit trap unmounts it).
+# Must be defined before migrate runs; bash resolves it at call time.
+other_slot_source() {
+  local other dev
+  other=$("$SLOT" inactive 2>/dev/null) || { log "cannot tell the other slot"; return 1; }
+  dev=$("$SLOT" device "$other" 2>/dev/null) || { log "cannot find the other slot's partition"; return 1; }
+  mkdir -p "$RUN" 2>/dev/null
+  mnt=$(mktemp -d "$RUN/couchbox-bt-state.XXXXXX" 2>/dev/null) || { mnt=; log "no temporary directory"; return 1; }
+  if ! timeout 20 mount -t ext4 -o ro,noload,nodev,nosuid,noexec "$dev" "$mnt" 2>/dev/null; then
+    log "the other slot could not be read, starting with no pairings"
+    return 1
+  fi
+}
+
+if [[ ${COUCHBOX_BT_NO_MOUNTCHECK:-} != 1 ]] && ! mountpoint -q "$DATA" 2>/dev/null; then
+  log "the data partition is not mounted, leaving $TARGET as it is"
+  exit 0
+fi
+
+if [[ -L $STATE || ( -e $STATE && ! -d $STATE ) ]]; then
+  log "the Bluetooth state path is not a directory, leaving $TARGET as it is"
+  exit 0
+fi
+
+if [[ ! -d $STATE ]]; then
+  migrate
+  if [[ ! -d $STATE ]]; then
+    mkdir -m 0700 -p "$STATE" 2>/dev/null || { log "cannot create the state directory, leaving $TARGET as it is"; exit 0; }
+    log "created an empty state directory"
+  fi
+fi
+chown root:root "$STATE" 2>/dev/null || true
+chmod 0700 "$STATE" 2>/dev/null || true
+
+# The bind mount goes last, so BlueZ never sees a half-filled directory.
+if [[ ${COUCHBOX_BT_NO_BIND:-} != 1 ]]; then
+  mkdir -p "$TARGET" 2>/dev/null
+  if mountpoint -q "$TARGET" 2>/dev/null; then
+    log "already mounted"
+  elif mount --bind "$STATE" "$TARGET" 2>/dev/null; then
+    log "pairings are kept on the data partition"
+  else
+    log "bind mount failed, leaving $TARGET as it is"
+  fi
+fi
+exit 0

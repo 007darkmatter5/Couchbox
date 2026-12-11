@@ -108,7 +108,7 @@ public class StoreImageTests
     public void Install_to_this_pc_does_not_carry_apps_games_or_their_saves()
     {
         var script = Read("image/mkosi.extra/usr/lib/couchbox/install-disk");
-        Assert.Contains("for dir in keys share pin chromium network mounts; do", script);
+        Assert.Contains("for dir in keys share pin chromium network mounts bluetooth; do", script);
         var code = Code(script);
         Assert.DoesNotContain("apps", code);
         Assert.DoesNotContain("flatpak", code);
@@ -116,7 +116,7 @@ public class StoreImageTests
         Assert.DoesNotContain("installed.json", code);
         // The carry list is the one loop, and it is the same as before.
         var loop = code.Split('\n').Single(l => l.StartsWith("for dir in ", StringComparison.Ordinal));
-        Assert.Equal(["keys", "share", "pin", "chromium", "network", "mounts"], loop.Replace("for dir in ", "").Replace("; do", "").Split(' '));
+        Assert.Equal(["keys", "share", "pin", "chromium", "network", "mounts", "bluetooth"], loop.Replace("for dir in ", "").Replace("; do", "").Split(' '));
     }
 
     [Fact]
