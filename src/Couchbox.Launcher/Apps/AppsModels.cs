@@ -76,6 +76,12 @@ public sealed record AppsPaths
     /// <summary>The tun device Tailscale needs.</summary>
     public string TunDevice { get; init; } = "/dev/net/tun";
 
+    /// <summary>The Plex app's own folder (the player's, mode 0700). Stays when Plex is removed: the sign-in is in it.</summary>
+    public string PlexDir => Path.Combine(AppsDir, "plex-player");
+
+    /// <summary>Plex's HOME. flatpak keeps the app's data under it (.var/app/tv.plex.PlexHTPC), on the data partition, so it survives restarts and OS updates.</summary>
+    public string PlexHomeDir => Path.Combine(PlexDir, "home");
+
     public string GamesDir => Path.Combine(AppsDir, "games");
 
     public string CoresDir => Path.Combine(GamesDir, "cores");
@@ -115,6 +121,8 @@ public static class AppsSentences
 
     /// <summary>The one line the Store page shows when the online list could not be refreshed.</summary>
     public const string FeedNotRefreshed = "Couldn't refresh the Store list. Showing the last good one.";
+
+    public static string CouldNotUpdateApp(string name) => $"Couldn't finish updating {name}. Nothing on your box changed. Try again.";
 
     public static string CouldNotInstallApp(string name) => $"Couldn't finish installing {name}. Nothing on your box changed. Try again.";
 
@@ -193,6 +201,9 @@ public static class AppsJson
 /// <summary>One installed app, as it is written to installed.json.</summary>
 public sealed record InstalledCore(string File, string Sha256);
 
+/// <summary>A runtime extension installed next to an app (Plex: the Intel VA-API driver), with the commit it was pinned to.</summary>
+public sealed record InstalledExtension(string Ref, string Commit);
+
 /// <summary>A file of an installed system app, as it was checked at install (the boot step checks it again).</summary>
 public sealed record InstalledFile(string Name, string Sha256, bool Executable);
 
@@ -212,7 +223,8 @@ public sealed record InstalledApp(
     List<InstalledFile>? Files = null,
     string? Name = null,
     string? Exec = null,
-    List<string>? Args = null);
+    List<string>? Args = null,
+    List<InstalledExtension>? Extensions = null);
 
 /// <summary>/var/lib/couchbox/apps/installed.json. Written whole and renamed into place; root writes, anyone reads.</summary>
 public static class InstalledStore

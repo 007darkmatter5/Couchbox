@@ -27,6 +27,11 @@
     }
 </div>
 
+@if (Nav.Notice is { } notice)
+{
+    <p class="settings-status net-message error" role="alert">@notice</p>
+}
+
 @if (_credit is { Length: > 0 } credit)
 {
     <span class="home-credit">@credit</span>
@@ -47,6 +52,14 @@
         // Games has a tile only once installed.json lists it. Read again on every visit to Home (a small file).
         var installed = Services.GetService(typeof(AppsPaths)) is AppsPaths paths && InstalledStore.IsInstalled(paths, AppsCore.GamesId);
         Nav.SetGamesInstalled(installed);
+        // Plex has a tile only once installed.json lists it (it is never listed on a Pi).
+        Nav.SetPlexInstalled(Services.GetService(typeof(AppsPaths)) is AppsPaths plexPaths && InstalledStore.IsInstalled(plexPaths, AppsCore.PlexId));
+        // A page that opened while Plex runs (a reload) goes back behind it instead of showing Home.
+        if (Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true })
+        {
+            Nav.Go(LauncherScreen.Plex);
+            Navigation.NavigateTo(Nav.Path);
+        }
         // The background picture is read again on every visit to Home too.
         _picture = Look.Current;
         _credit = _picture is null ? null : Look.Credit;
@@ -56,6 +69,7 @@
     {
         LauncherNavigation.SettingsId => "Settings",
         LauncherNavigation.StoreId => "Store",
+        LauncherNavigation.PlexId => "Plex",
         LauncherNavigation.GamesId => "Retro Games",
         _ => id,
     };

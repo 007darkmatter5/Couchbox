@@ -88,6 +88,85 @@ class ToolTests(unittest.TestCase):
             edit(cat["apps"][-1])
             self.assertNotEqual([], tool.check_catalog(cat))
 
+    def test_plex_is_a_flatpak_app_without_cores_and_games_still_needs_its_cores(self):
+        by_id = {a["id"]: a for a in self.cat["apps"]}
+        plex = by_id["plex"]
+        self.assertEqual("flatpak", plex["kind"])
+        self.assertEqual(["x86_64"], plex["architectures"])
+        self.assertNotIn("cores", plex)
+        self.assertEqual("app/tv.plex.PlexHTPC/x86_64/stable", plex["flatpak"]["ref"])
+        self.assertEqual([], tool.check_catalog(self.cat))
+        self.assertEqual(3, self.cat["serial"])
+        # Games without cores is still wrong.
+        cat = copy.deepcopy(self.cat)
+        del [a for a in cat["apps"] if a["id"] == "games"][0]["cores"]
+        self.assertNotEqual([], tool.check_catalog(cat))
+        # Plex's flatpak block is checked like Games'.
+        edits = [
+            lambda a: a["flatpak"].update(commit="abc"),
+            lambda a: a["flatpak"].update(ref="app/other.App/x86_64/stable"),
+            lambda a: a["flatpak"].update(remote=""),
+            lambda a: a.pop("flatpak"),
+            lambda a: a.update(systems=[{"id": "x", "name": "X", "extensions": [".x"], "core": "x_libretro.so"}]),
+            lambda a: a.update(arcade={"id": "arcade", "name": "Arcade", "core": "x_libretro.so"}),
+        ]
+        for edit in edits:
+            cat = copy.deepcopy(self.cat)
+            edit([a for a in cat["apps"] if a["id"] == "plex"][0])
+            self.assertNotEqual([], tool.check_catalog(cat))
+
+    def test_plex_extensions_are_checked_strictly_and_the_shipped_one_is_the_intel_vaapi_driver(self):
+        source = json.load(open(SOURCE))
+        builtin = json.load(open(os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")))
+        self.assertEqual(source, builtin)
+        self.assertEqual(4, source["serial"])
+        plex = [a for a in source["apps"] if a["id"] == "plex"][0]
+        self.assertEqual(
+            [{"ref": "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/23.08",
+              "commit": "7eeba1b5e659586dca8b285eec6d8bc561b71cfe9ff814810da7ca25cab84b79"}],
+            plex["flatpak"]["extensions"])
+        self.assertEqual("770 MB", plex["download"])
+        self.assertEqual([], tool.check_catalog(source))
+
+        def entry(i=0, commit="e" * 64, ref=None):
+            return {"ref": ref or "runtime/a.b%d/x86_64/23.08" % i, "commit": commit}
+
+        good = [
+            [entry()],
+            [entry(i) for i in range(4)],
+            [],
+        ]
+        for exts in good:
+            cat = copy.deepcopy(source)
+            [a for a in cat["apps"] if a["id"] == "plex"][0]["flatpak"]["extensions"] = exts
+            self.assertEqual([], tool.check_catalog(cat), exts)
+        bad = [
+            [entry(ref="runtime/a.b/aarch64/23.08")],
+            [entry(ref="app/a.b/x86_64/23.08")],
+            [entry(ref="runtime/a.b/x86_64")],
+            [entry(ref="runtime/a b/x86_64/23.08")],
+            [entry(ref="runtime/a;b/x86_64/23.08")],
+            [entry(commit="abc")],
+            [entry(commit="E" * 64)],
+            [entry(commit="")],
+            [entry(), entry()],
+            [entry(i) for i in range(5)],
+            [None],
+            ["runtime/a.b/x86_64/23.08"],
+            [{"ref": "runtime/a.b/x86_64/23.08"}],
+            [{"commit": "e" * 64}],
+            "runtime/a.b/x86_64/23.08",
+            {"ref": "runtime/a.b/x86_64/23.08", "commit": "e" * 64},
+        ]
+        for exts in bad:
+            cat = copy.deepcopy(source)
+            [a for a in cat["apps"] if a["id"] == "plex"][0]["flatpak"]["extensions"] = exts
+            self.assertNotEqual([], tool.check_catalog(cat), exts)
+        # Retro Games (it has cores) may not carry extensions.
+        cat = copy.deepcopy(source)
+        [a for a in cat["apps"] if a["id"] == "games"][0]["flatpak"]["extensions"] = [entry()]
+        self.assertNotEqual([], tool.check_catalog(cat))
+
     def test_the_arcade_block_is_checked_and_the_shipped_one_is_valid(self):
         games = self.cat["apps"][0]
         self.assertEqual({"id": "arcade", "name": "Arcade", "core": "mame2010_libretro.so"}, games["arcade"])

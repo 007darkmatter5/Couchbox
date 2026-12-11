@@ -139,9 +139,9 @@ public sealed class StoreViewModel : INavPage
         foreach (var app in _catalog.Catalog.Apps)
         {
             var supported = app.SupportsArch(_arch);
-            if (!supported && app.IsSystem)
+            if (!supported && app.Id != AppsCore.GamesId)
             {
-                // Only Games has a "Not for this box" tile; a system app that is not for this CPU is not shown.
+                // Only Games has a "Not for this box" tile; any other app (Tailscale, Plex) that is not for this CPU is not shown.
                 continue;
             }
 
@@ -220,6 +220,10 @@ public sealed class AppPageViewModel : INavPage
     public const string TryAgainId = "try-again";
     public const string BackId = "back";
     public const string DoneId = "done";
+    public const string SettingsId = "settings";
+
+    /// <summary>Said when Install, Update or Remove is pressed while the app is open (Plex): the helper must not change it under the person.</summary>
+    public const string IsOpenText = "Plex is open. Close it first, then try again.";
 
     /// <summary>A failure older than this is not shown again when the page opens.</summary>
     public static readonly TimeSpan FailureShownFor = TimeSpan.FromMinutes(10);
@@ -232,13 +236,15 @@ public sealed class AppPageViewModel : INavPage
     private readonly AppsPaths _paths;
     private readonly string _arch;
     private readonly TimeProvider _time;
+    private readonly Func<bool>? _appRunning;
     private string _action = AppsJobKinds.Install;
     private bool _updating;
     private int _focus;
     private int _lost;
 
-    public AppPageViewModel(CatalogApp app, IAppsClient client, PinStore pins, AppsPaths paths, string arch, TimeProvider? time = null)
+    public AppPageViewModel(CatalogApp app, IAppsClient client, PinStore pins, AppsPaths paths, string arch, TimeProvider? time = null, Func<bool>? appRunning = null)
     {
+        _appRunning = appRunning;
         _app = app;
         _client = client;
         _pins = pins;
@@ -255,6 +261,26 @@ public sealed class AppPageViewModel : INavPage
     /// <summary>Raised when Open is pressed (the Games grid, or the Tailscale page for Tailscale).</summary>
     public event Action? OpenRequested;
 
+    /// <summary>Raised when Settings is pressed (Plex): open Plex settings, which ask for the PIN themselves.</summary>
+    public event Action? SettingsRequested;
+
+    /// <summary>Retro Games: cores, saves and its own games folder. Every other flatpak app is just the app.</summary>
+    public bool IsGames => _app.Id == AppsCore.GamesId;
+
+    /// <summary>The app has a settings page of its own behind the PIN (Plex).</summary>
+    public bool HasSettings => _app.Id == AppsCore.PlexId;
+
+    /// <summary>Puts the highlight on a button of the details (Back from Plex settings lands on Settings).</summary>
+    public void FocusButton(string id)
+    {
+        var index = Buttons.ToList().FindIndex(b => b.Id == id);
+        if (index >= 0)
+        {
+            _focus = index;
+            Changed?.Invoke();
+        }
+    }
+
     public string Name => _app.Name!;
 
     /// <summary>A system app (a background service): no Home tile and no Open button.</summary>
@@ -265,13 +291,15 @@ public sealed class AppPageViewModel : INavPage
 
     public string ConfirmText => HasPage
         ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
-        : IsSystem ? "Its saved settings on this box are deleted too." : "Your game files are not touched.";
+        : IsSystem ? "Its saved settings on this box are deleted too."
+        : HasSettings ? "Your Plex sign-in stays on this box."
+        : "Your game files are not touched.";
 
-    public string UnsupportedText => IsSystem ? AppsSentences.NotForThisBox(Name) : AppsSentences.PcsOnly;
+    public string UnsupportedText => IsGames ? AppsSentences.PcsOnly : AppsSentences.NotForThisBox(Name);
 
-    private string CouldNotInstall => IsSystem ? AppsSentences.CouldNotInstallApp(Name) : _updating ? AppsSentences.CouldNotUpdate : AppsSentences.CouldNotInstall;
+    private string CouldNotInstall => !IsGames ? (_updating ? AppsSentences.CouldNotUpdateApp(Name) : AppsSentences.CouldNotInstallApp(Name)) : _updating ? AppsSentences.CouldNotUpdate : AppsSentences.CouldNotInstall;
 
-    private string CouldNotRemove => IsSystem ? AppsSentences.CouldNotRemoveApp(Name) : AppsSentences.CouldNotRemove;
+    private string CouldNotRemove => !IsGames ? AppsSentences.CouldNotRemoveApp(Name) : AppsSentences.CouldNotRemove;
 
     public string Short => _app.Short!;
 
@@ -323,6 +351,8 @@ public sealed class AppPageViewModel : INavPage
         AppView.Details when !Supported => [],
         AppView.Details when Installed && HasPage => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details when Installed && IsSystem => [new(RemoveId, "Remove")],
+        AppView.Details when Installed && HasSettings && NeedsUpdate => [new(OpenId, "Open"), new(UpdateId, "Update"), new(SettingsId, "Settings"), new(RemoveId, "Remove")],
+        AppView.Details when Installed && HasSettings => [new(OpenId, "Open"), new(SettingsId, "Settings"), new(RemoveId, "Remove")],
         AppView.Details when Installed && NeedsUpdate => [new(OpenId, "Open"), new(UpdateId, "Update"), new(RemoveId, "Remove")],
         AppView.Details when Installed => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details => [new(InstallId, "Install")],
@@ -508,6 +538,9 @@ public sealed class AppPageViewModel : INavPage
             case OpenId:
                 OpenRequested?.Invoke();
                 break;
+            case SettingsId:
+                SettingsRequested?.Invoke();
+                break;
         }
     }
 
@@ -555,6 +588,13 @@ public sealed class AppPageViewModel : INavPage
         Percent = 0;
         View = AppView.Progress;
         Changed?.Invoke();
+        if (_appRunning?.Invoke() == true)
+        {
+            // Never change an app under the person while it is open.
+            Fail(IsOpenText);
+            return;
+        }
+
         var result = removing ? await _client.RemoveAsync(_app.Id!) : await _client.InstallAsync(_app.Id!);
         if (!result.Ok)
         {

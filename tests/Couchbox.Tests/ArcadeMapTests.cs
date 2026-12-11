@@ -143,7 +143,7 @@ public class ArcadeMapPadTests
     [Fact]
     public void The_release_is_0_6_38_with_one_short_whats_new_bullet_and_a_readme_section()
     {
-        Assert.Contains("ImageVersion=0.6.38", File.ReadAllText(RepoFile("image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.39", File.ReadAllText(RepoFile("image/mkosi.conf")));
         var bullets = File.ReadAllLines(RepoFile("whats-new/0.6.38.md")).Where(l => l.Trim().Length > 0).ToList();
         Assert.NotEmpty(bullets);
         Assert.All(bullets, b =>

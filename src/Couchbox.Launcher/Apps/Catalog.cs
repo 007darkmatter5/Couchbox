@@ -4,7 +4,17 @@ using System.Text.RegularExpressions;
 
 namespace Couchbox.Launcher.Apps;
 
-public sealed record CatalogFlatpak(string? Ref, string? AppId, string? Remote, string? Commit, string? Version);
+/// <summary>
+/// A flatpak runtime extension an app wants installed next to it, pinned to a tested commit (Plex: the Intel VA-API driver for
+/// Quick Sync). The ref is "runtime/&lt;id&gt;/&lt;arch&gt;/&lt;branch&gt;".
+/// </summary>
+public sealed record CatalogExtension(string? Ref, string? Commit);
+
+/// <summary>The flatpak block of an app. <paramref name="Extensions"/> is optional: a reader that does not know it ignores it.</summary>
+public sealed record CatalogFlatpak(string? Ref, string? AppId, string? Remote, string? Commit, string? Version, List<CatalogExtension>? Extensions = null)
+{
+    public IReadOnlyList<CatalogExtension> ExtensionList => Extensions ?? [];
+}
 
 public sealed record CatalogCore(string? Name, string? Sha256);
 
@@ -101,8 +111,15 @@ public sealed class Catalog
     public const string SystemKind = "system";
     public const string ArcadeId = "arcade";
 
+    /// <summary>The one flatpak app that needs a "cores" block (Retro Games). Same as <see cref="AppsCore.GamesId"/>.</summary>
+    private const string GamesAppId = "games";
+
+    /// <summary>The most extensions one app may list.</summary>
+    public const int MaxExtensions = 4;
+
     private static readonly Regex Id = new("^[a-z0-9][a-z0-9-]{0,30}$", RegexOptions.CultureInvariant);
     private static readonly Regex Ref = new(@"^app/[A-Za-z0-9._-]+/[A-Za-z0-9_]+/[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant);
+    private static readonly Regex ExtensionRef = new(@"^runtime/[A-Za-z0-9._-]+/([A-Za-z0-9_]+)/[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant);
     private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.CultureInvariant);
     private static readonly Regex SystemVersion = new(@"^[0-9][0-9A-Za-z.+_-]{0,31}$", RegexOptions.CultureInvariant);
     private static readonly Regex SystemName = new(@"^[A-Za-z0-9._/-]{1,200}$", RegexOptions.CultureInvariant);
@@ -203,6 +220,17 @@ public sealed class Catalog
             return false;
         }
 
+        if (!UsableExtensions(a, f))
+        {
+            return false;
+        }
+
+        if (c is null && a.Id != GamesAppId && a.GameSystems.Count == 0 && a.Arcade is null)
+        {
+            // A plain flatpak app (Plex): the flatpak block above is all it needs. Only the games app must have cores.
+            return true;
+        }
+
         if (c is null || c.Url is null || !c.Url.StartsWith("https://", StringComparison.Ordinal) || c.Size <= 0
             || c.Sha256 is null || !Hex64.IsMatch(c.Sha256) || string.IsNullOrEmpty(c.Prefix)
             || c.Files is not { Count: > 0 })
@@ -218,6 +246,43 @@ public sealed class Catalog
         // Every system names a core that is one of the files, and at least one extension.
         return a.GameSystems.All(s => s is not null && c.Files.Any(x => x.Name == s.Core) && s.Extensions is { Count: > 0 });
     }
+
+    /// <summary>
+    /// The optional extensions: only on a plain flatpak app (no cores), at most <see cref="MaxExtensions"/>, each a
+    /// runtime ref of an architecture the app has, with a full commit, none twice.
+    /// </summary>
+    private static bool UsableExtensions(CatalogApp a, CatalogFlatpak f)
+    {
+        if (f.Extensions is null)
+        {
+            return true;
+        }
+
+        if (a.Cores is not null || a.Id == GamesAppId || f.Extensions.Count > MaxExtensions)
+        {
+            return false;
+        }
+
+        var seen = new HashSet<string>();
+        foreach (var e in f.Extensions)
+        {
+            if (e is null || e.Ref is null || e.Commit is null || !Hex64.IsMatch(e.Commit))
+            {
+                return false;
+            }
+
+            var m = ExtensionRef.Match(e.Ref);
+            if (!m.Success || a.Architectures?.Contains(m.Groups[1].Value) != true || !seen.Add(e.Ref))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether a ref is a plain runtime ref ("runtime/id/arch/branch"): used before one is ever passed to flatpak.</summary>
+    public static bool IsExtensionRef(string? reference) => reference is not null && ExtensionRef.IsMatch(reference);
 
     /// <summary>The arcade object is the id "arcade", a short plain name, and a core that is one of the app's core files.</summary>
     private static bool UsableArcade(CatalogApp a) =>

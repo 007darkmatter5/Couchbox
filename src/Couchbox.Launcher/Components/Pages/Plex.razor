@@ -1,0 +1,58 @@
+@page "/plex"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject PlexPlayer Player
+@implements IDisposable
+
+<PageTitle>Plex</PageTitle>
+
+@* The card behind Plex. It stays on screen the whole time Plex is open and goes away only when Plex is over. *@
+<p class="app-playing" role="status" aria-live="polite">Opening Plex…</p>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Player.Changed += OnPlayerChanged;
+        // A page that opens while Plex already runs (a reload of the page) just waits for the end.
+        if (!Player.IsRunning)
+        {
+            _ = StartAsync();
+        }
+    }
+
+    private async Task StartAsync()
+    {
+        var outcome = await Player.LaunchAsync();
+        if (outcome == PlexOutcome.Started)
+        {
+            return;
+        }
+
+        // Not started: back on Home with the Plex tile highlighted, and a plain line saying why.
+        var notice = outcome == PlexOutcome.Busy ? PlexPlayer.BusyText : PlexPlayer.DidNotOpenText;
+        Leave(notice);
+    }
+
+    private void OnPlayerChanged()
+    {
+        if (Player.IsRunning)
+        {
+            return;
+        }
+
+        var notice = Player.DidNotOpen ? PlexPlayer.DidNotOpenText : null;
+        Player.ClearNotice();
+        Leave(notice);
+    }
+
+    private void Leave(string? notice) => _ = InvokeAsync(() =>
+    {
+        Nav.PlexClosed(notice);
+        if (Nav.Screen == LauncherScreen.Home)
+        {
+            Navigation.NavigateTo(Nav.Path);
+        }
+    });
+
+    public void Dispose() => Player.Changed -= OnPlayerChanged;
+}

@@ -22,6 +22,7 @@ public static class AppUpdates
 {
     public const string NewArcadeEmulator = "new arcade emulator";
     public const string NewEmulatorFiles = "new emulator files";
+    public const string NewVersion = "new version";
 
     /// <summary>The installed apps of this catalog that need an update, in catalog order. Empty on a box the apps are not for.</summary>
     public static IReadOnlyList<PendingAppUpdate> Pending(Catalog catalog, IReadOnlyList<InstalledApp> installed, string arch)
@@ -45,24 +46,40 @@ public static class AppUpdates
         return new AppUpdateReport(Pending(catalog.Catalog, installed, arch), installed.Count > 0);
     }
 
+    private static bool HasExtension(InstalledApp record, CatalogExtension wanted) =>
+        record.Extensions?.Any(x => x.Ref == wanted.Ref && string.Equals(x.Commit, wanted.Commit, StringComparison.OrdinalIgnoreCase)) == true;
+
     /// <summary>The update this one app needs, or null (not installed, not for this box, a system app, or nothing missing).</summary>
     public static PendingAppUpdate? For(CatalogApp app, IReadOnlyList<InstalledApp> installed, string arch)
     {
-        if (app.IsSystem || string.IsNullOrEmpty(app.Id) || !app.SupportsArch(arch) || app.Cores?.Files is not { } files
+        if (app.IsSystem || string.IsNullOrEmpty(app.Id) || !app.SupportsArch(arch)
             || installed.FirstOrDefault(a => a.Id == app.Id) is not { } record)
         {
             return null;
         }
 
-        var have = record.Cores ?? [];
-        var missing = files.Where(f => !have.Any(c => c.File == f.Name && string.Equals(c.Sha256, f.Sha256, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (missing.Count == 0)
+        if (app.Cores?.Files is { } files)
         {
-            return null;
+            var have = record.Cores ?? [];
+            var missing = files.Where(f => !have.Any(c => c.File == f.Name && string.Equals(c.Sha256, f.Sha256, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (missing.Count > 0)
+            {
+                var arcade = app.Arcade?.Core;
+                var reason = arcade is not null && missing.Any(f => f.Name == arcade) ? NewArcadeEmulator : NewEmulatorFiles;
+                return new PendingAppUpdate(app.Id, app.Name ?? app.Id, reason);
+            }
         }
 
-        var arcade = app.Arcade?.Core;
-        var reason = arcade is not null && missing.Any(f => f.Name == arcade) ? NewArcadeEmulator : NewEmulatorFiles;
-        return new PendingAppUpdate(app.Id, app.Name ?? app.Id, reason);
+        // A flatpak app without cores (Plex) whose installed commit is not the one the list pins: a new tested version.
+        // Retro Games keeps its own rule above, exactly as it was.
+        // It is also pending when a pinned extension (the Intel VA-API driver) is missing from its record or pinned to another commit.
+        if (app.Cores is null && app.Flatpak is { } flatpak
+            && (flatpak.Commit is { Length: > 0 } pinned && !string.Equals(record.Commit, pinned, StringComparison.OrdinalIgnoreCase)
+                || flatpak.ExtensionList.Any(e => !HasExtension(record, e))))
+        {
+            return new PendingAppUpdate(app.Id, app.Name ?? app.Id, NewVersion);
+        }
+
+        return null;
     }
 }

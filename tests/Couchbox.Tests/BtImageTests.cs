@@ -132,6 +132,26 @@ public class BtImageTests
     }
 
     [Fact]
+    public void The_0_6_39_release_has_its_version_and_four_short_plain_notes()
+    {
+        Assert.Contains("ImageVersion=0.6.39", Read("image/mkosi.conf"));
+        var bullets = Read("whats-new/0.6.39.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, bullets.Length);
+        Assert.All(bullets, b =>
+        {
+            Assert.StartsWith("- ", b);
+            Assert.True(b.Length - 2 <= 200, b);
+        });
+        Assert.Contains("New Store app: Plex", bullets[0]);
+        Assert.Contains("PC only", bullets[0]);
+        Assert.Contains("Guide or Home", bullets[1]);
+        Assert.Contains("Back stays Back inside Plex", bullets[1]);
+        Assert.Contains("Updates and Sign out of Plex", bullets[2]);
+        Assert.Contains("Quick Sync", bullets[3]);
+        Assert.DoesNotContain("Nothing else", string.Join(' ', bullets));
+    }
+
+    [Fact]
     public void The_input_and_Pi_radio_modules_are_loaded_at_boot()
     {
         var modules = Code(Read("image/mkosi.extra/etc/modules-load.d/couchbox-bluetooth.conf")).Split('\n').Select(l => l.Trim()).ToList();

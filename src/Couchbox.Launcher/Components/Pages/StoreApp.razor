@@ -5,6 +5,7 @@
 @inject IAppsClient Client
 @inject AppsPaths Paths
 @inject PinStore Pins
+@inject IServiceProvider Services
 @implements IDisposable
 
 <PageTitle>@(_vm?.Name ?? "Store")</PageTitle>
@@ -91,10 +92,18 @@ else
             return;
         }
 
-        _vm = new AppPageViewModel(app, Client, Pins, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch());
+        _vm = new AppPageViewModel(app, Client, Pins, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
+            appRunning: () => app.Id == AppsCore.PlexId && Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true });
         _vm.Changed += OnChanged;
         _vm.Removed += OnRemoved;
         _vm.OpenRequested += OnOpen;
+        _vm.SettingsRequested += OnSettings;
+        // Back from Plex settings: the highlight returns to the Settings button.
+        if (Nav.TakePlexSettingsReturn())
+        {
+            _vm.FocusButton(AppPageViewModel.SettingsId);
+        }
+
         Nav.Page = _vm;
         Nav.Changed += OnChanged;
         _stop = new CancellationTokenSource();
@@ -114,7 +123,14 @@ else
     // Open: the Games grid, or Tailscale's page in Settings (which asks for the PIN, like Settings does).
     private void OnOpen() => _ = InvokeAsync(() =>
     {
-        Nav.Go(_vm is { HasPage: true } ? LauncherScreen.Tailscale : LauncherScreen.Games);
+        Nav.Go(_vm is { HasPage: true } ? LauncherScreen.Tailscale : _vm is { HasSettings: true } ? LauncherScreen.Plex : LauncherScreen.Games);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // Settings (Plex): Plex settings, which ask for the PIN before they show.
+    private void OnSettings() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.PlexSettings);
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -134,6 +150,7 @@ else
             _vm.Changed -= OnChanged;
             _vm.Removed -= OnRemoved;
             _vm.OpenRequested -= OnOpen;
+            _vm.SettingsRequested -= OnSettings;
         }
 
         _stop?.Cancel();

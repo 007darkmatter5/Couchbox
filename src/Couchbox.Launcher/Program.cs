@@ -99,7 +99,9 @@ builder.Services.AddSingleton(sp => new UpdateService(
     sp.GetRequiredService<UpdatePaths>(),
     sp.GetRequiredService<IUpdateChecker>(),
     apps: sp.GetRequiredService<IAppsClient>(),
-    appReport: () => AppUpdates.Report(sp.GetRequiredService<ICatalogSource>(), sp.GetRequiredService<AppsPaths>(), Catalog.CurrentArch())));
+    appReport: () => AppUpdates.Report(sp.GetRequiredService<ICatalogSource>(), sp.GetRequiredService<AppsPaths>(), Catalog.CurrentArch()),
+    // "Update now" never updates Plex while it is open.
+    appRunning: id => id == AppsCore.PlexId && sp.GetRequiredService<PlexPlayer>().IsRunning));
 builder.Services.AddSingleton(RemotePaths.Default);
 builder.Services.AddSingleton(sp => new RemoteMode(sp.GetRequiredService<RemotePaths>()));
 builder.Services.AddSingleton(InstallPaths.Default);
@@ -205,6 +207,8 @@ builder.Services.AddSingleton(sp =>
     return tidy;
 });
 builder.Services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyService>()));
+// One app at a time: Retro Games and Plex share this, so a game and Plex can never run together.
+builder.Services.AddSingleton<RunGate>();
 builder.Services.AddSingleton(sp => new GamePlayer(
     // Filtered emulator log lines (sound/video setup, warnings, errors; no paths) go to the journal via stdout,
     // but only for a game started while Diagnostic mode is on.
@@ -222,6 +226,24 @@ builder.Services.AddSingleton(sp => new GamePlayer(
     {
         var remote = sp.GetRequiredService<RemoteMode>();
         return remote.ReadStatus().IsActive(remote.Now);
+    },
+    gate: sp.GetRequiredService<RunGate>()));
+// Plex (Plex HTPC from the Store, pc only): run as this user like a game, leaves by typing Plex's own exit key into it.
+builder.Services.AddSingleton(sp => new PlexPlayer(
+    new FlatpakGameRunner(),
+    sp.GetRequiredService<EvdevGameInput>(),
+    new XTestKeyInjector(Console.WriteLine),
+    sp.GetRequiredService<GamesPaths>(),
+    sp.GetRequiredService<AppsPaths>(),
+    sp.GetRequiredService<RunGate>(),
+    log: Console.WriteLine,
+    leave: sp.GetRequiredService<LeaveGameStore>(),
+    sound: sp.GetRequiredService<SoundPaths>(),
+    // Never start Plex while the Store helper installs, updates or removes it.
+    appsBusy: async ct =>
+    {
+        var status = await sp.GetRequiredService<IAppsClient>().StatusAsync(ct);
+        return status is { Running: true, Id: AppsCore.PlexId };
     }));
 // Retro Games > Settings > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
 // Installed apps with something new (Retro Games after an OS update) are updated by themselves while nothing is playing:
@@ -233,7 +255,8 @@ builder.Services.AddHostedService(sp => new AutoAppUpdater(
     sp.GetRequiredService<AppsPaths>(),
     gameRunning: () => sp.GetRequiredService<GamePlayer>().IsPlaying,
     osUpdateBusy: () => sp.GetRequiredService<UpdateService>().Busy,
-    lastInput: () => AutoAppUpdater.ReadLastInput(sp.GetRequiredService<UpdatePaths>())));
+    lastInput: () => AutoAppUpdater.ReadLastInput(sp.GetRequiredService<UpdatePaths>()),
+    plexRunning: () => sp.GetRequiredService<PlexPlayer>().IsRunning));
 builder.Services.AddSingleton(sp => new GameSoundTest(
     new FlatpakGameRunner(keepErrors: true),
     sp.GetRequiredService<GamesPaths>(),

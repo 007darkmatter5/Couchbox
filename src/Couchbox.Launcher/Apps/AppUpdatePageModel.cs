@@ -26,6 +26,7 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
     public const string NotInstalledText = "Not installed.";
     public const string WaitingText = "Waiting for another update to finish…";
     public const string GamePlayingText = "A game is playing. Update when it is over.";
+    public const string AppOpenText = "Plex is open. Close it first, then try again.";
     public const string SystemBusyText = "Couchbox is updating. Try again in a few minutes.";
     public const string OfflineText = "Couldn't update. Check the network and try again.";
     public const string NoRoomText = "Not enough room to update. Free some space and try again.";
@@ -38,6 +39,7 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
     private readonly string _arch;
     private readonly Func<bool> _gameRunning;
     private readonly Func<bool> _osUpdateBusy;
+    private readonly Func<bool> _appRunning;
     private readonly TimeProvider _time;
     private readonly TimeSpan _poll;
     private readonly TimeSpan _limit;
@@ -57,8 +59,10 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
         Func<bool>? osUpdateBusy = null,
         TimeProvider? time = null,
         TimeSpan? poll = null,
-        TimeSpan? limit = null)
+        TimeSpan? limit = null,
+        Func<bool>? appRunning = null)
     {
+        _appRunning = appRunning ?? (() => false);
         _id = id;
         _catalog = catalog;
         _client = client;
@@ -172,6 +176,13 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
         if (Safe(_gameRunning))
         {
             _message = GamePlayingText;
+            return;
+        }
+
+        if (Safe(_appRunning))
+        {
+            // The app itself is open (Plex): nothing is updated under it.
+            _message = AppOpenText;
             return;
         }
 
