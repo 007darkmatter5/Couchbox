@@ -31,6 +31,8 @@ public static class UpdaterCli
     /// </summary>
     public static async Task<int> RunAsync(string[] args, UpdatePaths? paths = null, ShareContext? share = null, Func<CancellationToken, Task>? storeRefresh = null, UpdaterSeams? seams = null)
     {
+        // The real apps helper is only asked about by a real run (a test that passes its own paths never opens the socket).
+        var apps = seams?.AppsHelper ?? (paths is null ? new Apps.SocketAppsClient() : null);
         storeRefresh ??= paths is null ? RefreshStoreAsync : null;
         paths ??= UpdatePaths.Default;
         share ??= new ShareContext { Update = paths };
@@ -40,7 +42,7 @@ public static class UpdaterCli
             return mode switch
             {
                 "now" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: false, share, seams), storeRefresh),
-                "auto" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: true, share, seams), storeRefresh),
+                "auto" => await WithStoreRefreshAsync(await UpdateAsync(paths, automatic: true, share, seams, apps), storeRefresh),
                 "boot-check" => await BootDecisionAsync(paths, share, seams, () => { }),
                 "refresh-list" => await RefreshListWithRetryAsync(paths, seams),
                 _ => Usage(),
@@ -111,6 +113,14 @@ public static class UpdaterCli
         public Func<double>? Jitter { get; init; }
 
         public TimeSpan? ListRetryBudget { get; init; }
+
+        /// <summary>For auto: the apps helper to ask whether an app update is running (the overnight job waits for it). Left out, a real run uses the helper's socket and a test uses none.</summary>
+        public Apps.IAppsClient? AppsHelper { get; init; }
+
+        /// <summary>For auto: how often to look at the helper and how long to wait for an app update (45 minutes).</summary>
+        public TimeSpan? AppsPoll { get; init; }
+
+        public TimeSpan? AppsLimit { get; init; }
     }
 
     /// <summary>
@@ -217,7 +227,26 @@ public static class UpdaterCli
         }
     }
 
-    private static async Task<int> UpdateAsync(UpdatePaths paths, bool automatic, ShareContext share, UpdaterSeams? seams)
+    /// <summary>
+    /// The overnight job never checks or installs while an apps job runs: the launcher's overnight app updates start at 02:50, ahead
+    /// of this, and one that is still going finishes first. Polls the helper (read only, over its socket; root may use it) for up to
+    /// <see cref="Apps.AppJobRunner.DefaultLimit"/>. A helper that can't be reached counts as no job. False when the wait ran out.
+    /// </summary>
+    private static async Task<bool> WaitForAppsJobAsync(Apps.IAppsClient? apps, UpdaterSeams? seams)
+    {
+        if (apps is null || !await Apps.AppJobRunner.JobRunningAsync(apps, CancellationToken.None))
+        {
+            return true;
+        }
+
+        Console.Error.WriteLine("couchbox-update: waiting for an app update to finish");
+        var free = await Apps.AppJobRunner.WaitFreeAsync(
+            apps, seams?.Time ?? TimeProvider.System, seams?.AppsPoll ?? Apps.AppJobRunner.DefaultPoll, seams?.AppsLimit ?? Apps.AppJobRunner.DefaultLimit, CancellationToken.None);
+        Console.Error.WriteLine(free ? "couchbox-update: the app update finished" : "couchbox-update: an app update is still running; skipping tonight");
+        return free;
+    }
+
+    private static async Task<int> UpdateAsync(UpdatePaths paths, bool automatic, ShareContext share, UpdaterSeams? seams, Apps.IAppsClient? apps = null)
     {
         // The request is consumed here, before anything slow, so a second tap queues nothing.
         TryDelete(paths.RequestFile);
@@ -235,6 +264,11 @@ public static class UpdaterCli
         }
 
         await using var _ = lockFile;
+        if (automatic && !await WaitForAppsJobAsync(apps, seams))
+        {
+            return 0;
+        }
+
         var status = new StatusWriter(paths.StatusFile);
         var state = UpdateRecord.Load(paths.StateFile);
 

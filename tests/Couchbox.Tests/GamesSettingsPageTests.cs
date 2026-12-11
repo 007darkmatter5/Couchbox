@@ -34,6 +34,8 @@ public class GamesSettingsPageTests : SoundComboBase
             var chime = Path.Combine(Tmp.FullName, "chime-src.wav");
             _ctx.Services.AddSingleton(nav ?? new LauncherNavigation());
             _ctx.Services.AddSingleton(new LeaveGameStore(Games));
+            _ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(TestCatalog.BuildWithArcade()));
+            _ctx.Services.AddSingleton(Apps);
             _ctx.Services.AddSingleton(new EvdevGameInput(Path.Combine(Tmp.FullName, "input")));
             _ctx.Services.AddSingleton(new GameSoundTest(new NoRunner(), Games, Apps, () => false, Sound, _ => true, chime, null, _ => { }));
         }
@@ -47,7 +49,7 @@ public class GamesSettingsPageTests : SoundComboBase
         var page = Render();
         Assert.Equal("Retro Games settings", page.Find("h1").TextContent.Trim());
         Assert.Equal(
-            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Box art"],
+            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Box art", "Updates: Up to date"],
             page.FindAll(".controls-row").Select(r => r.TextContent.Trim()));
         Assert.Contains("How to leave a game", page.Markup);
         Assert.Contains("The Xbox/Guide button, Home, Back and Esc still work too.", page.Markup);
@@ -88,6 +90,53 @@ public class GamesSettingsPageTests : SoundComboBase
         }
 
         Assert.Equal(GameSettingsPageModel.BoxArtRow, model.Focus);
+        model.Handle(NavCommand.Select);
+        Assert.Equal(1, opened);
+    }
+
+    [Fact]
+    public void The_Updates_row_says_Up_to_date_or_the_pending_reason()
+    {
+        var page = Render();
+        Assert.Equal("Updates: Up to date", page.FindAll(".controls-row").Last().TextContent.Trim());
+
+        _ctx.DisposeComponents();
+        InstalledStore.Write(Apps, [new InstalledApp("games", "1", "flatpak", "r", "c", [new("fceumm_libretro.so", TestCatalog.Sha(TestCatalog.Nes))], DateTimeOffset.UtcNow)]);
+        var pending = Render();
+        Assert.Equal("Updates: new arcade emulator", pending.FindAll(".controls-row").Last().TextContent.Trim());
+    }
+
+    [Fact]
+    public void Pressing_the_Updates_row_opens_the_Retro_Games_updates_screen_and_Back_returns_with_it_highlighted()
+    {
+        var nav = new LauncherNavigation();
+        var page = Render(nav);
+        page.FindAll(".controls-row").Last().Click();
+        Assert.Equal(LauncherScreen.AppUpdates, nav.Screen);
+        Assert.Equal("games", nav.AppUpdatesId);
+        Assert.EndsWith("/apps/games/updates", _ctx.Services.GetRequiredService<FakeNavigationManager>().Uri);
+
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
+        _ctx.DisposeComponents();
+        var again = Render(nav);
+        Assert.Equal("Updates: Up to date", again.Find(".controls-row.focused").TextContent.Trim());
+        _ctx.DisposeComponents();
+        Assert.Equal("Leave a game: Hold Start + Select for 2 seconds", Render(nav).Find(".controls-row.focused").TextContent.Trim());
+    }
+
+    [Fact]
+    public void The_keys_reach_the_Updates_row_last()
+    {
+        var model = new GameSettingsPageModel(new LeaveGameStore(Games), new EvdevGameInput(Path.Combine(Tmp.FullName, "input3")), new GameSoundTest(new NoRunner(), Games, Apps, () => false, Sound, _ => true, null, null, _ => { }));
+        var opened = 0;
+        model.UpdatesRequested += () => opened++;
+        for (var i = 0; i < 9; i++)
+        {
+            model.Handle(NavCommand.Down);
+        }
+
+        Assert.Equal(GameSettingsPageModel.UpdatesRow, model.Focus);
         model.Handle(NavCommand.Select);
         Assert.Equal(1, opened);
     }

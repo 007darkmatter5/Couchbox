@@ -874,6 +874,67 @@ public sealed class UpdateListTests : IDisposable
         Assert.False(File.Exists(_paths.StatusFile));
     }
 
+    private async Task<(int Code, bool Installed)> AutoWith(string mode, IAppsClient? apps, TimeSpan? limit = null)
+    {
+        var router = ListHost(ListJson(700, Entry("0.2.1")));
+        var installed = false;
+        var seams = new UpdaterCli.UpdaterSeams
+        {
+            Feed = UpdaterCli.CreateFeed(_paths, router),
+            Install = (_, _, _, _) =>
+            {
+                installed = true;
+                return Task.FromResult("b");
+            },
+            Reboot = () => Task.CompletedTask,
+            AppsHelper = apps,
+            AppsPoll = TimeSpan.FromMilliseconds(1),
+            AppsLimit = limit ?? TimeSpan.FromSeconds(10),
+        };
+        var code = await UpdaterCli.RunAsync([mode], _paths, new ShareContext { Update = _paths }, null, seams);
+        return (code, installed);
+    }
+
+    [Fact]
+    public async Task The_overnight_auto_run_waits_for_a_running_apps_job_before_it_installs()
+    {
+        var apps = new StatusScript(runningLooks: 4);
+        var (code, installed) = await AutoWith("auto", apps);
+        Assert.Equal(0, code);
+        Assert.True(installed);
+        // One look that found it running, three more while waiting, one that found it free, and so on: the install came after them.
+        Assert.True(apps.Looks >= 5);
+    }
+
+    [Fact]
+    public async Task The_overnight_auto_run_gives_up_for_the_night_when_the_app_job_never_ends()
+    {
+        var (code, installed) = await AutoWith("auto", new StatusScript(runningLooks: int.MaxValue), TimeSpan.FromMilliseconds(40));
+        Assert.Equal(0, code);
+        Assert.False(installed);
+    }
+
+    [Fact]
+    public async Task An_unreachable_apps_helper_changes_nothing_and_an_idle_one_is_looked_at_once()
+    {
+        var unreachable = new StatusScript(0, unreachable: true);
+        Assert.True((await AutoWith("auto", unreachable)).Installed);
+        Assert.Equal(1, unreachable.Looks);
+
+        var idle = new StatusScript(0);
+        Assert.True((await AutoWith("auto", idle)).Installed);
+        Assert.Equal(1, idle.Looks);
+    }
+
+    [Fact]
+    public async Task Update_now_never_looks_at_the_apps_helper()
+    {
+        var apps = new StatusScript(runningLooks: int.MaxValue);
+        var (_, installed) = await AutoWith("now", apps);
+        Assert.True(installed);
+        Assert.Equal(0, apps.Looks);
+    }
+
     [Fact]
     public async Task A_feed_url_only_override_makes_the_refresh_do_nothing()
     {
