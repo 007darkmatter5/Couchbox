@@ -5,6 +5,8 @@
 @inject LeaveGameStore Store
 @inject EvdevGameInput Recorder
 @inject GameSoundTest SoundTest
+@inject ICatalogSource Source
+@inject AppsPaths Paths
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -48,16 +50,33 @@
 
     protected override void OnInitialized()
     {
-        _model = new GameSettingsPageModel(Store, Recorder, SoundTest);
+        _model = new GameSettingsPageModel(Store, Recorder, SoundTest, pendingUpdate: PendingGamesUpdate);
         _model.Changed += OnChanged;
         _model.BoxArtRequested += OnBoxArt;
+        _model.UpdatesRequested += OnUpdates;
         Nav.Page = _model;
         // Back from Box art: the highlight returns to the Box art row.
         if (Nav.TakeGameSettingsReturn())
         {
             _model.FocusRow(GameSettingsPageModel.BoxArtRow);
         }
+
+        // Back from the Retro Games updates screen: the highlight returns to the Updates row.
+        if (Nav.TakeGameSettingsUpdatesReturn())
+        {
+            _model.FocusRow(GameSettingsPageModel.UpdatesRow);
+        }
     }
+
+    private PendingAppUpdate? PendingGamesUpdate() =>
+        AppUpdates.Report(Source, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch()).Pending.FirstOrDefault(p => p.Id == AppsCore.GamesId);
+
+    // The Updates row: the generic updates screen for Retro Games (the PIN is already in; Back returns here with the row highlighted).
+    private void OnUpdates() => _ = InvokeAsync(() =>
+    {
+        Nav.OpenAppUpdates(AppsCore.GamesId);
+        Navigation.NavigateTo(Nav.Path);
+    });
 
     // The Box art row: open the Box art page (the PIN is already in; Back returns here with the row highlighted).
     private void OnBoxArt() => _ = InvokeAsync(() =>
@@ -89,6 +108,7 @@
     {
         _model.Changed -= OnChanged;
         _model.BoxArtRequested -= OnBoxArt;
+        _model.UpdatesRequested -= OnUpdates;
         if (ReferenceEquals(Nav.Page, _model))
         {
             Nav.Page = null;
