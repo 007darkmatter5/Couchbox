@@ -543,7 +543,19 @@ public abstract class PlayerTestBase : IDisposable
     public void Dispose()
     {
         Player.Dispose();
-        Tmp.Delete(true);
+        // The player's game-ended cleanup may delete <run>/loading concurrently; retry and never throw.
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(Tmp.FullName)) Tmp.Delete(true);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 }
 
