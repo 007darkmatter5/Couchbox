@@ -21,8 +21,10 @@ public static class RetroArchConfig
     /// The device is the explicit ALSA name from <see cref="GameAudio"/>; null leaves RetroArch to ALSA's default.
     /// With <paramref name="arcade"/> (an arcade game, MAME 2010) the core remap, core options and system folder of
     /// <see cref="ArcadeLaunch"/> are switched on; without it the text is exactly what it was for NES and SNES.
+    /// With <paramref name="loading"/> (the Loading card was written, see <see cref="LoadingCardFiles"/>) the overlay, stdin-command and
+    /// screenshot keys are added; without it the text has none of them.
     /// </summary>
-    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false, bool arcade = false)
+    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false, bool arcade = false, bool loading = false)
     {
         var lines = new List<(string Key, string Value)>
         {
@@ -116,6 +118,24 @@ public static class RetroArchConfig
             ]);
         }
 
+        if (loading)
+        {
+            var run = games ?? GamesPaths.Default;
+            lines.AddRange(
+            [
+                // The Loading card is an overlay RetroArch draws from its first frame; the launcher switches it off with a stdin command
+                // once a screenshot (the core's own frame: no GPU readback, so no overlay in it) shows a real picture.
+                ("input_overlay_enable", "true"),
+                ("input_overlay", LoadingCardFiles.OverlayFile(run)),
+                ("input_overlay_opacity", "1.0"),
+                ("stdin_cmd_enable", "true"),
+                // The file is named after the content, so every request overwrites it. The folder must exist before RetroArch starts.
+                ("video_gpu_screenshot", "false"),
+                ("auto_screenshot_filename", "false"),
+                ("screenshot_directory", LoadingCardFiles.ShotsDir(paths)),
+            ]);
+        }
+
         if (audioDevice is not null && SafeDevice.IsMatch(audioDevice))
         {
             lines.Add(("audio_device", audioDevice));
@@ -141,7 +161,7 @@ public static class RetroArchConfig
     }
 
     /// <summary>Writes the file fresh. It is in RAM and belongs to the launcher user.</summary>
-    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null, bool verbose = false)
+    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null, bool verbose = false, bool loading = false)
     {
         Directory.CreateDirectory(games.RunDir);
         // An earlier game's profiles never stay: the folder is cleared, then written only if a controller has a map of its own for this console.
@@ -158,7 +178,7 @@ public static class RetroArchConfig
             ArcadeLaunch.Clear(games);
         }
 
-        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose, arcade));
+        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose, arcade, loading));
         // The 0.6.31 core remaps are gone: an old folder of them is removed so nothing stacks on the new profiles.
         try
         {

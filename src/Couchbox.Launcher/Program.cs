@@ -204,7 +204,7 @@ builder.Services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyS
 builder.Services.AddSingleton(sp => new GamePlayer(
     // Filtered emulator log lines (sound/video setup, warnings, errors; no paths) go to the journal via stdout,
     // but only for a game started while Diagnostic mode is on.
-    new FlatpakGameRunner(log: Console.WriteLine),
+    new FlatpakGameRunner(log: Console.WriteLine, stdinCommands: true),
     sp.GetRequiredService<EvdevGameInput>(),
     sp.GetRequiredService<GamesPaths>(),
     sp.GetRequiredService<AppsPaths>(),
@@ -212,6 +212,8 @@ builder.Services.AddSingleton(sp => new GamePlayer(
     sound: sp.GetRequiredService<SoundPaths>(),
     tidy: sp.GetRequiredService<TidyGate>(),
     padMaps: sp.GetRequiredService<ControllerMapStore>(),
+    // The Loading card shows the same picture as the Games page tile; a file that is already on the box, never fetched here.
+    art: game => sp.GetRequiredService<GameArtResolver>().LocalFile(game),
     diagnosticsOn: () =>
     {
         var remote = sp.GetRequiredService<RemoteMode>();

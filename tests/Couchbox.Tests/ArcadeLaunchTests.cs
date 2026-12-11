@@ -43,7 +43,7 @@ public class ArcadeLaunchTests : PlayerTestBase
     public async Task A_NES_or_SNES_launch_writes_the_same_file_and_none_of_the_arcade_files()
     {
         Assert.Equal(LaunchOutcome.Started, await Player.LaunchAsync(Rom));
-        Assert.Equal(RetroArchConfig.Build(Apps, null, Games), File.ReadAllText(Games.ConfigFile));
+        Assert.Equal(RetroArchConfig.Build(Apps, null, Games, loading: true), File.ReadAllText(Games.ConfigFile));
         Assert.False(Directory.Exists(Path.Combine(Games.RunDir, "arcade-remaps")));
         Assert.False(File.Exists(Path.Combine(Games.RunDir, "arcade-core-options.opt")));
         Assert.False(Directory.Exists(Path.Combine(Apps.SavesDir, "mame2010")));
@@ -105,7 +105,7 @@ public class ArcadeLaunchTests : PlayerTestBase
     {
         var game = Altered;
         Assert.Equal(LaunchOutcome.Started, await Player.LaunchAsync(game));
-        Assert.Equal(RetroArchConfig.Build(Apps, null, Games, null, false, arcade: true), File.ReadAllText(Games.ConfigFile));
+        Assert.Equal(RetroArchConfig.Build(Apps, null, Games, null, false, arcade: true, loading: true), File.ReadAllText(Games.ConfigFile));
         var (_, args, _) = Assert.Single(Runner.Started);
         Assert.Equal(GameLaunch.FlatpakArgs(Games, Apps, game, false).ToArray(), args.Skip(3).ToArray());
         var tail = args.TakeLast(3).ToArray();

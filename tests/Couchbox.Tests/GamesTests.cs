@@ -411,7 +411,34 @@ public sealed class FakeGame : IRunningGame
 
     public bool Terminated { get; private set; }
 
+    /// <summary>The lines written to the game's stdin, in order. A test can set Accept to refuse some.</summary>
+    public List<string> Lines { get; } = [];
+
+    public Func<string, bool>? Accept { get; set; }
+
     public Task<int> Exited => _exit.Task;
+
+    public bool TryWriteLine(string line)
+    {
+        lock (Lines)
+        {
+            if (Accept is not null && !Accept(line))
+            {
+                return false;
+            }
+
+            Lines.Add(line);
+            return true;
+        }
+    }
+
+    public string[] Written()
+    {
+        lock (Lines)
+        {
+            return [.. Lines];
+        }
+    }
 
     public Task TerminateAsync()
     {
@@ -429,9 +456,13 @@ public sealed class FakeGameRunner : IGameRunner
 
     public FakeGame? Last { get; private set; }
 
+    /// <summary>Called with each new fake game before Start returns (a test can make it answer stdin lines).</summary>
+    public Action<FakeGame>? OnStart { get; set; }
+
     public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment)
     {
         Last = new FakeGame();
+        OnStart?.Invoke(Last);
         Started.Add((file, args.ToArray(), new Dictionary<string, string>(environment)));
         return Last;
     }
@@ -530,7 +561,8 @@ public class GamePlayerTests : PlayerTestBase
         Assert.True(Player.IsPlaying);
         Assert.Equal("Secret Title", Player.Current!.Title);
         Assert.True(Input.Watching);
-        Assert.Equal(RetroArchConfig.Build(Apps, null, Games), File.ReadAllText(Games.ConfigFile));
+        // The Loading card is written with every launch, so its overlay keys are in the file (the fixtures cover the no-card text).
+        Assert.Equal(RetroArchConfig.Build(Apps, null, Games, loading: true), File.ReadAllText(Games.ConfigFile));
     }
 
     [Fact]
