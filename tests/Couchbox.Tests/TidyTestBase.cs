@@ -124,8 +124,11 @@ public abstract class TidyTestBase : IDisposable
     protected GameTidyService Make(TidyOptions? options = null, int keep = 10)
     {
         var o = new TidyOptions { RootAnswers = options?.RootAnswers, Crash = options?.Crash, KeepRuns = keep, Now = options?.Now ?? NextTime };
-        return _svc = new GameTidyService(RootList, Games, Apps, () => Systems, Gate, () => GameRunning, "test", Logged.Add, o);
+        return _svc = new GameTidyService(RootList, Games, Apps, () => Systems, Gate, () => GameRunning, "test", Logged.Add, o, arcade: () => ArcadeForTests);
     }
+
+    /// <summary>The Arcade system the service knows about. Null (as before 0.6.34) unless a test class turns arcade on.</summary>
+    protected virtual GameSystem? ArcadeForTests => null;
 
     private int _tick;
 

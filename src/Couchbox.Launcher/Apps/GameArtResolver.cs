@@ -230,7 +230,8 @@ public sealed class GameArtResolver : IDisposable
         if (tryLibretro)
         {
             var list = ArtNameLists.For(system.Id);
-            var name = game.ArtBases.Select(b => list?.Match(b)).FirstOrDefault(n => n is not null);
+            // An arcade game is listed by its full MAME description first; the zip's own name is the fallback.
+            var name = ArtLookupNames(game).Select(b => list?.Match(b)).FirstOrDefault(n => n is not null);
             if (name is null)
             {
                 keep["libretro"] = now;
@@ -278,6 +279,9 @@ public sealed class GameArtResolver : IDisposable
             await WriteMissesAsync(game, keep, ct);
         }
     }
+
+    private static IEnumerable<string> ArtLookupNames(GameEntry game) =>
+        game.ArtName is { Length: > 0 } described ? game.ArtBases.Prepend(described) : game.ArtBases;
 
     private void Known(string key, string path)
     {
@@ -649,6 +653,12 @@ public sealed class GameArtResolver : IDisposable
 
     private async Task<(long? Size, string? Crc)> SizeAndCrcAsync(GameEntry game, CancellationToken ct)
     {
+        if (game.SystemId == Catalog.ArcadeId)
+        {
+            // ScreenScraper knows an arcade game by its zip name (the set's name); the zip's own size and CRC say nothing about it.
+            return (null, null);
+        }
+
         if (game.IsArchived)
         {
             // The archive's header already says; the archive file itself is never read or hashed. No CRC there: none sent.

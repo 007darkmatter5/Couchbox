@@ -32,6 +32,9 @@ public sealed class GameTidyService
     private readonly Dictionary<string, (string RunId, List<(string RootId, string Rel)> Folders)> _offers = [];
     private readonly Dictionary<string, (string RootId, string Rel)> _items = [];
     private bool _settled;
+    private readonly Func<IReadOnlyList<GameSystem>> _systems;
+    private readonly ScanLimits _limits;
+    private readonly Func<GameSystem?> _arcade;
 
     public GameTidyService(
         ITidyRootSource roots,
@@ -43,8 +46,12 @@ public sealed class GameTidyService
         string version = "",
         Action<string>? log = null,
         TidyOptions? options = null,
-        ScanLimits? limits = null)
+        ScanLimits? limits = null,
+        Func<GameSystem?>? arcade = null)
     {
+        _systems = systems;
+        _limits = limits ?? new ScanLimits();
+        _arcade = arcade ?? (() => null);
         _roots = roots;
         _games = games;
         _gate = gate;
@@ -100,7 +107,8 @@ public sealed class GameTidyService
             notes.Add(ReadOnlyText);
         }
 
-        var needs = await Task.Run(() => online.Sum(CountNeeds), ct);
+        // The files in Needs attention, and the arcade zips that are only listed (still in their folders).
+        var needs = await Task.Run(() => online.Sum(CountNeeds), ct) + (await ScanHiddenArcadeAsync(online, ct)).Count;
         var importCount = 0;
         var unsupported = new List<UnsupportedFolder>();
         if (includeImport)
@@ -526,7 +534,7 @@ public sealed class GameTidyService
     public async Task<IReadOnlyList<AttentionItem>> GetNeedsAttentionAsync(CancellationToken ct = default)
     {
         var roots = (await _roots.ListAsync(ct)).Where(r => !r.Offline).ToList();
-        return await Task.Run(() =>
+        var real = await Task.Run(() =>
         {
             var runs = _runner.ListRuns();
             var newest = runs.FirstOrDefault(r => r.State != RunState.Undone);
@@ -553,6 +561,71 @@ public sealed class GameTidyService
 
             return (IReadOnlyList<AttentionItem>)result;
         }, ct);
+        return await AddArcadeAsync(roots, real, ct);
+    }
+
+    /// <summary>The Where line of an arcade item: the root, and the folder the zip is still in ("This box, still in mame/").</summary>
+    public static string StillInText(string rootLabel, string folderRel) =>
+        folderRel.Length == 0 ? $"{rootLabel}, still in the games folder" : $"{rootLabel}, still in {folderRel}/";
+
+    /// <summary>
+    /// After the files tidy-up put in Needs attention: arcade zips that sit in an arcade folder (Arcade, mame ...) but cannot
+    /// be played, with why. They are NOT moved, so they are listed only: no actions, and an id no tidy action can resolve
+    /// (it is never in <c>_items</c>). Files already inside Needs attention or Import are not looked at again (the scan skips
+    /// those folders). Nothing is listed when this version's list has no arcade.
+    /// </summary>
+    private async Task<IReadOnlyList<AttentionItem>> AddArcadeAsync(List<TidyRoot> roots, IReadOnlyList<AttentionItem> real, CancellationToken ct)
+    {
+        var all = real.ToList();
+        foreach (var (root, rel, h) in await ScanHiddenArcadeAsync(roots, ct))
+        {
+            all.Add(new AttentionItem(
+                ItemId("arcade\n" + root.Id, rel),
+                TidyNames.LeafName(rel),
+                h.Reason,
+                h.ReasonCode,
+                null,
+                null,
+                [],
+                null,
+                StillInText(root.Label, TidyNames.Parent(rel))));
+        }
+
+        return all;
+    }
+
+    /// <summary>Every arcade zip in an arcade folder of these roots that cannot be played, by root then path. Empty when the list has no arcade.</summary>
+    private async Task<List<(TidyRoot Root, string Rel, HiddenArcade Hidden)>> ScanHiddenArcadeAsync(List<TidyRoot> roots, CancellationToken ct)
+    {
+        var found = new List<(TidyRoot, string, HiddenArcade)>();
+        if (_arcade() is not { } arcade)
+        {
+            return found;
+        }
+
+        var systems = _systems();
+        foreach (var root in roots)
+        {
+            ScanResult scan;
+            try
+            {
+                scan = await GameScanner.ScanAsync(root.Path, systems, _limits, ct, new ArcadeScan(arcade, HiddenOnly: true));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var h in (scan.HiddenArcade ?? []).OrderBy(h => h.Path, StringComparer.Ordinal))
+            {
+                if (TidyNames.ToRel(root.Path, h.Path) is { } rel)
+                {
+                    found.Add((root, rel, h));
+                }
+            }
+        }
+
+        return found;
     }
 
     private static AttentionItem MakeItem(string id, TidyRoot root, string rel, Record? rec, List<RunLog> runs)

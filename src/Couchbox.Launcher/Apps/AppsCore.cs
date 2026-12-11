@@ -129,9 +129,30 @@ public sealed partial class AppsCore
         };
     }
 
+    private string OldCoresDir => Path.Combine(_paths.StagingDir, "old-cores");
+
+    // Puts the cores that were set aside back, when the real folder is not there. Never throws.
+    private void RestoreOldCores()
+    {
+        try
+        {
+            if (Directory.Exists(OldCoresDir) && !Directory.Exists(_paths.CoresDir))
+            {
+                Directory.CreateDirectory(_paths.GamesDir);
+                Directory.Move(OldCoresDir, _paths.CoresDir);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"couchbox-apps: could not put the old cores back: {e.GetType().Name}");
+        }
+    }
+
     /// <summary>Throws away anything a job that was cut short left in staging. Run when the helper starts.</summary>
     public void SweepStaging()
     {
+        // A job cut short in the middle of an update must not leave the box without its cores.
+        RestoreOldCores();
         try
         {
             if (Directory.Exists(_paths.StagingDir))
@@ -161,6 +182,8 @@ public sealed partial class AppsCore
         }
 
         var isGames = !app.IsSystem;
+        // Install on a box that already has Retro Games is an update: the same job, run again (see InstallAsync).
+        var updating = isGames && InstalledStore.IsInstalled(_paths, app.Id!);
         try
         {
             if (!app.SupportsArch(_system.Arch))
@@ -169,7 +192,9 @@ public sealed partial class AppsCore
             }
 
             var (free, total) = _system.DiskSpace(_paths.DataDir);
-            if (!AppsSpace.EnoughRoom(free, total, app.NeedBytes))
+            // Retro Games that is already installed keeps its emulator: an update only needs room for the cores (the archive and what is unpacked).
+            var need = updating ? Math.Min(app.NeedBytes, app.Cores!.Size * 2) : app.NeedBytes;
+            if (!AppsSpace.EnoughRoom(free, total, need))
             {
                 return Refuse(AppsCodes.Space, isGames ? AppsSentences.NotEnoughRoom : AppsSentences.NotEnoughRoomFor(app.Name!, app.Size));
             }
@@ -198,7 +223,7 @@ public sealed partial class AppsCore
         }
 
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
-        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, () => isGames ? InstallAsync(app) : InstallSystemAsync(app)));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, () => isGames ? InstallAsync(app) : InstallSystemAsync(app), updating));
         return AppsResult.Success(Status);
     }
 
@@ -214,6 +239,7 @@ public sealed partial class AppsCore
         var cores = app.Cores!;
         var ourFlatpak = false;
         var coresPlaced = false;
+        var oldCoresKept = false;
         try
         {
             // Phase 1: the emulator files.
@@ -310,7 +336,9 @@ public sealed partial class AppsCore
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
             if (Directory.Exists(_paths.CoresDir))
             {
-                Directory.Delete(_paths.CoresDir, recursive: true);
+                // The cores of an install that is already there are set aside, not thrown away: if anything below fails they come back.
+                Directory.Move(_paths.CoresDir, OldCoresDir);
+                oldCoresKept = true;
             }
 
             coresPlaced = true;
@@ -344,10 +372,14 @@ public sealed partial class AppsCore
         }
         catch
         {
-            // Put the box back as it was: no new app, no new cores, installed.json untouched.
-            if (coresPlaced && !InstalledStore.IsInstalled(_paths, app.Id!))
+            // Put the box back as it was: no new app, no new cores (the old ones back, if there were any), installed.json untouched.
+            if (coresPlaced)
             {
                 TryDelete(_paths.CoresDir);
+                if (oldCoresKept)
+                {
+                    RestoreOldCores();
+                }
             }
 
             if (ourFlatpak)
@@ -473,7 +505,7 @@ public sealed partial class AppsCore
 
     private CancellationToken Cancel => CancellationToken.None;
 
-    private async Task RunJobAsync(string kind, CatalogApp app, Func<Task> job)
+    private async Task RunJobAsync(string kind, CatalogApp app, Func<Task> job, bool updating = false)
     {
         using var keepAlive = new CancellationTokenSource();
         var heartbeat = KeepAliveAsync(keepAlive.Token);
@@ -494,7 +526,7 @@ public sealed partial class AppsCore
                 null,
                 0,
                 kind == AppsJobKinds.Install
-                    ? (app.IsSystem ? AppsSentences.CouldNotInstallApp(app.Name!) : AppsSentences.CouldNotInstall)
+                    ? (app.IsSystem ? AppsSentences.CouldNotInstallApp(app.Name!) : updating ? AppsSentences.CouldNotUpdate : AppsSentences.CouldNotInstall)
                     : (app.IsSystem ? AppsSentences.CouldNotRemoveApp(app.Name!) : AppsSentences.CouldNotRemove),
                 _time.GetUtcNow()));
         }

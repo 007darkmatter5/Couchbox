@@ -4,8 +4,11 @@ namespace Couchbox.Launcher.Apps;
 
 /// <summary>One game found in a Games folder. The path stays in memory: it is never logged or reported.</summary>
 public sealed record GameEntry(string Title, string SystemId, string SystemName, string Core, string Path,
-    string? InnerName = null, long? InnerSize = null, string? InnerCrc = null)
+    string? InnerName = null, long? InnerSize = null, string? InnerCrc = null, string? ArtName = null)
 {
+    // ArtName: for an arcade game, the MAME description ("Altered Beast (set 8, 8751 317-0078)"), the name its libretro
+    // box art is listed under. Null for every other game.
+
     /// <summary>
     /// For a game inside a .zip or .7z: the entry's name (folders inside the archive included), its size and its
     /// CRC32 (8 upper-case hex) as the archive's table of contents says. Null for a plain file. Path is the archive.
@@ -58,7 +61,7 @@ public static class GameTitles
 }
 
 /// <summary>What one folder scan found.</summary>
-public sealed record ScanResult(List<GameEntry> Games, bool TimedOut, bool Truncated, int SkippedNoGame = 0, int SkippedSeveral = 0, int SkippedUnreadable = 0)
+public sealed record ScanResult(List<GameEntry> Games, bool TimedOut, bool Truncated, int SkippedNoGame = 0, int SkippedSeveral = 0, int SkippedUnreadable = 0, IReadOnlyList<HiddenArcade>? HiddenArcade = null)
 {
     public int Skipped => SkippedNoGame + SkippedSeveral + SkippedUnreadable;
 }
@@ -80,21 +83,26 @@ public static class GameScanner
     /// (names starting with a dot) are skipped, and so are links to folders. It runs on a pool thread, so a folder
     /// that never answers cannot hold up the caller.
     /// </summary>
-    public static async Task<ScanResult> ScanAsync(string root, IReadOnlyList<GameSystem> systems, ScanLimits? limits = null, CancellationToken ct = default)
+    /// <remarks>
+    /// With <paramref name="arcade"/>, .zip files in a folder named Arcade, mame, mame2010 (or inside one) are arcade games
+    /// (see <see cref="ArcadeFolders"/>); the zips that can't be shown come back in <see cref="ScanResult.HiddenArcade"/>.
+    /// Without it, every zip is looked at as it always was.
+    /// </remarks>
+    public static async Task<ScanResult> ScanAsync(string root, IReadOnlyList<GameSystem> systems, ScanLimits? limits = null, CancellationToken ct = default, ArcadeScan? arcade = null)
     {
         limits ??= new ScanLimits();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         stop.CancelAfter(limits.TimeLimit);
         var games = new List<GameEntry>();
         var state = new ScanState();
-        var work = Task.Run(() => Walk(root, systems, limits, games, state, stop.Token));
+        var work = Task.Run(() => Walk(root, systems, limits, games, state, stop.Token, arcade));
         var done = await Task.WhenAny(work, Task.Delay(limits.TimeLimit, ct));
         if (done == work)
         {
             await work;
             lock (games)
             {
-                return new ScanResult(games.ToList(), state.TimedOut, state.Truncated, state.NoGame, state.Several, state.Unreadable);
+                return new ScanResult(games.ToList(), state.TimedOut, state.Truncated, state.NoGame, state.Several, state.Unreadable, state.Hidden.ToList());
             }
         }
 
@@ -103,7 +111,7 @@ public static class GameScanner
         ct.ThrowIfCancellationRequested();
         lock (games)
         {
-            return new ScanResult(games.ToList(), true, state.Truncated, state.NoGame, state.Several, state.Unreadable);
+            return new ScanResult(games.ToList(), true, state.Truncated, state.NoGame, state.Several, state.Unreadable, state.Hidden.ToList());
         }
     }
 
@@ -124,15 +132,17 @@ public static class GameScanner
         public int NoGame;
         public int Several;
         public int Unreadable;
+        public readonly List<HiddenArcade> Hidden = [];
     }
 
-    private static void Walk(string root, IReadOnlyList<GameSystem> systems, ScanLimits limits, List<GameEntry> games, ScanState state, CancellationToken stop)
+    private static void Walk(string root, IReadOnlyList<GameSystem> systems, ScanLimits limits, List<GameEntry> games, ScanState state, CancellationToken stop, ArcadeScan? arcade)
     {
-        var pending = new Stack<(string Path, int Depth)>();
-        pending.Push((root, 0));
+        var pending = new Stack<(string Path, int Depth, bool Arcade)>();
+        pending.Push((root, 0, arcade is not null && ArcadeFolders.IsArcadeFolderName(System.IO.Path.GetFileName(root.TrimEnd('/', '\\')))));
         while (pending.Count > 0)
         {
-            var (dir, depth) = pending.Pop();
+            var (dir, depth, inArcade) = pending.Pop();
+            var arcadeArchives = new List<string>();
             IEnumerable<FileSystemInfo> entries;
             try
             {
@@ -174,9 +184,23 @@ public static class GameScanner
 
                         if (depth < limits.MaxDepth && entry.LinkTarget is null)
                         {
-                            pending.Push((entry.FullName, depth + 1));
+                            // Inside an arcade folder, every folder below it is arcade too (Arcade/Capcom/...).
+                            pending.Push((entry.FullName, depth + 1, arcade is not null && (inArcade || ArcadeFolders.IsArcadeFolderName(entry.Name))));
                         }
 
+                        continue;
+                    }
+
+                    if (arcade is { HiddenOnly: true } && !(inArcade && GameArchives.IsArchive(entry.Name)))
+                    {
+                        // Only the arcade folders' zips are of interest here.
+                        continue;
+                    }
+
+                    if (inArcade && GameArchives.IsArchive(entry.Name))
+                    {
+                        // Decided together below: a clone needs its parent zip in this same folder.
+                        arcadeArchives.Add(entry.FullName);
                         continue;
                     }
 
@@ -221,6 +245,20 @@ public static class GameScanner
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // A folder that went away in the middle of a read: keep what was found.
+            }
+
+            if (arcade is not null && arcadeArchives.Count > 0)
+            {
+                var found = ArcadeFolders.Resolve(arcadeArchives, systems, arcade.System);
+                state.Several += found.Several;
+                lock (games)
+                {
+                    state.Hidden.AddRange(found.Hidden);
+                    if (!arcade.HiddenOnly)
+                    {
+                        games.AddRange(found.Games);
+                    }
+                }
             }
         }
     }

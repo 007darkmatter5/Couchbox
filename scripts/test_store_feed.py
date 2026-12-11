@@ -88,6 +88,32 @@ class ToolTests(unittest.TestCase):
             edit(cat["apps"][-1])
             self.assertNotEqual([], tool.check_catalog(cat))
 
+    def test_the_arcade_block_is_checked_and_the_shipped_one_is_valid(self):
+        games = self.cat["apps"][0]
+        self.assertEqual({"id": "arcade", "name": "Arcade", "core": "mame2010_libretro.so"}, games["arcade"])
+        self.assertIn("mame2010_libretro.so", [f["name"] for f in games["cores"]["files"]])
+        self.assertEqual([], tool.check_catalog(self.cat))
+        # The "systems" list keeps its old shape: arcade is never a system there.
+        self.assertEqual(["nes", "snes"], [s["id"] for s in games["systems"]])
+        edits = [
+            lambda a: a["arcade"].update(core="other_libretro.so"),
+            lambda a: a["arcade"].update(core=None),
+            lambda a: a["arcade"].update(id="mame"),
+            lambda a: a["arcade"].update(name=""),
+            lambda a: a["arcade"].update(name="x" * 31),
+            lambda a: a["arcade"].update(name=5),
+            lambda a: a.update(arcade="Arcade"),
+            lambda a: a.update(arcade=[]),
+        ]
+        for edit in edits:
+            cat = copy.deepcopy(self.cat)
+            edit(cat["apps"][0])
+            self.assertNotEqual([], tool.check_catalog(cat))
+        # No arcade block at all is fine (an older list).
+        cat = copy.deepcopy(self.cat)
+        del cat["apps"][0]["arcade"]
+        self.assertEqual([], tool.check_catalog(cat))
+
     def test_serial_rules(self):
         for bad in (0, -1, "3", 1.5, True, None):
             cat = copy.deepcopy(self.cat)

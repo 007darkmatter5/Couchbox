@@ -37,6 +37,11 @@ else
         }
     }
 
+    @if (_vm.ArcadeUpdateLine is { } arcadeLine && _vm.EmptyMessage is null)
+    {
+        <p class="net-help" role="status">@arcadeLine</p>
+    }
+
     @if (_vm.ShowRomsButton)
     {
         <div class="net-buttons">

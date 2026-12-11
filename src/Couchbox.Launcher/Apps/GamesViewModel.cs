@@ -19,6 +19,7 @@ public sealed class GamesViewModel : INavPage
     public const string NoFolderText = "Add a Games folder in Settings, Network folders.";
     public const string EmptyText = "No NES or SNES games in your Games folder yet.";
     public const string DidNotStartText = "That game didn't start.";
+    public const string ArcadeUpdateText = "Arcade games need an update: open Store, Retro Games, then Update.";
     public const string ScanningText = "Looking for your games…";
     public const string ChooseRomsTitle = "Choose your ROMs folder";
     public const string ChooseRomsLine = "Pick the folder inside your Games folder that holds your games.";
@@ -89,6 +90,12 @@ public sealed class GamesViewModel : INavPage
 
     public bool Scanning { get; private set; } = true;
 
+    /// <summary>True when arcade games were found but the arcade core is not on this box yet; they are not shown.</summary>
+    public bool ArcadeNeedsUpdate { get; private set; }
+
+    /// <summary>The one line that tells how to get arcade (above the games, or instead of "no games" when nothing else is there).</summary>
+    public string? ArcadeUpdateLine => !Scanning && ArcadeNeedsUpdate ? ArcadeUpdateText : null;
+
     public LibraryState State { get; private set; } = LibraryState.Found;
 
     /// <summary>The games shown now: the scan result with the search and the chip applied.</summary>
@@ -146,9 +153,9 @@ public sealed class GamesViewModel : INavPage
         ? null
         : State switch
         {
-            LibraryState.NoFolder => NoFolderText,
+            LibraryState.NoFolder => ArcadeNeedsUpdate ? ArcadeUpdateText : NoFolderText,
             LibraryState.Offline => OfflineText,
-            _ => EmptyText,
+            _ => ArcadeNeedsUpdate ? ArcadeUpdateText : EmptyText,
         };
 
     /// <summary>The "Choose your ROMs folder" prompt (also above local games, which stay shown).</summary>
@@ -270,9 +277,10 @@ public sealed class GamesViewModel : INavPage
         }
 
         State = result.State;
+        ArcadeNeedsUpdate = result.ArcadeNeedsUpdate;
         _all = result.Games;
         var present = _all.Select(g => g.SystemId).ToHashSet();
-        var systems = _library.Systems.Where(s => present.Contains(s.Id)).ToList();
+        var systems = _library.ChipSystems.Where(s => present.Contains(s.Id)).ToList();
         Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ControllerMapId, ControllerMapLabel, false), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false)];
         if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
         {

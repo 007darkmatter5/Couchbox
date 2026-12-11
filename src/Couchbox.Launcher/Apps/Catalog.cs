@@ -12,6 +12,41 @@ public sealed record CatalogCores(string? Url, long Size, string? Sha256, string
 
 public sealed record GameSystem(string Id, string Name, List<string> Extensions, string Core);
 
+/// <summary>
+/// The Games app's arcade core, kept apart from "systems" so a list that names it still reads on older versions (they
+/// ignore the unknown field). Arcade is not a cartridge system: it has no extension list (so no file name ever picks it) and no game list.
+/// </summary>
+public sealed record CatalogArcade(string? Id, string? Name, string? Core);
+
+/// <summary>
+/// Reads the "arcade" object leniently: anything that is not an object (or a field of the wrong kind) is just not there, so
+/// a bad arcade entry can never make the whole list unreadable. Unknown fields are ignored.
+/// </summary>
+public sealed class CatalogArcadeConverter : System.Text.Json.Serialization.JsonConverter<CatalogArcade?>
+{
+    public override CatalogArcade? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var doc = JsonDocument.ParseValue(ref reader);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string? Text(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        return new CatalogArcade(Text("id"), Text("name"), Text("core"));
+    }
+
+    public override void Write(Utf8JsonWriter writer, CatalogArcade? value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("id", value?.Id);
+        writer.WriteString("name", value?.Name);
+        writer.WriteString("core", value?.Core);
+        writer.WriteEndObject();
+    }
+}
+
 public sealed record SystemFile(string? Name, string? Sha256, bool Executable);
 
 public sealed record SystemPayload(string? Arch, string? Url, long Size, string? Sha256, string? Prefix, List<SystemFile>? Files);
@@ -36,9 +71,14 @@ public sealed record CatalogApp(
     CatalogFlatpak? Flatpak,
     CatalogCores? Cores,
     List<GameSystem>? Systems,
-    CatalogSystem? System = null)
+    CatalogSystem? System = null,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogArcadeConverter))] CatalogArcade? Arcade = null)
 {
     public bool IsSystem => Kind == Catalog.SystemKind;
+
+    /// <summary>The arcade "system" for the Games page (Arcade chip, tiles), or null when the list has none or it is not valid.</summary>
+    public GameSystem? ArcadeSystem =>
+        Arcade is { Id: Catalog.ArcadeId, Name: { Length: > 0 } name, Core: { Length: > 0 } core } ? new GameSystem(Catalog.ArcadeId, name, [], core) : null;
 
     public bool SupportsArch(string arch) =>
         Architectures?.Contains(arch) == true && (!IsSystem || System?.PayloadFor(arch) is not null);
@@ -59,6 +99,7 @@ public sealed class Catalog
     public const int KnownVersion = 1;
     public const string FlatpakKind = "flatpak";
     public const string SystemKind = "system";
+    public const string ArcadeId = "arcade";
 
     private static readonly Regex Id = new("^[a-z0-9][a-z0-9-]{0,30}$", RegexOptions.CultureInvariant);
     private static readonly Regex Ref = new(@"^app/[A-Za-z0-9._-]+/[A-Za-z0-9_]+/[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant);
@@ -124,7 +165,8 @@ public sealed class Catalog
             {
                 if (app is not null && Usable(app, allowHttp) && apps.All(a => a.Id != app.Id))
                 {
-                    apps.Add(app);
+                    // A bad arcade object only drops arcade, never the app.
+                    apps.Add(UsableArcade(app) ? app : app with { Arcade = null });
                 }
             }
 
@@ -176,6 +218,12 @@ public sealed class Catalog
         // Every system names a core that is one of the files, and at least one extension.
         return a.GameSystems.All(s => s is not null && c.Files.Any(x => x.Name == s.Core) && s.Extensions is { Count: > 0 });
     }
+
+    /// <summary>The arcade object is the id "arcade", a short plain name, and a core that is one of the app's core files.</summary>
+    private static bool UsableArcade(CatalogApp a) =>
+        a.Arcade is null
+        || (a.Kind == FlatpakKind && a.Arcade is { Id: ArcadeId, Name: { Length: > 0 and <= 30 } name, Core: { } core }
+            && !string.IsNullOrWhiteSpace(name) && (a.Cores?.Files?.Any(f => f.Name == core) ?? false));
 
     // ---- the system kind ------------------------------------------------------------------
 

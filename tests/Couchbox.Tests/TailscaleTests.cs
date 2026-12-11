@@ -56,11 +56,11 @@ internal static class TsJson
 public class TailscaleCatalogTests
 {
     [Fact]
-    public void The_built_in_and_the_feed_source_catalogs_are_identical_and_keep_serial_1()
+    public void The_built_in_and_the_feed_source_catalogs_are_identical_and_keep_serial_2()
     {
         Assert.Equal(TsRepo.Read("store/catalog.json"), TsRepo.Read(TsRepo.Builtin));
-        Assert.Equal(1, Catalog.Parse(TsRepo.Read("store/catalog.json")).Serial);
-        Assert.Equal(1, Catalog.Parse(TsRepo.Read(TsRepo.Builtin)).Serial);
+        Assert.Equal(2, Catalog.Parse(TsRepo.Read("store/catalog.json")).Serial);
+        Assert.Equal(2, Catalog.Parse(TsRepo.Read(TsRepo.Builtin)).Serial);
     }
 
     [Fact]
@@ -2350,7 +2350,7 @@ public class TailnetImageTests
     [Fact]
     public void The_version_is_bumped_and_the_readme_uses_tailscale_as_the_worked_example()
     {
-        Assert.Contains("ImageVersion=0.6.33", TsRepo.Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.34", TsRepo.Read("image/mkosi.conf"));
         var readme = TsRepo.Read("README.md");
         Assert.Contains("Worked example: Tailscale (0.6.11)", readme);
         Assert.Contains("## Tailscale (0.6.11)", readme);

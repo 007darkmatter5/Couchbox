@@ -164,7 +164,9 @@ builder.Services.AddSingleton(sp => new GameLibrary(
     sp.GetRequiredService<IFolderClient>(),
     FolderPaths.Default,
     sp.GetRequiredService<GamesPaths>(),
-    () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []));
+    () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? [],
+    arcade: () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.ArcadeSystem,
+    apps: sp.GetRequiredService<AppsPaths>()));
 builder.Services.AddSingleton(sp => sp.GetRequiredService<GameLibrary>().Roms);
 builder.Services.AddSingleton(sp => new RomsFolderService(
     sp.GetRequiredService<IFolderClient>(), FolderPaths.Default, sp.GetRequiredService<RomsFolderStore>(), sp.GetRequiredService<AppsPaths>()));
@@ -192,7 +194,8 @@ builder.Services.AddSingleton(sp =>
         () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? [],
         sp.GetRequiredService<TidyGate>(),
         () => sp.GetRequiredService<GamePlayer>().IsPlaying,
-        sp.GetRequiredService<UpdateService>().CurrentVersion.ToString());
+        sp.GetRequiredService<UpdateService>().CurrentVersion.ToString(),
+        arcade: () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.ArcadeSystem);
     // The grid puts its highlight back on the last game played; when a tidy-up moves it, the highlight follows.
     tidy.PathsMoved += moves => sp.GetRequiredService<GamePlayer>().Remap(moves);
     return tidy;
