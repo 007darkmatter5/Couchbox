@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "serial": 1,
+  "serial": 2,
   "apps": [
     {
       "id": "games",
       "name": "Retro Games",
-      "short": "Play your NES and SNES games",
+      "short": "Play your NES, SNES and arcade games",
       "kind": "flatpak",
       "architectures": ["x86_64"],
       "size": "3 GB",
@@ -26,9 +26,11 @@
         "prefix": "RetroArch-Linux-x86_64/RetroArch-Linux-x86_64.AppImage.home/.config/retroarch/cores/",
         "files": [
           { "name": "fceumm_libretro.so", "sha256": "e7a17d1a5dacaeb7e02067f73aafab168f6a249a5dc0059ff16a5df44784d65c" },
-          { "name": "snes9x_libretro.so", "sha256": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442" }
+          { "name": "snes9x_libretro.so", "sha256": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442" },
+          { "name": "mame2010_libretro.so", "sha256": "36f248ec49b8c58559bb7a5cf11cfcb89320b0f08c657cf9f733a0636727269f" }
         ]
       },
+      "arcade": { "id": "arcade", "name": "Arcade", "core": "mame2010_libretro.so" },
       "systems": [
         { "id": "nes", "name": "NES", "extensions": [".nes"], "core": "fceumm_libretro.so" },
         { "id": "snes", "name": "SNES", "extensions": [".sfc", ".smc"], "core": "snes9x_libretro.so" }

@@ -165,7 +165,8 @@ public class AppPageViewModelTests : AppsTestBase
 
     private void MarkInstalled(bool installed)
     {
-        InstalledStore.Write(Paths, installed ? [new InstalledApp("games", "1", "flatpak", "r", "c", [], DateTimeOffset.UtcNow)] : []);
+        // An install that has every core the list names (an older one would be offered Update).
+        InstalledStore.Write(Paths, installed ? [new InstalledApp("games", "1", "flatpak", "r", "c", TestCatalog.InstalledCores(), DateTimeOffset.UtcNow)] : []);
     }
 
     [Fact]

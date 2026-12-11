@@ -108,6 +108,9 @@ public static class AppsSentences
     public const string Busy = "Something else is being installed. Try again in a little while.";
     public const string CouldNotInstall = "Couldn't finish installing Retro Games. Nothing on your box changed. Try again.";
     public const string CouldNotRemove = "Couldn't finish removing Retro Games. Try again.";
+
+    /// <summary>Retro Games is already installed and the update didn't finish: its cores and its record are as they were.</summary>
+    public const string CouldNotUpdate = "Couldn't finish updating Retro Games. Nothing on your box changed. Try again.";
     public const string Unavailable = "The Store isn't available right now.";
 
     /// <summary>The one line the Store page shows when the online list could not be refreshed.</summary>

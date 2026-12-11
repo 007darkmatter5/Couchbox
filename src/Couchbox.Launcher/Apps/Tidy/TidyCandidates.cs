@@ -206,55 +206,60 @@ public static class TidyWalker
             return c;
         }
 
+        var klass = ClassifyToc(GameArchives.ReadToc(c.Full, systems), c.FileBase, c.IsSevenZip, systems);
+        c.Kind = klass.Kind;
+        c.System = klass.System;
+        c.Arcade = klass.Set;
+        if (klass.Game is { } item)
+        {
+            c.InnerName = item.Name;
+            c.InnerSize = item.Size;
+            c.InnerCrc = item.Crc;
+        }
+
+        return c;
+    }
+
+    /// <summary>What the inside of one archive says it is (see <see cref="ClassifyToc"/>).</summary>
+    public sealed record ArchiveClass(CandidateKind Kind, GameSystem? System = null, GameArchives.Item? Game = null, ArcadeSet? Set = null);
+
+    /// <summary>
+    /// The one place that decides what a .zip or .7z is, from its table of contents (null: unreadable). Tidy-up files by it and
+    /// the Games scanner shows arcade folders by it, so the two always agree. <paramref name="fileBase"/> is the archive's name
+    /// without its extension (an arcade set's name).
+    /// </summary>
+    public static ArchiveClass ClassifyToc(List<GameArchives.Item>? toc, string fileBase, bool sevenZip, IReadOnlyList<GameSystem> systems)
+    {
         // The archive has to be readable first: xmen.zip is a valid set name but, being a saved web page, it is no zip at all.
-        var toc = GameArchives.ReadToc(c.Full, systems);
         if (toc is null || toc.Any(e => e.Locked))
         {
-            c.Kind = CandidateKind.NotAGameFile;
-            return c;
+            return new ArchiveClass(CandidateKind.NotAGameFile);
         }
 
         var games = toc.Where(e => !e.IsDirectory).Select(e => (Item: e, System: GameTitles.SystemFor(e.Name, systems))).Where(g => g.System is not null).Take(2).ToList();
         if (games.Count > 1)
         {
-            c.Kind = CandidateKind.SeveralGames;
-            return c;
+            return new ArchiveClass(CandidateKind.SeveralGames);
         }
 
         if (games.Count == 1)
         {
-            var (item, system) = games[0];
-            c.Kind = CandidateKind.Cartridge;
-            c.System = system;
-            c.InnerName = item.Name;
-            c.InnerSize = item.Size;
-            c.InnerCrc = item.Crc;
-            return c;
+            return new ArchiveClass(CandidateKind.Cartridge, games[0].System, games[0].Item);
         }
 
         var files = toc.Where(e => !e.IsDirectory).ToList();
         if (files.Count == 0 || files.All(e => JunkExtensions.Contains(System.IO.Path.GetExtension(e.Name))))
         {
-            c.Kind = CandidateKind.NotAGameFile;
-            return c;
+            return new ArchiveClass(CandidateKind.NotAGameFile);
         }
 
-        var set = GameLists.Arcade.Find(c.FileBase);
+        var set = GameLists.Arcade.Find(fileBase);
         if (set is null)
         {
-            c.Kind = CandidateKind.NotPlayable;
-        }
-        else if (c.IsSevenZip)
-        {
-            c.Kind = CandidateKind.LeaveAlone;
-        }
-        else
-        {
-            c.Kind = CandidateKind.Arcade;
-            c.Arcade = set;
+            return new ArchiveClass(CandidateKind.NotPlayable);
         }
 
-        return c;
+        return sevenZip ? new ArchiveClass(CandidateKind.LeaveAlone, Set: set) : new ArchiveClass(CandidateKind.Arcade, Set: set);
     }
 }
 

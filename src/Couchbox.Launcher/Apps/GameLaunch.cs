@@ -17,8 +17,12 @@ public static class RetroArchConfig
     // Only what GameAudio makes: the value goes between quotes in a settings file.
     private static readonly System.Text.RegularExpressions.Regex SafeDevice = new("^[A-Za-z0-9_:=,-]{1,80}$");
 
-    /// <summary>The device is the explicit ALSA name from <see cref="GameAudio"/>; null leaves RetroArch to ALSA's default.</summary>
-    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false)
+    /// <summary>
+    /// The device is the explicit ALSA name from <see cref="GameAudio"/>; null leaves RetroArch to ALSA's default.
+    /// With <paramref name="arcade"/> (an arcade game, MAME 2010) the core remap, core options and system folder of
+    /// <see cref="ArcadeLaunch"/> are switched on; without it the text is exactly what it was for NES and SNES.
+    /// </summary>
+    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false, bool arcade = false)
     {
         var lines = new List<(string Key, string Value)>
         {
@@ -94,8 +98,24 @@ public static class RetroArchConfig
             ("input_player1_l", "q"),
             ("input_player1_r", "w"),
             // Controller maps are joypad profiles now (joypad_autoconfig_dir): no core remap may stack on them.
-            ("auto_remaps_enable", "false"),
+            ("auto_remaps_enable", arcade ? "true" : "false"),
         };
+        if (arcade)
+        {
+            var run = games ?? GamesPaths.Default;
+            lines.AddRange(
+            [
+                // The arcade button layout (a core remap written before the game), and no screen of MAME's that waits for a key.
+                ("input_remapping_directory", ArcadeLaunch.RemapDir(run)),
+                ("remap_save_on_exit", "false"),
+                ("input_remap_sort_by_controller_enable", "false"),
+                ("global_core_options", "true"),
+                ("core_options_path", ArcadeLaunch.CoreOptionsFile(run)),
+                // WHY: the game folder and the run folder are read-only in the sandbox; the saves folder is the one place a game can write.
+                ("system_directory", ArcadeLaunch.SystemDir(paths)),
+            ]);
+        }
+
         if (audioDevice is not null && SafeDevice.IsMatch(audioDevice))
         {
             lines.Add(("audio_device", audioDevice));
@@ -125,8 +145,20 @@ public static class RetroArchConfig
     {
         Directory.CreateDirectory(games.RunDir);
         // An earlier game's profiles never stay: the folder is cleared, then written only if a controller has a map of its own for this console.
+        // (Arcade has no such map: it always gets the stock profiles.)
         var autoconfig = ControllerAutoconfig.Prepare(games, paths, game, padMaps);
-        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose));
+        var arcade = ArcadeLaunch.IsArcade(game);
+        if (arcade)
+        {
+            // Throws when it can't: an arcade game never starts without these, so MAME's own menu can never open.
+            ArcadeLaunch.Prepare(games, paths);
+        }
+        else
+        {
+            ArcadeLaunch.Clear(games);
+        }
+
+        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose, arcade));
         // The 0.6.31 core remaps are gone: an old folder of them is removed so nothing stacks on the new profiles.
         try
         {

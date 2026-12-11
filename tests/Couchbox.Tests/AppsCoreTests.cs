@@ -43,6 +43,19 @@ public static class TestCatalog
     """;
 
     public static Catalog Build() => Catalog.Parse(Json());
+
+    /// <summary>The install record's cores for a box that has every core of <see cref="Build"/>'s list.</summary>
+    public static List<InstalledCore> InstalledCores() =>
+        Build().Find("games")!.Cores!.Files!.Select(f => new InstalledCore(f.Name!, f.Sha256!)).ToList();
+
+    public static readonly byte[] Mame = Encoding.UTF8.GetBytes("mame core");
+
+    /// <summary>The same list with the arcade core among the files and an arcade object (or <paramref name="arcade"/>) beside "systems".</summary>
+    public static string ArcadeJson(string? arcade = null) =>
+        Json(extra: (arcade ?? "\"arcade\": { \"id\": \"arcade\", \"name\": \"Arcade\", \"core\": \"mame2010_libretro.so\" },"))
+            .Replace("\"files\": [ { \"name\": \"fceumm_libretro.so\"", $"\"files\": [ {{ \"name\": \"mame2010_libretro.so\", \"sha256\": \"{Sha(Mame)}\" }}, {{ \"name\": \"fceumm_libretro.so\"");
+
+    public static Catalog BuildWithArcade(string? arcade = null) => Catalog.Parse(ArcadeJson(arcade));
 }
 
 /// <summary>Stands in for flatpak, bsdtar, the network and the disk.</summary>
@@ -69,6 +82,9 @@ public sealed class FakeAppsSystem : IAppsSystem
     public bool DeltaInstallFails { get; set; }
 
     public bool TarFails { get; set; }
+
+    /// <summary>Giving the saves folder to the player fails (the last step before installed.json is written).</summary>
+    public bool ChownFails { get; set; }
 
     public string ActiveCommit { get; set; } = TestCatalog.Commit;
 
@@ -141,7 +157,17 @@ public sealed class FakeAppsSystem : IAppsSystem
             var dir = args[args.ToList().IndexOf("-C") + 1];
             File.WriteAllBytes(Path.Combine(dir, "fceumm_libretro.so"), NesBytes);
             File.WriteAllBytes(Path.Combine(dir, "snes9x_libretro.so"), TestCatalog.Snes);
+            if (args.Any(a => a.EndsWith("mame2010_libretro.so", StringComparison.Ordinal)))
+            {
+                File.WriteAllBytes(Path.Combine(dir, "mame2010_libretro.so"), TestCatalog.Mame);
+            }
+
             return Task.FromResult(new CommandResult(0, "", ""));
+        }
+
+        if (ChownFails && file.EndsWith("chown", StringComparison.Ordinal))
+        {
+            return Task.FromResult(new CommandResult(1, "", "no"));
         }
 
         if (file.EndsWith("flatpak", StringComparison.Ordinal))
@@ -281,7 +307,7 @@ public class CatalogTests
         var games = catalog.Apps[0];
         Assert.Equal("games", games.Id);
         Assert.Equal("Retro Games", games.Name);
-        Assert.Equal("Play your NES and SNES games", games.Short);
+        Assert.Equal("Play your NES, SNES and arcade games", games.Short);
         Assert.Equal(["x86_64"], games.Architectures);
         Assert.Equal("app/org.libretro.RetroArch/x86_64/stable", games.Flatpak!.Ref);
         Assert.Equal("flathub", games.Flatpak.Remote);
@@ -290,7 +316,7 @@ public class CatalogTests
         Assert.Equal(274237400, games.Cores.Size);
         Assert.Equal("4b7ed8dc97d4bf035fce182c64b5658c7662e2e9e5d42129538afbd4b6096307", games.Cores.Sha256);
         Assert.Equal(
-            [("fceumm_libretro.so", "e7a17d1a5dacaeb7e02067f73aafab168f6a249a5dc0059ff16a5df44784d65c"), ("snes9x_libretro.so", "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442")],
+            [("fceumm_libretro.so", "e7a17d1a5dacaeb7e02067f73aafab168f6a249a5dc0059ff16a5df44784d65c"), ("snes9x_libretro.so", "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442"), ("mame2010_libretro.so", "36f248ec49b8c58559bb7a5cf11cfcb89320b0f08c657cf9f733a0636727269f")],
             games.Cores.Files!.Select(f => (f.Name!, f.Sha256!)).ToArray());
         Assert.Equal(["nes", "snes"], games.GameSystems.Select(s => s.Id));
         Assert.Equal([".sfc", ".smc"], games.GameSystems[1].Extensions);

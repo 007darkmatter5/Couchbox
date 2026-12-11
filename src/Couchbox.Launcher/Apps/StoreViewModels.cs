@@ -152,7 +152,7 @@ public sealed class StoreViewModel : INavPage
             }
             else if (status is { Running: true, Job: AppsJobKinds.Install } && status.Id == app.Id)
             {
-                state = "Installing…";
+                state = installed.Contains(app.Id!) ? "Updating…" : "Installing…";
             }
             else if (installed.Contains(app.Id!))
             {
@@ -213,6 +213,7 @@ public sealed class AppPageViewModel : INavPage
 {
     public const string InstallId = "install";
     public const string OpenId = "open";
+    public const string UpdateId = "update";
     public const string RemoveId = "remove";
     public const string KeepId = "keep";
     public const string ConfirmRemoveId = "confirm-remove";
@@ -232,6 +233,7 @@ public sealed class AppPageViewModel : INavPage
     private readonly string _arch;
     private readonly TimeProvider _time;
     private string _action = AppsJobKinds.Install;
+    private bool _updating;
     private int _focus;
     private int _lost;
 
@@ -267,7 +269,7 @@ public sealed class AppPageViewModel : INavPage
 
     public string UnsupportedText => IsSystem ? AppsSentences.NotForThisBox(Name) : AppsSentences.PcsOnly;
 
-    private string CouldNotInstall => IsSystem ? AppsSentences.CouldNotInstallApp(Name) : AppsSentences.CouldNotInstall;
+    private string CouldNotInstall => IsSystem ? AppsSentences.CouldNotInstallApp(Name) : _updating ? AppsSentences.CouldNotUpdate : AppsSentences.CouldNotInstall;
 
     private string CouldNotRemove => IsSystem ? AppsSentences.CouldNotRemoveApp(Name) : AppsSentences.CouldNotRemove;
 
@@ -293,14 +295,26 @@ public sealed class AppPageViewModel : INavPage
 
     public bool Installed => InstalledStore.IsInstalled(_paths, _app.Id!);
 
+    /// <summary>
+    /// Retro Games is installed but its record lacks a core file the list in use names (by name or checksum): it was installed
+    /// before that core (arcade) was added. Pressing Update runs the install again, which keeps the emulator and replaces the cores.
+    /// </summary>
+    public bool NeedsUpdate =>
+        !IsSystem && Supported && _app.Cores?.Files is { } files
+        && InstalledStore.Read(_paths).FirstOrDefault(a => a.Id == _app.Id) is { } record
+        && files.Any(f => !(record.Cores ?? []).Any(c => c.File == f.Name && string.Equals(c.Sha256, f.Sha256, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>The job in progress (or the one just asked for) is an update of Retro Games that is already installed.</summary>
+    public bool Updating => _updating && !Removing;
+
     /// <summary>The job in progress is a removal (the progress screen words change a little).</summary>
     public bool Removing => _action == AppsJobKinds.Remove;
 
     public string Title => View switch
     {
         AppView.Confirm => $"Remove {Name} from this box?",
-        AppView.Progress => Removing ? $"Removing {Name}" : $"Installing {Name}",
-        AppView.Done => $"{Name} is ready.",
+        AppView.Progress => Removing ? $"Removing {Name}" : Updating ? $"Updating {Name}" : $"Installing {Name}",
+        AppView.Done => Updating ? $"{Name} is up to date." : $"{Name} is ready.",
         AppView.Failed => "Something went wrong",
         _ => Name,
     };
@@ -312,6 +326,7 @@ public sealed class AppPageViewModel : INavPage
         AppView.Details when !Supported => [],
         AppView.Details when Installed && HasPage => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details when Installed && IsSystem => [new(RemoveId, "Remove")],
+        AppView.Details when Installed && NeedsUpdate => [new(OpenId, "Open"), new(UpdateId, "Update"), new(RemoveId, "Remove")],
         AppView.Details when Installed => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details => [new(InstallId, "Install")],
         AppView.Confirm => [new(KeepId, "Keep"), new(ConfirmRemoveId, "Remove")],
@@ -351,6 +366,12 @@ public sealed class AppPageViewModel : INavPage
             _action = status.Job ?? AppsJobKinds.Install;
             Phase = status.Phase ?? string.Empty;
             Percent = status.Percent;
+            if (View is AppView.Details or AppView.Failed or AppView.Done)
+            {
+                // A job started somewhere else (the web page, an earlier visit): an install of what is already installed is an update.
+                _updating = _action == AppsJobKinds.Install && Installed && !IsSystem;
+            }
+
             if (View is AppView.Details or AppView.Progress or AppView.Failed or AppView.Done)
             {
                 View = AppView.Progress;
@@ -377,7 +398,7 @@ public sealed class AppPageViewModel : INavPage
         // A job that is no longer running: the helper says how it ended. If it has forgotten (it restarted),
         // what is on the disk says whether it worked.
         var forgotten = status is null or { State: AppsJobStates.Idle };
-        var worked = status is { State: AppsJobStates.Done } || (forgotten && (Removing ? !Installed : Installed));
+        var worked = status is { State: AppsJobStates.Done } || (forgotten && (Removing ? !Installed : Updating ? !NeedsUpdate : Installed));
         if (!worked)
         {
             Fail(status?.Message ?? (Removing ? CouldNotRemove : CouldNotInstall));
@@ -467,15 +488,20 @@ public sealed class AppPageViewModel : INavPage
         switch (id)
         {
             case InstallId:
+                AskForPin(AppsJobKinds.Install, update: false);
+                break;
+            case UpdateId:
+                AskForPin(AppsJobKinds.Install, update: true);
+                break;
             case TryAgainId:
-                AskForPin(AppsJobKinds.Install);
+                AskForPin(AppsJobKinds.Install, update: _updating);
                 break;
             case RemoveId:
                 View = AppView.Confirm;
                 _focus = 0; // Keep is the safe answer and starts highlighted
                 break;
             case ConfirmRemoveId:
-                AskForPin(AppsJobKinds.Remove);
+                AskForPin(AppsJobKinds.Remove, update: false);
                 break;
             case KeepId:
             case BackId:
@@ -496,14 +522,15 @@ public sealed class AppPageViewModel : INavPage
         Changed?.Invoke();
     }
 
-    private void AskForPin(string action)
+    private void AskForPin(string action, bool update)
     {
         _action = action;
+        _updating = update;
         DropPin();
         // A session of its own: this PIN check never opens Settings.
         Pin = new PinFlowModel(_pins, new PinSession(), PinFlowMode.Unlock)
         {
-            EnterPrompt = action == AppsJobKinds.Install ? $"Enter your PIN to install {Name}" : $"Enter your PIN to remove {Name}",
+            EnterPrompt = action == AppsJobKinds.Remove ? $"Enter your PIN to remove {Name}" : update ? $"Enter your PIN to update {Name}" : $"Enter your PIN to install {Name}",
         };
         Pin.Finished += OnPinFinished;
         View = AppView.Pin;

@@ -23,7 +23,8 @@ public enum LibraryState
     RomsFolderMissing,
 }
 
-public sealed record LibraryResult(LibraryState State, List<GameEntry> Games);
+/// <param name="ArcadeNeedsUpdate">Arcade games are in the folder but the arcade core isn't on this box (Retro Games was installed before arcade): they are not listed.</param>
+public sealed record LibraryResult(LibraryState State, List<GameEntry> Games, bool ArcadeNeedsUpdate = false);
 
 /// <summary>Where the Games folder of this box is. Tests point these at a temp directory.</summary>
 public sealed record GamesPaths
@@ -86,14 +87,18 @@ public sealed class GameLibrary
     private readonly Func<IReadOnlyList<GameSystem>> _systems;
     private readonly ScanLimits _limits;
     private readonly Action<string> _log;
+    private readonly Func<GameSystem?> _arcade;
+    private readonly AppsPaths? _apps;
 
     /// <summary>How long one look at a share may take (the probe, the folder list).</summary>
     public TimeSpan LookTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     public RomsFolderStore Roms { get; }
 
-    public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null, Action<string>? log = null)
+    public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null, Action<string>? log = null, Func<GameSystem?>? arcade = null, AppsPaths? apps = null)
     {
+        _arcade = arcade ?? (() => null);
+        _apps = apps;
         Roms = new RomsFolderStore(paths);
         _log = log ?? (line => Console.Error.WriteLine(line));
         _folders = folders;
@@ -106,6 +111,15 @@ public sealed class GameLibrary
     /// <summary>The systems Games plays, in catalog order (the order of the filter chips).</summary>
     public IReadOnlyList<GameSystem> Systems => _systems();
 
+    /// <summary>The Arcade "system" when the list in use has one; null otherwise (then zips are looked at as they always were).</summary>
+    public GameSystem? Arcade => _arcade();
+
+    /// <summary>The systems the filter chips can show: the cartridge systems in catalog order, then Arcade.</summary>
+    public IReadOnlyList<GameSystem> ChipSystems => Arcade is { } a ? [.. Systems, a] : Systems;
+
+    /// <summary>True when the arcade core is on this box. Without an install record to look at, it is taken as there.</summary>
+    private bool ArcadeCoreThere(GameSystem arcade) => _apps is null || File.Exists(Path.Combine(_apps.CoresDir, arcade.Core));
+
     /// <summary>
     /// The Games shortcut in Network folders stores "ROMs" as what the folder is used for; "games" is
     /// accepted too, so a folder marked either way is found.
@@ -115,6 +129,8 @@ public sealed class GameLibrary
         || string.Equals(item.UsedFor?.Trim(), "roms", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The games of one folder scan; archives left out are only counted in the log (never named).</summary>
+    private ArcadeScan? ArcadeScan() => Arcade is { } a ? new ArcadeScan(a) : null;
+
     private List<GameEntry> Counted(ScanResult scan)
     {
         if (scan.Skipped > 0)
@@ -177,7 +193,7 @@ public sealed class GameLibrary
                     else
                     {
                         answered = true;
-                        found.AddRange(Counted(await GameScanner.ScanAsync(dir, systems, _limits, ct)));
+                        found.AddRange(Counted(await GameScanner.ScanAsync(dir, systems, _limits, ct, ArcadeScan())));
                     }
                 }
             }
@@ -185,28 +201,35 @@ public sealed class GameLibrary
 
         if (Directory.Exists(_paths.LocalGamesDir))
         {
-            found.AddRange(Counted(await GameScanner.ScanAsync(_paths.LocalGamesDir, systems, _limits, ct)));
+            found.AddRange(Counted(await GameScanner.ScanAsync(_paths.LocalGamesDir, systems, _limits, ct, ArcadeScan())));
+        }
+
+        // Arcade games need their core: Retro Games installed before arcade has only the NES and SNES ones.
+        var needsUpdate = false;
+        if (Arcade is { } arcade && !ArcadeCoreThere(arcade) && found.RemoveAll(g => g.SystemId == arcade.Id) > 0)
+        {
+            needsUpdate = true;
         }
 
         if (items.Count == 0)
         {
             return found.Count > 0
-                ? new LibraryResult(LibraryState.Found, GameScanner.Sort(found))
-                : new LibraryResult(LibraryState.NoFolder, []);
+                ? new LibraryResult(LibraryState.Found, GameScanner.Sort(found), needsUpdate)
+                : new LibraryResult(LibraryState.NoFolder, [], needsUpdate);
         }
 
         // The choose / missing prompt stays up even when the games on the box itself are shown below it.
         if (state is LibraryState.ChooseRomsFolder or LibraryState.RomsFolderMissing)
         {
-            return new LibraryResult(state, GameScanner.Sort(found));
+            return new LibraryResult(state, GameScanner.Sort(found), needsUpdate);
         }
 
         if (found.Count > 0)
         {
-            return new LibraryResult(LibraryState.Found, GameScanner.Sort(found));
+            return new LibraryResult(LibraryState.Found, GameScanner.Sort(found), needsUpdate);
         }
 
-        return new LibraryResult(answered ? LibraryState.Empty : state, []);
+        return new LibraryResult(answered ? LibraryState.Empty : state, [], needsUpdate);
     }
 
     private static string? ExistingDir(string mount, string relative)
