@@ -189,7 +189,7 @@ public sealed class PlexPlayer : IDisposable
                 environment["LIBGL_ALWAYS_SOFTWARE"] = "1";
             }
 
-            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, PlexApp.FlatpakArgs(software), _fileExists(GameLaunch.SetprivBinary));
+            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, PlexApp.FlatpakArgs(software, _apps), _fileExists(GameLaunch.SetprivBinary));
             var started = _time.GetUtcNow();
             var process = _runner.Start(file, args, environment);
             if (process is null)

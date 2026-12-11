@@ -184,7 +184,7 @@ public class PlexLaunchTests : PlexTestBase
         var started = Assert.Single(Runner.Started);
         Assert.Equal("/usr/bin/setpriv", started.File);
         Assert.Equal(
-            ["--ambient-caps=-all", "--inh-caps=-all", "/usr/bin/flatpak", "run", "--installation=couchbox", "tv.plex.PlexHTPC"],
+            ["--ambient-caps=-all", "--inh-caps=-all", "/usr/bin/flatpak", .. PlexApp.FlatpakArgs(false, Apps)],
             started.Args);
         Assert.True(Player.IsRunning);
         Assert.True(Input.Watching);
@@ -199,7 +199,7 @@ public class PlexLaunchTests : PlexTestBase
         Assert.Equal(Games.RuntimeDir, env["XDG_RUNTIME_DIR"]);
         Assert.Equal(":0", env["DISPLAY"]);
         Assert.False(env.ContainsKey("LIBGL_ALWAYS_SOFTWARE"));
-        Assert.DoesNotContain(Runner.Started[0].Args, a => a.StartsWith("--env=", StringComparison.Ordinal));
+        Assert.DoesNotContain("--env=LIBGL_ALWAYS_SOFTWARE=1", Runner.Started[0].Args);
         // Never the default launcher home, which is on the root slot.
         Assert.StartsWith(Apps.AppsDir, env["HOME"]);
     }
@@ -816,10 +816,61 @@ public class PlexFilesTests : PlexTestBase
         Assert.DoesNotContain("Intel", text, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void The_launch_command_has_nothing_but_run_installation_and_the_app()
+    private static string[] Common(string home)
     {
-        Assert.Equal(["run", "--installation=couchbox", "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(false));
-        Assert.Equal(["run", "--installation=couchbox", "--env=LIBGL_ALWAYS_SOFTWARE=1", "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(true));
+        var d = home + "/.var/app/tv.plex.PlexHTPC";
+        return
+        [
+            "run", "--installation=couchbox", "--command=/app/bin/plex-bin",
+            "--env=LD_LIBRARY_PATH=/app/lib/:/app", "--env=LC_ALL=C.UTF-8", "--env=QML_IMPORT_PATH=/app/qml/", "--env=QML2_IMPORT_PATH=/app/qml/",
+            "--env=QT_PLUGIN_PATH=/app/plugins/", "--env=QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess", "--env=QTDIR=/app",
+            "--env=QT_QPA_PLATFORM_PLUGIN_PATH=/app/plugins/platforms", "--env=FONTCONFIG_PATH=/etc/fonts", "--env=DISABLE_WAYLAND=1",
+            "--env=PLEX_USERDATA_DIR=" + d + "/data/plex", "--env=PLEX_RESOURCE_PATH=/app/resources", "--env=PLEX_CACHE_DIR=" + d + "/cache",
+            "--env=PLEX_STORAGE_INI_DIR=" + d + "/data/plex", "--env=PLEX_LOG_DIR=" + d + "/data/plex/Logs",
+            "--env=PLEX_MEDIA_SERVER_RESOURCES=/app/resources",
+        ];
+    }
+
+    [Fact]
+    public void The_launch_command_runs_plex_bin_with_the_launcher_scripts_environment()
+    {
+        var home = new AppsPaths().PlexHomeDir;
+        Assert.Equal("/var/lib/couchbox/apps/plex-player/home", home);
+        Assert.Equal([.. Common(home), "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(false, new AppsPaths()));
+        Assert.Equal([.. Common(home), "--env=LIBGL_ALWAYS_SOFTWARE=1", "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(true, new AppsPaths()));
+    }
+
+    [Fact]
+    public void The_launch_command_never_sets_the_broken_libva_path_and_has_no_empty_path_elements()
+    {
+        foreach (var software in new[] { false, true })
+        {
+            var args = PlexApp.FlatpakArgs(software, new AppsPaths());
+            Assert.DoesNotContain(args, a => a.Contains("LIBVA", StringComparison.Ordinal));
+            Assert.DoesNotContain(args, a => a.Contains("lib/dri", StringComparison.Ordinal));
+            Assert.DoesNotContain(args, a => a.Contains("/..", StringComparison.Ordinal));
+            Assert.Contains("--env=LD_LIBRARY_PATH=/app/lib/:/app", args);
+        }
+    }
+
+    [Fact]
+    public void The_launch_command_keeps_the_data_folders_of_before()
+    {
+        var apps = new AppsPaths();
+        var d = apps.PlexHomeDir + "/.var/app/tv.plex.PlexHTPC";
+        var args = PlexApp.FlatpakArgs(false, apps);
+        Assert.Contains("--env=PLEX_USERDATA_DIR=" + d + "/data/plex", args);
+        Assert.Contains("--env=PLEX_CACHE_DIR=" + d + "/cache", args);
+        Assert.Contains("--env=PLEX_STORAGE_INI_DIR=" + d + "/data/plex", args);
+        Assert.Contains("--env=PLEX_LOG_DIR=" + d + "/data/plex/Logs", args);
+        Assert.Equal(d, PlexApp.DataRoot(apps));
+    }
+
+    [Fact]
+    public void The_reviewed_htpc_commit_is_the_one_in_the_store_list()
+    {
+        var json = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json"));
+        var plex = Catalog.Parse(json).Find("plex")!;
+        Assert.True(PlexApp.ReviewedHtpcCommit == plex.Flatpak!.Commit, "HTPC changed: re-check /app/bin/Plex and PlexApp.FlatpakArgs");
     }
 }

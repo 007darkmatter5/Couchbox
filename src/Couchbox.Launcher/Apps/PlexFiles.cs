@@ -182,10 +182,47 @@ public static class PlexApp
     /// <summary>Where flatpak keeps the app's data under its HOME.</summary>
     public static string DataRoot(AppsPaths apps) => Path.Combine(apps.PlexHomeDir, ".var", "app", AppId);
 
-    /// <summary>"flatpak run --installation=couchbox tv.plex.PlexHTPC". Nothing else: no playback tuning.</summary>
-    public static string[] FlatpakArgs(bool softwareGraphics)
+    /// <summary>
+    /// The Plex HTPC commit (Store list) whose /app/bin/Plex launcher script <see cref="FlatpakArgs"/> copies. A test compares it with
+    /// store/catalog.json, so a new HTPC cannot ship without someone re-reading that script and the environment below.
+    /// </summary>
+    public const string ReviewedHtpcCommit = "fe71a2cc809547a884e8489ebe321ae4536bfad56b1a54221a881af975b52f79";
+
+    /// <summary>
+    /// "flatpak run --installation=couchbox --command=/app/bin/plex-bin --env=... tv.plex.PlexHTPC": the app's own launcher script
+    /// (/app/bin/Plex) done by hand. Reviewed for HTPC 1.70.1 (<see cref="ReviewedHtpcCommit"/>): the script sets the environment below
+    /// and runs plex-bin, but it also forces LIBVA_DRIVERS_PATH=/app/bin/../lib/dri, a folder the flatpak does not have, so libva finds
+    /// no driver and Plex never decodes in hardware. Here every variable of the script is set to the same value (/app for /app/bin/..,
+    /// no empty path elements) except LIBVA_DRIVERS_PATH, which is left unset: libva then searches the runtime's own folders (the Intel
+    /// VA-API extension and the GL extension's Mesa drivers). Plex's data folders are the script's own PLEX_* values for this HOME, so
+    /// an existing sign-in is untouched. SESSION_MANAGER (the script unsets it) is not passed into a flatpak sandbox anyway.
+    /// </summary>
+    public static string[] FlatpakArgs(bool softwareGraphics, AppsPaths apps)
     {
-        var args = new List<string> { "run", FlatpakCommands.Installation };
+        var data = DataRoot(apps);
+        var userData = Path.Combine(data, "data", "plex");
+        var args = new List<string>
+        {
+            "run",
+            FlatpakCommands.Installation,
+            "--command=/app/bin/plex-bin",
+            "--env=LD_LIBRARY_PATH=/app/lib/:/app",
+            "--env=LC_ALL=C.UTF-8",
+            "--env=QML_IMPORT_PATH=/app/qml/",
+            "--env=QML2_IMPORT_PATH=/app/qml/",
+            "--env=QT_PLUGIN_PATH=/app/plugins/",
+            "--env=QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess",
+            "--env=QTDIR=/app",
+            "--env=QT_QPA_PLATFORM_PLUGIN_PATH=/app/plugins/platforms",
+            "--env=FONTCONFIG_PATH=/etc/fonts",
+            "--env=DISABLE_WAYLAND=1",
+            "--env=PLEX_USERDATA_DIR=" + userData,
+            "--env=PLEX_RESOURCE_PATH=/app/resources",
+            "--env=PLEX_CACHE_DIR=" + Path.Combine(data, "cache"),
+            "--env=PLEX_STORAGE_INI_DIR=" + userData,
+            "--env=PLEX_LOG_DIR=" + Path.Combine(userData, "Logs"),
+            "--env=PLEX_MEDIA_SERVER_RESOURCES=/app/resources",
+        };
         if (softwareGraphics)
         {
             // flatpak starts the app with a clean environment, so the software switch has to be handed in too.
