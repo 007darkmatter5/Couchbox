@@ -173,7 +173,7 @@ public class ArcadeLaunchTests : PlayerTestBase
     }
 
     [Fact]
-    public void Arcade_ignores_the_per_controller_maps_and_uses_the_stock_profiles()
+    public void An_arcade_game_ignores_the_NES_map_and_uses_the_stock_profiles_while_its_own_map_is_standard()
     {
         var store = new ControllerMapStore(Games);
         var map = new ControllerMap(ControllerPads.For("nes")!);
@@ -186,7 +186,7 @@ public class ArcadeLaunchTests : PlayerTestBase
         Assert.False(Directory.Exists(Path.Combine(Games.RunDir, "autoconfig")));
         RetroArchConfig.Write(Games, Apps, null, Altered, store);
         Assert.Contains("joypad_autoconfig_dir = \"/app/share/libretro/autoconfig\"\n", File.ReadAllText(Games.ConfigFile));
-        Assert.Null(ControllerPads.For("arcade"));
+        Assert.Same(ControllerPads.Arcade, ControllerPads.For("arcade"));
     }
 
     // ---- MAME's own keys ----
