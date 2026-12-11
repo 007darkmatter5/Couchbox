@@ -103,6 +103,9 @@ public sealed class GameArtResolver : IDisposable
 
     public bool TryGet(string key, out GameArtFile file) => _found.TryGetValue(key, out file!);
 
+    /// <summary>The picture file the Games page shows for this game, if it is already known (a file on the box; nothing is fetched). The Loading card uses it.</summary>
+    public string? LocalFile(GameEntry game) => TryGet(KeyFor(game), out var file) ? file.Path : null;
+
     /// <summary>
     /// Queues the games that have no known picture yet. Returns at once. Games already known, already
     /// queued are skipped; games with no art are looked at again each time (cheap file checks, and the miss

@@ -12,6 +12,9 @@
     <EmbeddedResource Include="Apps/ArtNames/*.txt.gz" LogicalName="ArtNames.%(Filename)%(Extension)" />
     <!-- The game lists tidy-up knows games by (see scripts/game-lists.py): NES and SNES by content, arcade by set name. -->
     <EmbeddedResource Include="Apps/GameLists/*.txt.gz" LogicalName="GameLists.%(Filename)%(Extension)" />
+    <!-- The Loading card's text: a glyph atlas and its metrics (Liberation Sans Bold, SIL OFL; see scripts/gen-loading-font.py). -->
+    <EmbeddedResource Include="Apps/LoadingCard/font.png" LogicalName="LoadingCard.font.png" />
+    <EmbeddedResource Include="Apps/LoadingCard/font.txt" LogicalName="LoadingCard.font.txt" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="MudBlazor" Version="9.14.0" />

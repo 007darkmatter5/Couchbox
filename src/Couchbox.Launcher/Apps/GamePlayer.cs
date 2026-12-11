@@ -17,6 +17,12 @@ public interface IRunningGame
 
     /// <summary>Asks the whole process tree to stop (TERM), waits a moment, then makes sure.</summary>
     Task TerminateAsync();
+
+    /// <summary>
+    /// Writes one line (a newline is added) to the process's stdin. True when it was taken; false when this process takes no
+    /// commands, its pipe is closed or too full, or it is over. Never throws and never waits on the process.
+    /// </summary>
+    bool TryWriteLine(string line) => false;
 }
 
 public interface IGameRunner
@@ -59,9 +65,11 @@ public sealed class GamePlayer : IDisposable
     private readonly Func<bool> _diagnosticsOn;
     private readonly ControllerMapStore? _padMaps;
     private readonly SoundPaths _sound;
+    private readonly Func<GameEntry, string?>? _art;
     private readonly object _gate = new();
     private IRunningGame? _running;
     private IDisposable? _watch;
+    private CancellationTokenSource? _loadingStop;
     private Timer? _stamp;
     private bool _endRequested;
     private DateTimeOffset _ignoreUntil;
@@ -79,8 +87,10 @@ public sealed class GamePlayer : IDisposable
         SoundPaths? sound = null,
         TidyGate? tidy = null,
         Func<bool>? diagnosticsOn = null,
-        ControllerMapStore? padMaps = null)
+        ControllerMapStore? padMaps = null,
+        Func<GameEntry, string?>? art = null)
     {
+        _art = art;
         _padMaps = padMaps;
         _diagnosticsOn = diagnosticsOn ?? (() => false);
         _tidy = tidy;
@@ -178,7 +188,9 @@ public sealed class GamePlayer : IDisposable
             // An explicit ALSA device: inside the sandbox "default" is PulseAudio, which this box does not run.
             var audio = GameAudio.Device(_sound);
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
-            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn());
+            // The Loading card (a RetroArch overlay): any failure here just means no card, never a failed launch.
+            var loading = await PrepareLoadingCardAsync(game);
+            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn(), loading);
             var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn());
             var environment = GameEnvironment.For(runtime);
 
@@ -187,10 +199,12 @@ public sealed class GamePlayer : IDisposable
             var process = _runner.Start(file, startArgs, environment);
             if (process is null)
             {
+                CleanUpLoadingCard();
                 Release();
                 return LaunchOutcome.Unavailable;
             }
 
+            var watching = loading ? StartLoadingWatch(process) : Task.CompletedTask;
             lock (_gate)
             {
                 _running = process;
@@ -203,13 +217,14 @@ public sealed class GamePlayer : IDisposable
             _stamp = new Timer(_ => InputActivity.Touch(), null, _keepAlive, _keepAlive);
             // Read now, so a change in Settings applies to the next game.
             _watch = _input.Watch(() => _ = EndAsync(), _leave?.Load() ?? LeaveGameSetting.Default);
-            _ = WaitAsync(process, started);
+            _ = WaitAsync(process, started, watching);
             Changed?.Invoke();
             return LaunchOutcome.Started;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             _log($"couchbox-games: could not start a game: {e.GetType().Name}");
+            CleanUpLoadingCard();
             Release();
             return LaunchOutcome.Unavailable;
         }
@@ -233,9 +248,67 @@ public sealed class GamePlayer : IDisposable
         await process.TerminateAsync();
     }
 
-    private async Task WaitAsync(IRunningGame process, DateTimeOffset started)
+    private async Task<bool> PrepareLoadingCardAsync(GameEntry game)
+    {
+        try
+        {
+            string? art = null;
+            try
+            {
+                art = _art?.Invoke(game);
+            }
+            catch (Exception)
+            {
+                // No picture: the card is made without one.
+            }
+
+            return await LoadingCardFiles.PrepareAsync(_games, _apps, game.Title, art);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    // Watches for the first picture and takes the card away; ends with the game. Never throws.
+    private Task StartLoadingWatch(IRunningGame process)
+    {
+        var stop = new CancellationTokenSource();
+        _loadingStop = stop;
+        _log("couchbox-games: loading card shown");
+        var watcher = new LoadingCardWatcher(process, LoadingCardFiles.ShotsDir(_apps), _time, _log);
+        return Task.Run(async () =>
+        {
+            try
+            {
+                await watcher.RunAsync(stop.Token);
+            }
+            catch (Exception e)
+            {
+                _log($"couchbox-games: loading card check failed ({e.GetType().Name})");
+            }
+            finally
+            {
+                // The loading phase is over: nothing of the screenshots stays.
+                LoadingCardFiles.ClearShots(_apps);
+            }
+        });
+    }
+
+    private void CleanUpLoadingCard()
+    {
+        LoadingCardFiles.ClearShots(_apps);
+        LoadingCardFiles.Clear(_games);
+    }
+
+    private async Task WaitAsync(IRunningGame process, DateTimeOffset started, Task watching)
     {
         var code = await process.Exited;
+        // The watcher ends with the game; wait for it so it can't touch the files of the next game.
+        await watching;
+        CleanUpLoadingCard();
+        _loadingStop?.Dispose();
+        _loadingStop = null;
         _watch?.Dispose();
         _watch = null;
         _stamp?.Dispose();
@@ -280,11 +353,22 @@ public sealed class GamePlayer : IDisposable
     {
         _watch?.Dispose();
         _stamp?.Dispose();
+        try
+        {
+            _loadingStop?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 }
 
-/// <summary>Starts the game with flatpak, and ends it by stopping every process under it.</summary>
-public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? log = null) : IGameRunner
+/// <summary>
+/// Starts the game with flatpak, and ends it by stopping every process under it. With <c>stdinCommands</c> the process's stdin
+/// stays open for <see cref="IRunningGame.TryWriteLine"/> (RetroArch's stdin commands, for the Loading card); otherwise it is closed
+/// at once, as it always was (the sound test).
+/// </summary>
+public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? log = null, bool stdinCommands = false) : IGameRunner
 {
     /// <summary>The most stderr kept (the sound test's one-line reason).</summary>
     public const int MaxErrorChars = 4096;
@@ -349,7 +433,7 @@ public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? l
             };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            return new RunningProcess(process, errors);
+            return new RunningProcess(process, errors, stdinCommands);
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -364,20 +448,85 @@ public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? l
 
         private readonly System.Text.StringBuilder _errors;
 
-        public RunningProcess(Process process, System.Text.StringBuilder errors)
+        // Lines for the process's stdin. One dedicated thread writes them, so a full or closed pipe can only ever
+        // block that thread, never the caller: TryWriteLine only queues (at most MaxQueued lines) and returns.
+        private const int MaxQueued = 16;
+        private readonly System.Collections.Concurrent.BlockingCollection<string>? _commands;
+        private volatile bool _inputBroken;
+
+        public RunningProcess(Process process, System.Text.StringBuilder errors, bool stdinCommands = false)
         {
             _process = process;
             _errors = errors;
-            process.StandardInput.Close();
+            if (stdinCommands)
+            {
+                _commands = new System.Collections.Concurrent.BlockingCollection<string>(MaxQueued);
+                new Thread(WriteCommands) { IsBackground = true, Name = "couchbox-game-stdin" }.Start();
+            }
+            else
+            {
+                process.StandardInput.Close();
+            }
+
             process.EnableRaisingEvents = true;
-            process.Exited += (_, _) => _exited.TrySetResult(SafeExitCode());
+            process.Exited += (_, _) =>
+            {
+                _exited.TrySetResult(SafeExitCode());
+                CloseInput();
+            };
             if (process.HasExited)
             {
                 _exited.TrySetResult(SafeExitCode());
+                CloseInput();
             }
         }
 
         public Task<int> Exited => _exited.Task;
+
+        public bool TryWriteLine(string line)
+        {
+            if (_commands is null || _inputBroken || _exited.Task.IsCompleted)
+            {
+                return false;
+            }
+
+            try
+            {
+                return _commands.TryAdd(line);
+            }
+            catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+
+        private void CloseInput()
+        {
+            try
+            {
+                _commands?.CompleteAdding();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        private void WriteCommands()
+        {
+            try
+            {
+                foreach (var line in _commands!.GetConsumingEnumerable())
+                {
+                    _process.StandardInput.Write(line + "\n");
+                    _process.StandardInput.Flush();
+                }
+            }
+            catch (Exception)
+            {
+                // The pipe is closed (the game is over or does not read): nothing more is accepted.
+                _inputBroken = true;
+            }
+        }
 
         public string ErrorText
         {
