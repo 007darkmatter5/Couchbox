@@ -1436,6 +1436,17 @@ public static class WebPages
                 body.Append("<p class=\"note\" role=\"status\">").Append(Enc(updates.Message)).Append("</p>");
             }
 
+            if (updates.AppLines is { Count: > 0 } appLines)
+            {
+                body.Append("<ul class=\"app-updates\" aria-label=\"App updates\">");
+                foreach (var line in appLines)
+                {
+                    body.Append("<li>").Append(Enc(line)).Append("</li>");
+                }
+
+                body.Append("</ul>");
+            }
+
             if (updates.Status is { State: UpdateState.Available, Notes: { Count: > 0 } notes })
             {
                 body.Append("<section class=\"whatsnew\">");
@@ -1483,7 +1494,13 @@ public static class WebPages
 
         app.MapGet("/updates/update", async ctx =>
         {
-            var body = "<p><strong>This restarts the box.</strong> Whatever is playing on the TV stops.</p>"
+            var apps = shared.Updates.Apps.Pending;
+            var appsOnly = apps.Count > 0 && shared.Updates.Status.State == UpdateState.UpToDate;
+            var list = apps.Count == 0 ? string.Empty
+                : "<p>Apps to update first:</p><ul class=\"app-updates\">" + string.Concat(apps.Select(a => "<li>" + Enc(a.Line) + "</li>")) + "</ul>";
+            var body = list + (appsOnly
+                    ? "<p>The box does not restart.</p>"
+                    : "<p><strong>This restarts the box.</strong> Whatever is playing on the TV stops.</p>")
                 + $"<form method=\"post\" action=\"/updates/update\">{Csrf(ctx)}<button type=\"submit\" class=\"danger\">Update now</button> "
                 + "<a class=\"button plain\" href=\"/updates\">Cancel</a></form>";
             await Show(ctx, "Update now", "updates", body);
@@ -1876,7 +1893,7 @@ public static class WebStyle
         .err { display: block; color: #b3261e; font-weight: 400; }
         ul.shares { padding-left: 20px; }
         .whatsnew h3 { font-size: 16px; margin: 12px 0 4px; color: #2563c9; }
-        .whatsnew ul { margin: 0 0 8px; padding-left: 22px; }
+        .whatsnew ul, .app-updates { margin: 0 0 8px; padding-left: 22px; }
         a.brand { color: #fff; text-decoration: none; }
         .back { margin: 0 0 12px; }
         .tiles { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }

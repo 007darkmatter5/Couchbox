@@ -1,19 +1,19 @@
-@page "/settings/games"
+@page "/games/settings"
 @using Couchbox.Launcher.Controls
 @inject LauncherNavigation Nav
+@inject NavigationManager Navigation
 @inject LeaveGameStore Store
 @inject EvdevGameInput Recorder
 @inject GameSoundTest SoundTest
 @inject IJSRuntime JS
 @implements IDisposable
 
-<PageTitle>Retro Games</PageTitle>
+<PageTitle>@GameSettingsPageModel.Title</PageTitle>
 
-<h1 class="settings-title">Settings</h1>
+<h1 class="settings-title">@GameSettingsPageModel.Title</h1>
 
 <div class="controls-layout">
-<section class="controls-list" aria-label="Retro Games">
-    <h2 class="settings-heading">@GameSettingsPageModel.Title</h2>
+<section class="controls-list" aria-label="@GameSettingsPageModel.Title">
     <div class="net-scroll controls-scroll">
     <div class="settings-buttons" role="list">
         @{
@@ -50,8 +50,21 @@
     {
         _model = new GameSettingsPageModel(Store, Recorder, SoundTest);
         _model.Changed += OnChanged;
+        _model.BoxArtRequested += OnBoxArt;
         Nav.Page = _model;
+        // Back from Box art: the highlight returns to the Box art row.
+        if (Nav.TakeGameSettingsReturn())
+        {
+            _model.FocusRow(GameSettingsPageModel.BoxArtRow);
+        }
     }
+
+    // The Box art row: open the Box art page (the PIN is already in; Back returns here with the row highlighted).
+    private void OnBoxArt() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.BoxArt);
+        Navigation.NavigateTo(Nav.Path);
+    });
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
@@ -75,6 +88,7 @@
     public void Dispose()
     {
         _model.Changed -= OnChanged;
+        _model.BoxArtRequested -= OnBoxArt;
         if (ReferenceEquals(Nav.Page, _model))
         {
             Nav.Page = null;

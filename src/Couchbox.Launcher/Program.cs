@@ -95,7 +95,11 @@ builder.Services.AddSingleton<IUpdateChecker>(sp =>
     var updatePaths = sp.GetRequiredService<UpdatePaths>();
     return new FeedClient(updatePaths, cachePath: updatePaths.LauncherFeedCacheFile, listCachePath: updatePaths.LauncherListCacheFile, rootListPath: updatePaths.RootListCacheFile);
 });
-builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddSingleton(sp => new UpdateService(
+    sp.GetRequiredService<UpdatePaths>(),
+    sp.GetRequiredService<IUpdateChecker>(),
+    apps: sp.GetRequiredService<IAppsClient>(),
+    appReport: () => AppUpdates.Report(sp.GetRequiredService<ICatalogSource>(), sp.GetRequiredService<AppsPaths>(), Catalog.CurrentArch())));
 builder.Services.AddSingleton(RemotePaths.Default);
 builder.Services.AddSingleton(sp => new RemoteMode(sp.GetRequiredService<RemotePaths>()));
 builder.Services.AddSingleton(InstallPaths.Default);
@@ -219,7 +223,16 @@ builder.Services.AddSingleton(sp => new GamePlayer(
         var remote = sp.GetRequiredService<RemoteMode>();
         return remote.ReadStatus().IsActive(remote.Now);
     }));
-// Settings > Games > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
+// Retro Games > Settings > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
+// Installed apps with something new (Retro Games after an OS update) are updated by themselves while nothing is playing:
+// shortly after the launcher starts, then every few hours. Same update the Store's Update button runs, without the PIN.
+builder.Services.AddHostedService(sp => new AutoAppUpdater(
+    sp.GetRequiredService<ICatalogSource>(),
+    sp.GetRequiredService<IAppsClient>(),
+    sp.GetRequiredService<AppsPaths>(),
+    gameRunning: () => sp.GetRequiredService<GamePlayer>().IsPlaying,
+    osUpdateBusy: () => sp.GetRequiredService<UpdateService>().Busy,
+    lastInput: () => AutoAppUpdater.ReadLastInput(sp.GetRequiredService<UpdatePaths>())));
 builder.Services.AddSingleton(sp => new GameSoundTest(
     new FlatpakGameRunner(keepErrors: true),
     sp.GetRequiredService<GamesPaths>(),

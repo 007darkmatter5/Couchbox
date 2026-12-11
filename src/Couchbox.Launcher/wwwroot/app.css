@@ -359,6 +359,14 @@ img {
     box-shadow: 0 0 0 var(--focus-ring) #8eb6ff;
 }
 
+/* Settings > Updates: one line per installed app that has an update ("Retro Games: new arcade emulator") */
+.update-apps {
+    margin: 0 0 3vh;
+    padding-left: 1.4em;
+    font-size: clamp(1.1rem, 1.9vw, 2.6rem);
+    color: #dfe6f3;
+}
+
 /* Text right above a button column keeps a section gap (the consent panel sets the same) */
 .consent-text + .settings-buttons,
 .settings-status + .settings-buttons,
@@ -1070,7 +1078,7 @@ img {
     }
 }
 
-/* Right-hand column of the Controls pages and Settings > Retro Games: the pad picture (pad page only) and the read-only
+/* Right-hand column of the Controls pages and Retro Games settings: the pad picture (pad page only) and the read-only
    "What each choice does" list. Text sizes follow the width like the rest; the column may shrink but never clips. */
 .controls-side {
     flex: 1 1 0;

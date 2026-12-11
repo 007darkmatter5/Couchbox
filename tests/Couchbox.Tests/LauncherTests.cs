@@ -121,7 +121,7 @@ public class LauncherNavigationTests
     {
         var nav = new LauncherNavigation();
         Assert.Equal("status", nav.Menu[0]);
-        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], nav.Menu);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "background", "help", "pin", "diagnostic", "web"], nav.Menu);
         Assert.Equal(0, SettingsGrid.PageOf(0));
         Assert.Equal(0, SettingsGrid.RowOf(0));
         Assert.Equal(0, SettingsGrid.ColOf(0));

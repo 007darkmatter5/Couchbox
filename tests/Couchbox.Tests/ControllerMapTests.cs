@@ -983,8 +983,8 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     public async Task The_gear_chip_sits_right_after_the_system_chips_and_before_View()
     {
         var (layout, vm) = await GamesPage();
-        Assert.Equal("Search|All|NES|SNES|Controls|View: Tiles|ROMs folder|Games library", string.Join("|", layout.FindAll(".games-chip").Select(c => c.TextContent.Trim())));
-        Assert.Equal(["search", "all", "nes", "snes", "controller-map", "view", "roms-folder", "games-library"], vm.Bar.Select(b => b.Id));
+        Assert.Equal("Search|All|NES|SNES|Controls|View: Tiles|ROMs folder|Games library|Settings", string.Join("|", layout.FindAll(".games-chip").Select(c => c.TextContent.Trim())));
+        Assert.Equal(["search", "all", "nes", "snes", "controller-map", "view", "roms-folder", "games-library", "games-settings"], vm.Bar.Select(b => b.Id));
         var gear = layout.FindAll(".games-chip")[4];
         Assert.Equal("Controller map", gear.GetAttribute("aria-label"));
         Assert.NotEmpty(gear.QuerySelectorAll("svg"));

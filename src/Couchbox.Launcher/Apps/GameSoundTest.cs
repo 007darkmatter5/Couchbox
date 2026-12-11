@@ -2,7 +2,7 @@ using Couchbox.Launcher.Diagnostics;
 
 namespace Couchbox.Launcher.Apps;
 
-/// <summary>What Settings > Games > Test game sound says. Heard is true only when the chime played without an error.</summary>
+/// <summary>What Retro Games > Settings > Test game sound says. Heard is true only when the chime played without an error.</summary>
 public sealed record GameSoundResult(bool Played, string Message);
 
 /// <summary>

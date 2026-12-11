@@ -71,7 +71,7 @@ public class GamesViewModelTests : GamesScreenBase
     public async Task The_bar_lists_only_the_systems_that_have_games_in_catalog_order()
     {
         var vm = await Open();
-        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library", "Settings"], vm.Bar.Select(b => b.Label));
 
         // Only SNES games: no NES chip.
         var snes = Directory.CreateTempSubdirectory("couchbox-snes-");
@@ -82,7 +82,7 @@ public class GamesViewModelTests : GamesScreenBase
             var lib = new GameLibrary(new MockFolderClient(), new FolderPaths { SharesDir = Path.Combine(Tmp.FullName, "none") }, paths, () => TestCatalog.Build().Find("games")!.GameSystems);
             var only = new GamesViewModel(lib, Player);
             await only.ScanAsync();
-            Assert.Equal(["Search", "All", "SNES", "Controls", "View", "ROMs folder", "Games library"], only.Bar.Select(b => b.Label));
+            Assert.Equal(["Search", "All", "SNES", "Controls", "View", "ROMs folder", "Games library", "Settings"], only.Bar.Select(b => b.Label));
         }
         finally
         {
@@ -527,7 +527,7 @@ public class BoxArtSettingsTests : TestContext
     private ScreenScraperLoginStore _store = null!;
     private FakeNavigationManager _fake = null!;
 
-    private IRenderedComponent<MainLayout> Render(bool unlock = true, string path = "/settings/box-art")
+    private IRenderedComponent<MainLayout> Render(bool unlock = true, string path = "/games/box-art")
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddMudServices();
@@ -546,7 +546,7 @@ public class BoxArtSettingsTests : TestContext
             l => l.Body,
             (RenderFragment)(b =>
             {
-                b.OpenComponent<SettingsBoxArt>(0);
+                b.OpenComponent<GamesBoxArt>(0);
                 b.CloseComponent();
             })));
         _nav.SyncFromPath(path);
@@ -584,23 +584,23 @@ public class BoxArtSettingsTests : TestContext
         Assert.Contains("Enter your PIN", layout.Markup, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Developer ID", layout.Markup);
         var nav = new LauncherNavigation(new PinSession());
-        nav.SyncFromPath("/settings/box-art");
+        nav.SyncFromPath("/games/box-art");
         Assert.Equal(LauncherScreen.BoxArt, nav.Screen);
-        Assert.Equal(LauncherNavigation.BoxArtMenuIndex, nav.MenuIndex);
-        Assert.Equal("/settings/box-art", nav.Path);
+        Assert.Equal("/games/box-art", nav.Path);
         Assert.True(nav.NeedsPin);
     }
 
     [Fact]
-    public async Task Back_returns_to_the_menu_with_box_art_highlighted_and_home_goes_home()
+    public async Task Back_returns_to_Retro_Games_settings_with_the_box_art_row_pending_and_home_goes_home()
     {
         var layout = Render();
         await Key(layout, "Escape");
-        Assert.Equal(LauncherScreen.Settings, _nav.Screen);
-        Assert.Equal(LauncherNavigation.BoxArtMenuId, _nav.MenuFocusId);
-        _nav.SyncFromPath("/settings/box-art");
+        Assert.Equal(LauncherScreen.GameSettings, _nav.Screen);
+        Assert.True(_nav.TakeGameSettingsReturn());
+        _nav.SyncFromPath("/games/box-art");
         _nav.Apply(NavCommand.Home);
         Assert.Equal(LauncherScreen.Home, _nav.Screen);
+        Assert.False(_nav.TakeGameSettingsReturn());
     }
 
     [Fact]

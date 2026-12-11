@@ -33,9 +33,9 @@ public class ControlsNavigationTests
         var nav = Nav(install, tailscale);
         var menu = nav.Menu.ToList();
         Assert.Equal(menu.IndexOf("bluetooth") + 1, menu.IndexOf("controls"));
-        Assert.Equal("boxart", menu[menu.IndexOf("controls") + 1]);
-        Assert.Equal("background", menu[menu.IndexOf("controls") + 2]);
-        Assert.Equal("help", menu[menu.IndexOf("controls") + 3]);
+        Assert.Equal("background", menu[menu.IndexOf("controls") + 1]);
+        Assert.Equal("help", menu[menu.IndexOf("controls") + 2]);
+        Assert.Equal("pin", menu[menu.IndexOf("controls") + 3]);
         Assert.Equal(LauncherNavigation.ControlsMenuIndex, nav.MenuIndexOf("controls"));
 
         // Every entry after it still opens its own screen from its (shifted) position.
@@ -178,7 +178,7 @@ public class ControlsPagesUiTests : TestContext
     {
         var layout = Render<Settings>("/settings");
         // 0.6.26: a tile grid, eight to a page; Controls is the second tile of the second row.
-        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background"], layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox"], layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
         await Key(layout, "ArrowDown");
         await Key(layout, "ArrowRight");
 

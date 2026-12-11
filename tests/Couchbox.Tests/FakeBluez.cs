@@ -127,6 +127,12 @@ public sealed class FakeBluez : IPathMethodHandler, IDisposable
 
     public bool AgentAnswer { get; set; } = true;
 
+    /// <summary>When set, Device1.Pair answers with this D-Bus error (name, message) instead of asking the agent.</summary>
+    public (string Name, string Message)? PairError { get; set; }
+
+    /// <summary>When set, Device1.Connect answers with this D-Bus error (name, message).</summary>
+    public (string Name, string Message)? ConnectError { get; set; }
+
     /// <summary>What the agent said when Pair called RequestConfirmation.</summary>
     public string? AgentReply { get; private set; }
 
@@ -269,6 +275,9 @@ public sealed class FakeBluez : IPathMethodHandler, IDisposable
                 context.DisposesAsynchronously = true;
                 _ = Task.Run(() => PairAsync(context, path, sender));
                 break;
+            case ("org.bluez.Device1", "Connect") when ConnectError is { } ce:
+                context.ReplyError(ce.Name, ce.Message);
+                break;
             case ("org.bluez.Device1", "Connect"):
                 SetProp(path, "org.bluez.Device1", "Connected", VariantValue.Bool(true));
                 ReplyVoid(context);
@@ -289,6 +298,12 @@ public sealed class FakeBluez : IPathMethodHandler, IDisposable
     {
         try
         {
+            if (PairError is { } pe)
+            {
+                context.ReplyError(pe.Name, pe.Message);
+                return;
+            }
+
             var ok = await AskAgentAsync(agentOwner, device, "RequestConfirmation");
             if (ok)
             {

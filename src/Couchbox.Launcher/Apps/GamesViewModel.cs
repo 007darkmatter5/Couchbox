@@ -33,6 +33,8 @@ public sealed class GamesViewModel : INavPage
     public const string RomsLabel = "ROMs folder";
     public const string LibraryId = "games-library";
     public const string LibraryLabel = "Games library";
+    public const string SettingsId = "games-settings";
+    public const string SettingsLabel = "Settings";
     public const string ControllerMapId = "controller-map";
     public const string ControllerMapLabel = "Controls";
     public const string SearchLabel = "Search your games";
@@ -87,6 +89,9 @@ public sealed class GamesViewModel : INavPage
 
     /// <summary>Raised when the Games library chip or button is pressed: open the library (it asks for the PIN like Settings).</summary>
     public event Action? OpenLibraryRequested;
+
+    /// <summary>Raised when the Settings chip or button is pressed: open Retro Games settings (it asks for the PIN like Settings).</summary>
+    public event Action? OpenSettingsRequested;
 
     public bool Scanning { get; private set; } = true;
 
@@ -178,8 +183,26 @@ public sealed class GamesViewModel : INavPage
     /// </summary>
     public bool ShowLibraryButton => ShowRomsAction && _all.Count == 0;
 
+    /// <summary>
+    /// A "Settings" button below the "Games library" button, on the same pages: with no games (and so no bar), box art logins
+    /// can still be entered before the first scan. With games the bar has the chip.
+    /// </summary>
+    public bool ShowSettingsButton => ShowLibraryButton;
+
     /// <summary>True while the highlight is on the prompt's button.</summary>
     public bool InPrompt { get; private set; }
+
+    /// <summary>True while the highlight is on the "Settings" button (below the "Games library" button).</summary>
+    public bool InSettingsButton { get; private set; }
+
+    /// <summary>A mouse click on the "Settings" button.</summary>
+    public void ActivateSettings()
+    {
+        if (!Playing && ShowSettingsButton && Keyboard is null)
+        {
+            OpenSettingsRequested?.Invoke();
+        }
+    }
 
     /// <summary>True while the highlight is on the "Games library" button (below the prompt's button).</summary>
     public bool InLibraryButton { get; private set; }
@@ -281,7 +304,7 @@ public sealed class GamesViewModel : INavPage
         _all = result.Games;
         var present = _all.Select(g => g.SystemId).ToHashSet();
         var systems = _library.ChipSystems.Where(s => present.Contains(s.Id)).ToList();
-        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ControllerMapId, ControllerMapLabel, false), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false)];
+        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ControllerMapId, ControllerMapLabel, false), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false), new BarItem(SettingsId, SettingsLabel, false)];
         if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
         {
             SystemFilter = null;
@@ -291,6 +314,7 @@ public sealed class GamesViewModel : INavPage
         Scanning = false;
         InPrompt = ShowRomsAction;
         InLibraryButton = false;
+        InSettingsButton = false;
         var last = _player.LastPath is { } p ? _all.ToList().FindIndex(g => g.Path == p) : -1;
         Refilter(last >= 0 ? _all[last].Path : null);
         if (_focusEntry is { } entry)
@@ -307,6 +331,7 @@ public sealed class GamesViewModel : INavPage
             {
                 InPrompt = ShowRomsAction;
                 InLibraryButton = entry == LibraryId && ShowLibraryButton;
+                InSettingsButton = entry == SettingsId && ShowSettingsButton;
             }
         }
 
@@ -431,7 +456,11 @@ public sealed class GamesViewModel : INavPage
         {
             if (command == NavCommand.Select)
             {
-                if (InLibraryButton)
+                if (InSettingsButton)
+                {
+                    OpenSettingsRequested?.Invoke();
+                }
+                else if (InLibraryButton)
                 {
                     OpenLibraryRequested?.Invoke();
                 }
@@ -440,8 +469,18 @@ public sealed class GamesViewModel : INavPage
                     ChooseRomsRequested?.Invoke();
                 }
             }
-            else if (command == NavCommand.Down && ShowLibraryButton && !InLibraryButton)
+            else if (command == NavCommand.Down && ShowLibraryButton && !InLibraryButton && !InSettingsButton)
             {
+                InLibraryButton = true;
+            }
+            else if (command == NavCommand.Down && ShowSettingsButton && InLibraryButton)
+            {
+                InLibraryButton = false;
+                InSettingsButton = true;
+            }
+            else if (command == NavCommand.Up && InSettingsButton)
+            {
+                InSettingsButton = false;
                 InLibraryButton = true;
             }
             else if (command == NavCommand.Up && InLibraryButton)
@@ -537,6 +576,12 @@ public sealed class GamesViewModel : INavPage
         if (item.Id == LibraryId)
         {
             OpenLibraryRequested?.Invoke();
+            return;
+        }
+
+        if (item.Id == SettingsId)
+        {
+            OpenSettingsRequested?.Invoke();
             return;
         }
 

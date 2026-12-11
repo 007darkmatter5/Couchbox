@@ -141,7 +141,7 @@ public class SettingsMenuNavigationTests
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
         Assert.Equal(LauncherNavigation.StatusMenuId, nav.MenuFocusId);
         // 0.6.26: 4 x 2 tiles per page. Right walks the first row, then past its end turns to page 2 (same row, first column).
-        foreach (var id in new[] { LauncherNavigation.UpdatesMenuId, LauncherNavigation.NetworkMenuId, LauncherNavigation.FoldersMenuId, LauncherNavigation.HelpMenuId, LauncherNavigation.PinMenuId, LauncherNavigation.DiagnosticMenuId, LauncherNavigation.WebMenuId })
+        foreach (var id in new[] { LauncherNavigation.UpdatesMenuId, LauncherNavigation.NetworkMenuId, LauncherNavigation.FoldersMenuId, LauncherNavigation.PinMenuId, LauncherNavigation.DiagnosticMenuId, LauncherNavigation.WebMenuId })
         {
             nav.Apply(NavCommand.Right);
             Assert.Equal(id, nav.MenuFocusId);
@@ -155,14 +155,12 @@ public class SettingsMenuNavigationTests
         nav.Apply(NavCommand.Left);
         Assert.Equal(LauncherNavigation.PinMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Left);
-        Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
-        nav.Apply(NavCommand.Left);
         Assert.Equal(LauncherNavigation.FoldersMenuId, nav.MenuFocusId);
         // Down and Up move between the two rows of a page.
         nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.BackgroundMenuId, nav.MenuFocusId);
+        Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.BackgroundMenuId, nav.MenuFocusId);
+        Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.FoldersMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Up);
@@ -571,7 +569,7 @@ public class NetworkPagesTests : TestContext
         var (layout, nav, tiles) = Render<Settings>(new MockNetClient(), "/settings", ToMenu);
 
         // Only the first page (8 tiles) is drawn; the other four are on page 2.
-        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background" }, layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
+        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox" }, layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
         Assert.Equal("Status", layout.Find(".settings-tile.focused").TextContent.Trim());
         Assert.Contains("Page 1 of 2", layout.Markup);
 

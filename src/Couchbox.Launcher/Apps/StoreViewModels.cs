@@ -299,10 +299,7 @@ public sealed class AppPageViewModel : INavPage
     /// Retro Games is installed but its record lacks a core file the list in use names (by name or checksum): it was installed
     /// before that core (arcade) was added. Pressing Update runs the install again, which keeps the emulator and replaces the cores.
     /// </summary>
-    public bool NeedsUpdate =>
-        !IsSystem && Supported && _app.Cores?.Files is { } files
-        && InstalledStore.Read(_paths).FirstOrDefault(a => a.Id == _app.Id) is { } record
-        && files.Any(f => !(record.Cores ?? []).Any(c => c.File == f.Name && string.Equals(c.Sha256, f.Sha256, StringComparison.OrdinalIgnoreCase)));
+    public bool NeedsUpdate => AppUpdates.For(_app, InstalledStore.Read(_paths), _arch) is not null;
 
     /// <summary>The job in progress (or the one just asked for) is an update of Retro Games that is already installed.</summary>
     public bool Updating => _updating && !Removing;

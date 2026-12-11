@@ -646,7 +646,7 @@ public class WebAccountsImageTests
 
         // The disk installer copies a fixed list of folders; the web settings folder is not in it.
         var install = File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/install-disk"));
-        Assert.Contains("for dir in keys share pin chromium network mounts; do", install);
+        Assert.Contains("for dir in keys share pin chromium network mounts bluetooth; do", install);
     }
 
     [Fact]

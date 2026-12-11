@@ -85,11 +85,11 @@ public class GamesLibraryScreenTests : TidyTestBase
     {
         Install();
         var layout = Render<Settings>("/settings");
-        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Retro Games", "Box art"], Labels(layout));
+        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox"], Labels(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(["Background", "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
+        Assert.Equal(["Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
         Assert.DoesNotContain("games-library", _nav.Menu);
-        Assert.Equal(13, _nav.Menu.Count);
+        Assert.Equal(11, _nav.Menu.Count);
     }
 
     [Fact]
@@ -98,16 +98,16 @@ public class GamesLibraryScreenTests : TidyTestBase
         var layout = Render<Settings>("/settings");
         Assert.DoesNotContain("Games library", Labels(layout));
         Assert.DoesNotContain("games-library", _nav.Menu);
-        Assert.Equal(12, _nav.Menu.Count);
+        Assert.Equal(11, _nav.Menu.Count);
     }
 
     [Fact]
     public void A_stale_saved_menu_index_or_the_old_address_is_safe()
     {
         var nav = new LauncherNavigation(new PinSession());
-        nav.SetGamesAppInstalled(true);
+        nav.SetTailscaleInstalled(true);
         nav.FocusMenu(nav.Menu.Count - 1);
-        nav.SetGamesAppInstalled(false);
+        nav.SetTailscaleInstalled(false);
         Assert.InRange(nav.MenuIndex, 0, nav.Menu.Count - 1);
         Assert.NotNull(nav.MenuFocusId);
         nav.SyncFromPath("/settings/games-library");

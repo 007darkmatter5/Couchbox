@@ -26,6 +26,16 @@
         <p class="settings-status" aria-live="polite">@Updates.Message</p>
     }
 
+    @if (Updates.AppLines is { Count: > 0 } appLines)
+    {
+        <ul class="update-apps" aria-label="App updates">
+            @foreach (var line in appLines)
+            {
+                <li>@line</li>
+            }
+        </ul>
+    }
+
     @if (ShownNotes is { Count: > 0 } notes)
     {
         <div class="update-notes @(Nav.NotesFocused ? "focused" : null)" @ref="_notes" tabindex="-1" aria-label="What's new">

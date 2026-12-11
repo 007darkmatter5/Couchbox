@@ -35,7 +35,7 @@ public enum LauncherScreen
     /// <summary>Settings, Controls, Controller buttons.</summary>
     ControlsController,
 
-    /// <summary>Settings, Box art (the optional ScreenScraper login).</summary>
+    /// <summary>Retro Games, Settings, Box art (the optional ScreenScraper login), behind the PIN. Only while Retro Games is installed.</summary>
     BoxArt,
 
     /// <summary>Settings, Background (the Home picture).</summary>
@@ -44,7 +44,7 @@ public enum LauncherScreen
     /// <summary>Retro Games, ROMs folder, behind the PIN (which folder of the Games network folder holds the games).</summary>
     RomsFolder,
 
-    /// <summary>Settings, Games (leave a game, record your own buttons, test game sound; only while Games is installed).</summary>
+    /// <summary>Retro Games, Settings (leave a game, record your own buttons, test game sound, Box art), behind the PIN. Only while Retro Games is installed.</summary>
     GameSettings,
 
     /// <summary>Retro Games, Games library, behind the PIN (tidy up my library, Needs attention, Undo, Import).</summary>

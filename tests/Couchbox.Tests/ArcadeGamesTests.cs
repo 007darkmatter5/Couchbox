@@ -47,11 +47,11 @@ public class ArcadeGamesPageTests : GamesScreenBase
     {
         CoreIsThere();
         FourGames();
-        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library"], (await Open()).Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library", "Settings"], (await Open()).Bar.Select(b => b.Label));
 
         ArcadeGames();
         var vm = await Open();
-        Assert.Equal(["Search", "All", "NES", "SNES", "Arcade", "Controls", "View", "ROMs folder", "Games library"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "Arcade", "Controls", "View", "ROMs folder", "Games library", "Settings"], vm.Bar.Select(b => b.Label));
         Assert.Equal(7, vm.Games.Count);
         Assert.Null(vm.ArcadeUpdateLine);
     }
@@ -62,7 +62,7 @@ public class ArcadeGamesPageTests : GamesScreenBase
         CoreIsThere();
         ArcadeGames();
         var vm = await Open();
-        Assert.Equal(["Search", "All", "Arcade", "Controls", "View", "ROMs folder", "Games library"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "Arcade", "Controls", "View", "ROMs folder", "Games library", "Settings"], vm.Bar.Select(b => b.Label));
         Assert.Equal(["Altered Beast", "Golden Axe", "Teenage Mutant Ninja Turtles - Turtles in Time"], vm.Games.Select(g => g.Title));
         Assert.All(vm.Games, g => Assert.Equal(("arcade", "Arcade"), (g.SystemId, g.SystemName)));
     }
@@ -104,7 +104,7 @@ public class ArcadeGamesPageTests : GamesScreenBase
         FourGames();
         ArcadeGames();
         var vm = await Open(arcadeInList: false);
-        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library", "Settings"], vm.Bar.Select(b => b.Label));
         Assert.Equal(4, vm.Games.Count);
         Assert.Null(vm.ArcadeUpdateLine);
     }
@@ -115,7 +115,7 @@ public class ArcadeGamesPageTests : GamesScreenBase
         FourGames();
         ArcadeGames();
         var vm = await Open();
-        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library", "Settings"], vm.Bar.Select(b => b.Label));
         Assert.Equal(4, vm.Games.Count);
         Assert.True(vm.ArcadeNeedsUpdate);
         Assert.Equal("Arcade games need an update: open Store, Retro Games, then Update.", vm.ArcadeUpdateLine);

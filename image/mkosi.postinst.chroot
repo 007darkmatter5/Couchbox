@@ -67,6 +67,9 @@ systemctl enable couchbox-net-apply.service couchbox-netd.socket couchbox-netd.s
 # writes the automount units. Neither waits for the network, so a NAS that is off never slows boot.
 systemctl enable couchbox-mounts-apply.service couchbox-mountd.socket couchbox-mountd.service
 # Settings > Bluetooth: BlueZ, and the root service behind its socket. Starts at boot so pairing mode is off.
+chmod 755 /usr/lib/couchbox/couchbox-bt-state
+bash -n /usr/lib/couchbox/couchbox-bt-state
+systemctl enable couchbox-bt-state.service
 systemctl enable bluetooth.service couchbox-btd.socket couchbox-btd.service
 # Store and Games (0.6.0): only the socket is enabled. The root service starts the first time the Store
 # talks to it and nothing waits for it, so it can never delay the boot or the splash.

@@ -14,7 +14,7 @@ public sealed class BtNoAdapterException : InvalidOperationException
 /// <summary>
 /// <see cref="IBtAdapter"/> over BlueZ on D-Bus (org.bluez, the system bus). All parsing of what BlueZ says lives in
 /// <see cref="BluezWire"/> (pure, unit tested); this class is the plumbing: the connection, the calls, and our
-/// exported org.bluez.Agent1. It never logs names, addresses or codes, only what kind of exception happened.
+/// exported org.bluez.Agent1. It never logs device names, addresses or codes; a failed call logs BlueZ's error name and message (addresses hidden, see BtLogText).
 /// </summary>
 public sealed class BluezAdapter : IBtAdapter, IDisposable
 {
@@ -161,7 +161,13 @@ public sealed class BluezAdapter : IBtAdapter, IDisposable
         }
         catch (DBusErrorReplyException e)
         {
-            return BluezWire.OutcomeFromError(e.ErrorName);
+            var outcome = BluezWire.OutcomeFromError(e.ErrorName);
+            if (outcome != BtPairOutcome.Paired)
+            {
+                _log($"couchbox-bt: pair failed: {BtLogText.Describe(e)}");
+            }
+
+            return outcome;
         }
         catch (BtNoAdapterException)
         {

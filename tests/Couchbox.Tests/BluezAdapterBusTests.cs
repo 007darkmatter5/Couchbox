@@ -126,6 +126,55 @@ public class BluezAdapterBusTests : IAsyncLifetime
     }
 
     [DbusFact]
+    public async Task A_failed_Pair_logs_one_line_with_the_error_name_and_message_and_no_address()
+    {
+        _bluez!.PairError = ("org.bluez.Error.AuthenticationFailed", "Authentication Failed");
+        var core = Core();
+        await core.BootAsync();
+        await core.StartPairingAsync();
+        await WaitForAsync(core, s => s.Found is { Count: 2 });
+        await core.PairAsync(FakeBluez.PadId);
+        var failed = await WaitForAsync(core, s => s.Phase == BtPhase.Failed);
+        Assert.Equal(BtFailReason.Refused, failed.Reason);
+        var lines = _log.Where(l => l.Contains("pair failed")).ToList();
+        Assert.Equal(["couchbox-bt: pair failed: org.bluez.Error.AuthenticationFailed: Authentication Failed"], lines);
+        Assert.DoesNotContain(_log, l => BtAddress.Contains(l) || l.Contains(FakeBluez.PadId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [DbusFact]
+    public async Task A_failed_Connect_logs_the_error_name_and_message_sanitized_and_capped()
+    {
+        var nasty = "Page timeout\r\nfor 00:11:22:33:44:55 \u001b[31m" + new string('x', 400);
+        _bluez!.ConnectError = ("org.bluez.Error.ConnectionAttemptFailed", nasty);
+        var core = Core();
+        await core.BootAsync();
+        await core.StartPairingAsync();
+        await WaitForAsync(core, s => s.Found is { Count: 2 });
+        await core.PairAsync(FakeBluez.PadId);
+        await WaitForAsync(core, s => s.Phase == BtPhase.Code);
+        await core.ConfirmAsync(true);
+        await WaitForAsync(core, s => s.Phase == BtPhase.Done);
+        var line = Assert.Single(_log, l => l.Contains("connect failed"));
+        Assert.StartsWith("couchbox-bt: connect failed: org.bluez.Error.ConnectionAttemptFailed: Page timeout for [address] ", line);
+        Assert.DoesNotContain('\n', line);
+        Assert.DoesNotContain('\r', line);
+        Assert.DoesNotContain('\u001b', line);
+        Assert.DoesNotContain("00:11:22", line);
+        Assert.True(line.Length <= "couchbox-bt: connect failed: org.bluez.Error.ConnectionAttemptFailed: ".Length + BtLogText.MaxMessage);
+    }
+
+    [Fact]
+    public void The_log_text_is_one_clean_capped_line_and_non_bus_errors_show_only_the_type()
+    {
+        Assert.Equal("org.bluez.Error.Failed: a b", BtLogText.Error("org.bluez.Error.Failed", "a\tb\n"));
+        Assert.Equal("org.bluez.Error.Failed", BtLogText.Error("org.bluez.Error.Failed", ""));
+        Assert.Equal("unknown", BtLogText.Error(null, null));
+        Assert.Equal(BtLogText.MaxMessage, BtLogText.Clean(new string('y', 999), BtLogText.MaxMessage).Length);
+        Assert.Equal("at [address].", BtLogText.Clean("at AA:BB:CC:DD:EE:FF.", 200));
+        Assert.Equal("InvalidOperationException", BtLogText.Describe(new InvalidOperationException("secret 123456")));
+    }
+
+    [DbusFact]
     public async Task Saying_no_to_the_code_fails_the_session_removes_the_device_and_ends_pairing_mode()
     {
         var core = Core();

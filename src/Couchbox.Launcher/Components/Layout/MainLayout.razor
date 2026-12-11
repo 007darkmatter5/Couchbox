@@ -18,7 +18,11 @@
 </div>
 
 <div class="stage">
-    @if (Nav.NeedsPin)
+    @if (Nav.GamesPathBlocked)
+    {
+        // Retro Games settings and Box art without Retro Games: nothing is drawn while the browser goes Home.
+    }
+    else if (Nav.NeedsPin)
     {
         // Every Settings screen, whichever way it was reached, shows only once the PIN is in.
         <RequirePin>@Body</RequirePin>
@@ -56,7 +60,13 @@
 
     protected override void OnParametersSet()
     {
+        Nav.GamesInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
+            || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.GamesId);
         Nav.SyncFromPath(Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath);
+        if (Nav.GamesPathBlocked)
+        {
+            Navigation.NavigateTo(Nav.Path, replace: true);
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

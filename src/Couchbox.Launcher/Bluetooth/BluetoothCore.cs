@@ -279,7 +279,7 @@ public sealed class BluetoothCore : IBtAgent
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                _log($"couchbox-bt: pair failed: {e.GetType().Name}");
+                _log($"couchbox-bt: pair failed: {BtLogText.Describe(e)}");
             }
 
             if (device is null)
@@ -525,7 +525,7 @@ public sealed class BluetoothCore : IBtAgent
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            _log($"couchbox-bt: {what} failed: {e.GetType().Name}");
+            _log($"couchbox-bt: {what} failed: {BtLogText.Describe(e)}");
         }
     }
 
@@ -651,7 +651,7 @@ public sealed class BluetoothCore : IBtAgent
         }
         catch (Exception e)
         {
-            _log($"couchbox-bt: pair failed: {e.GetType().Name}");
+            _log($"couchbox-bt: pair failed: {BtLogText.Describe(e)}");
         }
 
         await _op.WaitAsync();
@@ -675,7 +675,7 @@ public sealed class BluetoothCore : IBtAgent
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                _log($"couchbox-bt: trust failed: {e.GetType().Name}");
+                _log($"couchbox-bt: trust failed: {BtLogText.Describe(e)}");
                 await EndAsync(s, new BtPairingState(BtPhase.Failed, Reason: BtFailReason.Failed));
                 return;
             }
@@ -687,7 +687,7 @@ public sealed class BluetoothCore : IBtAgent
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 // Pads, keyboards, mice and remotes reconnect when woken, so a missed connect is fine for them.
-                _log($"couchbox-bt: connect failed: {e.GetType().Name}");
+                _log($"couchbox-bt: connect failed: {BtLogText.Describe(e)}");
                 if (s.Kind is BtKind.Headphones or BtKind.Speaker or BtKind.Other)
                 {
                     await EndAsync(s, new BtPairingState(BtPhase.Failed, Reason: BtFailReason.Failed));

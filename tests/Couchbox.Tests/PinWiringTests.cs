@@ -208,10 +208,10 @@ public class PinUiTests : TestContext
     [Fact]
     public void The_settings_list_has_the_pin_entry_between_help_and_install()
     {
-        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation(new PinSession());
         nav.SetInstallOffered(true);
-        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web", "install"], nav.Menu);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "background", "help", "pin", "diagnostic", "web", "install"], nav.Menu);
     }
 }
 

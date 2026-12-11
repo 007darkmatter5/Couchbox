@@ -608,7 +608,7 @@ public class BluetoothUiTests : TestContext
         layout.Render();
 
         var labels = layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray();
-        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background" }, labels);
+        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox" }, labels);
 
         // Bluetooth is the first tile of the second row: one Down from Status.
         await Key(layout, "ArrowDown");
@@ -641,7 +641,7 @@ public class BluetoothUiTests : TestContext
         Assert.Equal(LauncherNavigation.BluetoothMenuIndex, nav.MenuIndex);
         Assert.Equal(LauncherNavigation.BluetoothMenuId, nav.MenuFocusId);
         Assert.Equal("/settings/bluetooth", nav.Path);
-        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "controls", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
         Assert.Equal(4, LauncherNavigation.BluetoothMenuIndex);
 
         // Right and Enter open it from the menu, like the others.

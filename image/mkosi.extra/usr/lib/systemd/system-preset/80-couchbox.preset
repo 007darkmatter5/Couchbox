@@ -15,6 +15,7 @@ enable couchbox-mountd.socket
 enable couchbox-mountd.service
 enable couchbox-btd.socket
 enable couchbox-btd.service
+enable couchbox-bt-state.service
 enable bluetooth.service
 enable couchbox-appsd.socket
 enable couchbox-system-apps.service
