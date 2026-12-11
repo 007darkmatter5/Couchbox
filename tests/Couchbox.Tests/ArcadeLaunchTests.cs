@@ -362,7 +362,7 @@ public class ArcadeCatalogTests
         foreach (var path in new[] { "store/catalog.json", "image/mkosi.extra/usr/lib/couchbox/store/catalog.json" })
         {
             var catalog = Catalog.Parse(File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), path)));
-            Assert.Equal(2, catalog.Serial);
+            Assert.Equal(3, catalog.Serial);
             var games = catalog.Find("games")!;
             Assert.Equal("Play your NES, SNES and arcade games", games.Short);
             Assert.Equal(["nes", "snes"], games.GameSystems.Select(s => s.Id));

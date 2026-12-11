@@ -115,20 +115,21 @@ public class BtImageTests
     }
 
     [Fact]
-    public void The_0_6_35_release_has_its_version_and_five_short_plain_notes()
+    public void The_0_6_36_release_has_its_version_and_three_short_plain_notes()
     {
-        Assert.Contains("ImageVersion=0.6.35", Read("image/mkosi.conf"));
-        var bullets = Read("whats-new/0.6.35.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(5, bullets.Length);
+        Assert.Contains("ImageVersion=0.6.36", Read("image/mkosi.conf"));
+        var bullets = Read("whats-new/0.6.36.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, bullets.Length);
         Assert.All(bullets, b =>
         {
             Assert.StartsWith("- ", b);
             Assert.True(b.Length - 2 <= 200, b);
         });
-        Assert.Contains("Xbox Wireless Controllers", bullets[0]);
-        Assert.Contains("Retro Games", bullets[1]);
-        Assert.Contains("Apps update by themselves", bullets[2]);
-        Assert.Contains("Update now installs them", bullets[3]);
+        Assert.Contains("New Store app: Plex", bullets[0]);
+        Assert.Contains("PC only", bullets[0]);
+        Assert.Contains("Guide or Home", bullets[1]);
+        Assert.Contains("Back stays Back inside Plex", bullets[1]);
+        Assert.Contains("Sign out of Plex", bullets[2]);
         Assert.DoesNotContain("Nothing else", string.Join(' ', bullets));
     }
 

@@ -39,6 +39,7 @@ public sealed class AutoAppUpdater : BackgroundService
     private readonly string _arch;
     private readonly Func<bool> _gameRunning;
     private readonly Func<bool> _osUpdateBusy;
+    private readonly Func<bool> _plexRunning;
     private readonly Func<DateTimeOffset?> _lastInput;
     private readonly TimeProvider _time;
     private readonly Action<string> _log;
@@ -58,8 +59,10 @@ public sealed class AutoAppUpdater : BackgroundService
         TimeProvider? time = null,
         Action<string>? log = null,
         TimeSpan? poll = null,
-        TimeSpan? jobLimit = null)
+        TimeSpan? jobLimit = null,
+        Func<bool>? plexRunning = null)
     {
+        _plexRunning = plexRunning ?? (() => false);
         _catalog = catalog;
         _client = client;
         _paths = paths;
@@ -197,6 +200,12 @@ public sealed class AutoAppUpdater : BackgroundService
         if (Safe(_gameRunning))
         {
             return "game";
+        }
+
+        if (Safe(_plexRunning))
+        {
+            // Plex open counts like a game: nothing is updated under it.
+            return "plex";
         }
 
         if (Safe(_osUpdateBusy))

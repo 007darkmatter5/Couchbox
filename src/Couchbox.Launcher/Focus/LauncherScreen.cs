@@ -79,4 +79,10 @@ public enum LauncherScreen
 
     /// <summary>The Games grid (only once Games is installed).</summary>
     Games,
+
+    /// <summary>The "Opening Plex…" card behind Plex (only once Plex is installed). Back on Home when Plex is over.</summary>
+    Plex,
+
+    /// <summary>Plex settings (Sign out of Plex), behind the PIN. Reached from the Settings button of Plex's Store page. Only while Plex is installed.</summary>
+    PlexSettings,
 }

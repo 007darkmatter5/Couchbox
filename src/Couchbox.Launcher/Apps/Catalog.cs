@@ -101,6 +101,9 @@ public sealed class Catalog
     public const string SystemKind = "system";
     public const string ArcadeId = "arcade";
 
+    /// <summary>The one flatpak app that needs a "cores" block (Retro Games). Same as <see cref="AppsCore.GamesId"/>.</summary>
+    private const string GamesAppId = "games";
+
     private static readonly Regex Id = new("^[a-z0-9][a-z0-9-]{0,30}$", RegexOptions.CultureInvariant);
     private static readonly Regex Ref = new(@"^app/[A-Za-z0-9._-]+/[A-Za-z0-9_]+/[A-Za-z0-9._-]+$", RegexOptions.CultureInvariant);
     private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.CultureInvariant);
@@ -201,6 +204,12 @@ public sealed class Catalog
             || string.IsNullOrEmpty(f.Remote) || f.Commit is null || !Hex64.IsMatch(f.Commit))
         {
             return false;
+        }
+
+        if (c is null && a.Id != GamesAppId && a.GameSystems.Count == 0 && a.Arcade is null)
+        {
+            // A plain flatpak app (Plex): the flatpak block above is all it needs. Only the games app must have cores.
+            return true;
         }
 
         if (c is null || c.Url is null || !c.Url.StartsWith("https://", StringComparison.Ordinal) || c.Size <= 0

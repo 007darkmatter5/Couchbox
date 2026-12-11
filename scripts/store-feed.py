@@ -73,6 +73,9 @@ def check_flatpak(app, errs, where):
             or not f.get("appId") or not f["ref"].startswith("app/%s/" % f["appId"]) \
             or not f.get("remote") or not isinstance(f.get("commit"), str) or not HEX64.match(f["commit"]):
         errs.append(where + ": flatpak block is wrong")
+    if c is None and app.get("id") != "games" and not app.get("systems") and "arcade" not in app:
+        # A plain flatpak app (Plex): the flatpak block is all it needs. Only the games app must have cores.
+        return
     if not isinstance(c, dict) or not (isinstance(c.get("url"), str) and c["url"].startswith("https://")) \
             or not isinstance(c.get("size"), int) or c["size"] <= 0 or not HEX64.match(str(c.get("sha256"))) \
             or not c.get("prefix") or not isinstance(c.get("files"), list) or not c["files"]:
@@ -356,8 +359,9 @@ def cmd_pins(a):
     pins = []
     for app in cat["apps"]:
         if app["kind"] == "flatpak":
-            c = app["cores"]
-            pins.append((app["id"], c["url"], c["size"], c["sha256"]))
+            c = app.get("cores")
+            if c is not None:
+                pins.append((app["id"], c["url"], c["size"], c["sha256"]))
         else:
             for p in app["system"]["payloads"]:
                 pins.append((app["id"] + "/" + p["arch"], p["url"], p["size"], p["sha256"]))

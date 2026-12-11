@@ -88,6 +88,33 @@ class ToolTests(unittest.TestCase):
             edit(cat["apps"][-1])
             self.assertNotEqual([], tool.check_catalog(cat))
 
+    def test_plex_is_a_flatpak_app_without_cores_and_games_still_needs_its_cores(self):
+        by_id = {a["id"]: a for a in self.cat["apps"]}
+        plex = by_id["plex"]
+        self.assertEqual("flatpak", plex["kind"])
+        self.assertEqual(["x86_64"], plex["architectures"])
+        self.assertNotIn("cores", plex)
+        self.assertEqual("app/tv.plex.PlexHTPC/x86_64/stable", plex["flatpak"]["ref"])
+        self.assertEqual([], tool.check_catalog(self.cat))
+        self.assertEqual(3, self.cat["serial"])
+        # Games without cores is still wrong.
+        cat = copy.deepcopy(self.cat)
+        del [a for a in cat["apps"] if a["id"] == "games"][0]["cores"]
+        self.assertNotEqual([], tool.check_catalog(cat))
+        # Plex's flatpak block is checked like Games'.
+        edits = [
+            lambda a: a["flatpak"].update(commit="abc"),
+            lambda a: a["flatpak"].update(ref="app/other.App/x86_64/stable"),
+            lambda a: a["flatpak"].update(remote=""),
+            lambda a: a.pop("flatpak"),
+            lambda a: a.update(systems=[{"id": "x", "name": "X", "extensions": [".x"], "core": "x_libretro.so"}]),
+            lambda a: a.update(arcade={"id": "arcade", "name": "Arcade", "core": "x_libretro.so"}),
+        ]
+        for edit in edits:
+            cat = copy.deepcopy(self.cat)
+            edit([a for a in cat["apps"] if a["id"] == "plex"][0])
+            self.assertNotEqual([], tool.check_catalog(cat))
+
     def test_the_arcade_block_is_checked_and_the_shipped_one_is_valid(self):
         games = self.cat["apps"][0]
         self.assertEqual({"id": "arcade", "name": "Arcade", "core": "mame2010_libretro.so"}, games["arcade"])

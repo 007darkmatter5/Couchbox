@@ -53,11 +53,13 @@ public sealed class LauncherNavigation
 
     public const string StoreId = "store";
     public const string GamesId = "games";
+    public const string PlexId = "plex";
 
-    /// <summary>The Home tile that is always first. Games follows it once installed; Settings is always last.</summary>
+    /// <summary>The Home tile that is always first. Plex and Retro Games follow it once installed; Settings is always last.</summary>
     public static readonly string[] BaseTiles = [StoreId, SettingsId];
 
     private bool _gamesInstalled;
+    private bool _plexInstalled;
 
     public const string StatusMenuId = "status";
     public const string UpdatesMenuId = "updates";
@@ -115,7 +117,7 @@ public sealed class LauncherNavigation
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.GameSettings
-            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary;
+            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.PlexSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -185,7 +187,10 @@ public sealed class LauncherNavigation
     /// </summary>
     public Func<bool>? GamesInstalledCheck { get; set; }
 
-    /// <summary>True when the last <see cref="SyncFromPath"/> sent a Retro Games only address to Home (the layout then moves the browser there).</summary>
+    /// <summary>Answers whether the Plex app is installed (set by the page layout). The Plex addresses are not usable without it: they go to Home. Null means no check.</summary>
+    public Func<bool>? PlexInstalledCheck { get; set; }
+
+    /// <summary>True when the last <see cref="SyncFromPath"/> sent a Retro Games or Plex only address to Home (the layout then moves the browser there).</summary>
     public bool GamesPathBlocked { get; private set; }
 
     /// <summary>Set when Settings opens (and once at startup) from the install detection.</summary>
@@ -203,8 +208,70 @@ public sealed class LauncherNavigation
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
 
-    /// <summary>The home tiles, left to right: Store, Games once it is installed, then Settings (always last).</summary>
-    public IReadOnlyList<string> Tiles => _gamesInstalled ? [StoreId, GamesId, SettingsId] : BaseTiles;
+    /// <summary>The home tiles, left to right: Store, Plex and Retro Games once they are installed, then Settings (always last).</summary>
+    public IReadOnlyList<string> Tiles
+    {
+        get
+        {
+            var tiles = new List<string> { StoreId };
+            if (_plexInstalled)
+            {
+                tiles.Add(PlexId);
+            }
+
+            if (_gamesInstalled)
+            {
+                tiles.Add(GamesId);
+            }
+
+            tiles.Add(SettingsId);
+            return tiles;
+        }
+    }
+
+    /// <summary>Set every time Home opens, from what is installed.</summary>
+    public void SetPlexInstalled(bool installed)
+    {
+        _plexInstalled = installed;
+        Index = Math.Clamp(Index, 0, Tiles.Count - 1);
+    }
+
+    /// <summary>
+    /// Plex is over: back to Home with the Plex tile highlighted, and (when Plex did not open) a plain line there.
+    /// Only acts while the Plex card is the screen, so a person who already went elsewhere is not pulled back.
+    /// </summary>
+    public void PlexClosed(string? notice)
+    {
+        if (Screen != LauncherScreen.Plex)
+        {
+            return;
+        }
+
+        _plexInstalled = true;
+        Screen = LauncherScreen.Home;
+        Page = null;
+        Index = Tiles.ToList().IndexOf(PlexId);
+        Notice = notice;
+        Changed?.Invoke();
+    }
+
+    /// <summary>True once after coming back from Plex settings: Plex's Store page puts the highlight on its Settings button.</summary>
+    public bool PlexSettingsReturns { get; private set; }
+
+    public bool TakePlexSettingsReturn()
+    {
+        var was = PlexSettingsReturns;
+        PlexSettingsReturns = false;
+        return was;
+    }
+
+    // Back from Plex settings (or the PIN pad in front of it) returns to Plex's Store page with its Settings button highlighted.
+    private void ReturnToPlexStore()
+    {
+        PlexSettingsReturns = true;
+        StoreAppId = PlexId;
+        Screen = LauncherScreen.StoreApp;
+    }
 
     /// <summary>Set every time Home opens, from what is installed.</summary>
     public void SetGamesInstalled(bool installed)
@@ -408,6 +475,8 @@ public sealed class LauncherNavigation
         LauncherScreen.Store => "/store",
         LauncherScreen.StoreApp => "/store/" + StoreAppId,
         LauncherScreen.Games => "/games",
+        LauncherScreen.Plex => "/plex",
+        LauncherScreen.PlexSettings => "/plex/settings",
         _ => "/",
     };
 
@@ -440,6 +509,8 @@ public sealed class LauncherNavigation
             "/games/controller-map" => LauncherScreen.ControllerMap,
             "/store" => LauncherScreen.Store,
             "/games" => LauncherScreen.Games,
+            "/plex" => LauncherScreen.Plex,
+            "/plex/settings" => LauncherScreen.PlexSettings,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
             _ => LauncherScreen.Home,
         };
@@ -452,6 +523,13 @@ public sealed class LauncherNavigation
         // Retro Games settings and Box art belong to the Retro Games app: without it they are not there.
         GamesPathBlocked = false;
         if (Screen is LauncherScreen.GameSettings or LauncherScreen.BoxArt && GamesInstalledCheck is { } installed && !installed())
+        {
+            Screen = LauncherScreen.Home;
+            GamesPathBlocked = true;
+        }
+
+        // Plex and Plex settings belong to the Plex app: without it (a Pi, or removed) they are not there.
+        if (Screen is LauncherScreen.Plex or LauncherScreen.PlexSettings && PlexInstalledCheck is { } plexThere && !plexThere())
         {
             Screen = LauncherScreen.Home;
             GamesPathBlocked = true;
@@ -665,6 +743,11 @@ public sealed class LauncherNavigation
                     // Entered from Retro Games: Esc on the pad goes back there, with that entry highlighted.
                     ReturnToGames();
                 }
+                else if (Screen == LauncherScreen.PlexSettings)
+                {
+                    // Entered from Plex's Store page: Esc on the pad goes back there, with Settings highlighted.
+                    ReturnToPlexStore();
+                }
                 else
                 {
                     Screen = LauncherScreen.Home;
@@ -754,6 +837,14 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     ReturnToGames();
+                }
+
+                break;
+            case LauncherScreen.PlexSettings:
+                // The page owns its confirm step; Back from its rows returns to Plex's Store page with the Settings button highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    ReturnToPlexStore();
                 }
 
                 break;
@@ -914,6 +1005,7 @@ public sealed class LauncherNavigation
                     {
                         SettingsId => LauncherScreen.Settings,
                         StoreId => LauncherScreen.Store,
+                        PlexId => LauncherScreen.Plex,
                         GamesId => LauncherScreen.Games,
                         _ => LauncherScreen.Home,
                     };

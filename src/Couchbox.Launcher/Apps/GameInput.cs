@@ -24,6 +24,15 @@ public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
     /// <summary>A key going down (not up, not held) that ends the game.</summary>
     public bool EndsGame => Type == KeyType && Value == Down && IsEndGameKey(Code);
 
+    /// <summary>
+    /// A key going down that asks Plex to leave: Guide, the Home page key and F12 (the VM's Home). Not Esc and not Back: they
+    /// stay "back" inside Plex.
+    /// </summary>
+    public bool LeavesPlex => Type == KeyType && Value == Down && Code is BtnMode or KeyHomepage or KeyF12;
+
+    /// <summary>Whether this event is a leave key for the app being watched.</summary>
+    public bool Leaves(LeaveKeys keys) => keys == LeaveKeys.Plex ? LeavesPlex : EndsGame;
+
     /// <summary>Reads the events in a buffer. A partial event at the end is left alone and its size is not counted.</summary>
     public static List<InputEvent> Parse(ReadOnlySpan<byte> buffer, out int consumed)
     {
@@ -43,11 +52,21 @@ public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
     }
 }
 
+/// <summary>Which keys leave the app that is running: the game's (Guide, Home, F12, Esc, Back) or Plex's (Guide, Home, F12).</summary>
+public enum LeaveKeys
+{
+    Game,
+    Plex,
+}
+
 /// <summary>Watches for a key, or two held buttons, that end the game.</summary>
 public interface IGameInput
 {
     /// <summary>Starts watching. The callback runs on another thread. Dispose to stop.</summary>
     IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave);
+
+    /// <summary>The same with the keys of one app. A watcher that does not know the Plex set watches the game keys.</summary>
+    IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave, LeaveKeys keys) => Watch(endKeyPressed, leave);
 }
 
 /// <summary>Listens for the two pad buttons a person holds for 2 seconds (Retro Games > Settings).</summary>
@@ -72,9 +91,11 @@ public sealed class EvdevGameInput : IGameInput, IComboRecorder
         _rescan = rescan ?? TimeSpan.FromSeconds(2);
     }
 
-    public IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave)
+    public IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave) => Watch(endKeyPressed, leave, LeaveKeys.Game);
+
+    public IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave, LeaveKeys keys)
     {
-        var watcher = new Watcher(_dir, _rescan, new GameSink(endKeyPressed, leave));
+        var watcher = new Watcher(_dir, _rescan, new GameSink(endKeyPressed, leave, keys));
         watcher.Start();
         return watcher;
     }
@@ -108,7 +129,7 @@ public sealed class EvdevGameInput : IGameInput, IComboRecorder
     }
 
     // A game: the keys that end it at once, and two held buttons on a pad.
-    private sealed class GameSink(Action onEnd, LeaveGameSetting leave) : ISink
+    private sealed class GameSink(Action onEnd, LeaveGameSetting leave, LeaveKeys keys) : ISink
     {
         private readonly ComboDetector _combo = new();
 
@@ -124,7 +145,7 @@ public sealed class EvdevGameInput : IGameInput, IComboRecorder
 
         public void Event(string path, InputEvent e, TimeSpan now)
         {
-            if (e.EndsGame)
+            if (e.Leaves(keys))
             {
                 onEnd();
             }

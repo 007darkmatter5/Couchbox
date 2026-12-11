@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "serial": 2,
+  "serial": 3,
   "apps": [
     {
       "id": "games",
@@ -35,6 +35,24 @@
         { "id": "nes", "name": "NES", "extensions": [".nes"], "core": "fceumm_libretro.so" },
         { "id": "snes", "name": "SNES", "extensions": [".sfc", ".smc"], "core": "snes9x_libretro.so" }
       ]
+    },
+    {
+      "id": "plex",
+      "name": "Plex",
+      "short": "Watch movies and shows from your Plex server",
+      "kind": "flatpak",
+      "architectures": ["x86_64"],
+      "size": "1.5 GB",
+      "download": "750 MB",
+      "needBytes": 2000000000,
+      "note": "Sign in once with the code Plex shows on the TV.",
+      "flatpak": {
+        "ref": "app/tv.plex.PlexHTPC/x86_64/stable",
+        "appId": "tv.plex.PlexHTPC",
+        "remote": "flathub",
+        "commit": "fe71a2cc809547a884e8489ebe321ae4536bfad56b1a54221a881af975b52f79",
+        "version": "1.70.1"
+      }
     },
     {
       "id": "tailscale",

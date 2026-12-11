@@ -299,11 +299,11 @@ public abstract class AppsTestBase : IDisposable
 public class CatalogTests
 {
     [Fact]
-    public void The_source_catalog_parses_and_offers_games_and_tailscale()
+    public void The_source_catalog_parses_and_offers_games_plex_and_tailscale()
     {
         var path = Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json");
         var catalog = Catalog.Load(path);
-        Assert.Equal(["games", "tailscale"], catalog.Apps.Select(a => a.Id).ToArray());
+        Assert.Equal(["games", "plex", "tailscale"], catalog.Apps.Select(a => a.Id).ToArray());
         var games = catalog.Apps[0];
         Assert.Equal("games", games.Id);
         Assert.Equal("Retro Games", games.Name);

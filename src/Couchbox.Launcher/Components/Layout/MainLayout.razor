@@ -62,6 +62,8 @@
     {
         Nav.GamesInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.GamesId);
+        Nav.PlexInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
+            || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.PlexId);
         Nav.SyncFromPath(Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath);
         if (Nav.GamesPathBlocked)
         {
@@ -232,8 +234,10 @@
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }
 
-    // While a game runs (and for a moment after) every key and pad press is the game's, not the launcher's.
-    private bool GameIsUsingInput() => (Services.GetService(typeof(GamePlayer)) as GamePlayer)?.IgnoreInput == true;
+    // While a game or Plex runs (and for a moment after) every key and pad press is theirs, not the launcher's.
+    private bool GameIsUsingInput() =>
+        (Services.GetService(typeof(GamePlayer)) as GamePlayer)?.IgnoreInput == true
+        || (Services.GetService(typeof(PlexPlayer)) as PlexPlayer)?.IgnoreInput == true;
 
     private Task Apply(NavCommand command)
     {

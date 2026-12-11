@@ -712,15 +712,14 @@ public class SystemEntryTests
     }
 
     [Fact]
-    public void A_flatpak_that_is_not_games_is_never_installed_and_unknown_ids_are_refused()
+    public void An_id_that_is_not_in_the_list_is_refused()
     {
-        // Resolve is private: seen through the helper's answers.
+        // Resolve is private: seen through the helper's answers. Any flatpak of the list is accepted now (Plex); an id that is not in it is not.
         var json = TestCatalog.Json().Replace("\"id\": \"games\"", "\"id\": \"other\"");
         var tmp = Directory.CreateTempSubdirectory("couchbox-resolve-");
         try
         {
             var core = new AppsCore(new FakeAppsSystem(), new AppsPaths { AppsDir = tmp.FullName, DataDir = tmp.FullName, RunDir = tmp.FullName }, Catalog.Parse(json), null, _ => { });
-            Assert.Equal(AppsCodes.Invalid, core.StartInstallAsync("other").Result.Code);
             Assert.Equal(AppsCodes.Invalid, core.StartInstallAsync("games").Result.Code);
             Assert.Equal(AppsCodes.Invalid, core.StartRemove("nope").Code);
             Assert.Equal(AppsCodes.Invalid, core.StartRemove("../games").Code);
@@ -1080,9 +1079,9 @@ public class BuiltinFeedTests
         var builtin = Catalog.TryParse(File.ReadAllText(Repo("image/mkosi.extra/usr/lib/couchbox/store/catalog.json")), false, out var b) ? b : null;
         Assert.NotNull(builtin);
         var source = Catalog.Parse(File.ReadAllText(Repo("store/catalog.json")));
-        Assert.Equal(2, builtin!.Serial);
+        Assert.Equal(3, builtin!.Serial);
         Assert.True(builtin.Serial <= source.Serial);
-        Assert.Equal(["games", "tailscale"], builtin.Apps.Select(a => a.Id).ToArray());
+        Assert.Equal(["games", "plex", "tailscale"], builtin.Apps.Select(a => a.Id).ToArray());
         Assert.False(File.Exists(Repo("image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json")));
     }
 
@@ -1107,7 +1106,7 @@ public class BuiltinFeedTests
     {
         var catalog = Catalog.Parse(File.ReadAllText(Repo("store/catalog.json")));
         Assert.True(catalog.Serial >= 1);
-        Assert.Equal(["games", "tailscale"], catalog.Apps.Select(a => a.Id).ToArray());
+        Assert.Equal(["games", "plex", "tailscale"], catalog.Apps.Select(a => a.Id).ToArray());
     }
 
     [Fact]

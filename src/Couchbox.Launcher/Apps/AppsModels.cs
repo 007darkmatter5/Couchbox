@@ -76,6 +76,12 @@ public sealed record AppsPaths
     /// <summary>The tun device Tailscale needs.</summary>
     public string TunDevice { get; init; } = "/dev/net/tun";
 
+    /// <summary>The Plex app's own folder (the player's, mode 0700). Stays when Plex is removed: the sign-in is in it.</summary>
+    public string PlexDir => Path.Combine(AppsDir, "plex-player");
+
+    /// <summary>Plex's HOME. flatpak keeps the app's data under it (.var/app/tv.plex.PlexHTPC), on the data partition, so it survives restarts and OS updates.</summary>
+    public string PlexHomeDir => Path.Combine(PlexDir, "home");
+
     public string GamesDir => Path.Combine(AppsDir, "games");
 
     public string CoresDir => Path.Combine(GamesDir, "cores");
@@ -115,6 +121,8 @@ public static class AppsSentences
 
     /// <summary>The one line the Store page shows when the online list could not be refreshed.</summary>
     public const string FeedNotRefreshed = "Couldn't refresh the Store list. Showing the last good one.";
+
+    public static string CouldNotUpdateApp(string name) => $"Couldn't finish updating {name}. Nothing on your box changed. Try again.";
 
     public static string CouldNotInstallApp(string name) => $"Couldn't finish installing {name}. Nothing on your box changed. Try again.";
 
