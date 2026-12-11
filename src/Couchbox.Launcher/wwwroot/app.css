@@ -1070,7 +1070,7 @@ img {
     }
 }
 
-/* Right-hand column of the Controls pages and Settings > Retro Games: the pad picture (pad page only) and the read-only
+/* Right-hand column of the Controls pages and Retro Games settings: the pad picture (pad page only) and the read-only
    "What each choice does" list. Text sizes follow the width like the rest; the column may shrink but never clips. */
 .controls-side {
     flex: 1 1 0;

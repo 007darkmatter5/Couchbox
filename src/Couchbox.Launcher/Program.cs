@@ -219,7 +219,7 @@ builder.Services.AddSingleton(sp => new GamePlayer(
         var remote = sp.GetRequiredService<RemoteMode>();
         return remote.ReadStatus().IsActive(remote.Now);
     }));
-// Settings > Games > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
+// Retro Games > Settings > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
 builder.Services.AddSingleton(sp => new GameSoundTest(
     new FlatpakGameRunner(keepErrors: true),
     sp.GetRequiredService<GamesPaths>(),

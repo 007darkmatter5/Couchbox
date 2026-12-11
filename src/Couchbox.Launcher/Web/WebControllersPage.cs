@@ -16,7 +16,7 @@ public static class WebControllersPage
 {
     public const string SavedText = "Saved.";
     public const string UnknownText = "That choice isn't one of the options. Nothing changed.";
-    public const string RecordHint = "To record your own two buttons, use Settings > Retro Games on the TV with the controller in your hand.";
+    public const string RecordHint = "To record your own two buttons, use Retro Games > Settings on the TV with the controller in your hand.";
 
     public const string LeavePath = "/controllers/leave";
     public const string PadPath = "/controllers/controller";

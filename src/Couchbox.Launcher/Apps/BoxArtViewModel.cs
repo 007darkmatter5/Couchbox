@@ -9,7 +9,7 @@ public enum BoxArtView
 }
 
 /// <summary>
-/// Settings > Box art: the optional ScreenScraper login. Passwords are never drawn: a saved one reads "Saved".
+/// Retro Games > Settings > Box art: the optional ScreenScraper login. Passwords are never drawn: a saved one reads "Saved".
 /// Nothing here logs a value.
 /// </summary>
 public sealed class BoxArtViewModel : INavPage

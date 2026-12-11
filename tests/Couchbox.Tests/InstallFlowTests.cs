@@ -764,7 +764,7 @@ public class InstallNavigationTests
     {
         var nav = new LauncherNavigation();
 
-        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web" }, nav.Menu);
+        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "controls", "background", "help", "pin", "diagnostic", "web" }, nav.Menu);
         nav.SetInstallOffered(false);
         nav.SyncFromPath("/settings");
         // Right walks the first row, turns to page 2 and walks its row to the last tile (0.6.26 grid).
@@ -773,7 +773,7 @@ public class InstallNavigationTests
             nav.Apply(NavCommand.Right);
         }
 
-        Assert.Equal(11, nav.MenuIndex);
+        Assert.Equal(10, nav.MenuIndex);
         Assert.Equal(LauncherNavigation.WebMenuId, nav.MenuFocusId);
     }
 
@@ -790,7 +790,7 @@ public class InstallNavigationTests
 
         // Install to this PC sits under Web settings on page 2.
         nav.Apply(NavCommand.Down);
-        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "controls", "boxart", "background", "help", "pin", "diagnostic", "web", "install" }, nav.Menu);
+        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "controls", "background", "help", "pin", "diagnostic", "web", "install" }, nav.Menu);
         Assert.Equal(LauncherNavigation.InstallMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Install, nav.Screen);
@@ -924,9 +924,9 @@ public class InstallUiTests : TestContext
     public async Task Settings_shows_the_fourth_entry_only_when_offered()
     {
         var layout = Render<Settings>("/settings");
-        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background" }, SettingsTiles(layout));
+        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox" }, SettingsTiles(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(new[] { "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Install to this PC" }, SettingsTiles(layout));
+        Assert.Equal(new[] { "Parental PIN", "Diagnostic mode", "Web settings", "Install to this PC" }, SettingsTiles(layout));
     }
 
     [Fact]
@@ -934,9 +934,9 @@ public class InstallUiTests : TestContext
     {
         var booted = LsblkFixture.All(LsblkFixture.Stick("nvme0n1", "p", tran: "nvme"));
         var layout = Render<Settings>("/settings", booted);
-        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Box art", "Background" }, SettingsTiles(layout));
+        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox" }, SettingsTiles(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(new[] { "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings" }, SettingsTiles(layout));
+        Assert.Equal(new[] { "Parental PIN", "Diagnostic mode", "Web settings" }, SettingsTiles(layout));
     }
 
     [Fact]

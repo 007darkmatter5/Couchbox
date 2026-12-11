@@ -2,11 +2,12 @@ using Couchbox.Launcher.Focus;
 
 namespace Couchbox.Launcher.Apps;
 
-/// <summary>One line the highlight can stop on in Settings > Games.</summary>
+/// <summary>One line the highlight can stop on in Retro Games settings.</summary>
 public sealed record GameSettingsRow(string Label, string? Value);
 
 /// <summary>
-/// Settings > Games: how to leave a game with the pad, recording your own two buttons, and the game sound test.
+/// Retro Games settings (opened from the Settings button on the Retro Games page, behind the PIN): how to leave a game with the pad,
+/// recording your own two buttons, the game sound test, and the Box art row (which opens the Box art page).
 /// Select or Right steps the first row forward, Left steps it back; every change is saved at once. While the two buttons
 /// are being recorded the page keeps every command to itself (the buttons being held may be Start or Back), and only Esc
 /// on a keyboard or remote cancels it (see <see cref="IEscapeAware"/>).
@@ -16,8 +17,10 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const int LeaveRow = 0;
     public const int RecordRow = 1;
     public const int TestRow = 2;
+    public const int BoxArtRow = 3;
 
-    public const string Title = "Retro Games";
+    public const string Title = "Retro Games settings";
+    public const string BoxArtLabel = "Box art";
     public const string HelpText = "The Xbox/Guide button, Home, Back and Esc still work too.";
     public const string RecordLabel = "Record your own buttons";
     public const string TestLabel = "Test game sound";
@@ -60,6 +63,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
 
     public event Action? Changed;
 
+    /// <summary>Raised when the Box art row is pressed: open the Box art page.</summary>
+    public event Action? BoxArtRequested;
+
     public LeaveGameSetting Setting => _setting;
 
     public IReadOnlyList<GameSettingsRow> Rows =>
@@ -67,6 +73,7 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
         new("Leave a game", Describe(_setting)),
         new(RecordLabel, null),
         new(TestLabel, null),
+        new(BoxArtLabel, null),
     ];
 
     public static string Text(GameSettingsRow row) => row.Value is null ? row.Label : row.Label + ": " + row.Value;
@@ -168,6 +175,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
                 break;
             case RecordRow:
                 StartRecording();
+                break;
+            case BoxArtRow:
+                BoxArtRequested?.Invoke();
                 break;
             default:
                 StartTest();

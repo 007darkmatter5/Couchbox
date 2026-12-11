@@ -15,14 +15,14 @@ namespace Couchbox.Tests;
 /// <summary>0.6.26: Settings is a paged 4 x 2 tile grid. Focus is still one index into the menu; the page is derived from it.</summary>
 public class SettingsGridNavigationTests
 {
-    // 14 entries: Status, the 11 other base ones, Retro Games and Tailscale (Games library is no longer here, 0.6.30). Page 1 holds 8, page 2 holds 6.
+    // 13 entries: the 11 base ones (Retro Games and Box art are no longer here, 0.6.35), Tailscale and Install to this PC. Page 1 holds 8, page 2 holds 5.
     private static LauncherNavigation Menu13()
     {
         var nav = new LauncherNavigation();
-        nav.SetGamesAppInstalled(true);
         nav.SetTailscaleInstalled(true);
+        nav.SetInstallOffered(true);
         nav.SyncFromPath("/settings");
-        Assert.Equal(14, nav.Menu.Count);
+        Assert.Equal(13, nav.Menu.Count);
         return nav;
     }
 
@@ -51,7 +51,7 @@ public class SettingsGridNavigationTests
     }
 
     [Fact]
-    public void Fourteen_entries_are_page_one_of_two_with_eight_and_six()
+    public void Thirteen_entries_are_page_one_of_two_with_eight_and_five()
     {
         var nav = Menu13();
         Assert.Equal(2, nav.MenuPageCount);
@@ -60,7 +60,7 @@ public class SettingsGridNavigationTests
         Assert.Equal(0, nav.MenuPage);
         nav.FocusMenu(8);
         Assert.Equal(1, nav.MenuPage);
-        nav.FocusMenu(13);
+        nav.FocusMenu(12);
         Assert.Equal(1, nav.MenuPage);
     }
 
@@ -70,7 +70,7 @@ public class SettingsGridNavigationTests
         var nav = At(Menu13(), 3);
         nav.Apply(NavCommand.Right);
         Assert.Equal(8, nav.MenuIndex);
-        // Second row, last column -> page 2, second row, first column (index 12 exists: 14 entries).
+        // Second row, last column -> page 2, second row, first column (index 12 exists: 13 entries).
         At(nav, 7);
         nav.Apply(NavCommand.Right);
         Assert.Equal(12, nav.MenuIndex);
@@ -79,22 +79,18 @@ public class SettingsGridNavigationTests
     [Fact]
     public void Right_into_a_short_page_is_clamped_to_the_last_tile_that_exists()
     {
-        // 14 entries: page 2's second row holds indexes 12 and 13, so the first of them exists.
-        var nav = new LauncherNavigation();
-        nav.SetGamesAppInstalled(true);
-        nav.SetTailscaleInstalled(true);
-        nav.SyncFromPath("/settings");
-        Assert.Equal(14, nav.Menu.Count);
+        // 13 entries: page 2's second row holds index 12 only, which exists.
+        var nav = Menu13();
         At(nav, 7).Apply(NavCommand.Right);
         Assert.Equal(12, nav.MenuIndex);
 
-        // 12 entries: page 2 has only 8..11, so the second row (12) is clamped to the last tile.
+        // 11 entries: page 2 has only 8..10, so the second row (12) is clamped to the last tile.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
-        Assert.Equal(12, small.Menu.Count);
+        Assert.Equal(11, small.Menu.Count);
         At(small, 7).Apply(NavCommand.Right);
-        // Page 2 has indexes 8..11: row 1 would be 12, clamped to 11.
-        Assert.Equal(11, small.MenuIndex);
+        // Page 2 has indexes 8..10: row 1 would be 12, clamped to 10.
+        Assert.Equal(10, small.MenuIndex);
     }
 
     [Fact]
@@ -107,15 +103,15 @@ public class SettingsGridNavigationTests
         nav.Apply(NavCommand.Right);
         Assert.Equal(11, nav.MenuIndex);
         // The very last tile has no page beyond either.
-        At(nav, 13).Apply(NavCommand.Right);
-        Assert.Equal(13, nav.MenuIndex);
+        At(nav, 12).Apply(NavCommand.Right);
+        Assert.Equal(12, nav.MenuIndex);
         Assert.Equal(1, nav.MenuPage);
 
         // A short last page: Right on its last tile (not in the last column) has nowhere to go.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
-        At(small, 11).Apply(NavCommand.Right);
-        Assert.Equal(11, small.MenuIndex);
+        At(small, 10).Apply(NavCommand.Right);
+        Assert.Equal(10, small.MenuIndex);
     }
 
     [Fact]
@@ -149,12 +145,12 @@ public class SettingsGridNavigationTests
     [Fact]
     public void Down_into_a_shorter_bottom_row_lands_on_the_last_tile_of_the_page()
     {
-        // Page 2 of 14: top row 8..11, bottom row 12..13: from the last column Down lands on the last tile.
+        // Page 2 of 13: top row 8..11, bottom row 12: from the last column Down lands on the last tile.
         var nav = At(Menu13(), 11);
         nav.Apply(NavCommand.Down);
-        Assert.Equal(13, nav.MenuIndex);
+        Assert.Equal(12, nav.MenuIndex);
         nav.Apply(NavCommand.Up);
-        Assert.Equal(9, nav.MenuIndex);
+        Assert.Equal(8, nav.MenuIndex);
         // A page with no bottom row at all: Down does nothing.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
@@ -165,15 +161,15 @@ public class SettingsGridNavigationTests
     [Fact]
     public void Page_commands_keep_the_row_and_column_and_clamp_to_the_last_tile()
     {
-        var nav = At(Menu13(), 5);
+        var nav = At(Menu13(), 4);
         nav.Apply(NavCommand.PageNext);
-        Assert.Equal(13, nav.MenuIndex);
+        Assert.Equal(12, nav.MenuIndex);
         nav.Apply(NavCommand.PageNext);
-        Assert.Equal(13, nav.MenuIndex);
+        Assert.Equal(12, nav.MenuIndex);
         nav.Apply(NavCommand.PagePrevious);
-        Assert.Equal(5, nav.MenuIndex);
+        Assert.Equal(4, nav.MenuIndex);
         nav.Apply(NavCommand.PagePrevious);
-        Assert.Equal(5, nav.MenuIndex);
+        Assert.Equal(4, nav.MenuIndex);
 
         // Top row, third column: page 2 has it.
         At(nav, 2);
@@ -183,7 +179,7 @@ public class SettingsGridNavigationTests
         // Clamped: second row, last column of page 1 -> page 2 only has one tile on its second row.
         At(nav, 7);
         nav.Apply(NavCommand.PageNext);
-        Assert.Equal(13, nav.MenuIndex);
+        Assert.Equal(12, nav.MenuIndex);
     }
 
     [Fact]
@@ -191,8 +187,8 @@ public class SettingsGridNavigationTests
     {
         var nav = At(Menu13(), 9);
         nav.Apply(NavCommand.Select);
-        Assert.Equal(LauncherNavigation.HelpMenuId, nav.MenuFocusId);
-        Assert.Equal(LauncherScreen.Help, nav.Screen);
+        Assert.Equal(LauncherNavigation.DiagnosticMenuId, nav.MenuFocusId);
+        Assert.Equal(LauncherScreen.Diagnostic, nav.Screen);
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
         Assert.Equal(9, nav.MenuIndex);
@@ -207,11 +203,9 @@ public class SettingsGridNavigationTests
     [InlineData(LauncherNavigation.PinMenuId, LauncherScreen.Pin)]
     [InlineData(LauncherNavigation.TailscaleMenuId, LauncherScreen.Tailscale)]
     [InlineData(LauncherNavigation.InstallMenuId, LauncherScreen.Install)]
-    [InlineData(LauncherNavigation.HelpMenuId, LauncherScreen.Help)]
     public void Back_from_a_page_two_entry_returns_to_the_grid_on_page_two_with_the_same_tile(string id, LauncherScreen expected)
     {
         var nav = new LauncherNavigation();
-        nav.SetGamesAppInstalled(true);
         nav.SetTailscaleInstalled(true);
         nav.SetInstallOffered(true);
         nav.SyncFromPath("/settings");
@@ -223,7 +217,7 @@ public class SettingsGridNavigationTests
         Assert.Equal(LauncherScreen.Settings, nav.Screen);
         Assert.Equal(id, nav.MenuFocusId);
         Assert.Equal(SettingsGrid.PageOf(index), nav.MenuPage);
-        // With Games, Tailscale and Install on (17 entries) every one of these is past page 1.
+        // With Tailscale and Install on (13 entries) every one of these is past page 1.
         Assert.True(nav.MenuPage >= 1);
     }
 
@@ -233,8 +227,6 @@ public class SettingsGridNavigationTests
     [InlineData("/settings/folders", LauncherNavigation.FoldersMenuId)]
     [InlineData("/settings/bluetooth", LauncherNavigation.BluetoothMenuId)]
     [InlineData("/settings/controls", LauncherNavigation.ControlsMenuId)]
-    [InlineData("/settings/games", LauncherNavigation.GameSettingsMenuId)]
-    [InlineData("/settings/box-art", LauncherNavigation.BoxArtMenuId)]
     [InlineData("/settings/background", LauncherNavigation.BackgroundMenuId)]
     [InlineData("/settings/help", LauncherNavigation.HelpMenuId)]
     [InlineData("/settings/pin", LauncherNavigation.PinMenuId)]
@@ -246,7 +238,6 @@ public class SettingsGridNavigationTests
     public void Every_deep_link_lands_Back_on_its_own_tile_and_its_page(string path, string id)
     {
         var nav = new LauncherNavigation();
-        nav.SetGamesAppInstalled(true);
         nav.SetTailscaleInstalled(true);
         nav.SetInstallOffered(true);
         nav.SyncFromPath(path);
@@ -268,13 +259,8 @@ public class SettingsGridNavigationTests
     [Fact]
     public void The_pages_that_set_the_focus_on_their_own_exit_paths_land_on_page_two()
     {
-        // 0.6.30 with Games and Tailscale on: Box art is the last tile of page 1; Retro Games is on page 1 too.
         var nav = new LauncherNavigation();
-        nav.SetGamesAppInstalled(true);
         nav.SetTailscaleInstalled(true);
-
-        nav.Go(LauncherScreen.GameSettings);
-        Assert.Equal(LauncherNavigation.GameSettingsMenuId, nav.MenuFocusId);
 
         // "PIN changed." puts the highlight back on Parental PIN, which is on page 2.
         nav.PinChanged();
@@ -337,7 +323,7 @@ public class SettingsGridNavigationTests
         {
             "/status", "/status/can-run", "/store", "/games", "/settings/updates", "/settings/network", "/settings/folders",
             "/settings/bluetooth", "/settings/help", "/settings/install", "/settings/pin", "/settings/diagnostic", "/settings/web",
-            "/settings/web/accounts", "/settings/controls", "/settings/controls/mouse", "/settings/controls/controller", "/settings/box-art",
+            "/settings/web/accounts", "/settings/controls", "/settings/controls/mouse", "/settings/controls/controller", "/games/box-art", "/games/settings",
             "/settings/background",
         })
         {
@@ -505,8 +491,8 @@ public class SettingsGridPageTests : TestContext
 
         Assert.Equal("Network folders", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "ArrowRight");
-        Assert.Equal(["Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
-        Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal(["Parental PIN", "Diagnostic mode", "Web settings"], Labels(layout));
+        Assert.Equal("Parental PIN", layout.Find(".settings-tile.focused").TextContent.Trim());
         Assert.Contains("Page 2 of 2", layout.Find(".settings-pager-text").TextContent);
         Assert.False(layout.Find("button[aria-label='Previous page']").HasAttribute("disabled"));
         Assert.True(layout.Find("button[aria-label='Next page']").HasAttribute("disabled"));
@@ -521,7 +507,7 @@ public class SettingsGridPageTests : TestContext
     {
         var layout = Render();
         await Key(layout, "PageDown");
-        Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal("Parental PIN", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "PageUp");
         Assert.Equal("Status", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "ChannelDown");
@@ -537,8 +523,8 @@ public class SettingsGridPageTests : TestContext
     {
         var layout = Render();
         await layout.InvokeAsync(() => layout.Find("button[aria-label='Next page']").Click());
-        Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
-        Assert.Equal(4, Labels(layout).Length);
+        Assert.Equal("Parental PIN", layout.Find(".settings-tile.focused").TextContent.Trim());
+        Assert.Equal(3, Labels(layout).Length);
         await layout.InvokeAsync(() => layout.Find("button[aria-label='Previous page']").Click());
         Assert.Equal("Status", layout.Find(".settings-tile.focused").TextContent.Trim());
     }

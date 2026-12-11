@@ -34,23 +34,100 @@ public class BtImageTests
         }
     }
 
-    [Fact]
-    public void BlueZ_never_times_pairing_by_itself_and_never_re_pairs_silently()
+    /// <summary>The settings of main.conf by section (comments dropped).</summary>
+    private static Dictionary<string, Dictionary<string, string>> Sections(string text)
     {
-        var main = Code(Read("image/mkosi.extra/etc/bluetooth/main.conf"));
-        Assert.Contains("DiscoverableTimeout = 0", main);
-        Assert.Contains("PairableTimeout = 0", main);
-        Assert.Contains("JustWorksRepairing = never", main);
-        Assert.Contains("Name = Couchbox", main);
-        Assert.Contains("[Policy]", main);
-        Assert.Contains("AutoEnable = true", main);
-        Assert.Contains("ReconnectAttempts = 7", main);
-        Assert.Contains("ReconnectIntervals = 1,2,4,8,16,32,64", main);
+        var result = new Dictionary<string, Dictionary<string, string>>();
+        Dictionary<string, string>? current = null;
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] is '#' or ';')
+            {
+                continue;
+            }
 
-        // Never discoverable or pairable by default.
-        Assert.DoesNotContain("Discoverable = true", main);
-        Assert.DoesNotContain("Pairable = true", main);
-        Assert.DoesNotContain("AlwaysPairable", main);
+            if (line[0] == '[' && line[^1] == ']')
+            {
+                current = result[line[1..^1]] = new Dictionary<string, string>();
+            }
+            else if (current is not null && line.IndexOf('=') is var eq and > 0)
+            {
+                current[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+            }
+        }
+
+        return result;
+    }
+
+    [Fact]
+    public void BlueZ_never_times_pairing_by_itself_and_only_re_pairs_while_Add_a_device_is_open()
+    {
+        var main = Sections(Read("image/mkosi.extra/etc/bluetooth/main.conf"));
+        Assert.Equal(new[] { "General", "LE", "Policy" }, main.Keys.Order().ToArray());
+        var general = main["General"];
+        Assert.Equal("Couchbox", general["Name"]);
+        Assert.Equal("0", general["DiscoverableTimeout"]);
+        Assert.Equal("0", general["PairableTimeout"]);
+        Assert.Equal("always", general["JustWorksRepairing"]);
+        Assert.Equal("device", general["Privacy"]);
+        Assert.Equal("true", general["FastConnectable"]);
+        Assert.Equal("dual", general["ControllerMode"]);
+
+        var policy = main["Policy"];
+        Assert.Equal("true", policy["AutoEnable"]);
+        Assert.Equal("7", policy["ReconnectAttempts"]);
+        Assert.Equal("1,2,4,8,16,32,64", policy["ReconnectIntervals"]);
+
+        // Never discoverable or pairable by default, in any section.
+        foreach (var section in main.Values)
+        {
+            Assert.False(section.TryGetValue("Discoverable", out var d) && d == "true");
+            Assert.False(section.TryGetValue("Pairable", out var p) && p == "true");
+            Assert.DoesNotContain("AlwaysPairable", section.Keys);
+        }
+    }
+
+    [Fact]
+    public void Low_Energy_links_use_a_short_interval_and_a_two_second_timeout_inside_the_LE_section()
+    {
+        var main = Sections(Read("image/mkosi.extra/etc/bluetooth/main.conf"));
+        var le = main["LE"];
+        Assert.Equal("7", le["MinConnectionInterval"]);
+        Assert.Equal("9", le["MaxConnectionInterval"]);
+        Assert.Equal("0", le["ConnectionLatency"]);
+        Assert.Equal("200", le["ConnectionSupervisionTimeout"]);
+        Assert.Equal(4, le.Count);
+
+        foreach (var key in le.Keys)
+        {
+            Assert.DoesNotContain(key, main["General"].Keys);
+            Assert.DoesNotContain(key, main["Policy"].Keys);
+        }
+
+        foreach (var key in new[] { "Privacy", "JustWorksRepairing", "FastConnectable", "ControllerMode" })
+        {
+            Assert.DoesNotContain(key, le.Keys);
+        }
+
+        // The timeout (200 x 10 ms) is far longer than the interval (9 x 1.25 ms), as BlueZ requires.
+        Assert.True(int.Parse(le["ConnectionSupervisionTimeout"]) * 10 > int.Parse(le["MaxConnectionInterval"]) * 1.25 * 2);
+    }
+
+    [Fact]
+    public void The_0_6_35_release_has_its_version_and_two_short_plain_notes()
+    {
+        Assert.Contains("ImageVersion=0.6.35", Read("image/mkosi.conf"));
+        var bullets = Read("whats-new/0.6.35.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(2, bullets.Length);
+        Assert.All(bullets, b =>
+        {
+            Assert.StartsWith("- ", b);
+            Assert.True(b.Length - 2 <= 200, b);
+        });
+        Assert.Contains("Xbox Wireless Controllers", bullets[0]);
+        Assert.Contains("Retro Games", bullets[1]);
+        Assert.DoesNotContain("Nothing else", string.Join(' ', bullets));
     }
 
     [Fact]

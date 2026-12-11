@@ -50,7 +50,7 @@ public interface IGameInput
     IDisposable Watch(Action endKeyPressed, LeaveGameSetting leave);
 }
 
-/// <summary>Listens for the two pad buttons a person holds for 2 seconds (Settings > Games).</summary>
+/// <summary>Listens for the two pad buttons a person holds for 2 seconds (Retro Games > Settings).</summary>
 public interface IComboRecorder
 {
     /// <summary>The two codes, or null when nothing was held in time (or it was cancelled).</summary>

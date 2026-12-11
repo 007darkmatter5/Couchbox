@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>0.6.24: game sound device, the sound test, the hold-to-leave combo and the Settings > Games page.</summary>
+/// <summary>0.6.24: game sound device, the sound test, the hold-to-leave combo and the Retro Games settings page (moved into Retro Games in 0.6.35).</summary>
 public abstract class SoundComboBase : IDisposable
 {
     protected readonly DirectoryInfo Tmp = Directory.CreateTempSubdirectory("couchbox-soundcombo-");
@@ -751,7 +751,7 @@ public class GameSettingsPageTests : SoundComboBase
     {
         var page = Make();
         Assert.Equal(
-            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound"],
+            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Box art"],
             page.Rows.Select(GameSettingsPageModel.Text));
         Assert.Contains("Xbox/Guide button, Home, Back and Esc still work", GameSettingsPageModel.HelpText);
     }
@@ -794,7 +794,11 @@ public class GameSettingsPageTests : SoundComboBase
         Assert.Equal(1, page.Focus);
         page.Handle(NavCommand.Down);
         page.Handle(NavCommand.Down);
-        Assert.Equal(2, page.Focus);
+        Assert.Equal(GameSettingsPageModel.BoxArtRow, page.Focus);
+        page.Handle(NavCommand.Down);
+        Assert.Equal(GameSettingsPageModel.BoxArtRow, page.Focus);
+        page.Handle(NavCommand.Up);
+        Assert.Equal(GameSettingsPageModel.TestRow, page.Focus);
         page.Handle(NavCommand.Up);
         Assert.Equal(1, page.Focus);
         Assert.False(page.Handle(NavCommand.Back));
@@ -908,46 +912,180 @@ public class GameSettingsPageTests : SoundComboBase
 
 public class GameSettingsNavigationTests
 {
-    [Fact]
-    public void Games_is_in_the_settings_menu_only_while_installed_right_before_box_art()
+    private static LauncherNavigation At(string path, bool locked = false)
     {
-        var nav = new LauncherNavigation();
-        Assert.DoesNotContain("game-settings", nav.Menu);
-        nav.SetGamesAppInstalled(true);
-        var menu = nav.Menu.ToList();
-        Assert.Equal(menu.IndexOf("boxart") - 1, menu.IndexOf("game-settings"));
-        Assert.DoesNotContain("roms-folder", menu);
-        Assert.Equal("boxart", menu[menu.IndexOf("game-settings") + 1]);
-        nav.SetGamesAppInstalled(false);
-        Assert.DoesNotContain("game-settings", nav.Menu);
+        var session = new Couchbox.Launcher.Pin.PinSession();
+        var nav = new LauncherNavigation(session);
+        nav.SyncFromPath(path);
+        if (!locked)
+        {
+            session.Unlock();
+        }
+
+        return nav;
     }
 
     [Fact]
-    public void Selecting_it_opens_the_page_and_back_returns_with_games_focused()
+    public void The_main_settings_menu_never_has_retro_games_or_box_art_installed_or_not()
     {
         var nav = new LauncherNavigation();
-        nav.SetGamesAppInstalled(true);
-        nav.SyncFromPath("/settings");
-        nav.FocusMenu(nav.MenuIndexOf("game-settings"));
-        nav.Apply(NavCommand.Select);
-        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
-        Assert.Equal("/settings/games", nav.Path);
-        nav.Apply(NavCommand.Back);
-        Assert.Equal(LauncherScreen.Settings, nav.Screen);
-        Assert.Equal("game-settings", nav.MenuFocusId);
-        nav.Apply(NavCommand.Select);
-        nav.Apply(NavCommand.Home);
-        Assert.Equal(LauncherScreen.Home, nav.Screen);
+        foreach (var tailscale in new[] { false, true })
+        {
+            foreach (var install in new[] { false, true })
+            {
+                nav.SetTailscaleInstalled(tailscale);
+                nav.SetInstallOffered(install);
+                Assert.DoesNotContain("game-settings", nav.Menu);
+                Assert.DoesNotContain("boxart", nav.Menu);
+                Assert.DoesNotContain("games-settings", nav.Menu);
+            }
+        }
+
+        Assert.DoesNotContain("game-settings", LauncherNavigation.MenuEntries);
+        Assert.DoesNotContain("boxart", LauncherNavigation.MenuEntries);
+        Assert.Equal(11, LauncherNavigation.MenuEntries.Length);
     }
 
     [Fact]
-    public void The_route_is_a_settings_screen_behind_the_pin()
+    public void The_routes_are_under_games_behind_the_pin_and_the_old_ones_are_just_Home()
     {
-        var nav = new LauncherNavigation(new Couchbox.Launcher.Pin.PinSession());
-        nav.SyncFromPath("/settings/games");
+        var nav = At("/games/settings", locked: true);
         Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
+        Assert.Equal("/games/settings", nav.Path);
         Assert.True(nav.NeedsPin);
-        Assert.Equal("game-settings", nav.MenuFocusId);
+
+        nav.SyncFromPath("/games/box-art");
+        Assert.Equal(LauncherScreen.BoxArt, nav.Screen);
+        Assert.Equal("/games/box-art", nav.Path);
+        Assert.True(nav.NeedsPin);
+
+        foreach (var old in new[] { "/settings/games", "/settings/box-art" })
+        {
+            nav.SyncFromPath(old);
+            Assert.Equal(LauncherScreen.Home, nav.Screen);
+        }
+    }
+
+    [Fact]
+    public void Back_from_the_page_returns_to_Retro_Games_with_the_Settings_button_and_the_pin_locks_again()
+    {
+        var session = new Couchbox.Launcher.Pin.PinSession();
+        var nav = new LauncherNavigation(session);
+        nav.Go(LauncherScreen.GameSettings);
+        Assert.True(nav.NeedsPin);
+        session.Unlock();
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal(GamesViewModel.SettingsId, nav.TakeGamesReturnEntry());
+        Assert.False(session.IsUnlocked);
+    }
+
+    [Fact]
+    public void Esc_on_the_pin_pad_in_front_of_the_page_returns_to_Retro_Games_the_same_way()
+    {
+        var nav = At("/games/settings", locked: true);
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal(GamesViewModel.SettingsId, nav.TakeGamesReturnEntry());
+
+        var boxArt = At("/games/box-art", locked: true);
+        boxArt.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, boxArt.Screen);
+        Assert.Equal(GamesViewModel.SettingsId, boxArt.TakeGamesReturnEntry());
+    }
+
+    [Fact]
+    public void Home_goes_Home_from_the_page_and_from_box_art_and_locks_the_pin()
+    {
+        foreach (var path in new[] { "/games/settings", "/games/box-art" })
+        {
+            var session = new Couchbox.Launcher.Pin.PinSession();
+            var nav = new LauncherNavigation(session);
+            nav.SyncFromPath(path);
+            session.Unlock();
+            nav.Apply(NavCommand.Home);
+            Assert.Equal(LauncherScreen.Home, nav.Screen);
+            Assert.False(session.IsUnlocked);
+            Assert.Null(nav.TakeGamesReturnEntry());
+            Assert.False(nav.TakeGameSettingsReturn());
+        }
+    }
+
+    [Fact]
+    public void Home_leaves_even_while_box_art_or_the_page_keeps_Back_for_itself()
+    {
+        foreach (var path in new[] { "/games/settings", "/games/box-art" })
+        {
+            var nav = At(path);
+            nav.Page = new KeepsBack();
+            nav.Apply(NavCommand.Back);
+            Assert.Equal(path == "/games/settings" ? LauncherScreen.GameSettings : LauncherScreen.BoxArt, nav.Screen);
+            nav.Apply(NavCommand.Home);
+            Assert.Equal(LauncherScreen.Home, nav.Screen);
+        }
+    }
+
+    [Fact]
+    public void Back_from_box_art_returns_to_the_page_with_the_Box_art_row_but_an_inner_view_keeps_Back_first()
+    {
+        var nav = At("/games/box-art");
+        var page = new KeepsBack();
+        nav.Page = page;
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.BoxArt, nav.Screen);
+        Assert.Equal(1, page.Seen);
+        page.Keep = false;
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
+        Assert.True(nav.TakeGameSettingsReturn());
+        Assert.False(nav.TakeGameSettingsReturn());
+    }
+
+    [Fact]
+    public void The_menu_key_from_the_page_goes_back_through_Retro_Games_to_Home_then_Settings()
+    {
+        var nav = At("/games/box-art");
+        nav.Apply(NavCommand.OpenSettings);
+        Assert.Equal(LauncherScreen.Settings, nav.Screen);
+    }
+
+    [Fact]
+    public void Without_Retro_Games_the_two_addresses_go_Home_and_with_it_they_open()
+    {
+        foreach (var path in new[] { "/games/settings", "/games/box-art" })
+        {
+            var gone = new LauncherNavigation(new Couchbox.Launcher.Pin.PinSession()) { GamesInstalledCheck = () => false };
+            gone.SyncFromPath(path);
+            Assert.Equal(LauncherScreen.Home, gone.Screen);
+            Assert.True(gone.GamesPathBlocked);
+            Assert.Equal("/", gone.Path);
+            Assert.False(gone.NeedsPin);
+
+            var here = new LauncherNavigation(new Couchbox.Launcher.Pin.PinSession()) { GamesInstalledCheck = () => true };
+            here.SyncFromPath(path);
+            Assert.NotEqual(LauncherScreen.Home, here.Screen);
+            Assert.False(here.GamesPathBlocked);
+        }
+    }
+
+    private sealed class KeepsBack : INavPage
+    {
+        public bool Keep { get; set; } = true;
+
+        public int Seen { get; private set; }
+
+        public bool Handle(NavCommand command)
+        {
+            if (command != NavCommand.Back)
+            {
+                return false;
+            }
+
+            Seen++;
+            return Keep;
+        }
+
+        public bool HandleText(string key) => false;
     }
 
     private static (LauncherNavigation Nav, ControlsPageModel Model) Controls(bool gamesInstalled)
@@ -961,26 +1099,19 @@ public class GameSettingsNavigationTests
     }
 
     [Fact]
-    public void The_controls_menu_has_a_third_button_only_with_games()
+    public void The_controls_menu_has_only_the_two_buttons_even_with_games()
     {
         Assert.Equal(["Mouse buttons", "Controller buttons"], Controls(false).Model.Rows.Select(r => r.Label));
-        Assert.Equal(["Mouse buttons", "Controller buttons", "Leave a game"], Controls(true).Model.Rows.Select(r => r.Label));
-    }
-
-    [Fact]
-    public void The_third_button_opens_the_games_page_and_the_old_two_still_work()
-    {
+        Assert.Equal(["Mouse buttons", "Controller buttons"], Controls(true).Model.Rows.Select(r => r.Label));
         var (nav, model) = Controls(true);
-        nav.Apply(NavCommand.Down);
-        nav.Apply(NavCommand.Down);
-        nav.Apply(NavCommand.Down);
-        Assert.Equal(2, model.Focus);
+        for (var i = 0; i < 4; i++)
+        {
+            nav.Apply(NavCommand.Down);
+        }
+
+        Assert.Equal(1, model.Focus);
         nav.Apply(NavCommand.Select);
-        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
-        Assert.Equal(2, nav.ControlsIndex);
-        nav.Page = null;
-        nav.Apply(NavCommand.Back);
-        Assert.Equal("game-settings", nav.MenuFocusId);
+        Assert.Equal(LauncherScreen.ControlsController, nav.Screen);
 
         var (nav2, _) = Controls(true);
         nav2.Apply(NavCommand.Select);
@@ -988,13 +1119,14 @@ public class GameSettingsNavigationTests
     }
 
     [Fact]
-    public void Without_games_the_focus_never_lands_past_the_second_button()
+    public void A_saved_third_button_index_never_lands_past_the_second_button()
     {
         var dir = Path.Combine(Path.GetTempPath(), "cbx-ctl624-" + Guid.NewGuid().ToString("N"));
         var nav = new LauncherNavigation { ControlsIndex = 2 };
-        var model = new ControlsPageModel(ControlsPageKind.Menu, new ControlsStore(new ControlsPaths { Directory = dir }), nav, false);
-        Assert.Equal(1, model.Focus);
-        var withGames = new ControlsPageModel(ControlsPageKind.Menu, new ControlsStore(new ControlsPaths { Directory = dir }), nav, true);
-        Assert.Equal(2, withGames.Focus);
+        foreach (var games in new[] { false, true })
+        {
+            var model = new ControlsPageModel(ControlsPageKind.Menu, new ControlsStore(new ControlsPaths { Directory = dir }), nav, games);
+            Assert.Equal(1, model.Focus);
+        }
     }
 }

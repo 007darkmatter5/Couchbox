@@ -304,7 +304,7 @@ public sealed class ComboDetector
 }
 
 /// <summary>
-/// Finds the two buttons a person holds for 2 seconds (Settings > Games > Record your own buttons): exactly two pad keys
+/// Finds the two buttons a person holds for 2 seconds (Retro Games > Settings > Record your own buttons): exactly two pad keys
 /// (0x100 to 0x2ff) of one device down together and unchanged for <see cref="ComboDetector.Hold"/>.
 /// </summary>
 public sealed class ComboRecorder

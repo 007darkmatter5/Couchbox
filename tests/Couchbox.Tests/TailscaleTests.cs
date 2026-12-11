@@ -1336,7 +1336,6 @@ public class TailscaleNavigationTests
             (LauncherNavigation.UpdatesMenuId, LauncherScreen.Updates), (LauncherNavigation.NetworkMenuId, LauncherScreen.Network),
             (LauncherNavigation.FoldersMenuId, LauncherScreen.Folders), (LauncherNavigation.BluetoothMenuId, LauncherScreen.Bluetooth),
             (LauncherNavigation.ControlsMenuId, LauncherScreen.Controls),
-            (LauncherNavigation.BoxArtMenuId, LauncherScreen.BoxArt),
             (LauncherNavigation.BackgroundMenuId, LauncherScreen.Background),
             (LauncherNavigation.HelpMenuId, LauncherScreen.Help),
             (LauncherNavigation.PinMenuId, LauncherScreen.Pin), (LauncherNavigation.DiagnosticMenuId, LauncherScreen.Diagnostic),
@@ -1355,7 +1354,7 @@ public class TailscaleNavigationTests
 
         Assert.Equal(LauncherNavigation.WebMenuIndex, nav.MenuIndexOf("web"));
         Assert.Equal(LauncherNavigation.TailscaleMenuIndex, nav.MenuIndexOf("tailscale"));
-        Assert.Equal(13, nav.MenuIndexOf("install"));
+        Assert.Equal(12, nav.MenuIndexOf("install"));
     }
 
     [Fact]
@@ -1369,8 +1368,8 @@ public class TailscaleNavigationTests
             nav.Apply(NavCommand.Right);
         }
 
-        // Right ends at the last column of page 2; Tailscale is the tile under it.
-        Assert.Equal("web", nav.MenuFocusId);
+        // Right ends at the last tile of page 2: Tailscale follows Web settings, and nothing is under it.
+        Assert.Equal("tailscale", nav.MenuFocusId);
         nav.Apply(NavCommand.Down);
         Assert.Equal("tailscale", nav.MenuFocusId);
         nav.Apply(NavCommand.Back);
@@ -2350,7 +2349,7 @@ public class TailnetImageTests
     [Fact]
     public void The_version_is_bumped_and_the_readme_uses_tailscale_as_the_worked_example()
     {
-        Assert.Contains("ImageVersion=0.6.34", TsRepo.Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.35", TsRepo.Read("image/mkosi.conf"));
         var readme = TsRepo.Read("README.md");
         Assert.Contains("Worked example: Tailscale (0.6.11)", readme);
         Assert.Contains("## Tailscale (0.6.11)", readme);
