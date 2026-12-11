@@ -1,0 +1,68 @@
+namespace Couchbox.Launcher.Apps;
+
+/// <summary>One installed app that has something new to install. <see cref="Reason"/> is a short plain phrase.</summary>
+public sealed record PendingAppUpdate(string Id, string Name, string Reason)
+{
+    /// <summary>The line the Updates screens show: "Retro Games: new arcade emulator".</summary>
+    public string Line => $"{Name}: {Reason}";
+}
+
+/// <summary>What the Updates screens know about apps: what is pending, and whether any app is installed at all.</summary>
+public sealed record AppUpdateReport(IReadOnlyList<PendingAppUpdate> Pending, bool AnyInstalled)
+{
+    public static AppUpdateReport None { get; } = new([], false);
+}
+
+/// <summary>
+/// The one place that decides which installed apps need an update: the Store's Update button, the Updates screens
+/// and the automatic updater all ask here. Retro Games needs one when its list names a core file that its install
+/// record lacks (by name or checksum), which is what happens when a new emulator arrives with an OS update.
+/// </summary>
+public static class AppUpdates
+{
+    public const string NewArcadeEmulator = "new arcade emulator";
+    public const string NewEmulatorFiles = "new emulator files";
+
+    /// <summary>The installed apps of this catalog that need an update, in catalog order. Empty on a box the apps are not for.</summary>
+    public static IReadOnlyList<PendingAppUpdate> Pending(Catalog catalog, IReadOnlyList<InstalledApp> installed, string arch)
+    {
+        var found = new List<PendingAppUpdate>();
+        foreach (var app in catalog.Apps)
+        {
+            if (For(app, installed, arch) is { } pending)
+            {
+                found.Add(pending);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Reads installed.json and the list in use.</summary>
+    public static AppUpdateReport Report(ICatalogSource catalog, AppsPaths paths, string arch)
+    {
+        var installed = InstalledStore.Read(paths);
+        return new AppUpdateReport(Pending(catalog.Catalog, installed, arch), installed.Count > 0);
+    }
+
+    /// <summary>The update this one app needs, or null (not installed, not for this box, a system app, or nothing missing).</summary>
+    public static PendingAppUpdate? For(CatalogApp app, IReadOnlyList<InstalledApp> installed, string arch)
+    {
+        if (app.IsSystem || string.IsNullOrEmpty(app.Id) || !app.SupportsArch(arch) || app.Cores?.Files is not { } files
+            || installed.FirstOrDefault(a => a.Id == app.Id) is not { } record)
+        {
+            return null;
+        }
+
+        var have = record.Cores ?? [];
+        var missing = files.Where(f => !have.Any(c => c.File == f.Name && string.Equals(c.Sha256, f.Sha256, StringComparison.OrdinalIgnoreCase))).ToList();
+        if (missing.Count == 0)
+        {
+            return null;
+        }
+
+        var arcade = app.Arcade?.Core;
+        var reason = arcade is not null && missing.Any(f => f.Name == arcade) ? NewArcadeEmulator : NewEmulatorFiles;
+        return new PendingAppUpdate(app.Id, app.Name ?? app.Id, reason);
+    }
+}

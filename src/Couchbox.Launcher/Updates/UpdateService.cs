@@ -1,3 +1,5 @@
+using Couchbox.Launcher.Apps;
+
 namespace Couchbox.Launcher.Updates;
 
 /// <summary>
@@ -24,14 +26,26 @@ public sealed class UpdateService
     private readonly Action<string> _log;
     private int _generation;
     private UpdateStatus _shown;
+    private readonly IAppsClient? _apps;
+    private readonly Func<AppUpdateReport>? _appReport;
+    private readonly TimeSpan _appsPoll;
+    private readonly TimeSpan _appsLimit;
 
     public UpdateService(
         UpdatePaths paths,
         IUpdateChecker checker,
         TimeProvider? time = null,
         TimeSpan? checkTimeout = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        IAppsClient? apps = null,
+        Func<AppUpdateReport>? appReport = null,
+        TimeSpan? appsPoll = null,
+        TimeSpan? appsLimit = null)
     {
+        _apps = apps;
+        _appReport = appReport;
+        _appsPoll = appsPoll ?? AppJobRunner.DefaultPoll;
+        _appsLimit = appsLimit ?? AppJobRunner.DefaultLimit;
         _paths = paths;
         _checker = checker;
         _time = time ?? TimeProvider.System;
@@ -63,7 +77,43 @@ public sealed class UpdateService
 
     public bool Busy => Status.Busy;
 
-    public string Message => StatusText.Message(Status, _time.LocalTimeZone);
+    /// <summary>The last Update now (its app part and the request). Tests await it.</summary>
+    public Task Work { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Installed apps that need an update, and whether any app is installed. Read from disk each time; empty without a Store.</summary>
+    public AppUpdateReport Apps
+    {
+        get
+        {
+            try
+            {
+                return _appReport?.Invoke() ?? AppUpdateReport.None;
+            }
+            catch (Exception)
+            {
+                return AppUpdateReport.None;
+            }
+        }
+    }
+
+    /// <summary>One plain line per app that needs an update: "Retro Games: new arcade emulator". Not shown while an update runs.</summary>
+    public IReadOnlyList<string> AppLines => Busy ? [] : Apps.Pending.Select(p => p.Line).ToList();
+
+    public string Message => Words(Status, Apps);
+
+    private string Words(UpdateStatus status, AppUpdateReport apps)
+    {
+        var text = StatusText.Message(status, _time.LocalTimeZone);
+        if (status.State != UpdateState.UpToDate || !text.StartsWith(StatusText.UpToDate, StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        // Couchbox itself is current: say so about the apps too (or only about Couchbox while an app has something new).
+        var head = apps.Pending.Count > 0 ? "Couchbox is up to date" : apps.AnyInstalled ? "Couchbox and your apps are up to date" : StatusText.UpToDate;
+        var rest = text[StatusText.UpToDate.Length..];
+        return head + (rest.Length == 0 && head != StatusText.UpToDate ? "." : rest);
+    }
 
     public async Task CheckAsync()
     {
@@ -123,7 +173,11 @@ public sealed class UpdateService
         return $"couchbox-update: check failed: {e.GetType().Name}: {code}{message}";
     }
 
-    /// <summary>Ask the root updater to look for a newer version and install it. Works even when nothing is known yet.</summary>
+    /// <summary>
+    /// Update now. Installed apps that need an update go first (they are quick, and the OS update restarts the box), then
+    /// the root updater is asked to look for a newer version and install it, which works even when nothing is known yet.
+    /// When the last check said Couchbox is up to date and only apps are pending, only the apps are updated: no request, no restart.
+    /// </summary>
     public Task UpdateNowAsync()
     {
         if (Busy)
@@ -131,6 +185,69 @@ public sealed class UpdateService
             return Task.CompletedTask;
         }
 
+        var pending = _apps is null ? [] : Apps.Pending;
+        if (pending.Count == 0)
+        {
+            RequestOs();
+            return Task.CompletedTask;
+        }
+
+        var osWanted = Status.State != UpdateState.UpToDate;
+        var mine = SetLocal(new UpdateStatus(UpdateState.UpdatingApps, Percent: 0, AppName: pending[0].Name));
+        Work = Task.Run(() => UpdateAppsThenAsync(pending, osWanted, mine));
+        return Task.CompletedTask;
+    }
+
+    private async Task UpdateAppsThenAsync(IReadOnlyList<PendingAppUpdate> pending, bool osWanted, int generation)
+    {
+        var failed = false;
+        try
+        {
+            foreach (var app in pending)
+            {
+                SetLocalFor(generation, new UpdateStatus(UpdateState.UpdatingApps, Percent: 0, AppName: app.Name));
+                // A job that is already running (the Store, the automatic update) finishes first.
+                if (!await AppJobRunner.WaitFreeAsync(_apps!, _time, _appsPoll, _appsLimit, CancellationToken.None))
+                {
+                    failed = true;
+                    _log($"couchbox-apps: update now {app.Id} failed: busy");
+                    continue;
+                }
+
+                var outcome = await AppJobRunner.UpdateAsync(
+                    _apps!, app.Id, _time, _appsPoll, _appsLimit,
+                    percent => SetLocalFor(generation, new UpdateStatus(UpdateState.UpdatingApps, Percent: percent, AppName: app.Name)));
+                if (!outcome.Done && Apps.Pending.All(p => p.Id != app.Id) && !outcome.Busy)
+                {
+                    outcome = AppJobOutcome.Finished;
+                }
+
+                if (!outcome.Done)
+                {
+                    failed = true;
+                    _log($"couchbox-apps: update now {app.Id} failed: {outcome.Kind}");
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            failed = true;
+            _log($"couchbox-apps: update now failed: {e.GetType().Name}");
+        }
+
+        if (osWanted)
+        {
+            // An app that could not be updated does not hold the Couchbox update back; it is tried again by the automatic update.
+            RequestOs();
+        }
+        else
+        {
+            SetLocalFor(generation, failed ? new UpdateStatus(UpdateState.InstallFailed) : new UpdateStatus(UpdateState.UpToDate));
+        }
+    }
+
+    private void RequestOs()
+    {
         try
         {
             Directory.CreateDirectory(_paths.RunDir);
@@ -146,8 +263,6 @@ public sealed class UpdateService
         {
             SetLocal(new UpdateStatus(UpdateState.InstallFailed));
         }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>Re-read status.json. The Settings page calls this about once a second.</summary>

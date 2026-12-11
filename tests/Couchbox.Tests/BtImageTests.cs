@@ -115,11 +115,11 @@ public class BtImageTests
     }
 
     [Fact]
-    public void The_0_6_35_release_has_its_version_and_two_short_plain_notes()
+    public void The_0_6_35_release_has_its_version_and_four_short_plain_notes()
     {
         Assert.Contains("ImageVersion=0.6.35", Read("image/mkosi.conf"));
         var bullets = Read("whats-new/0.6.35.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        Assert.Equal(2, bullets.Length);
+        Assert.Equal(4, bullets.Length);
         Assert.All(bullets, b =>
         {
             Assert.StartsWith("- ", b);
@@ -127,6 +127,8 @@ public class BtImageTests
         });
         Assert.Contains("Xbox Wireless Controllers", bullets[0]);
         Assert.Contains("Retro Games", bullets[1]);
+        Assert.Contains("Apps update by themselves", bullets[2]);
+        Assert.Contains("Update now installs them", bullets[3]);
         Assert.DoesNotContain("Nothing else", string.Join(' ', bullets));
     }
 

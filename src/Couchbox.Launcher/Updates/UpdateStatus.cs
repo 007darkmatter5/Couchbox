@@ -21,6 +21,8 @@ public enum UpdateState
     RolledBack,
     /// <summary>GitHub's anonymous request limit was hit. Not busy: the person can try again.</summary>
     RateLimited,
+    /// <summary>Update now is installing app updates (Retro Games) before it asks for the Couchbox update.</summary>
+    UpdatingApps,
 }
 
 /// <summary>
@@ -36,16 +38,17 @@ public sealed record UpdateStatus(
     int StalledSeconds = 0,
     int RetryMinutes = 0,
     long SavedListAt = 0,
-    IReadOnlyList<VersionNotes>? Notes = null)
+    IReadOnlyList<VersionNotes>? Notes = null,
+    string? AppName = null)
 {
     public static UpdateStatus Idle { get; } = new(UpdateState.Idle);
 
     public bool Busy => State is UpdateState.Checking or UpdateState.Downloading
         or UpdateState.Installing or UpdateState.Saving or UpdateState.Verifying
-        or UpdateState.Finishing or UpdateState.Restarting;
+        or UpdateState.Finishing or UpdateState.Restarting or UpdateState.UpdatingApps;
 
     /// <summary>The Settings screen draws a bar only while this is true.</summary>
-    public bool HasPercent => State is UpdateState.Downloading or UpdateState.Saving && Percent >= 0;
+    public bool HasPercent => State is UpdateState.Downloading or UpdateState.Saving or UpdateState.UpdatingApps && Percent >= 0;
 
     public int ClampedPercent => Math.Clamp(Percent, 0, 100);
 }
@@ -53,11 +56,13 @@ public sealed record UpdateStatus(
 /// <summary>The only place that turns a status into words a child can read.</summary>
 public static class StatusText
 {
+    public const string UpToDate = "Up to date";
+
     public static string Message(UpdateStatus status, TimeZoneInfo? zone = null) => status.State switch
     {
         UpdateState.Idle => string.Empty,
         UpdateState.Checking => "Checking…",
-        UpdateState.UpToDate => "Up to date" + SavedNote(status, zone),
+        UpdateState.UpToDate => UpToDate + SavedNote(status, zone),
         UpdateState.Available => $"Version {status.Version} is ready" + SavedNote(status, zone),
         UpdateState.Downloading => $"Downloading… {status.ClampedPercent}%",
         UpdateState.Installing => "Installing…",
@@ -68,6 +73,7 @@ public static class StatusText
         UpdateState.CheckFailed => "Couldn't check right now. Try again later.",
         UpdateState.InstallFailed => "Couldn't update right now. Try again later.",
         UpdateState.RateLimited => RateLimited(status.RetryMinutes),
+        UpdateState.UpdatingApps => $"Updating {status.AppName ?? "your apps"}… {status.ClampedPercent}%",
         UpdateState.RolledBack =>
             $"The last update didn't work, so Couchbox went back to version {status.Version}.",
         _ => string.Empty,
