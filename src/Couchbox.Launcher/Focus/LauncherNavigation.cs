@@ -117,7 +117,7 @@ public sealed class LauncherNavigation
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.GameSettings
-            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.PlexSettings;
+            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -265,6 +265,17 @@ public sealed class LauncherNavigation
         return was;
     }
 
+    /// <summary>Set when Back leaves the app updates screen for Plex settings: the Updates row there gets the highlight.</summary>
+    public bool PlexSettingsReturnsToUpdates { get; private set; }
+
+    /// <summary>True once after coming back from the app updates screen: the Plex settings page puts the highlight on its Updates row.</summary>
+    public bool TakePlexSettingsUpdatesReturn()
+    {
+        var was = PlexSettingsReturnsToUpdates;
+        PlexSettingsReturnsToUpdates = false;
+        return was;
+    }
+
     // Back from Plex settings (or the PIN pad in front of it) returns to Plex's Store page with its Settings button highlighted.
     private void ReturnToPlexStore()
     {
@@ -285,6 +296,16 @@ public sealed class LauncherNavigation
 
     /// <summary>Which app the Store's app page shows ("games" unless another tile was opened).</summary>
     public string StoreAppId { get; set; } = GamesId;
+
+    /// <summary>Which app the generic app updates screen (opened from that app's own settings, behind the PIN) is for.</summary>
+    public string AppUpdatesId { get; private set; } = GamesId;
+
+    /// <summary>Open the generic updates screen of an installed app (from that app's PIN-gated settings). The id must look like a Store id.</summary>
+    public void OpenAppUpdates(string id)
+    {
+        AppUpdatesId = AppIdPattern.IsMatch(id) ? id : GamesId;
+        Go(LauncherScreen.AppUpdates);
+    }
 
     private static readonly System.Text.RegularExpressions.Regex AppIdPattern = new("^[a-z0-9][a-z0-9-]{0,30}$");
 
@@ -318,7 +339,7 @@ public sealed class LauncherNavigation
         {
             LauncherScreen.GamesLibrary => Apps.GamesViewModel.LibraryId,
             LauncherScreen.ControllerMap => Apps.GamesViewModel.ControllerMapId,
-            LauncherScreen.GameSettings or LauncherScreen.BoxArt => Apps.GamesViewModel.SettingsId,
+            LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.AppUpdates => Apps.GamesViewModel.SettingsId,
             _ => Apps.GamesViewModel.RomsId,
         };
         Screen = LauncherScreen.Games;
@@ -326,6 +347,17 @@ public sealed class LauncherNavigation
 
     /// <summary>Set when Back leaves Box art for Retro Games settings: the Box art row there gets the highlight. The settings page takes it when it opens.</summary>
     public bool GameSettingsReturnsToBoxArt { get; private set; }
+
+    /// <summary>Set when Back leaves the app updates screen for Retro Games settings: the Updates row there gets the highlight.</summary>
+    public bool GameSettingsReturnsToUpdates { get; private set; }
+
+    /// <summary>True once after coming back from the app updates screen: the Retro Games settings page puts the highlight on its Updates row.</summary>
+    public bool TakeGameSettingsUpdatesReturn()
+    {
+        var was = GameSettingsReturnsToUpdates;
+        GameSettingsReturnsToUpdates = false;
+        return was;
+    }
 
     /// <summary>True once after coming back from Box art: the Retro Games settings page puts the highlight on its Box art row.</summary>
     public bool TakeGameSettingsReturn()
@@ -470,6 +502,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Background => "/settings/background",
         LauncherScreen.RomsFolder => "/games/roms-folder",
         LauncherScreen.GameSettings => "/games/settings",
+        LauncherScreen.AppUpdates => "/apps/" + AppUpdatesId + "/updates",
         LauncherScreen.GamesLibrary => "/games/library",
         LauncherScreen.ControllerMap => "/games/controller-map",
         LauncherScreen.Store => "/store",
@@ -479,6 +512,19 @@ public sealed class LauncherNavigation
         LauncherScreen.PlexSettings => "/plex/settings",
         _ => "/",
     };
+
+    private static string? AppUpdatesIdOf(string path)
+    {
+        const string head = "/apps/";
+        const string tail = "/updates";
+        if (!path.StartsWith(head, StringComparison.Ordinal) || !path.EndsWith(tail, StringComparison.Ordinal) || path.Length <= head.Length + tail.Length)
+        {
+            return null;
+        }
+
+        var id = path[head.Length..^tail.Length];
+        return AppIdPattern.IsMatch(id) ? id : null;
+    }
 
     public void SyncFromPath(string path)
     {
@@ -511,6 +557,7 @@ public sealed class LauncherNavigation
             "/games" => LauncherScreen.Games,
             "/plex" => LauncherScreen.Plex,
             "/plex/settings" => LauncherScreen.PlexSettings,
+            _ when AppUpdatesIdOf(path) is not null => LauncherScreen.AppUpdates,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
             _ => LauncherScreen.Home,
         };
@@ -519,17 +566,21 @@ public sealed class LauncherNavigation
         {
             StoreAppId = path["/store/".Length..];
         }
+        else if (Screen == LauncherScreen.AppUpdates)
+        {
+            AppUpdatesId = AppUpdatesIdOf(path)!;
+        }
 
         // Retro Games settings and Box art belong to the Retro Games app: without it they are not there.
         GamesPathBlocked = false;
-        if (Screen is LauncherScreen.GameSettings or LauncherScreen.BoxArt && GamesInstalledCheck is { } installed && !installed())
+        if ((Screen is LauncherScreen.GameSettings or LauncherScreen.BoxArt || Screen == LauncherScreen.AppUpdates && AppUpdatesId == GamesId) && GamesInstalledCheck is { } installed && !installed())
         {
             Screen = LauncherScreen.Home;
             GamesPathBlocked = true;
         }
 
         // Plex and Plex settings belong to the Plex app: without it (a Pi, or removed) they are not there.
-        if (Screen is LauncherScreen.Plex or LauncherScreen.PlexSettings && PlexInstalledCheck is { } plexThere && !plexThere())
+        if ((Screen is LauncherScreen.Plex or LauncherScreen.PlexSettings || Screen == LauncherScreen.AppUpdates && AppUpdatesId == PlexId) && PlexInstalledCheck is { } plexThere && !plexThere())
         {
             Screen = LauncherScreen.Home;
             GamesPathBlocked = true;
@@ -626,12 +677,14 @@ public sealed class LauncherNavigation
                     break;
                 }
 
-                if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.BoxArt)
+                if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.AppUpdates)
                 {
                     // Home always goes Home from the ROMs folder picker, Retro Games settings and Box art too (Back would go up a folder, step back or close a question first).
                     Screen = LauncherScreen.Home;
                     GamesReturnEntry = null;
                     GameSettingsReturnsToBoxArt = false;
+                    GameSettingsReturnsToUpdates = false;
+                    PlexSettingsReturnsToUpdates = false;
                     Page = null;
                     LockPinIfHome();
                     break;
@@ -738,7 +791,13 @@ public sealed class LauncherNavigation
             // Settings altogether. Nothing here reaches the page behind it.
             if (Page?.Handle(command) != true && command == NavCommand.Back)
             {
-                if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.GameSettings or LauncherScreen.BoxArt)
+                if (Screen == LauncherScreen.AppUpdates && AppUpdatesId == PlexId)
+                {
+                    // Entered from Plex settings: Esc on the pad goes back there, with the Updates row highlighted.
+                    PlexSettingsReturnsToUpdates = true;
+                    Screen = LauncherScreen.PlexSettings;
+                }
+                else if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.AppUpdates)
                 {
                     // Entered from Retro Games: Esc on the pad goes back there, with that entry highlighted.
                     ReturnToGames();
@@ -829,6 +888,27 @@ public sealed class LauncherNavigation
                 {
                     GameSettingsReturnsToBoxArt = true;
                     Screen = LauncherScreen.GameSettings;
+                }
+
+                break;
+            case LauncherScreen.AppUpdates:
+                // The page owns its Update button; Back returns to the app's own settings (Retro Games or Plex settings) with the Updates row highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    if (AppUpdatesId == GamesId)
+                    {
+                        GameSettingsReturnsToUpdates = true;
+                        Screen = LauncherScreen.GameSettings;
+                    }
+                    else if (AppUpdatesId == PlexId)
+                    {
+                        PlexSettingsReturnsToUpdates = true;
+                        Screen = LauncherScreen.PlexSettings;
+                    }
+                    else
+                    {
+                        Screen = LauncherScreen.Home;
+                    }
                 }
 
                 break;

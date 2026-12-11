@@ -434,22 +434,16 @@ public class AutoAppUpdaterTests : AppsTestBase
     }
 
     [Fact]
-    public async Task The_loop_starts_after_two_minutes_then_every_six_hours_and_a_failure_does_not_make_it_spin()
+    public void The_constants_are_two_minutes_one_minute_two_minutes_of_input_and_thirty_overnight()
     {
-        _client.Refuse = AppsResult.Fail(AppsCodes.Offline, "x");
-        var time = new InstantTime();
-        var updater = Updater(time: time);
-        await updater.StartAsync(CancellationToken.None);
-        await WaitUntil(() => time.Waits.Length >= 4);
-        await updater.StopAsync(CancellationToken.None);
-        Assert.Equal([AutoAppUpdater.StartDelay, AutoAppUpdater.Every, AutoAppUpdater.Every, AutoAppUpdater.Every], time.Waits.Take(4).ToArray());
         Assert.Equal(TimeSpan.FromMinutes(2), AutoAppUpdater.StartDelay);
-        Assert.Equal(TimeSpan.FromHours(6), AutoAppUpdater.Every);
         Assert.Equal(TimeSpan.FromMinutes(1), AutoAppUpdater.RecheckBusyEvery);
+        Assert.Equal(TimeSpan.FromMinutes(2), AutoAppUpdater.QuietAfterInput);
+        Assert.Equal(TimeSpan.FromMinutes(30), AutoAppUpdater.OvernightQuietAfterInput);
     }
 
     [Fact]
-    public async Task While_busy_the_loop_looks_again_every_minute_and_then_goes_back_to_six_hours()
+    public async Task While_busy_at_the_start_check_the_loop_looks_again_every_minute_and_then_waits_for_the_night()
     {
         _game = true;
         var time = new InstantTime();
@@ -465,9 +459,7 @@ public class AutoAppUpdaterTests : AppsTestBase
         await updater.StartAsync(CancellationToken.None);
         await WaitUntil(() => time.Waits.Length >= 5);
         await updater.StopAsync(CancellationToken.None);
-        Assert.Equal(
-            [AutoAppUpdater.StartDelay, AutoAppUpdater.RecheckBusyEvery, AutoAppUpdater.RecheckBusyEvery, AutoAppUpdater.Every],
-            time.Waits.Take(4).ToArray());
+        Assert.Equal([AutoAppUpdater.StartDelay, AutoAppUpdater.RecheckBusyEvery, AutoAppUpdater.RecheckBusyEvery], time.Waits.Take(3).ToArray());
         Assert.Single(_client.Installs);
         Assert.Single(_lines, l => l.Contains("deferred"));
     }

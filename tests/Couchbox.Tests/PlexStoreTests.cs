@@ -20,25 +20,29 @@ internal static class PlexKit
     public static readonly string Commit = new('b', 64);
     public static readonly string NewCommit = new('c', 64);
     public const string AppId = "tv.plex.PlexHTPC";
+    public const string ExtRef = "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/23.08";
+    public static readonly string ExtCommit = new('e', 64);
+    public static readonly string NewExtCommit = new('f', 64);
 
-    public static string Entry(string? commit = null) => $$"""
+    public static string Entry(string? commit = null, bool extension = false, string? extCommit = null) => $$"""
         {
           "id": "plex", "name": "Plex", "short": "Watch movies and shows from your Plex server", "kind": "flatpak",
-          "architectures": ["x86_64"], "size": "1.5 GB", "download": "750 MB", "needBytes": 2000000000,
+          "architectures": ["x86_64"], "size": "1.5 GB", "download": "770 MB", "needBytes": 2000000000,
           "note": "Sign in once with the code Plex shows on the TV.",
-          "flatpak": { "ref": "app/tv.plex.PlexHTPC/x86_64/stable", "appId": "tv.plex.PlexHTPC", "remote": "flathub", "commit": "{{commit ?? Commit}}", "version": "1.70.1" }
+          "flatpak": { "ref": "app/tv.plex.PlexHTPC/x86_64/stable", "appId": "tv.plex.PlexHTPC", "remote": "flathub", "commit": "{{commit ?? Commit}}", "version": "1.70.1"{{(extension ? $$""", "extensions": [ { "ref": "{{ExtRef}}", "commit": "{{extCommit ?? ExtCommit}}" } ]""" : "")}} }
         }
         """;
 
-    public static string Json(string? commit = null, bool games = true) =>
+    public static string Json(string? commit = null, bool games = true, bool extension = false, string? extCommit = null) =>
         games
-            ? TestCatalog.Json().Replace("\"apps\": [", "\"apps\": [" + Entry(commit) + ",", StringComparison.Ordinal)
-            : "{ \"version\": 1, \"apps\": [" + Entry(commit) + "] }";
+            ? TestCatalog.Json().Replace("\"apps\": [", "\"apps\": [" + Entry(commit, extension, extCommit) + ",", StringComparison.Ordinal)
+            : "{ \"version\": 1, \"apps\": [" + Entry(commit, extension, extCommit) + "] }";
 
-    public static Catalog Build(string? commit = null, bool games = true) => Catalog.Parse(Json(commit, games));
+    public static Catalog Build(string? commit = null, bool games = true, bool extension = false, string? extCommit = null) => Catalog.Parse(Json(commit, games, extension, extCommit));
 
-    public static InstalledApp Record(string? commit = null) =>
-        new("plex", "1.70.1", "flatpak", "app/tv.plex.PlexHTPC/x86_64/stable", commit ?? Commit, [], DateTimeOffset.UtcNow);
+    public static InstalledApp Record(string? commit = null, string? extCommit = null) =>
+        new("plex", "1.70.1", "flatpak", "app/tv.plex.PlexHTPC/x86_64/stable", commit ?? Commit, [], DateTimeOffset.UtcNow,
+            Extensions: extCommit is null ? null : [new InstalledExtension(ExtRef, extCommit)]);
 
     public static InstalledApp GamesRecord() =>
         new("games", "1.22.2", "flatpak", "app/org.libretro.RetroArch/x86_64/stable", TestCatalog.Commit, TestCatalog.InstalledCores(), DateTimeOffset.UtcNow);
@@ -57,7 +61,7 @@ public class PlexCatalogTests
         Assert.Equal(["x86_64"], plex.Architectures);
         Assert.True(plex.SupportsArch("x86_64"));
         Assert.False(plex.SupportsArch("aarch64"));
-        Assert.Equal(("1.5 GB", "750 MB", 2000000000L), (plex.Size, plex.Download, plex.NeedBytes));
+        Assert.Equal(("1.5 GB", "770 MB", 2000000000L), (plex.Size, plex.Download, plex.NeedBytes));
         Assert.Equal("Sign in once with the code Plex shows on the TV.", plex.Note);
         Assert.Equal("app/tv.plex.PlexHTPC/x86_64/stable", plex.Flatpak!.Ref);
         Assert.Equal("tv.plex.PlexHTPC", plex.Flatpak.AppId);
@@ -69,10 +73,10 @@ public class PlexCatalogTests
     }
 
     [Fact]
-    public void Both_copies_are_byte_identical_and_the_serial_is_three()
+    public void Both_copies_are_byte_identical_and_the_serial_is_four()
     {
         Assert.Equal(Repo("store/catalog.json"), Repo("image/mkosi.extra/usr/lib/couchbox/store/catalog.json"));
-        Assert.Equal(3, Catalog.Parse(Repo("store/catalog.json")).Serial);
+        Assert.Equal(4, Catalog.Parse(Repo("store/catalog.json")).Serial);
     }
 
     [Fact]
@@ -741,7 +745,7 @@ public class PlexStorePageTests : AppsTestBase
         Assert.Equal("Plex", vm.Name);
         Assert.Equal("Watch movies and shows from your Plex server", vm.Short);
         Assert.Equal("Needs about 1.5 GB free.", vm.Needs);
-        Assert.Equal("About 750 MB to download.", vm.Download);
+        Assert.Equal("About 770 MB to download.", vm.Download);
         Assert.Equal("Sign in once with the code Plex shows on the TV.", vm.Note);
         Assert.Equal(["Install"], vm.Buttons.Select(b => b.Label));
         Assert.False(vm.HasSettings && !vm.Installed && vm.Buttons.Any(b => b.Id == AppPageViewModel.SettingsId));
@@ -868,24 +872,27 @@ public class PlexSettingsPageTests : AppsTestBase
     }
 
     [Fact]
-    public void There_is_one_action_and_it_confirms_first_with_keep_highlighted()
+    public void There_are_two_rows_and_signing_out_confirms_first_with_keep_highlighted()
     {
         var m = Model();
         Assert.Equal("Plex settings", PlexSettingsPageModel.Title);
-        Assert.Equal(["Sign out of Plex"], m.Buttons.Select(b => b.Label));
+        Assert.Equal(["Updates: Up to date", "Sign out of Plex"], m.Buttons.Select(b => b.Label));
+        m.Handle(NavCommand.Down);
+        Assert.Equal("signout", m.FocusId);
         Assert.True(m.Handle(NavCommand.Select));
         Assert.True(m.Confirming);
         Assert.Equal("Sign out of Plex? Plex will ask for a code next time.", PlexSettingsPageModel.ConfirmText);
         Assert.Equal(["Keep", "Sign out of Plex"], m.Buttons.Select(b => b.Label));
         Assert.Equal("keep", m.FocusId);
-        // Back and Keep return to the single action without deleting anything.
+        // Back and Keep return to the rows (Sign out highlighted) without deleting anything.
         Assert.True(m.Handle(NavCommand.Back));
         Assert.False(m.Confirming);
+        Assert.Equal("signout", m.FocusId);
         m.Handle(NavCommand.Select);
         m.Handle(NavCommand.Select);
         Assert.False(m.Confirming);
         Assert.Null(m.Status);
-        // Back from the single action is the launcher's.
+        // Back from the rows is the launcher's.
         Assert.False(m.Handle(NavCommand.Back));
     }
 
@@ -895,6 +902,7 @@ public class PlexSettingsPageTests : AppsTestBase
         Directory.CreateDirectory(Paths.PlexHomeDir);
         Seed();
         var m = Model();
+        m.Handle(NavCommand.Down);
         m.Handle(NavCommand.Select);
         m.Handle(NavCommand.Right);
         Assert.Equal("confirm", m.FocusId);
@@ -1100,14 +1108,36 @@ public class PlexUiTests : PlexTestBase
     }
 
     [Fact]
-    public void The_store_page_for_plex_shows_its_buttons_and_the_settings_screen_shows_the_one_action()
+    public void The_store_page_for_plex_shows_its_buttons_and_the_settings_screen_shows_updates_and_sign_out()
     {
         var page = Render<StoreApp>("/store/plex", true, false, id: "plex");
         Assert.Equal(["Open", "Settings", "Remove"], page.FindAll(".settings-buttons .setting-button").Select(b => b.TextContent.Trim()));
 
         var settings = Render2Settings();
-        Assert.Equal(["Sign out of Plex"], settings.FindAll(".settings-buttons .setting-button").Select(b => b.TextContent.Trim()));
+        Assert.Equal(["Updates: Up to date", "Sign out of Plex"], settings.FindAll(".settings-buttons .setting-button").Select(b => b.TextContent.Trim()));
         Assert.Contains("Plex settings", settings.Markup);
+    }
+
+    [Fact]
+    public void Pressing_the_updates_row_opens_the_plex_updates_screen_which_says_up_to_date()
+    {
+        var settings = Render2Settings();
+        settings.FindAll(".settings-buttons .setting-button")[0].Click();
+        Assert.EndsWith("/apps/plex/updates", settings.Services.GetRequiredService<NavigationManager>().Uri);
+
+        InstalledStore.Write(Apps, [PlexKit.Record()]);
+        var ctx = new Host();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        ctx.Services.AddScoped<LauncherNavigation>();
+        ctx.Services.AddSingleton(Apps);
+        ctx.Services.AddSingleton(Player);
+        ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(PlexKit.Build()));
+        ctx.Services.AddSingleton<IAppsClient>(new MockAppsClient());
+        ctx.Services.AddSingleton(new GamePlayer(new FakeGameRunner(), new FakeInput(), Games, Apps, Time, _ => { }, TimeSpan.FromHours(1), fileExists: _ => true));
+        ctx.Services.AddSingleton(new UpdateService(AppUpdateKit.UpdatePaths(Tmp.FullName), new AppUpdateKit.Checker(null), log: _ => { }));
+        var page = ctx.RenderComponent<AppUpdatesScreen>(p => p.Add(x => x.Id, "plex"));
+        Assert.Contains("Plex updates", page.Markup);
+        Assert.Contains("Up to date", page.Markup);
     }
 
     private IRenderedComponent<PlexSettings> Render2Settings()
@@ -1117,6 +1147,7 @@ public class PlexUiTests : PlexTestBase
         ctx.Services.AddScoped<LauncherNavigation>();
         ctx.Services.AddSingleton(Apps);
         ctx.Services.AddSingleton(Player);
+        ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(PlexKit.Build()));
         return ctx.RenderComponent<PlexSettings>();
     }
 

@@ -247,7 +247,8 @@ builder.Services.AddSingleton(sp => new PlexPlayer(
     }));
 // Retro Games > Settings > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
 // Installed apps with something new (Retro Games after an OS update) are updated by themselves while nothing is playing:
-// shortly after the launcher starts, then every few hours. Same update the Store's Update button runs, without the PIN.
+// shortly after the launcher starts (an OS update can bring new app parts), then only in the nightly window (02:50 to 03:50
+// America/Chicago, ahead of the overnight OS update) while the box is idle. Same update the Store's Update button runs, without the PIN.
 builder.Services.AddHostedService(sp => new AutoAppUpdater(
     sp.GetRequiredService<ICatalogSource>(),
     sp.GetRequiredService<IAppsClient>(),

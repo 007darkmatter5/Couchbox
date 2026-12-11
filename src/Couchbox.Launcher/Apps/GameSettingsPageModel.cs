@@ -7,7 +7,8 @@ public sealed record GameSettingsRow(string Label, string? Value);
 
 /// <summary>
 /// Retro Games settings (opened from the Settings button on the Retro Games page, behind the PIN): how to leave a game with the pad,
-/// recording your own two buttons, the game sound test, and the Box art row (which opens the Box art page).
+/// recording your own two buttons, the game sound test, the Box art row (which opens the Box art page) and a last Updates row (which opens the generic
+/// app updates screen for Retro Games).
 /// Select or Right steps the first row forward, Left steps it back; every change is saved at once. While the two buttons
 /// are being recorded the page keeps every command to itself (the buttons being held may be Start or Back), and only Esc
 /// on a keyboard or remote cancels it (see <see cref="IEscapeAware"/>).
@@ -18,9 +19,11 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const int RecordRow = 1;
     public const int TestRow = 2;
     public const int BoxArtRow = 3;
+    public const int UpdatesRow = 4;
 
     public const string Title = "Retro Games settings";
     public const string BoxArtLabel = "Box art";
+    public const string UpdatesLabel = "Updates";
     public const string HelpText = "The Xbox/Guide button, Home, Back and Esc still work too.";
     public const string RecordLabel = "Record your own buttons";
     public const string TestLabel = "Test game sound";
@@ -36,16 +39,18 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     private readonly IComboRecorder _recorder;
     private readonly GameSoundTest _test;
     private readonly TimeSpan _recordTime;
+    private readonly Func<PendingAppUpdate?>? _pendingUpdate;
     private CancellationTokenSource? _recording;
     private bool _cancelled;
     private LeaveGameSetting _setting;
 
-    public GameSettingsPageModel(LeaveGameStore store, IComboRecorder recorder, GameSoundTest test, TimeSpan? recordTime = null)
+    public GameSettingsPageModel(LeaveGameStore store, IComboRecorder recorder, GameSoundTest test, TimeSpan? recordTime = null, Func<PendingAppUpdate?>? pendingUpdate = null)
     {
         _store = store;
         _recorder = recorder;
         _test = test;
         _recordTime = recordTime ?? RecordTime;
+        _pendingUpdate = pendingUpdate;
         _setting = store.Load();
     }
 
@@ -66,6 +71,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     /// <summary>Raised when the Box art row is pressed: open the Box art page.</summary>
     public event Action? BoxArtRequested;
 
+    /// <summary>Raised when the Updates row is pressed: open the generic updates screen for Retro Games.</summary>
+    public event Action? UpdatesRequested;
+
     public LeaveGameSetting Setting => _setting;
 
     public IReadOnlyList<GameSettingsRow> Rows =>
@@ -74,7 +82,21 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
         new(RecordLabel, null),
         new(TestLabel, null),
         new(BoxArtLabel, null),
+        new(UpdatesLabel, UpdatesValue()),
     ];
+
+    /// <summary>"Up to date" or why an update is waiting ("new arcade emulator").</summary>
+    private string UpdatesValue()
+    {
+        try
+        {
+            return _pendingUpdate?.Invoke()?.Reason ?? AppUpdatePageModel.UpToDateText;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return AppUpdatePageModel.UpToDateText;
+        }
+    }
 
     public static string Text(GameSettingsRow row) => row.Value is null ? row.Label : row.Label + ": " + row.Value;
 
@@ -178,6 +200,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
                 break;
             case BoxArtRow:
                 BoxArtRequested?.Invoke();
+                break;
+            case UpdatesRow:
+                UpdatesRequested?.Invoke();
                 break;
             default:
                 StartTest();

@@ -1079,7 +1079,7 @@ public class BuiltinFeedTests
         var builtin = Catalog.TryParse(File.ReadAllText(Repo("image/mkosi.extra/usr/lib/couchbox/store/catalog.json")), false, out var b) ? b : null;
         Assert.NotNull(builtin);
         var source = Catalog.Parse(File.ReadAllText(Repo("store/catalog.json")));
-        Assert.Equal(3, builtin!.Serial);
+        Assert.Equal(4, builtin!.Serial);
         Assert.True(builtin.Serial <= source.Serial);
         Assert.Equal(["games", "plex", "tailscale"], builtin.Apps.Select(a => a.Id).ToArray());
         Assert.False(File.Exists(Repo("image/mkosi.extra/usr/lib/couchbox/store/builtin-feed.json")));

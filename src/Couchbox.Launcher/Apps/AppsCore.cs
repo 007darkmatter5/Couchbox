@@ -244,6 +244,7 @@ public sealed partial class AppsCore
         // Only Retro Games has cores, saves and a games folder; every other flatpak app is the pinned flatpak (and a folder of its own).
         var isGames = app.Id == GamesId;
         var ourFlatpak = false;
+        var addedExtensions = new List<string>();
         var coresPlaced = false;
         var oldCoresKept = false;
         var extracted = string.Empty;
@@ -339,6 +340,9 @@ public sealed partial class AppsCore
                 throw new InvalidDataException("installed version is not the tested one");
             }
 
+            // The app's pinned extensions (Plex: the Intel VA-API driver), after the app itself.
+            var extensions = await InstallExtensionsAsync(flatpak, addedExtensions);
+
             // Phase 3: put things where the launcher looks, and only then say it is installed.
             Report(AppsPhases.SettingUp, InstallEnd + 1);
             _log("couchbox-apps: step set up");
@@ -347,7 +351,7 @@ public sealed partial class AppsCore
                 await SetUpAppFoldersAsync(app);
                 Report(AppsPhases.SettingUp, 98);
                 var others = InstalledStore.Read(_paths).Where(a => a.Id != app.Id).ToList();
-                others.Add(new InstalledApp(app.Id!, flatpak.Version ?? string.Empty, app.Kind!, flatpak.Ref!, flatpak.Commit!, [], _time.GetUtcNow()));
+                others.Add(new InstalledApp(app.Id!, flatpak.Version ?? string.Empty, app.Kind!, flatpak.Ref!, flatpak.Commit!, [], _time.GetUtcNow(), Extensions: extensions.Count > 0 ? extensions : null));
                 InstalledStore.Write(_paths, others);
                 return;
             }
@@ -403,12 +407,73 @@ public sealed partial class AppsCore
                 }
             }
 
+            // Only the extensions this job added go again; one that was already there stays.
+            if (addedExtensions.Count > 0)
+            {
+                await UndoExtensionsAsync(addedExtensions);
+            }
+
             if (ourFlatpak)
             {
                 await UndoFlatpakAsync(flatpak.AppId!);
             }
 
             throw;
+        }
+    }
+
+    // Each extension of the app's flatpak block: installed from the same remote when it is not there (again without static deltas when
+    // that fails), pinned to the tested commit, and checked. The refs this job installed are added to "added" for the undo.
+    private async Task<List<InstalledExtension>> InstallExtensionsAsync(CatalogFlatpak flatpak, List<string> added)
+    {
+        var done = new List<InstalledExtension>();
+        foreach (var extension in flatpak.ExtensionList)
+        {
+            var reference = extension.Ref!;
+            var commit = extension.Commit!;
+            var there = (await Flatpak(FlatpakCommands.Info(reference), "info extension", TimeSpan.FromMinutes(5))).Ok;
+            if (!there)
+            {
+                added.Add(reference);
+                var first = await Flatpak(FlatpakCommands.Install(flatpak.Remote!, reference), "install extension", _timings.FlatpakTimeout);
+                if (!first.Ok)
+                {
+                    Require(await Flatpak(FlatpakCommands.Install(flatpak.Remote!, reference, noStaticDeltas: true), "install extension retry without deltas", _timings.FlatpakTimeout));
+                }
+            }
+
+            var update = await Flatpak(FlatpakCommands.UpdateToCommit(commit, reference), "update extension to the tested version", _timings.FlatpakTimeout);
+            if (!update.Ok)
+            {
+                update = await Flatpak(FlatpakCommands.UpdateToCommit(commit, reference, noStaticDeltas: true), "update extension retry without deltas", _timings.FlatpakTimeout);
+            }
+
+            Require(update);
+            var info = await Flatpak(FlatpakCommands.InfoCommit(reference), "info extension", TimeSpan.FromMinutes(5));
+            if (!info.Ok || !Same(info.Output.Trim(), commit))
+            {
+                throw new InvalidDataException("installed extension is not the tested one");
+            }
+
+            done.Add(new InstalledExtension(reference, commit));
+        }
+
+        return done;
+    }
+
+    private async Task UndoExtensionsAsync(IEnumerable<string> references)
+    {
+        foreach (var reference in references)
+        {
+            try
+            {
+                var gone = await _system.RunAsync(FlatpakCommands.Binary, FlatpakCommands.Uninstall(reference), TimeSpan.FromMinutes(10), CancellationToken.None);
+                _log($"couchbox-apps: step undo extension exit={gone.ExitCode}");
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _log($"couchbox-apps: step undo extension failed: {e.GetType().Name}");
+            }
         }
     }
 
@@ -562,9 +627,16 @@ public sealed partial class AppsCore
     {
         // The entry goes first: from here on the tile is gone, whatever happens next.
         var apps = InstalledStore.Read(_paths);
+        // The extensions to take off with the app: the list's and the record's, as plain runtime refs, and none that another installed app also has.
+        var others = apps.Where(a => a.Id != app.Id).ToList();
+        var extensionRefs = app.Flatpak!.ExtensionList.Select(e => e.Ref)
+            .Concat(apps.FirstOrDefault(a => a.Id == app.Id)?.Extensions?.Select(e => e.Ref) ?? [])
+            .Where(r => Catalog.IsExtensionRef(r) && !others.Any(o => o.Extensions?.Any(e => e.Ref == r) == true))
+            .Distinct()
+            .ToList();
         if (apps.Any(a => a.Id == app.Id))
         {
-            InstalledStore.Write(_paths, apps.Where(a => a.Id != app.Id).ToList());
+            InstalledStore.Write(_paths, others);
         }
 
         var appId = app.Flatpak!.AppId!;
@@ -573,6 +645,14 @@ public sealed partial class AppsCore
         if (there)
         {
             Require(await Flatpak(FlatpakCommands.Uninstall(appId), "uninstall", TimeSpan.FromMinutes(20)));
+        }
+
+        foreach (var reference in extensionRefs)
+        {
+            if ((await Flatpak(FlatpakCommands.Info(reference!), "info extension", TimeSpan.FromMinutes(5))).Ok)
+            {
+                Require(await Flatpak(FlatpakCommands.Uninstall(reference!), "uninstall extension", TimeSpan.FromMinutes(20)));
+            }
         }
 
         Report(AppsPhases.Removing, 70);

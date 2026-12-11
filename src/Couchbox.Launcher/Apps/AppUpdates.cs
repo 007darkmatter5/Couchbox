@@ -46,6 +46,9 @@ public static class AppUpdates
         return new AppUpdateReport(Pending(catalog.Catalog, installed, arch), installed.Count > 0);
     }
 
+    private static bool HasExtension(InstalledApp record, CatalogExtension wanted) =>
+        record.Extensions?.Any(x => x.Ref == wanted.Ref && string.Equals(x.Commit, wanted.Commit, StringComparison.OrdinalIgnoreCase)) == true;
+
     /// <summary>The update this one app needs, or null (not installed, not for this box, a system app, or nothing missing).</summary>
     public static PendingAppUpdate? For(CatalogApp app, IReadOnlyList<InstalledApp> installed, string arch)
     {
@@ -69,7 +72,10 @@ public static class AppUpdates
 
         // A flatpak app without cores (Plex) whose installed commit is not the one the list pins: a new tested version.
         // Retro Games keeps its own rule above, exactly as it was.
-        if (app.Cores is null && app.Flatpak?.Commit is { Length: > 0 } pinned && !string.Equals(record.Commit, pinned, StringComparison.OrdinalIgnoreCase))
+        // It is also pending when a pinned extension (the Intel VA-API driver) is missing from its record or pinned to another commit.
+        if (app.Cores is null && app.Flatpak is { } flatpak
+            && (flatpak.Commit is { Length: > 0 } pinned && !string.Equals(record.Commit, pinned, StringComparison.OrdinalIgnoreCase)
+                || flatpak.ExtensionList.Any(e => !HasExtension(record, e))))
         {
             return new PendingAppUpdate(app.Id, app.Name ?? app.Id, NewVersion);
         }

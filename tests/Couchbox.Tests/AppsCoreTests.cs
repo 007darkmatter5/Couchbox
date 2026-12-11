@@ -88,6 +88,18 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public string ActiveCommit { get; set; } = TestCatalog.Commit;
 
+    /// <summary>Flatpak runtime refs ("runtime/...", an app's extensions) that are installed, with the commit each is at.</summary>
+    public Dictionary<string, string> Runtimes { get; } = [];
+
+    /// <summary>Runtime refs whose install always fails.</summary>
+    public HashSet<string> RuntimeInstallFails { get; } = [];
+
+    /// <summary>Runtime refs whose install fails unless --no-static-deltas is given.</summary>
+    public HashSet<string> RuntimeDeltaFails { get; } = [];
+
+    /// <summary>Runtime refs whose update --commit does not land (the commit stays as it was).</summary>
+    public HashSet<string> RuntimePinIgnored { get; } = [];
+
     public byte[] NesBytes { get; set; } = TestCatalog.Nes;
 
     public int Touches;
@@ -168,6 +180,38 @@ public sealed class FakeAppsSystem : IAppsSystem
         if (ChownFails && file.EndsWith("chown", StringComparison.Ordinal))
         {
             return Task.FromResult(new CommandResult(1, "", "no"));
+        }
+
+        if (file.EndsWith("flatpak", StringComparison.Ordinal) && args.Count > 2 && args[^1].StartsWith("runtime/", StringComparison.Ordinal))
+        {
+            var reference = args[^1];
+            var there = Runtimes.TryGetValue(reference, out var at);
+            switch (args[1])
+            {
+                case "info":
+                    return Task.FromResult(args.Contains("--show-commit")
+                        ? new CommandResult(there ? 0 : 1, (at ?? string.Empty) + "\n", "")
+                        : new CommandResult(there ? 0 : 1, "", ""));
+                case "install":
+                    if (RuntimeInstallFails.Contains(reference) || (RuntimeDeltaFails.Contains(reference) && !args.Contains("--no-static-deltas")))
+                    {
+                        return Task.FromResult(new CommandResult(1, "", "error: pull failed"));
+                    }
+
+                    Runtimes[reference] = "installed-at-flathub-head";
+                    return Task.FromResult(new CommandResult(0, "", ""));
+                case "update":
+                    var pin = args.FirstOrDefault(a => a.StartsWith("--commit=", StringComparison.Ordinal))?["--commit=".Length..];
+                    if (there && pin is not null && !RuntimePinIgnored.Contains(reference))
+                    {
+                        Runtimes[reference] = pin;
+                    }
+
+                    return Task.FromResult(new CommandResult(there ? 0 : 1, "", ""));
+                case "uninstall":
+                    Runtimes.Remove(reference);
+                    return Task.FromResult(new CommandResult(0, "", ""));
+            }
         }
 
         if (file.EndsWith("flatpak", StringComparison.Ordinal))

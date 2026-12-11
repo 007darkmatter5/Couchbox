@@ -1,5 +1,7 @@
 @page "/plex/settings"
 @inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject ICatalogSource Source
 @inject AppsPaths Paths
 @inject PlexPlayer Player
 @implements IDisposable
@@ -37,16 +39,33 @@
 
     protected override void OnInitialized()
     {
-        _model = new PlexSettingsPageModel(Paths, () => Player.IsRunning);
+        _model = new PlexSettingsPageModel(Paths, () => Player.IsRunning, pendingUpdate: PendingPlexUpdate);
         _model.Changed += OnChanged;
+        _model.UpdatesRequested += OnUpdates;
         Nav.Page = _model;
+        // Back from the Plex updates screen: the highlight returns to the Updates row.
+        if (Nav.TakePlexSettingsUpdatesReturn())
+        {
+            _model.FocusUpdates();
+        }
     }
+
+    private PendingAppUpdate? PendingPlexUpdate() =>
+        AppUpdates.Report(Source, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch()).Pending.FirstOrDefault(p => p.Id == AppsCore.PlexId);
+
+    // The Updates row: the generic updates screen for Plex (the PIN is already in; Back returns here with the row highlighted).
+    private void OnUpdates() => _ = InvokeAsync(() =>
+    {
+        Nav.OpenAppUpdates(AppsCore.PlexId);
+        Navigation.NavigateTo(Nav.Path);
+    });
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
         _model.Changed -= OnChanged;
+        _model.UpdatesRequested -= OnUpdates;
         if (ReferenceEquals(Nav.Page, _model))
         {
             Nav.Page = null;

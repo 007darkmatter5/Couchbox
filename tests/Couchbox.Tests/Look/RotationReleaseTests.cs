@@ -29,7 +29,7 @@ public sealed class RotationReleaseTests : IDisposable
     [Fact]
     public void The_image_has_the_current_version()
     {
-        Assert.Contains("ImageVersion=0.6.36", Repo("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.39", Repo("image/mkosi.conf"));
     }
 
     [Fact]

@@ -28,6 +28,9 @@ public sealed class StockProfile
     /// <summary>The path under the udev folder ("Microsoft X-Box 360 pad.cfg"), with "/" between folders.</summary>
     public string File { get; }
 
+    /// <summary>True for a profile Couchbox ships itself (<see cref="StockProfiles.BuiltIn"/>): it only fits a controller by vendor and product ids, never by name alone.</summary>
+    public bool BuiltIn { get; init; }
+
     /// <summary>The file's text exactly as read.</summary>
     public string Text { get; }
 
@@ -72,6 +75,11 @@ public sealed class StockProfile
         {
             var suffix = Postfix(i);
             var score = IdScore(i, key);
+            if (BuiltIn && score == 0)
+            {
+                continue;
+            }
+
             if (Values.TryGetValue("input_device" + suffix, out var device) && device == key.Name)
             {
                 score += 20;
@@ -118,6 +126,82 @@ public static class StockProfiles
     public const int MaxFileBytes = 32 * 1024;
 
     private static readonly ConcurrentDictionary<string, IReadOnlyList<StockProfile>> Cache = new();
+
+    /// <summary>
+    /// Joypad profiles Couchbox ships for controllers whose stock RetroArch profile (by name only) is wrong. Each fits only its own
+    /// vendor and product ids. To add one: a new entry here, with RetroArch's udev button numbers (evdev button codes counted from BTN_MISC).
+    /// </summary>
+    public static readonly IReadOnlyList<StockProfile> BuiltIn =
+    [
+        new("Couchbox Xbox Wireless Controller 045e-0b4f.cfg", XboxWirelessControllerText) { BuiltIn = true },
+    ];
+
+    // Microsoft "Xbox Wireless Controller" over Bluetooth LE (045e:0b4f, kernel hid-generic): A 0, B 1, X 3, Y 4, LB 6, RB 7, View 10, Menu 11,
+    // Xbox 12, stick clicks 13 and 14; triggers are the axes GAS (4) and BRAKE (5); the d-pad is hat 0. Vendor 1118 = 0x045e, product 2895 = 0x0b4f.
+    private const string XboxWirelessControllerText = """
+        input_driver = "udev"
+        input_device = "Xbox Wireless Controller"
+        input_device_display_name = "Xbox Wireless Controller"
+        input_vendor_id = "1118"
+        input_product_id = "2895"
+        input_b_btn = "0"
+        input_b_btn_label = "A"
+        input_a_btn = "1"
+        input_a_btn_label = "B"
+        input_y_btn = "3"
+        input_y_btn_label = "X"
+        input_x_btn = "4"
+        input_x_btn_label = "Y"
+        input_l_btn = "6"
+        input_l_btn_label = "LB"
+        input_r_btn = "7"
+        input_r_btn_label = "RB"
+        input_select_btn = "10"
+        input_select_btn_label = "View"
+        input_start_btn = "11"
+        input_start_btn_label = "Menu"
+        input_l3_btn = "13"
+        input_l3_btn_label = "Left stick"
+        input_r3_btn = "14"
+        input_r3_btn_label = "Right stick"
+        input_menu_toggle_btn = "12"
+        input_menu_toggle_btn_label = "Xbox"
+        input_l2_axis = "+5"
+        input_l2_axis_label = "LT"
+        input_r2_axis = "+4"
+        input_r2_axis_label = "RT"
+        input_up_btn = "h0up"
+        input_up_btn_label = "D-Pad Up"
+        input_down_btn = "h0down"
+        input_down_btn_label = "D-Pad Down"
+        input_left_btn = "h0left"
+        input_left_btn_label = "D-Pad Left"
+        input_right_btn = "h0right"
+        input_right_btn_label = "D-Pad Right"
+        input_l_x_plus_axis = "+0"
+        input_l_x_plus_axis_label = "Left Stick Right"
+        input_l_x_minus_axis = "-0"
+        input_l_x_minus_axis_label = "Left Stick Left"
+        input_l_y_plus_axis = "+1"
+        input_l_y_plus_axis_label = "Left Stick Down"
+        input_l_y_minus_axis = "-1"
+        input_l_y_minus_axis_label = "Left Stick Up"
+        input_r_x_plus_axis = "+2"
+        input_r_x_plus_axis_label = "Right Stick Right"
+        input_r_x_minus_axis = "-2"
+        input_r_x_minus_axis_label = "Right Stick Left"
+        input_r_y_plus_axis = "+3"
+        input_r_y_plus_axis_label = "Right Stick Down"
+        input_r_y_minus_axis = "-3"
+        input_r_y_minus_axis_label = "Right Stick Up"
+
+        """;
+
+    /// <summary>The profiles on the box plus the built-in ones (first, so they win a tie). Every other controller scores the same as with <see cref="Load"/> alone.</summary>
+    public static IReadOnlyList<StockProfile> WithBuiltIn(IReadOnlyList<StockProfile> stock) => [.. BuiltIn, .. stock];
+
+    /// <summary><see cref="Load"/> plus <see cref="BuiltIn"/>.</summary>
+    public static IReadOnlyList<StockProfile> LoadAll(string dir) => WithBuiltIn(Load(dir));
 
     /// <summary>Every .cfg under the folder (folders inside too), in name order. Unreadable or missing: empty (and tried again next time).</summary>
     public static IReadOnlyList<StockProfile> Load(string dir)
@@ -205,13 +289,13 @@ public sealed class ControllerSource(GamesPaths games, AppsPaths apps) : IContro
 {
     public IReadOnlyList<ConnectedController> Connected()
     {
-        var stock = StockProfiles.Load(apps.StockAutoconfigDir);
+        var stock = StockProfiles.LoadAll(apps.StockAutoconfigDir);
         return ControllerDevices.Scan(games.ProcInputDevices)
             .Select(d => new ConnectedController(d.Key, d.Count, d.Event, StockProfiles.Friendly(stock, d.Key, d.Phys), StockProfiles.Best(stock, d.Key, d.Phys) is not null, d.Phys))
             .ToList();
     }
 
-    public string FriendlyName(ControllerKey key) => StockProfiles.Friendly(StockProfiles.Load(apps.StockAutoconfigDir), key);
+    public string FriendlyName(ControllerKey key) => StockProfiles.Friendly(StockProfiles.LoadAll(apps.StockAutoconfigDir), key);
 }
 
 /// <summary>
@@ -243,6 +327,10 @@ public static class ControllerAutoconfig
 
         return set;
     }
+
+    // A system id as a folder name: letters, digits, "-" and "_" only, else "default".
+    private static string SafeFolder(string? systemId) =>
+        !string.IsNullOrEmpty(systemId) && systemId.Length <= 40 && systemId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? systemId : "default";
 
     public static string Root(GamesPaths games) => Path.Combine(games.RunDir, FolderName);
 
@@ -337,7 +425,8 @@ public static class ControllerAutoconfig
 
     /// <summary>
     /// Clears the folder of an earlier game, then writes this game's if its console has a controller with a map of its own and the
-    /// stock profiles can be read. Returns the folder to give RetroArch (joypad_autoconfig_dir) or null for its own. Never throws:
+    /// stock profiles can be read, or if a connected controller fits a built-in profile (<see cref="StockProfiles.BuiltIn"/>; any console).
+    /// Returns the folder to give RetroArch (joypad_autoconfig_dir) or null for its own. Never throws:
     /// a game must start even if the folder can't be written (it then plays with the standard layout).
     /// </summary>
     public static string? Prepare(GamesPaths games, AppsPaths apps, GameEntry? game, ControllerMapStore? store)
@@ -350,85 +439,108 @@ public static class ControllerAutoconfig
                 Directory.Delete(root, recursive: true);
             }
 
-            if (game is null || store is null || ControllerPads.For(game.SystemId) is not { } pad)
+            if (game is null)
             {
                 return null;
             }
 
+            var pad = store is null ? null : ControllerPads.For(game.SystemId);
             var connected = ControllerDevices.Scan(games.ProcInputDevices);
-            store.AdoptLegacy(connected.FirstOrDefault()?.Key);
-            var mapped = new List<(ControllerKey Key, ControllerMap? Map)>();
-            foreach (var record in store.LoadAll().OrderBy(r => r.Key.Vendor, StringComparer.Ordinal).ThenBy(r => r.Key.Product, StringComparer.Ordinal).ThenBy(r => r.Key.Name, StringComparer.Ordinal))
-            {
-                if (record.Maps.TryGetValue(pad.SystemId, out var map) && !map.IsDefault)
-                {
-                    mapped.Add((record.Key, map));
-                }
-            }
+            var real = StockProfiles.Load(apps.StockAutoconfigDir);
+            var all = StockProfiles.WithBuiltIn(real);
 
-            if (mapped.Count == 0)
-            {
-                return null;
-            }
-
-            var stock = StockProfiles.Load(apps.StockAutoconfigDir);
-            if (stock.Count == 0)
-            {
-                return null;
-            }
-
-            // Every connected controller without a map of its own gets a standard profile of its own too, so a stray match with
-            // a mapped controller of the same kind never decides for it.
-            var all = new List<(ControllerKey Key, ControllerMap? Map)>(mapped);
+            // The built-in profiles that are the best fit for a connected controller: they go into the folder for every console.
+            var builtIn = new List<StockProfile>();
             foreach (var c in connected)
             {
-                if (!mapped.Any(m => m.Key == c.Key))
+                if (StockProfiles.Best(all, c.Key, c.Phys) is { BuiltIn: true } b && !builtIn.Contains(b))
                 {
-                    all.Add((c.Key, null));
+                    builtIn.Add(b);
                 }
             }
 
-            var physOf = connected.ToDictionary(c => c.Key, c => c.Phys);
+            var mapped = new List<(ControllerKey Key, ControllerMap? Map)>();
+            if (pad is not null && store is not null)
+            {
+                store.AdoptLegacy(connected.FirstOrDefault()?.Key);
+                foreach (var record in store.LoadAll().OrderBy(r => r.Key.Vendor, StringComparer.Ordinal).ThenBy(r => r.Key.Product, StringComparer.Ordinal).ThenBy(r => r.Key.Name, StringComparer.Ordinal))
+                {
+                    if (record.Maps.TryGetValue(pad.SystemId, out var map) && !map.IsDefault)
+                    {
+                        mapped.Add((record.Key, map));
+                    }
+                }
+            }
+
+            if (builtIn.Count == 0 && (mapped.Count == 0 || real.Count == 0))
+            {
+                return null;
+            }
 
             var generated = new List<string>();
             // Stock files with an entry that fits a generated controller by exact name and ids get that entry's input_device line
             // taken out (it would score up to 49 next to the generated profile's 50, but never tie or win); the rest is untouched.
             var rewritten = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
-            foreach (var (key, map) in all)
+            if (pad is not null && mapped.Count > 0)
             {
-                var phys = physOf.GetValueOrDefault(key, string.Empty);
-                if (StockProfiles.Best(stock, key, phys) is not { } basis)
+                // Every connected controller without a map of its own gets a standard profile of its own too, so a stray match with
+                // a mapped controller of the same kind never decides for it.
+                var everyone = new List<(ControllerKey Key, ControllerMap? Map)>(mapped);
+                foreach (var c in connected)
                 {
-                    continue;
+                    if (!mapped.Any(m => m.Key == c.Key))
+                    {
+                        everyone.Add((c.Key, null));
+                    }
                 }
 
-                generated.Add(Profile(basis, key, StockProfiles.Friendly(stock, key, phys), pad, map));
-                foreach (var p in stock)
+                var physOf = connected.ToDictionary(c => c.Key, c => c.Phys);
+                foreach (var (key, map) in everyone)
                 {
-                    foreach (var entry in p.FullMatches(key))
+                    var phys = physOf.GetValueOrDefault(key, string.Empty);
+                    if (StockProfiles.Best(all, key, phys) is not { } basis)
                     {
-                        if (!rewritten.TryGetValue(p.File, out var set))
-                        {
-                            rewritten[p.File] = set = [];
-                        }
+                        continue;
+                    }
 
-                        set.Add(entry);
+                    generated.Add(Profile(basis, key, StockProfiles.Friendly(all, key, phys), pad, map));
+                    foreach (var p in all)
+                    {
+                        foreach (var entry in p.FullMatches(key))
+                        {
+                            if (!rewritten.TryGetValue(p.File, out var set))
+                            {
+                                rewritten[p.File] = set = [];
+                            }
+
+                            set.Add(entry);
+                        }
                     }
                 }
             }
 
-            if (generated.Count == 0)
+            if (generated.Count == 0 && builtIn.Count == 0)
             {
                 return null;
             }
 
-            var udev = Path.Combine(root, pad.SystemId, "udev");
+            var system = pad?.SystemId ?? SafeFolder(game.SystemId);
+            var udev = Path.Combine(root, system, "udev");
             Directory.CreateDirectory(udev);
-            foreach (var p in stock)
+            foreach (var p in all)
             {
+                if (p.BuiltIn && !builtIn.Contains(p))
+                {
+                    continue;
+                }
+
                 var link = Path.Combine(udev, p.File.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(Path.GetDirectoryName(link)!);
-                if (rewritten.TryGetValue(p.File, out var entries))
+                if (p.BuiltIn)
+                {
+                    File.WriteAllText(link, rewritten.TryGetValue(p.File, out var own) ? p.WithoutDevice(own) : p.Text);
+                }
+                else if (rewritten.TryGetValue(p.File, out var entries))
                 {
                     File.WriteAllText(link, p.WithoutDevice(entries));
                 }
@@ -443,7 +555,7 @@ public static class ControllerAutoconfig
                 File.WriteAllText(Path.Combine(udev, "couchbox-" + (n + 1) + ".cfg"), generated[n]);
             }
 
-            return Path.Combine(root, pad.SystemId);
+            return Path.Combine(root, system);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
         {

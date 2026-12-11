@@ -35,7 +35,7 @@ public class ControllerMapModelTests : PlayerTestBase
             ControllerPads.Snes.Buttons.Select(b => b.Id + ":" + snes.PositionOf(b.Id)));
         var nes = new ControllerMap(ControllerPads.Nes);
         Assert.Equal(["select:back", "start:start", "b:bottom", "a:right"], ControllerPads.Nes.Buttons.Select(b => b.Id + ":" + nes.PositionOf(b.Id)));
-        Assert.Equal(["nes", "snes"], ControllerPads.All.Select(p => p.SystemId));
+        Assert.Equal(["nes", "snes", "arcade"], ControllerPads.All.Select(p => p.SystemId));
     }
 
     [Fact]
@@ -305,9 +305,12 @@ public class ControllerMapViewModelTests : PlayerTestBase
 {
     private readonly FakeControllers _pads = FakeControllers.WithXbox();
 
-    private ControllerMapViewModel Open(string? system = null, bool seen = true, ControllerKey? controller = null)
+    internal static readonly GameSystem ArcadeChip = new("arcade", "Arcade", [], "mame2010_libretro.so");
+
+    private ControllerMapViewModel Open(string? system = null, bool seen = true, ControllerKey? controller = null, bool arcade = false)
     {
-        var vm = new ControllerMapViewModel(TestCatalog.Build().Find("games")!.GameSystems, new ControllerMapStore(Games), _pads, system, controller);
+        IReadOnlyList<GameSystem> systems = TestCatalog.Build().Find("games")!.GameSystems;
+        var vm = new ControllerMapViewModel(arcade ? [.. systems, ArcadeChip] : systems, new ControllerMapStore(Games), _pads, system, controller);
         vm.SetPadIds(seen ? [TestPads.XboxPadId, TestPads.F310PadId] : []);
         return vm;
     }
@@ -379,7 +382,7 @@ public class ControllerMapViewModelTests : PlayerTestBase
     {
         foreach (var pad in ControllerPads.All)
         {
-            var vm = Open(pad.SystemId);
+            var vm = Open(pad.SystemId, arcade: true);
             Go(vm, NavCommand.Down);
             var first = vm.SpotId!;
             foreach (var spot in pad.Buttons)
@@ -871,6 +874,8 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     private FakeNavigationManager _fake = null!;
     private MockFolderClient _client = null!;
     private readonly FolderPaths _folderPaths;
+    private bool _arcadeOn;
+    private string? _mapSystem;
 
     public ControllerMapScreenTests()
     {
@@ -900,7 +905,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         _ctx.Services.AddSingleton(pins);
         _ctx.Services.AddSingleton(_session);
         _ctx.Services.AddSingleton(Player);
-        _ctx.Services.AddSingleton(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }));
+        _ctx.Services.AddSingleton(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }, arcade: () => _arcadeOn ? ControllerMapViewModelTests.ArcadeChip : null));
         _ctx.Services.AddSingleton(new ControllerMapStore(Games));
         _ctx.Services.AddSingleton<IControllerSource>(_pads);
         if (wait is { } w)
@@ -909,6 +914,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         }
 
         _nav = _ctx.Services.GetRequiredService<LauncherNavigation>();
+        _nav.ControllerMapSystem = _mapSystem;
         _fake = _ctx.Services.GetRequiredService<FakeNavigationManager>();
         _fake.NavigateTo(path);
         var layout = _ctx.RenderComponent<MainLayout>(p => p.Add(l => l.Body, (RenderFragment)(b =>
@@ -1118,6 +1124,32 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         Assert.Contains("A: right button (Xbox B)", layout.Markup);
         Assert.Equal("snes", vm.Pad!.SystemId);
         Assert.Contains(ControllerMapViewModel.LimitsText, layout.Markup);
+    }
+
+    [Fact]
+    public async Task The_Arcade_chip_comes_after_SNES_only_where_the_catalog_has_arcade_and_shows_the_arcade_panel()
+    {
+        _arcadeOn = true;
+        _mapSystem = "arcade";
+        var (layout, vm) = await MapPage();
+        Assert.Equal("NES|SNES|Arcade", Chips(layout));
+        Assert.Equal("arcade", vm.Pad!.SystemId);
+        Assert.Equal(8, layout.FindAll(".pad-spot").Count);
+        Assert.Equal(8, layout.FindAll(".map-line").Count);
+        Assert.Equal("Reset Arcade", layout.Find(".map-reset").TextContent.Trim());
+        AssertPicture(layout, "img/pads/arcade.svg", ControllerPads.Arcade.ViewBox, "arcade-glow");
+        Assert.Contains("Button 1: bottom button (Xbox A)", layout.Markup);
+        Assert.Contains("The d-pad and the left stick always move around.", layout.Markup);
+        Assert.NotNull(layout.Find("[aria-label='Arcade Coin']"));
+    }
+
+    [Fact]
+    public async Task Without_arcade_in_the_catalog_the_page_has_only_NES_and_SNES_even_if_Arcade_was_filtered()
+    {
+        _mapSystem = "arcade";
+        var (layout, vm) = await MapPage();
+        Assert.Equal("NES|SNES", Chips(layout));
+        Assert.Equal("nes", vm.Pad!.SystemId);
     }
 
     [Fact]

@@ -45,7 +45,7 @@ internal static class AppUpdateKit
             StatusDir = Path.Combine(dir, "status"),
             RunDir = Path.Combine(dir, "run"),
         };
-        File.WriteAllText(paths.VersionFile, "0.6.36\n");
+        File.WriteAllText(paths.VersionFile, "0.6.39\n");
         return paths;
     }
 

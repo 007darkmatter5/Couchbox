@@ -20,18 +20,25 @@ public enum AutoUpdateCycle
 /// <summary>
 /// Keeps installed Store apps (Retro Games) up to date without anyone pressing Update. It runs the same install
 /// request the Store's Update button sends (no PIN: nothing new is installed, an app that is already there gets its
-/// missing pieces), shortly after the launcher starts (which is the first start after an OS update) and then every
-/// few hours. It only starts while nothing is playing and no OS update or apps job runs, and never interrupts anything.
-/// Failures are logged and retried at the next regular cycle; nothing here ever throws into the launcher.
+/// missing pieces). One check runs shortly after the launcher starts (which is the first start after an OS update, and an
+/// OS update can bring new app parts); it starts nothing while a game plays, an OS update or apps job runs, or someone pressed
+/// a remote or pad key in the last 2 minutes, and looks again every minute while busy. After that, routine checks run only in
+/// the nightly window (<see cref="OvernightWindow"/>: 02:50 to 03:50 America/Chicago, ahead of the overnight OS update),
+/// with the overnight update's own idle rules: no game, no OS update, no apps job, and no input in the last 30 minutes.
+/// While busy it looks again every minute until the window closes, then waits for the next night; nothing pending means
+/// waiting for the next night. Failures are logged and retried at the next window (or the next launcher start), never in a
+/// loop. It never interrupts a game or someone using the box, and nothing here ever throws into the launcher.
 /// </summary>
 public sealed class AutoAppUpdater : BackgroundService
 {
     public static readonly TimeSpan StartDelay = TimeSpan.FromMinutes(2);
-    public static readonly TimeSpan Every = TimeSpan.FromHours(6);
     public static readonly TimeSpan RecheckBusyEvery = TimeSpan.FromMinutes(1);
 
-    /// <summary>A remote or pad press this recent means someone is at the TV.</summary>
+    /// <summary>The start check: a remote or pad press this recent means someone is at the TV.</summary>
     public static readonly TimeSpan QuietAfterInput = TimeSpan.FromMinutes(2);
+
+    /// <summary>In the nightly window: the same quiet time as the overnight OS update (<see cref="Updates.UpdaterCli.Quiet"/>, 30 minutes).</summary>
+    public static readonly TimeSpan OvernightQuietAfterInput = Updates.UpdaterCli.Quiet;
 
     private readonly ICatalogSource _catalog;
     private readonly IAppsClient _client;
@@ -45,8 +52,11 @@ public sealed class AutoAppUpdater : BackgroundService
     private readonly Action<string> _log;
     private readonly TimeSpan _poll;
     private readonly TimeSpan _jobLimit;
+    private readonly TimeZoneInfo _zone;
     private int _running;
     private bool _deferLogged;
+    private string? _lastBusyId;
+    private string? _lastBusy;
 
     public AutoAppUpdater(
         ICatalogSource catalog,
@@ -60,6 +70,7 @@ public sealed class AutoAppUpdater : BackgroundService
         Action<string>? log = null,
         TimeSpan? poll = null,
         TimeSpan? jobLimit = null,
+        TimeZoneInfo? zone = null,
         Func<bool>? plexRunning = null)
     {
         _plexRunning = plexRunning ?? (() => false);
@@ -74,6 +85,7 @@ public sealed class AutoAppUpdater : BackgroundService
         _log = log ?? (line => Console.Error.WriteLine(line));
         _poll = poll ?? AppJobRunner.DefaultPoll;
         _jobLimit = jobLimit ?? AppJobRunner.DefaultLimit;
+        _zone = zone ?? OvernightWindow.ResolveZone();
     }
 
     /// <summary>The apps updated by the last cycle that finished one (names), for a notice. Empty otherwise.</summary>
@@ -84,10 +96,35 @@ public sealed class AutoAppUpdater : BackgroundService
         try
         {
             await Task.Delay(StartDelay, _time, stoppingToken);
+
+            // The start check (an OS update can bring new app parts): busy means look again in a minute.
+            // It stops looking when the nightly window opens: that has its own, stricter rules.
+            var firstOpen = OvernightWindow.NextAfter(_time.GetUtcNow(), _zone).Open;
+            while (!stoppingToken.IsCancellationRequested && await RunCycleAsync(stoppingToken) == AutoUpdateCycle.Deferred && _time.GetUtcNow() + RecheckBusyEvery < firstOpen)
+            {
+                await Task.Delay(RecheckBusyEvery, _time, stoppingToken);
+            }
+
+            // After that only the nightly window; a window that is done (or was handled) is never run twice.
+            var from = _time.GetUtcNow();
             while (!stoppingToken.IsCancellationRequested)
             {
-                var cycle = await RunCycleAsync(stoppingToken);
-                await Task.Delay(cycle == AutoUpdateCycle.Deferred ? RecheckBusyEvery : Every, _time, stoppingToken);
+                var (open, close) = OvernightWindow.NextAfter(from, _zone);
+                var now = _time.GetUtcNow();
+                if (now < open)
+                {
+                    SafeLog($"couchbox-apps: next overnight app check {FormatLocal(open)} ({_zone.Id})");
+                    await Task.Delay(open - now, _time, stoppingToken);
+                    if (_time.GetUtcNow() < open)
+                    {
+                        // Woke early (the clock was set meanwhile): work the same window out again.
+                        from = _time.GetUtcNow();
+                        continue;
+                    }
+                }
+
+                await RunWindowAsync(close, stoppingToken);
+                from = close;
             }
         }
         catch (OperationCanceledException)
@@ -100,8 +137,38 @@ public sealed class AutoAppUpdater : BackgroundService
         }
     }
 
-    /// <summary>One look at what is pending and, if nothing is busy, the updates themselves. Never throws except for cancellation.</summary>
-    public async Task<AutoUpdateCycle> RunCycleAsync(CancellationToken ct = default)
+    private string FormatLocal(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, _zone).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// One night's window: a cycle with the 30 minute input quiet, again every minute while busy, until it is done, nothing is
+    /// pending, an update failed (the next window tries again) or the window closes.
+    /// </summary>
+    private async Task RunWindowAsync(DateTimeOffset close, CancellationToken ct)
+    {
+        _lastBusy = null;
+        while (true)
+        {
+            var cycle = await RunCycleAsync(ct, OvernightQuietAfterInput);
+            if (cycle != AutoUpdateCycle.Deferred)
+            {
+                return;
+            }
+
+            if (_time.GetUtcNow() + RecheckBusyEvery >= close)
+            {
+                SafeLog($"couchbox-apps: overnight window closed; {_lastBusyId ?? "apps"} still pending (busy: {_lastBusy ?? "apps"})");
+                return;
+            }
+
+            await Task.Delay(RecheckBusyEvery, _time, ct);
+        }
+    }
+
+    /// <summary>
+    /// One look at what is pending and, if nothing is busy, the updates themselves. Never throws except for cancellation.
+    /// <paramref name="quiet"/> is how long ago the last remote or pad press must be (default 2 minutes, the start check).
+    /// </summary>
+    public async Task<AutoUpdateCycle> RunCycleAsync(CancellationToken ct = default, TimeSpan? quiet = null)
     {
         if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
         {
@@ -127,8 +194,10 @@ public sealed class AutoAppUpdater : BackgroundService
                 return AutoUpdateCycle.Nothing;
             }
 
-            if (await BusyReasonAsync(ct) is { } busy)
+            if (await BusyReasonAsync(quiet ?? QuietAfterInput, ct) is { } busy)
             {
+                _lastBusyId = pending[0].Id;
+                _lastBusy = busy;
                 if (!_deferLogged)
                 {
                     _deferLogged = true;
@@ -154,6 +223,8 @@ public sealed class AutoAppUpdater : BackgroundService
                 {
                     // Something else (the Store, a manual update) took the helper between the look and the request.
                     SafeLog($"couchbox-apps: auto update {app.Id} deferred (busy: apps)");
+                    _lastBusyId = app.Id;
+                    _lastBusy = "apps";
                     _deferLogged = true;
                     return AutoUpdateCycle.Deferred;
                 }
@@ -195,7 +266,7 @@ public sealed class AutoAppUpdater : BackgroundService
     }
 
     /// <summary>Why now is not a good time, or null. Playing wins over everything: nothing is ever started under a game.</summary>
-    private async Task<string?> BusyReasonAsync(CancellationToken ct)
+    private async Task<string?> BusyReasonAsync(TimeSpan quiet, CancellationToken ct)
     {
         if (Safe(_gameRunning))
         {
@@ -220,7 +291,7 @@ public sealed class AutoAppUpdater : BackgroundService
 
         try
         {
-            if (_lastInput() is { } at && _time.GetUtcNow() - at < QuietAfterInput)
+            if (_lastInput() is { } at && _time.GetUtcNow() - at < quiet)
             {
                 return "input";
             }

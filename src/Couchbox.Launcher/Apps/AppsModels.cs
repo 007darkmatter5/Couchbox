@@ -201,6 +201,9 @@ public static class AppsJson
 /// <summary>One installed app, as it is written to installed.json.</summary>
 public sealed record InstalledCore(string File, string Sha256);
 
+/// <summary>A runtime extension installed next to an app (Plex: the Intel VA-API driver), with the commit it was pinned to.</summary>
+public sealed record InstalledExtension(string Ref, string Commit);
+
 /// <summary>A file of an installed system app, as it was checked at install (the boot step checks it again).</summary>
 public sealed record InstalledFile(string Name, string Sha256, bool Executable);
 
@@ -220,7 +223,8 @@ public sealed record InstalledApp(
     List<InstalledFile>? Files = null,
     string? Name = null,
     string? Exec = null,
-    List<string>? Args = null);
+    List<string>? Args = null,
+    List<InstalledExtension>? Extensions = null);
 
 /// <summary>/var/lib/couchbox/apps/installed.json. Written whole and renamed into place; root writes, anyone reads.</summary>
 public static class InstalledStore

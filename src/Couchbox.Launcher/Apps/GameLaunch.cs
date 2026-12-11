@@ -165,7 +165,7 @@ public static class RetroArchConfig
     {
         Directory.CreateDirectory(games.RunDir);
         // An earlier game's profiles never stay: the folder is cleared, then written only if a controller has a map of its own for this console.
-        // (Arcade has no such map: it always gets the stock profiles.)
+        // (Arcade has its own map too, 0.6.38: its Button 1..6, Coin and Start; the fixed core remap below is applied on top, unchanged.)
         var autoconfig = ControllerAutoconfig.Prepare(games, paths, game, padMaps);
         var arcade = ArcadeLaunch.IsArcade(game);
         if (arcade)

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "serial": 3,
+  "serial": 4,
   "apps": [
     {
       "id": "games",
@@ -43,7 +43,7 @@
       "kind": "flatpak",
       "architectures": ["x86_64"],
       "size": "1.5 GB",
-      "download": "750 MB",
+      "download": "770 MB",
       "needBytes": 2000000000,
       "note": "Sign in once with the code Plex shows on the TV.",
       "flatpak": {
@@ -51,7 +51,13 @@
         "appId": "tv.plex.PlexHTPC",
         "remote": "flathub",
         "commit": "fe71a2cc809547a884e8489ebe321ae4536bfad56b1a54221a881af975b52f79",
-        "version": "1.70.1"
+        "version": "1.70.1",
+        "extensions": [
+          {
+            "ref": "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/23.08",
+            "commit": "7eeba1b5e659586dca8b285eec6d8bc561b71cfe9ff814810da7ca25cab84b79"
+          }
+        ]
       }
     },
     {

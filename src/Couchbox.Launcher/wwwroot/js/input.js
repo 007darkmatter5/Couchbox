@@ -1,6 +1,8 @@
 // Polls the keyboard and one Xbox-style gamepad. Button numbers match
 // GamepadMap and PadTable in the launcher: d-pad=12..15 and left stick=axes 0 and 1
 // only move; the other buttons are looked up per controller (see padButtonUsable).
+// A few known pads that Chromium gives no "standard" mapping are translated to the standard
+// layout first (KNOWN_NONSTANDARD, standardView), so everything below only sees standard numbers.
 // The stick dead-zone matches GamepadMap.StickDeadzone (0.5).
 window.couchboxInput = {
   // Mouse: how long the drawn pointer stays after the last movement, and how far the mouse must move to show it.
@@ -82,13 +84,81 @@ window.couchboxInput = {
     }
     return { atTop: target <= 1, atBottom: target >= max - 1 };
   },
-  // Retro Games > Controls: the ids of the controllers with the "standard" mapping that the browser sees (only those send every button;
-  // see padButtonUsable). The launcher matches them to the controller picked on the page by their vendor and product ids.
+  // Pads that Chromium reports with mapping "" (raw joydev numbers) but whose raw layout is known. Key: "vvvv:pppp"
+  // (lower-case hex, from pad.id). `buttons` has one source per W3C standard button 0..16 and `axes` one raw axis per
+  // standard axis 0..3. A source is { button: n } (raw button), { axis: n, trigger: true } (a trigger axis resting at -1,
+  // full press +1: pressed above 0, value (v+1)/2) or { axis: n, atMost: x } / { axis: n, atLeast: x } (d-pad on an axis).
+  // To add a pad: add its entry here (and, for games, a built-in RetroArch profile in the launcher; see the README).
+  KNOWN_NONSTANDARD: {
+    // Microsoft "Xbox Wireless Controller" over Bluetooth LE (kernel hid-generic). Raw b2, b5, b8 and b9 never fire.
+    "045e:0b4f": {
+      buttons: [
+        { button: 0 }, // 0 A
+        { button: 1 }, // 1 B
+        { button: 3 }, // 2 X
+        { button: 4 }, // 3 Y
+        { button: 6 }, // 4 LB
+        { button: 7 }, // 5 RB
+        { axis: 5, trigger: true }, // 6 LT
+        { axis: 4, trigger: true }, // 7 RT
+        { button: 10 }, // 8 View
+        { button: 11 }, // 9 Menu
+        { button: 13 }, // 10 left stick click
+        { button: 14 }, // 11 right stick click
+        { axis: 7, atMost: -0.5 }, // 12 d-pad up
+        { axis: 7, atLeast: 0.5 }, // 13 d-pad down
+        { axis: 6, atMost: -0.5 }, // 14 d-pad left
+        { axis: 6, atLeast: 0.5 }, // 15 d-pad right
+        { button: 12 }, // 16 Xbox / Guide
+      ],
+      axes: [0, 1, 2, 3],
+    },
+  },
+  // "045e:0b4f" from "... (Vendor: 045e Product: 0b4f)" (Chromium) or "045e-0b4f-Name" (Firefox), else null.
+  padKey(id) {
+    const text = id || "";
+    const m = /Vendor:\s*([0-9a-f]{4})\s+Product:\s*([0-9a-f]{4})/i.exec(text) || /^([0-9a-f]{4})-([0-9a-f]{4})-/i.exec(text);
+    return m ? (m[1] + ":" + m[2]).toLowerCase() : null;
+  },
+  // A Gamepad-like object turned into the standard layout { id, index, mapping: "standard", buttons: [{ pressed, value }], axes },
+  // or null when the pad is not in KNOWN_NONSTANDARD or already reports "standard" (never translated twice).
+  standardView(pad) {
+    if (!pad || pad.mapping === "standard") {
+      return null;
+    }
+    const key = this.padKey(pad.id);
+    const layout = key ? this.KNOWN_NONSTANDARD[key] : null;
+    if (!layout) {
+      return null;
+    }
+    const rawButtons = pad.buttons || [];
+    const rawAxes = pad.axes || [];
+    const buttons = layout.buttons.map((src) => {
+      if (src.button !== undefined) {
+        const b = rawButtons[src.button];
+        return { pressed: !!(b && b.pressed), value: b ? b.value || (b.pressed ? 1 : 0) : 0 };
+      }
+      const v = rawAxes[src.axis];
+      if (typeof v !== "number" || Number.isNaN(v)) {
+        return { pressed: false, value: 0 };
+      }
+      if (src.trigger) {
+        return { pressed: v > 0, value: Math.min(1, Math.max(0, (v + 1) / 2)) };
+      }
+      const on = src.atMost !== undefined ? v <= src.atMost : v >= src.atLeast;
+      return { pressed: on, value: on ? 1 : 0 };
+    });
+    const axes = layout.axes.map((n) => (typeof rawAxes[n] === "number" ? rawAxes[n] : 0));
+    return { id: pad.id, index: pad.index, mapping: "standard", connected: pad.connected, buttons, axes };
+  },
+  // Retro Games > Controls: the ids of the controllers with the "standard" mapping that the browser sees, real or translated
+  // (only those send every button; see padButtonUsable). The id is the browser's own. The launcher matches them to the
+  // controller picked on the page by their vendor and product ids.
   padIds() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const ids = [];
     for (const pad of pads) {
-      if (pad && pad.connected && pad.mapping === "standard") {
+      if (pad && pad.connected && (pad.mapping === "standard" || this.standardView(pad))) {
         ids.push(pad.id || "");
       }
     }
@@ -163,7 +233,8 @@ window.couchboxInput = {
     // pad.id, which is sent along. Pads with the "standard" mapping use the W3C
     // numbers (A 0, B 1, X 2, Y 3, LB 4, RB 5, Back/View 8, Start 9, Guide 16). On a
     // raw (non-standard) pad the numbers mean something else and are not guessed, so
-    // only A, B and the d-pad (0, 1, 12-15) are used there.
+    // only A, B and the d-pad (0, 1, 12-15) are used there, unless the pad is in
+    // KNOWN_NONSTANDARD: the poll loop then reads its standardView, which has mapping "standard".
     // 8BitDo Pro 2 in X mode over Bluetooth (045e:02e0): the kernel gives raw 0..9 =
     // BTN 304..313 and raw 10 = KEY_MENU; physical Start is raw 7 = BTN_TR, which
     // Chromium reports as standard 9, and Guide is raw 10 = KEY_MENU = standard 16.
@@ -177,10 +248,11 @@ window.couchboxInput = {
 
     state.poll = () => {
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      for (const pad of pads) {
-        if (!pad) {
+      for (const raw of pads) {
+        if (!raw) {
           continue;
         }
+        const pad = window.couchboxInput.standardView(raw) || raw;
         for (let i = 0; i < pad.buttons.length; i++) {
           if (!padButtonUsable(pad, i)) {
             continue;

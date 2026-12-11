@@ -1,0 +1,79 @@
+@page "/apps/{Id}/updates"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject ICatalogSource Source
+@inject IAppsClient Client
+@inject AppsPaths Paths
+@inject GamePlayer Player
+@inject PlexPlayer Plex
+@inject UpdateService OsUpdate
+@implements IDisposable
+
+<PageTitle>@_model.Title</PageTitle>
+
+<h1 class="settings-title">@_model.Title</h1>
+
+<div class="controls-layout">
+<section class="controls-list" aria-label="@_model.Title">
+    <div class="net-scroll controls-scroll">
+    <div class="settings-buttons" role="list">
+        <p class="settings-status" role="status" aria-live="polite">@_model.StatusLine</p>
+        @if (_model.View == AppUpdateView.Updating)
+        {
+            <div class="app-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@_model.Percent">
+                <div class="app-bar-fill" style="width:@(_model.Percent)%"></div>
+            </div>
+        }
+        else
+        {
+            @foreach (var row in _model.Rows)
+            {
+                <button type="button" @key="row" class="setting-button controls-row focused" @onclick="_model.Press">
+                    @row
+                </button>
+            }
+        }
+    </div>
+    </div>
+</section>
+</div>
+
+@code {
+    [Parameter]
+    public string? Id { get; set; }
+
+    private AppUpdatePageModel _model = null!;
+
+    protected override void OnInitialized()
+    {
+        // The pending state is read each time the page opens.
+        _model = new AppUpdatePageModel(
+            Id ?? AppsCore.GamesId, Source, Client, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
+            gameRunning: () => Player.IsPlaying, osUpdateBusy: () => OsUpdate.Busy,
+            appRunning: () => (Id ?? string.Empty) == AppsCore.PlexId && Plex.IsRunning);
+        _model.Changed += OnChanged;
+        _model.BackRequested += OnBack;
+        Nav.Page = _model;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The Back row (shown when there is nothing to update): the same as pressing Back.
+    private void OnBack() => _ = InvokeAsync(() =>
+    {
+        Nav.Apply(NavCommand.Back);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        _model.BackRequested -= OnBack;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+
+        _model.Dispose();
+    }
+}

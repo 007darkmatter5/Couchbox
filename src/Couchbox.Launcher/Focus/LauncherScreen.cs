@@ -47,6 +47,9 @@ public enum LauncherScreen
     /// <summary>Retro Games, Settings (leave a game, record your own buttons, test game sound, Box art), behind the PIN. Only while Retro Games is installed.</summary>
     GameSettings,
 
+    /// <summary>An installed app's own updates screen ("Retro Games updates"), opened from that app's PIN-gated settings. Generic: any Store app can use it.</summary>
+    AppUpdates,
+
     /// <summary>Retro Games, Games library, behind the PIN (tidy up my library, Needs attention, Undo, Import).</summary>
     GamesLibrary,
 
