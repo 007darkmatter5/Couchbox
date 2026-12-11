@@ -559,6 +559,8 @@ public class FlatpakGameRunnerStdinTests
             }
         })));
         Assert.True(game.Exited.Wait(5000));
+        // Exited can fire before the asynchronous stderr reader has drained: wait for the line, then check for BAD.
+        CardKit.Until(() => game.ErrorText.Contains("count:12", StringComparison.Ordinal), 3000);
         Assert.Contains("count:12", game.ErrorText);
         Assert.DoesNotContain("BAD", game.ErrorText);
     }
