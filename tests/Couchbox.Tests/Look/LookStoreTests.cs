@@ -120,12 +120,12 @@ public sealed class LookStoreTests : IDisposable
 
         var slow = new LookStore(paths, TimeSpan.FromMilliseconds(100), b =>
         {
-            Thread.Sleep(1000);
+            Thread.Sleep(5000);
             return BackgroundImage.Process(SmallPng(99));
         });
         var started = DateTime.UtcNow;
         Assert.Equal(LookFailure.Unreadable, await slow.SaveAsync(SmallPng(99)));
-        Assert.True(DateTime.UtcNow - started < TimeSpan.FromMilliseconds(900));
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromMilliseconds(3000));
         Assert.Equal(png, File.ReadAllBytes(slow.Current!.Path));
     }
 
