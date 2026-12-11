@@ -67,7 +67,8 @@ public sealed class GamePlayer : IDisposable
     private readonly LastPad? _lastPad;
     private readonly SoundPaths _sound;
     private readonly Func<GameEntry, string?>? _art;
-    private readonly object _gate = new();
+    private readonly object _lock = new();
+    private readonly RunGate? _gate;
     private IRunningGame? _running;
     private IDisposable? _watch;
     private CancellationTokenSource? _loadingStop;
@@ -90,9 +91,11 @@ public sealed class GamePlayer : IDisposable
         Func<bool>? diagnosticsOn = null,
         ControllerMapStore? padMaps = null,
         Func<GameEntry, string?>? art = null,
-        LastPad? lastPad = null)
+        LastPad? lastPad = null,
+        RunGate? gate = null)
     {
         _lastPad = lastPad;
+        _gate = gate;
         _art = art;
         _padMaps = padMaps;
         _diagnosticsOn = diagnosticsOn ?? (() => false);
@@ -126,7 +129,7 @@ public sealed class GamePlayer : IDisposable
     {
         get
         {
-            lock (_gate)
+            lock (_lock)
             {
                 return Current is not null || _time.GetUtcNow() < _ignoreUntil;
             }
@@ -140,7 +143,7 @@ public sealed class GamePlayer : IDisposable
     /// </summary>
     public void Remap(IReadOnlyDictionary<string, string> moves)
     {
-        lock (_gate)
+        lock (_lock)
         {
             if (LastPath is { } last && moves.TryGetValue(last, out var now))
             {
@@ -151,9 +154,15 @@ public sealed class GamePlayer : IDisposable
 
     public async Task<LaunchOutcome> LaunchAsync(GameEntry game, CancellationToken ct = default)
     {
-        lock (_gate)
+        lock (_lock)
         {
             if (Current is not null)
+            {
+                return LaunchOutcome.Busy;
+            }
+
+            // One app at a time: never while Plex runs.
+            if (_gate is not null && !_gate.TryEnter(RunGate.Game))
             {
                 return LaunchOutcome.Busy;
             }
@@ -161,6 +170,7 @@ public sealed class GamePlayer : IDisposable
             // Claimed now, so two presses in a row can't start two games. Never while tidy-up is moving files.
             if (_tidy is not null ? !_tidy.TryClaimGame(() => Current = game) : false)
             {
+                _gate?.Exit(RunGate.Game);
                 return LaunchOutcome.TidyBusy;
             }
 
@@ -213,7 +223,7 @@ public sealed class GamePlayer : IDisposable
             }
 
             var watching = loading ? StartLoadingWatch(process) : Task.CompletedTask;
-            lock (_gate)
+            lock (_lock)
             {
                 _running = process;
                 _endRequested = false;
@@ -242,7 +252,7 @@ public sealed class GamePlayer : IDisposable
     public async Task EndAsync()
     {
         IRunningGame? process;
-        lock (_gate)
+        lock (_lock)
         {
             process = _running;
             if (process is null || _endRequested)
@@ -322,13 +332,14 @@ public sealed class GamePlayer : IDisposable
         _stamp?.Dispose();
         _stamp = null;
         var quick = _time.GetUtcNow() - started < FailedWithin;
-        lock (_gate)
+        lock (_lock)
         {
             DidNotStart = quick && code != 0 && !_endRequested;
             _running = null;
             _endRequested = false;
             Current = null;
             _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
+            _gate?.Exit(RunGate.Game);
         }
 
         _log($"couchbox-games: the game ended, exit={code}");
@@ -337,23 +348,14 @@ public sealed class GamePlayer : IDisposable
 
     private void Release()
     {
-        lock (_gate)
+        lock (_lock)
         {
             Current = null;
+            _gate?.Exit(RunGate.Game);
         }
     }
 
-    private bool IsSoftwareGraphics()
-    {
-        try
-        {
-            return File.Exists(_games.GraphicsFile) && File.ReadAllText(_games.GraphicsFile).Contains("renderer=software", StringComparison.Ordinal);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    private bool IsSoftwareGraphics() => GameEnvironment.IsSoftwareGraphics(_games);
 
     public const string FlatpakBinary = "/usr/bin/flatpak";
 

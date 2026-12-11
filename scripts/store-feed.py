@@ -38,6 +38,8 @@ ARCHES = ("x86_64", "aarch64")
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 REF = re.compile(r"^app/[A-Za-z0-9._-]+/[A-Za-z0-9_]+/[A-Za-z0-9._-]+$")
+EXT_REF = re.compile(r"^runtime/[A-Za-z0-9._-]+/([A-Za-z0-9_]+)/[A-Za-z0-9._-]+$")
+MAX_EXTENSIONS = 4
 CORE = re.compile(r"^[A-Za-z0-9._-]+_libretro\.so$")
 SYSVER = re.compile(r"^[0-9][0-9A-Za-z.+_-]{0,31}$")
 SYSNAME = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
@@ -67,12 +69,35 @@ def https_url(url, allow_http=False):
     return isinstance(url, str) and (url.startswith("https://") or (allow_http and url.startswith("http://")))
 
 
+def check_extensions(app, f, errs, where):
+    """The optional flatpak.extensions list (Plex: the Intel VA-API driver): only on a plain flatpak app, at most
+    MAX_EXTENSIONS, each a runtime ref of an architecture the app has plus a full commit, none twice."""
+    if not isinstance(f, dict) or "extensions" not in f:
+        return
+    exts = f["extensions"]
+    if app.get("cores") is not None or app.get("id") == "games" or not isinstance(exts, list) or len(exts) > MAX_EXTENSIONS:
+        errs.append(where + ": flatpak.extensions is wrong")
+        return
+    seen = set()
+    for e in exts:
+        m = EXT_REF.match(e["ref"]) if isinstance(e, dict) and isinstance(e.get("ref"), str) else None
+        if not m or m.group(1) not in (app.get("architectures") or []) or e["ref"] in seen \
+                or not isinstance(e.get("commit"), str) or not HEX64.match(e["commit"]):
+            errs.append(where + ": a flatpak extension is wrong")
+            continue
+        seen.add(e["ref"])
+
+
 def check_flatpak(app, errs, where):
     f, c = app.get("flatpak"), app.get("cores")
     if not isinstance(f, dict) or not isinstance(f.get("ref"), str) or not REF.match(f["ref"]) \
             or not f.get("appId") or not f["ref"].startswith("app/%s/" % f["appId"]) \
             or not f.get("remote") or not isinstance(f.get("commit"), str) or not HEX64.match(f["commit"]):
         errs.append(where + ": flatpak block is wrong")
+    check_extensions(app, f, errs, where)
+    if c is None and app.get("id") != "games" and not app.get("systems") and "arcade" not in app:
+        # A plain flatpak app (Plex): the flatpak block is all it needs. Only the games app must have cores.
+        return
     if not isinstance(c, dict) or not (isinstance(c.get("url"), str) and c["url"].startswith("https://")) \
             or not isinstance(c.get("size"), int) or c["size"] <= 0 or not HEX64.match(str(c.get("sha256"))) \
             or not c.get("prefix") or not isinstance(c.get("files"), list) or not c["files"]:
@@ -356,8 +381,9 @@ def cmd_pins(a):
     pins = []
     for app in cat["apps"]:
         if app["kind"] == "flatpak":
-            c = app["cores"]
-            pins.append((app["id"], c["url"], c["size"], c["sha256"]))
+            c = app.get("cores")
+            if c is not None:
+                pins.append((app["id"], c["url"], c["size"], c["sha256"]))
         else:
             for p in app["system"]["payloads"]:
                 pins.append((app["id"] + "/" + p["arch"], p["url"], p["size"], p["sha256"]))

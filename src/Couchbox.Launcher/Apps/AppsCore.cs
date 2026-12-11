@@ -61,8 +61,11 @@ public sealed record AppsTimings
 /// </summary>
 public sealed partial class AppsCore
 {
-    /// <summary>The one flatpak app this version installs. Every other app is a system app.</summary>
+    /// <summary>The flatpak app with cores, saves and a games folder (RetroArch).</summary>
     public const string GamesId = "games";
+
+    /// <summary>The Plex flatpak app (Plex HTPC). Pc only. Its sign-in lives on the data partition and stays when it is removed.</summary>
+    public const string PlexId = "plex";
 
     private const int DownloadEnd = 18;
     private const int CheckEnd = 20;
@@ -115,7 +118,7 @@ public sealed partial class AppsCore
 
     /// <summary>
     /// The id must be in the list in use (the built-in one or the verified feed) and of a kind this version can
-    /// install: "games" (flatpak, as ever) or a system app. No other flatpak is accepted.
+    /// install: any flatpak app of the list (Retro Games, Plex) or a system app.
     /// </summary>
     private CatalogApp? Resolve(string? id)
     {
@@ -123,7 +126,7 @@ public sealed partial class AppsCore
         return app switch
         {
             null => null,
-            { Id: GamesId, Kind: Catalog.FlatpakKind } => app,
+            { Kind: Catalog.FlatpakKind, Flatpak: not null } => app,
             { Kind: Catalog.SystemKind } => app,
             _ => null,
         };
@@ -181,9 +184,10 @@ public sealed partial class AppsCore
             return AppsResult.Fail(AppsCodes.Busy, AppsSentences.Busy);
         }
 
-        var isGames = !app.IsSystem;
-        // Install on a box that already has Retro Games is an update: the same job, run again (see InstallAsync).
-        var updating = isGames && InstalledStore.IsInstalled(_paths, app.Id!);
+        var isFlatpak = !app.IsSystem;
+        var isGames = app.Id == GamesId;
+        // Install on a box that already has the app is an update: the same job, run again (see InstallAsync).
+        var updating = isFlatpak && InstalledStore.IsInstalled(_paths, app.Id!);
         try
         {
             if (!app.SupportsArch(_system.Arch))
@@ -193,20 +197,20 @@ public sealed partial class AppsCore
 
             var (free, total) = _system.DiskSpace(_paths.DataDir);
             // Retro Games that is already installed keeps its emulator: an update only needs room for the cores (the archive and what is unpacked).
-            var need = updating ? Math.Min(app.NeedBytes, app.Cores!.Size * 2) : app.NeedBytes;
+            var need = updating && isGames ? Math.Min(app.NeedBytes, app.Cores!.Size * 2) : app.NeedBytes;
             if (!AppsSpace.EnoughRoom(free, total, need))
             {
                 return Refuse(AppsCodes.Space, isGames ? AppsSentences.NotEnoughRoom : AppsSentences.NotEnoughRoomFor(app.Name!, app.Size));
             }
 
             var endpoints = new List<(string Host, int Port)>();
-            var url = isGames ? app.Cores!.Url : app.System!.PayloadFor(_system.Arch)!.Url;
-            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            var url = isGames ? app.Cores!.Url : isFlatpak ? null : app.System!.PayloadFor(_system.Arch)!.Url;
+            if (url is not null && Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
                 endpoints.Add((uri.Host, uri.Port));
             }
 
-            if (isGames)
+            if (isFlatpak)
             {
                 endpoints.Add(("dl.flathub.org", 443));
             }
@@ -223,7 +227,7 @@ public sealed partial class AppsCore
         }
 
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
-        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, () => isGames ? InstallAsync(app) : InstallSystemAsync(app), updating));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, () => isFlatpak ? InstallAsync(app) : InstallSystemAsync(app), updating));
         return AppsResult.Success(Status);
     }
 
@@ -236,55 +240,63 @@ public sealed partial class AppsCore
     private async Task InstallAsync(CatalogApp app)
     {
         var flatpak = app.Flatpak!;
-        var cores = app.Cores!;
+        var cores = app.Cores;
+        // Only Retro Games has cores, saves and a games folder; every other flatpak app is the pinned flatpak (and a folder of its own).
+        var isGames = app.Id == GamesId;
         var ourFlatpak = false;
+        var addedExtensions = new List<string>();
         var coresPlaced = false;
         var oldCoresKept = false;
+        var extracted = string.Empty;
         try
         {
-            // Phase 1: the emulator files.
-            ResetStaging();
-            var archive = Path.Combine(_paths.StagingDir, "cores.7z");
-            _log("couchbox-apps: step download cores");
-            await _system.DownloadAsync(
-                cores.Url!,
-                archive,
-                cores.Size,
-                bytes => Report(AppsPhases.Downloading, (int)(DownloadEnd * Math.Min(1.0, (double)bytes / cores.Size))),
-                Cancel);
-
-            Report(AppsPhases.Checking, DownloadEnd);
-            if (new FileInfo(archive).Length != cores.Size
-                || !Same(await _system.Sha256Async(archive, Cancel), cores.Sha256!))
+            if (isGames)
             {
-                throw new InvalidDataException("cores archive did not match");
-            }
+                // Phase 1: the emulator files.
+                ResetStaging();
+                var archive = Path.Combine(_paths.StagingDir, "cores.7z");
+                _log("couchbox-apps: step download cores");
+                await _system.DownloadAsync(
+                    cores!.Url!,
+                    archive,
+                    cores.Size,
+                    bytes => Report(AppsPhases.Downloading, (int)(DownloadEnd * Math.Min(1.0, (double)bytes / cores.Size))),
+                    Cancel);
 
-            var extracted = Path.Combine(_paths.StagingDir, "cores");
-            Directory.CreateDirectory(extracted);
-            var strip = cores.Prefix!.Split('/', StringSplitOptions.RemoveEmptyEntries).Length;
-            var names = cores.Files!.Select(f => cores.Prefix + f.Name).ToList();
-            var tar = await _system.RunAsync(
-                "/usr/bin/bsdtar",
-                ["-xf", archive, "-C", extracted, "--strip-components", strip.ToString(System.Globalization.CultureInfo.InvariantCulture), .. names],
-                TimeSpan.FromMinutes(10),
-                Cancel);
-            _log($"couchbox-apps: step extract exit={tar.ExitCode}");
-            if (!tar.Ok)
-            {
-                throw new InvalidDataException("could not unpack cores");
-            }
-
-            foreach (var file in cores.Files!)
-            {
-                var path = Path.Combine(extracted, file.Name!);
-                if (!File.Exists(path) || !Same(await _system.Sha256Async(path, Cancel), file.Sha256!))
+                Report(AppsPhases.Checking, DownloadEnd);
+                if (new FileInfo(archive).Length != cores.Size
+                    || !Same(await _system.Sha256Async(archive, Cancel), cores.Sha256!))
                 {
-                    throw new InvalidDataException("a core did not match");
+                    throw new InvalidDataException("cores archive did not match");
                 }
+
+                extracted = Path.Combine(_paths.StagingDir, "cores");
+                Directory.CreateDirectory(extracted);
+                var strip = cores.Prefix!.Split('/', StringSplitOptions.RemoveEmptyEntries).Length;
+                var names = cores.Files!.Select(f => cores.Prefix + f.Name).ToList();
+                var tar = await _system.RunAsync(
+                    "/usr/bin/bsdtar",
+                    ["-xf", archive, "-C", extracted, "--strip-components", strip.ToString(System.Globalization.CultureInfo.InvariantCulture), .. names],
+                    TimeSpan.FromMinutes(10),
+                    Cancel);
+                _log($"couchbox-apps: step extract exit={tar.ExitCode}");
+                if (!tar.Ok)
+                {
+                    throw new InvalidDataException("could not unpack cores");
+                }
+
+                foreach (var file in cores.Files!)
+                {
+                    var path = Path.Combine(extracted, file.Name!);
+                    if (!File.Exists(path) || !Same(await _system.Sha256Async(path, Cancel), file.Sha256!))
+                    {
+                        throw new InvalidDataException("a core did not match");
+                    }
+                }
+
+                File.Delete(archive);
             }
 
-            File.Delete(archive);
             Report(AppsPhases.Checking, CheckEnd);
 
             // Phase 2: the app itself, pinned to the tested commit.
@@ -297,7 +309,7 @@ public sealed partial class AppsCore
                 ourFlatpak = true;
                 var baseline = UsedBytes();
                 using var watching = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
-                var watcher = WatchFlatpakGrowthAsync(baseline, watching.Token);
+                var watcher = WatchFlatpakGrowthAsync(baseline, ExpectedBytes(app), watching.Token);
                 try
                 {
                     // Flathub's static delta can be unavailable (HTTP 503): then fetch the plain objects.
@@ -328,9 +340,22 @@ public sealed partial class AppsCore
                 throw new InvalidDataException("installed version is not the tested one");
             }
 
+            // The app's pinned extensions (Plex: the Intel VA-API driver), after the app itself.
+            var extensions = await InstallExtensionsAsync(flatpak, addedExtensions);
+
             // Phase 3: put things where the launcher looks, and only then say it is installed.
             Report(AppsPhases.SettingUp, InstallEnd + 1);
             _log("couchbox-apps: step set up");
+            if (!isGames)
+            {
+                await SetUpAppFoldersAsync(app);
+                Report(AppsPhases.SettingUp, 98);
+                var others = InstalledStore.Read(_paths).Where(a => a.Id != app.Id).ToList();
+                others.Add(new InstalledApp(app.Id!, flatpak.Version ?? string.Empty, app.Kind!, flatpak.Ref!, flatpak.Commit!, [], _time.GetUtcNow(), Extensions: extensions.Count > 0 ? extensions : null));
+                InstalledStore.Write(_paths, others);
+                return;
+            }
+
             Directory.CreateDirectory(_paths.GamesDir);
             Chmod(_paths.GamesDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
@@ -345,7 +370,7 @@ public sealed partial class AppsCore
             Directory.Move(extracted, _paths.CoresDir);
             Chmod(_paths.CoresDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-            foreach (var file in cores.Files!)
+            foreach (var file in cores!.Files!)
             {
                 Chmod(Path.Combine(_paths.CoresDir, file.Name!), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
             }
@@ -382,6 +407,12 @@ public sealed partial class AppsCore
                 }
             }
 
+            // Only the extensions this job added go again; one that was already there stays.
+            if (addedExtensions.Count > 0)
+            {
+                await UndoExtensionsAsync(addedExtensions);
+            }
+
             if (ourFlatpak)
             {
                 await UndoFlatpakAsync(flatpak.AppId!);
@@ -390,6 +421,141 @@ public sealed partial class AppsCore
             throw;
         }
     }
+
+    // Each extension of the app's flatpak block: installed from the same remote when it is not there (again without static deltas when
+    // that fails), pinned to the tested commit, and checked. The refs this job installed are added to "added" for the undo.
+    private async Task<List<InstalledExtension>> InstallExtensionsAsync(CatalogFlatpak flatpak, List<string> added)
+    {
+        var done = new List<InstalledExtension>();
+        foreach (var extension in flatpak.ExtensionList)
+        {
+            var reference = extension.Ref!;
+            var commit = extension.Commit!;
+            var there = (await Flatpak(FlatpakCommands.Info(reference), "info extension", TimeSpan.FromMinutes(5))).Ok;
+            if (!there)
+            {
+                added.Add(reference);
+                var first = await Flatpak(FlatpakCommands.Install(flatpak.Remote!, reference), "install extension", _timings.FlatpakTimeout);
+                if (!first.Ok)
+                {
+                    Require(await Flatpak(FlatpakCommands.Install(flatpak.Remote!, reference, noStaticDeltas: true), "install extension retry without deltas", _timings.FlatpakTimeout));
+                }
+            }
+
+            var update = await Flatpak(FlatpakCommands.UpdateToCommit(commit, reference), "update extension to the tested version", _timings.FlatpakTimeout);
+            if (!update.Ok)
+            {
+                update = await Flatpak(FlatpakCommands.UpdateToCommit(commit, reference, noStaticDeltas: true), "update extension retry without deltas", _timings.FlatpakTimeout);
+            }
+
+            Require(update);
+            var info = await Flatpak(FlatpakCommands.InfoCommit(reference), "info extension", TimeSpan.FromMinutes(5));
+            if (!info.Ok || !Same(info.Output.Trim(), commit))
+            {
+                throw new InvalidDataException("installed extension is not the tested one");
+            }
+
+            done.Add(new InstalledExtension(reference, commit));
+        }
+
+        return done;
+    }
+
+    private async Task UndoExtensionsAsync(IEnumerable<string> references)
+    {
+        foreach (var reference in references)
+        {
+            try
+            {
+                var gone = await _system.RunAsync(FlatpakCommands.Binary, FlatpakCommands.Uninstall(reference), TimeSpan.FromMinutes(10), CancellationToken.None);
+                _log($"couchbox-apps: step undo extension exit={gone.ExitCode}");
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _log($"couchbox-apps: step undo extension failed: {e.GetType().Name}");
+            }
+        }
+    }
+
+    // The folders a flatpak app of its own needs before it is recorded as installed. Plex: its home on the data partition, given to the player.
+    private async Task SetUpAppFoldersAsync(CatalogApp app)
+    {
+        if (app.Id != PlexId)
+        {
+            return;
+        }
+
+        // plex-player stays root's (the player cannot swap anything inside it); only home is the player's.
+        var rwx = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        var rootDir = rwx | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        if (Directory.Exists(_paths.PlexDir) || File.Exists(_paths.PlexDir) || IsLink(_paths.PlexDir))
+        {
+            if (!IsRealDirectory(_paths.PlexDir))
+            {
+                throw new IOException("the Plex folder is not a real folder");
+            }
+
+            // An older test build may have left it owned by the player.
+            var back = await _system.RunAsync("/usr/bin/chown", ["-h", "root:root", _paths.PlexDir], TimeSpan.FromSeconds(10), Cancel);
+            if (!back.Ok)
+            {
+                throw new IOException("could not take the Plex folder back");
+            }
+        }
+        else
+        {
+            Directory.CreateDirectory(_paths.PlexDir);
+        }
+
+        Chmod(_paths.PlexDir, rootDir);
+
+        if (IsLink(_paths.PlexHomeDir) || File.Exists(_paths.PlexHomeDir))
+        {
+            throw new IOException("the Plex home is not a real folder");
+        }
+
+        Directory.CreateDirectory(_paths.PlexHomeDir);
+        if (!IsRealDirectory(_paths.PlexHomeDir))
+        {
+            throw new IOException("the Plex home is not a real folder");
+        }
+
+        Chmod(_paths.PlexHomeDir, rwx);
+        var owner = await _system.RunAsync("/usr/bin/chown", ["-h", _paths.PlayUser + ":" + _paths.PlayUser, _paths.PlexHomeDir], TimeSpan.FromSeconds(10), Cancel);
+        if (!owner.Ok)
+        {
+            throw new IOException("could not give the Plex folder to the player");
+        }
+    }
+
+    private static bool IsLink(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget is not null;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsRealDirectory(string path)
+    {
+        try
+        {
+            var info = new DirectoryInfo(path);
+            return info.Exists && info.LinkTarget is null && !info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    // How much the partition grows for this app, for the progress bar: the games figure as ever, else 70% of what the list says it needs (about its installed size).
+    private static long ExpectedBytes(CatalogApp app) =>
+        app.Id == GamesId ? ExpectedInstalledBytes : Math.Max(1, app.NeedBytes / 10 * 7);
 
     private async Task UndoFlatpakAsync(string appId)
     {
@@ -419,8 +585,8 @@ public sealed partial class AppsCore
         }
     }
 
-    // While flatpak runs, the bar follows how much has landed on the partition, against about 2.4 GB.
-    private async Task WatchFlatpakGrowthAsync(long baseline, CancellationToken stop)
+    // While flatpak runs, the bar follows how much has landed on the partition, against the app's own size (about 2.4 GB for Retro Games).
+    private async Task WatchFlatpakGrowthAsync(long baseline, long expected, CancellationToken stop)
     {
         try
         {
@@ -428,7 +594,7 @@ public sealed partial class AppsCore
             while (await timer.WaitForNextTickAsync(stop))
             {
                 var grown = UsedBytes() - baseline;
-                var share = Math.Clamp((double)grown / ExpectedInstalledBytes, 0, 1);
+                var share = Math.Clamp((double)grown / expected, 0, 1);
                 Report(AppsPhases.Installing, CheckEnd + (int)((InstallEnd - CheckEnd - 1) * share));
             }
         }
@@ -461,9 +627,16 @@ public sealed partial class AppsCore
     {
         // The entry goes first: from here on the tile is gone, whatever happens next.
         var apps = InstalledStore.Read(_paths);
+        // The extensions to take off with the app: the list's and the record's, as plain runtime refs, and none that another installed app also has.
+        var others = apps.Where(a => a.Id != app.Id).ToList();
+        var extensionRefs = app.Flatpak!.ExtensionList.Select(e => e.Ref)
+            .Concat(apps.FirstOrDefault(a => a.Id == app.Id)?.Extensions?.Select(e => e.Ref) ?? [])
+            .Where(r => Catalog.IsExtensionRef(r) && !others.Any(o => o.Extensions?.Any(e => e.Ref == r) == true))
+            .Distinct()
+            .ToList();
         if (apps.Any(a => a.Id == app.Id))
         {
-            InstalledStore.Write(_paths, apps.Where(a => a.Id != app.Id).ToList());
+            InstalledStore.Write(_paths, others);
         }
 
         var appId = app.Flatpak!.AppId!;
@@ -474,9 +647,23 @@ public sealed partial class AppsCore
             Require(await Flatpak(FlatpakCommands.Uninstall(appId), "uninstall", TimeSpan.FromMinutes(20)));
         }
 
+        foreach (var reference in extensionRefs)
+        {
+            if ((await Flatpak(FlatpakCommands.Info(reference!), "info extension", TimeSpan.FromMinutes(5))).Ok)
+            {
+                Require(await Flatpak(FlatpakCommands.Uninstall(reference!), "uninstall extension", TimeSpan.FromMinutes(20)));
+            }
+        }
+
         Report(AppsPhases.Removing, 70);
         Require(await Flatpak(FlatpakCommands.UninstallUnused(), "uninstall unused", TimeSpan.FromMinutes(20)));
         Report(AppsPhases.Removing, 90);
+        if (app.Id != GamesId)
+        {
+            // Plex: its folder with the sign-in stays, so a reinstall comes back signed in.
+            return;
+        }
+
         // The saves stay, so a reinstall finds them.
         if (Directory.Exists(_paths.CoresDir))
         {
@@ -526,8 +713,8 @@ public sealed partial class AppsCore
                 null,
                 0,
                 kind == AppsJobKinds.Install
-                    ? (app.IsSystem ? AppsSentences.CouldNotInstallApp(app.Name!) : updating ? AppsSentences.CouldNotUpdate : AppsSentences.CouldNotInstall)
-                    : (app.IsSystem ? AppsSentences.CouldNotRemoveApp(app.Name!) : AppsSentences.CouldNotRemove),
+                    ? (app.Id != GamesId ? (updating ? AppsSentences.CouldNotUpdateApp(app.Name!) : AppsSentences.CouldNotInstallApp(app.Name!)) : updating ? AppsSentences.CouldNotUpdate : AppsSentences.CouldNotInstall)
+                    : (app.Id != GamesId ? AppsSentences.CouldNotRemoveApp(app.Name!) : AppsSentences.CouldNotRemove),
                 _time.GetUtcNow()));
         }
         finally

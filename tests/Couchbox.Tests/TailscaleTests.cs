@@ -56,11 +56,11 @@ internal static class TsJson
 public class TailscaleCatalogTests
 {
     [Fact]
-    public void The_built_in_and_the_feed_source_catalogs_are_identical_and_keep_serial_2()
+    public void The_built_in_and_the_feed_source_catalogs_are_identical_and_keep_serial_4()
     {
         Assert.Equal(TsRepo.Read("store/catalog.json"), TsRepo.Read(TsRepo.Builtin));
-        Assert.Equal(2, Catalog.Parse(TsRepo.Read("store/catalog.json")).Serial);
-        Assert.Equal(2, Catalog.Parse(TsRepo.Read(TsRepo.Builtin)).Serial);
+        Assert.Equal(4, Catalog.Parse(TsRepo.Read("store/catalog.json")).Serial);
+        Assert.Equal(4, Catalog.Parse(TsRepo.Read(TsRepo.Builtin)).Serial);
     }
 
     [Fact]

@@ -17,6 +17,19 @@ public static class GameEnvironment
             ? fromEnv
             : $"/run/user/{getuid()}");
 
+    /// <summary>True when the box draws in software (the graphics file says renderer=software): apps then get LIBGL_ALWAYS_SOFTWARE=1.</summary>
+    public static bool IsSoftwareGraphics(GamesPaths games)
+    {
+        try
+        {
+            return File.Exists(games.GraphicsFile) && File.ReadAllText(games.GraphicsFile).Contains("renderer=software", StringComparison.Ordinal);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public static Dictionary<string, string> For(string runtimeDir) => new()
     {
         ["XDG_RUNTIME_DIR"] = runtimeDir,

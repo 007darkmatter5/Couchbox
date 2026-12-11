@@ -30,6 +30,7 @@ public sealed class UpdateService
     private readonly Func<AppUpdateReport>? _appReport;
     private readonly TimeSpan _appsPoll;
     private readonly TimeSpan _appsLimit;
+    private readonly Func<string, bool>? _appRunning;
 
     public UpdateService(
         UpdatePaths paths,
@@ -40,8 +41,10 @@ public sealed class UpdateService
         IAppsClient? apps = null,
         Func<AppUpdateReport>? appReport = null,
         TimeSpan? appsPoll = null,
-        TimeSpan? appsLimit = null)
+        TimeSpan? appsLimit = null,
+        Func<string, bool>? appRunning = null)
     {
+        _appRunning = appRunning;
         _apps = apps;
         _appReport = appReport;
         _appsPoll = appsPoll ?? AppJobRunner.DefaultPoll;
@@ -206,6 +209,14 @@ public sealed class UpdateService
             foreach (var app in pending)
             {
                 SetLocalFor(generation, new UpdateStatus(UpdateState.UpdatingApps, Percent: 0, AppName: app.Name));
+                if (_appRunning?.Invoke(app.Id) == true)
+                {
+                    // An app that is open (Plex) is never updated under the person; the automatic update does it later.
+                    failed = true;
+                    _log($"couchbox-apps: update now {app.Id} skipped: open");
+                    continue;
+                }
+
                 // A job that is already running (the Store, the automatic update) finishes first.
                 if (!await AppJobRunner.WaitFreeAsync(_apps!, _time, _appsPoll, _appsLimit, CancellationToken.None))
                 {

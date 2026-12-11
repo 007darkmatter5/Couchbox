@@ -5,6 +5,7 @@
 @inject IAppsClient Client
 @inject AppsPaths Paths
 @inject GamePlayer Player
+@inject PlexPlayer Plex
 @inject UpdateService OsUpdate
 @implements IDisposable
 
@@ -48,7 +49,8 @@
         // The pending state is read each time the page opens.
         _model = new AppUpdatePageModel(
             Id ?? AppsCore.GamesId, Source, Client, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
-            gameRunning: () => Player.IsPlaying, osUpdateBusy: () => OsUpdate.Busy);
+            gameRunning: () => Player.IsPlaying, osUpdateBusy: () => OsUpdate.Busy,
+            appRunning: () => (Id ?? string.Empty) == AppsCore.PlexId && Plex.IsRunning);
         _model.Changed += OnChanged;
         _model.BackRequested += OnBack;
         Nav.Page = _model;
