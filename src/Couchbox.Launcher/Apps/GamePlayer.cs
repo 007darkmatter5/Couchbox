@@ -64,6 +64,7 @@ public sealed class GamePlayer : IDisposable
     private readonly TidyGate? _tidy;
     private readonly Func<bool> _diagnosticsOn;
     private readonly ControllerMapStore? _padMaps;
+    private readonly LastPad? _lastPad;
     private readonly SoundPaths _sound;
     private readonly Func<GameEntry, string?>? _art;
     private readonly object _gate = new();
@@ -88,8 +89,10 @@ public sealed class GamePlayer : IDisposable
         TidyGate? tidy = null,
         Func<bool>? diagnosticsOn = null,
         ControllerMapStore? padMaps = null,
-        Func<GameEntry, string?>? art = null)
+        Func<GameEntry, string?>? art = null,
+        LastPad? lastPad = null)
     {
+        _lastPad = lastPad;
         _art = art;
         _padMaps = padMaps;
         _diagnosticsOn = diagnosticsOn ?? (() => false);
@@ -190,7 +193,12 @@ public sealed class GamePlayer : IDisposable
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
             // The Loading card (a RetroArch overlay): any failure here just means no card, never a failed launch.
             var loading = await PrepareLoadingCardAsync(game);
-            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn(), loading);
+            // 0.6.40: the controller that started the game is player 1 (RetroArch otherwise gives port 1 to whichever pad the kernel lists first).
+            var playerOne = _lastPad?.PlayerOne;
+            _log(playerOne is null
+                ? (_lastPad?.Id is null ? "couchbox-games: no controller pressed yet; RetroArch picks player 1" : "couchbox-games: the last controller could not be identified; RetroArch picks player 1")
+                : $"couchbox-games: player 1 is the controller that started the game ({playerOne.Describe})");
+            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn(), loading, playerOne);
             var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn());
             var environment = GameEnvironment.For(runtime);
 

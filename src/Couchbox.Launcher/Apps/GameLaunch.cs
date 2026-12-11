@@ -23,8 +23,10 @@ public static class RetroArchConfig
     /// <see cref="ArcadeLaunch"/> are switched on; without it the text is exactly what it was for NES and SNES.
     /// With <paramref name="loading"/> (the Loading card was written, see <see cref="LoadingCardFiles"/>) the overlay, stdin-command and
     /// screenshot keys are added; without it the text has none of them.
+    /// With <paramref name="playerOne"/> (0.6.40: the controller last used in the launcher) RetroArch's own device reservation puts that controller in
+    /// port 1 whatever order the kernel lists the pads in (PREFERRED, so a pad that is not there never blocks the others); without it the text has no such key.
     /// </summary>
-    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false, bool arcade = false, bool loading = false)
+    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false, bool arcade = false, bool loading = false, PlayerOnePad? playerOne = null)
     {
         var lines = new List<(string Key, string Value)>
         {
@@ -136,6 +138,13 @@ public static class RetroArchConfig
             ]);
         }
 
+        if (playerOne is not null)
+        {
+            // RetroArch (tasks/task_autodetect.c, reallocate_port_if_needed): 1 = INPUT_DEVICE_RESERVATION_PREFERRED. "vvvv:pppp rest" matches by ids, anything else by exact name.
+            lines.Add(("input_player1_device_reservation_type", "1"));
+            lines.Add(("input_player1_reserved_device", playerOne.ReservedDevice));
+        }
+
         if (audioDevice is not null && SafeDevice.IsMatch(audioDevice))
         {
             lines.Add(("audio_device", audioDevice));
@@ -161,7 +170,7 @@ public static class RetroArchConfig
     }
 
     /// <summary>Writes the file fresh. It is in RAM and belongs to the launcher user.</summary>
-    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null, bool verbose = false, bool loading = false)
+    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null, bool verbose = false, bool loading = false, PlayerOnePad? playerOne = null)
     {
         Directory.CreateDirectory(games.RunDir);
         // An earlier game's profiles never stay: the folder is cleared, then written only if a controller has a map of its own for this console.
@@ -178,7 +187,7 @@ public static class RetroArchConfig
             ArcadeLaunch.Clear(games);
         }
 
-        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose, arcade, loading));
+        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose, arcade, loading, playerOne));
         // The 0.6.31 core remaps are gone: an old folder of them is removed so nothing stacks on the new profiles.
         try
         {

@@ -186,6 +186,8 @@
             return Task.CompletedTask;
         }
 
+        // The pad in hand is player 1 in the next game (even for a press the launcher ignores).
+        (Services.GetService(typeof(Couchbox.Launcher.Apps.LastPad)) as Couchbox.Launcher.Apps.LastPad)?.Note(padId);
         Nav.NoteInput();
         InputActivity.Touch();
         if (Nav.Page is IPadCapture { Capturing: true } capture && capture.TryCapture(index, padId))
