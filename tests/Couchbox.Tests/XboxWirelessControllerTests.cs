@@ -449,7 +449,7 @@ public class XboxWirelessControllerTests : PlayerTestBase
     [Fact]
     public void The_0_6_36_release_has_its_version_and_one_short_plain_note()
     {
-        Assert.Contains("ImageVersion=0.6.39", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.40", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
         var bullets = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "whats-new/0.6.36.md")).Split('\n', StringSplitOptions.RemoveEmptyEntries);
         var bullet = Assert.Single(bullets);
         Assert.StartsWith("- ", bullet);

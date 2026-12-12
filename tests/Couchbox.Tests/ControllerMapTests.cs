@@ -874,6 +874,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     private FakeNavigationManager _fake = null!;
     private MockFolderClient _client = null!;
     private readonly FolderPaths _folderPaths;
+    private readonly LastPad _lastPad = new();
     private bool _arcadeOn;
     private string? _mapSystem;
 
@@ -907,6 +908,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         _ctx.Services.AddSingleton(Player);
         _ctx.Services.AddSingleton(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }, arcade: () => _arcadeOn ? ControllerMapViewModelTests.ArcadeChip : null));
         _ctx.Services.AddSingleton(new ControllerMapStore(Games));
+        _ctx.Services.AddSingleton(_lastPad);
         _ctx.Services.AddSingleton<IControllerSource>(_pads);
         if (wait is { } w)
         {
@@ -924,6 +926,21 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         })));
         _nav.SyncFromPath(path);
         return layout;
+    }
+
+    [Fact]
+    public async Task Every_pad_button_that_reaches_the_layout_is_noted_as_the_last_pad_even_one_the_launcher_does_nothing_with()
+    {
+        var (layout, _) = await GamesPage();
+        Assert.Null(_lastPad.Id);
+        // Button numbers that are no launcher key at all (a real press of A would start the game under the highlight).
+        await Pad(layout, 99, XboxWirelessControllerTests.MiniPadId);
+        Assert.Equal("045e:0b4f", _lastPad.PlayerOne!.Ids);
+        // Another pad; then an id-less press changes nothing.
+        await Pad(layout, 98, TestPads.F310PadId);
+        Assert.Equal("046d:c21d", _lastPad.PlayerOne!.Ids);
+        await layout.InvokeAsync(() => layout.Instance.OnPadButton(0, null));
+        Assert.Equal("046d:c21d", _lastPad.PlayerOne!.Ids);
     }
 
     private static Task Key(IRenderedComponent<MainLayout> layout, string key) =>

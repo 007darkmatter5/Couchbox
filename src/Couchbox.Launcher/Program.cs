@@ -207,6 +207,7 @@ builder.Services.AddSingleton(sp =>
     return tidy;
 });
 builder.Services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyService>()));
+builder.Services.AddSingleton<LastPad>();
 // One app at a time: Retro Games and Plex share this, so a game and Plex can never run together.
 builder.Services.AddSingleton<RunGate>();
 builder.Services.AddSingleton(sp => new GamePlayer(
@@ -220,6 +221,7 @@ builder.Services.AddSingleton(sp => new GamePlayer(
     sound: sp.GetRequiredService<SoundPaths>(),
     tidy: sp.GetRequiredService<TidyGate>(),
     padMaps: sp.GetRequiredService<ControllerMapStore>(),
+    lastPad: sp.GetRequiredService<LastPad>(),
     // The Loading card shows the same picture as the Games page tile; a file that is already on the box, never fetched here.
     art: game => sp.GetRequiredService<GameArtResolver>().LocalFile(game),
     diagnosticsOn: () =>
