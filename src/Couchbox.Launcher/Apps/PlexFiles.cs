@@ -450,9 +450,25 @@ public static partial class PlexFiles
 
         var card = m.Groups[1].Value;
         var dev = m.Groups[2].Value;
-        return "pcm.!default {\n"
+        // 0.6.42: through dmix, not straight onto hw. A bare hw device can be opened by one client only; Plex's player found it
+        // taken ("Device or resource busy") and played video with no sound. dmix lets Plex's web view and its player share the
+        // output, and plug converts whatever the player asks for (7.1, 32 bit) to the stereo 48 kHz s32 the HDMI device takes.
+        return "pcm.couchbox_out {\n"
+            + "    type dmix\n"
+            + "    ipc_key 7340201\n"
+            + "    ipc_perm 0666\n"
+            + "    slave {\n"
+            + $"        pcm \"hw:CARD={card},DEV={dev}\"\n"
+            + "        rate 48000\n"
+            + "        channels 2\n"
+            + "        format S32_LE\n"
+            + "        period_size 1024\n"
+            + "        buffer_size 8192\n"
+            + "    }\n"
+            + "}\n"
+            + "pcm.!default {\n"
             + "    type plug\n"
-            + $"    slave.pcm \"hw:CARD={card},DEV={dev}\"\n"
+            + "    slave.pcm \"couchbox_out\"\n"
             + "}\n"
             + "ctl.!default {\n"
             + "    type hw\n"
