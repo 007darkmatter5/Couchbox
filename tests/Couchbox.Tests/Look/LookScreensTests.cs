@@ -128,7 +128,7 @@ public sealed class LookScreensTests : TestContext
     public void Home_without_a_picture_has_no_image_and_no_shade()
     {
         var layout = Render<Home>("/");
-        Assert.Empty(layout.FindAll("img"));
+        Assert.Empty(layout.FindAll("img:not(.tile-art)")); // the tiles' own pictures (0.6.41) are not the background
         Assert.Empty(layout.FindAll(".look-bg"));
         Assert.Empty(layout.FindAll(".look-shade"));
     }

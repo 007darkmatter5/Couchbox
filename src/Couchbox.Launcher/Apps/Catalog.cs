@@ -57,6 +57,37 @@ public sealed class CatalogArcadeConverter : System.Text.Json.Serialization.Json
     }
 }
 
+/// <summary>
+/// Optional tile art hints of an app (0.6.41): an accent colour ("#rrggbb") and the name of one of the generic icons in
+/// <see cref="TileArtResolver.IconNames"/>. A hint that is missing or invalid is just not used (the app is still listed).
+/// </summary>
+public sealed record CatalogTile(string? Accent, string? Icon);
+
+/// <summary>Reads the "tile" object leniently, like <see cref="CatalogArcadeConverter"/>: anything else is just not there.</summary>
+public sealed class CatalogTileConverter : System.Text.Json.Serialization.JsonConverter<CatalogTile?>
+{
+    public override CatalogTile? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var doc = JsonDocument.ParseValue(ref reader);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string? Text(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        return new CatalogTile(Text("accent"), Text("icon"));
+    }
+
+    public override void Write(Utf8JsonWriter writer, CatalogTile? value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("accent", value?.Accent);
+        writer.WriteString("icon", value?.Icon);
+        writer.WriteEndObject();
+    }
+}
+
 public sealed record SystemFile(string? Name, string? Sha256, bool Executable);
 
 public sealed record SystemPayload(string? Arch, string? Url, long Size, string? Sha256, string? Prefix, List<SystemFile>? Files);
@@ -82,7 +113,8 @@ public sealed record CatalogApp(
     CatalogCores? Cores,
     List<GameSystem>? Systems,
     CatalogSystem? System = null,
-    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogArcadeConverter))] CatalogArcade? Arcade = null)
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogArcadeConverter))] CatalogArcade? Arcade = null,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogTileConverter))] CatalogTile? Tile = null)
 {
     public bool IsSystem => Kind == Catalog.SystemKind;
 
@@ -183,7 +215,9 @@ public sealed class Catalog
                 if (app is not null && Usable(app, allowHttp) && apps.All(a => a.Id != app.Id))
                 {
                     // A bad arcade object only drops arcade, never the app.
-                    apps.Add(UsableArcade(app) ? app : app with { Arcade = null });
+                    var kept = UsableArcade(app) ? app : app with { Arcade = null };
+                    // Bad tile hints are dropped one by one, never the app (0.6.41).
+                    apps.Add(kept with { Tile = TileArtResolver.CleanTile(kept.Tile) });
                 }
             }
 
