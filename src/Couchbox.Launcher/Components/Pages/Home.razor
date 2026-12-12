@@ -22,6 +22,7 @@
         <button type="button" @key="id" @ref="_refs[index]"
                 class="tile @(Nav.FocusId == id ? "focused" : null)"
                 @onclick="() => Open(index)">
+            <TileArt Id="@id" App="@CatalogAppFor(id)" />
             <MudText Typo="Typo.h3">@Label(id)</MudText>
         </button>
     }
@@ -73,6 +74,10 @@
         LauncherNavigation.GamesId => "Retro Games",
         _ => id,
     };
+
+    // Only a tile that has no bundled picture looks its catalog entry up (its "tile" hints draw the art).
+    private CatalogApp? CatalogAppFor(string id) =>
+        TileArtResolver.BuiltInIds.Contains(id) ? null : (Services.GetService(typeof(ICatalogSource)) as ICatalogSource)?.Catalog.Find(id);
 
     private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);
 

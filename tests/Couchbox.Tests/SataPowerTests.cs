@@ -226,7 +226,7 @@ public class SataPowerTests : IDisposable
     {
         var conf = File.ReadAllText(ScriptBox.Image("mkosi.conf"));
         Assert.Matches(@"(?m)^\s+sg3-utils$", conf);
-        Assert.Contains("ImageVersion=0.6.40", conf);
+        Assert.Contains("ImageVersion=0.6.41", conf);
         var rule = File.ReadAllText(ScriptBox.Image("mkosi.extra/usr/lib/udev/rules.d/60-couchbox-sata-lpm.rules"));
         Assert.Contains("ACTION==\"add|change\", SUBSYSTEM==\"scsi_host\", KERNEL==\"host*\", TEST==\"link_power_management_policy\", ATTR{link_power_management_policy}=\"max_performance\"", rule);
         var readme = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "README.md"));

@@ -136,22 +136,79 @@ img {
     color: inherit;
     font: inherit;
     cursor: none;
+    position: relative;
+    overflow: hidden;
     display: flex;
-    align-items: center;
-    justify-content: center;
+    align-items: flex-end;
+    justify-content: flex-start;
+    padding: clamp(12px, 1.5vw, 30px);
+    box-sizing: border-box;
     width: clamp(220px, 22vw, 640px);
     aspect-ratio: 16 / 9;
-    transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+    /* One plain shadow lifts the tile off a bright Home picture (no blur filter: Pi friendly). */
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.5);
+    transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+/* Tile art (0.6.41): the picture fills the tile; a dark veil on tiles without focus, a scrim under the label. */
+.tile .tile-art {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    z-index: 0;
+    pointer-events: none;
+    user-select: none;
+}
+
+.tile::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(6, 8, 14, 0.3);
+    z-index: 1;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+}
+
+.tile::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 40%;
+    background: linear-gradient(to top, rgba(4, 6, 12, 0.82), rgba(4, 6, 12, 0));
+    z-index: 1;
+    pointer-events: none;
 }
 
 .tile .mud-typography {
+    position: relative;
+    z-index: 2;
+    margin: 0;
+    max-width: 100%;
     font-size: clamp(1.5rem, 2.3vw, 4rem);
+    font-weight: 700;
+    line-height: 1.1;
+    color: #d7deec;
+    text-align: left;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
 }
 
 .tile.focused {
-    background: #222a3b;
     transform: scale(var(--focus-scale));
-    box-shadow: 0 0 0 var(--focus-ring-tile) #8eb6ff;
+    box-shadow: 0 0 0 var(--focus-ring-tile) #8eb6ff, 0 14px 28px rgba(0, 0, 0, 0.55);
+}
+
+.tile.focused::before {
+    opacity: 0;
+}
+
+.tile.focused .mud-typography {
+    color: #fff;
 }
 
 .page-title {
