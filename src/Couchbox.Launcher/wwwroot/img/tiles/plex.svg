@@ -19,19 +19,21 @@
   <rect width="640" height="360" fill="url(#bg)"/>
   <circle cx="570" cy="320" r="190" fill="#fff" opacity="0.07"/>
   <circle cx="60" cy="40" r="120" fill="#fff" opacity="0.07"/>
-  <rect x="228" y="140" width="184" height="106" rx="20" fill="#0c1240" opacity="0.2" transform="translate(0 10)"/>
-  <rect x="228" y="140" width="184" height="106" rx="20" fill="url(#body)"/>
-  <path d="M302 164v58l50-29z" fill="#2f56b8" stroke="#2f56b8" stroke-width="12" stroke-linejoin="round"/>
-  <g clip-path="url(#barB)">
-    <rect x="228" y="108" width="184" height="36" fill="#fff"/>
-    <g fill="#2a1a78"><path d="M244 108h22l-18 36h-22z"/><path d="M288 108h22l-18 36h-22z"/><path d="M332 108h22l-18 36h-22z"/><path d="M376 108h22l-18 36h-22z"/></g>
-  </g>
-  <g transform="rotate(-14 236 100)">
-    <g clip-path="url(#barA)">
-      <rect x="228" y="64" width="184" height="36" fill="#fff"/>
-      <g fill="#2a1a78"><path d="M244 64h22l-18 36h-22z"/><path d="M288 64h22l-18 36h-22z"/><path d="M332 64h22l-18 36h-22z"/><path d="M376 64h22l-18 36h-22z"/></g>
+  <g transform="translate(85.79 6.40) scale(0.74)">
+    <rect x="228" y="140" width="184" height="106" rx="20" fill="#0c1240" opacity="0.2" transform="translate(0 10)"/>
+    <rect x="228" y="140" width="184" height="106" rx="20" fill="url(#body)"/>
+    <path d="M302 164v58l50-29z" fill="#2f56b8" stroke="#2f56b8" stroke-width="12" stroke-linejoin="round"/>
+    <g clip-path="url(#barB)">
+      <rect x="228" y="108" width="184" height="36" fill="#fff"/>
+      <g fill="#2a1a78"><path d="M244 108h22l-18 36h-22z"/><path d="M288 108h22l-18 36h-22z"/><path d="M332 108h22l-18 36h-22z"/><path d="M376 108h22l-18 36h-22z"/></g>
     </g>
+    <g transform="rotate(-14 236 100)">
+      <g clip-path="url(#barA)">
+        <rect x="228" y="64" width="184" height="36" fill="#fff"/>
+        <g fill="#2a1a78"><path d="M244 64h22l-18 36h-22z"/><path d="M288 64h22l-18 36h-22z"/><path d="M332 64h22l-18 36h-22z"/><path d="M376 64h22l-18 36h-22z"/></g>
+      </g>
+    </g>
+    <circle cx="236" cy="104" r="7" fill="#12b5a4"/>
   </g>
-  <circle cx="236" cy="104" r="7" fill="#12b5a4"/>
   <rect width="640" height="360" fill="url(#gloss)"/>
 </svg>

@@ -19,7 +19,7 @@ else
         <rect width="640" height="360" fill="url(#@uid)" />
         <circle cx="570" cy="320" r="190" fill="#fff" opacity="0.08" />
         <circle cx="60" cy="40" r="120" fill="#fff" opacity="0.07" />
-        <g transform="translate(224 58) scale(8)" fill="#fff" stroke="none">
+        <g transform="translate(243.2 28) scale(6.4)" fill="#fff" stroke="none">
             @((MarkupString)Icons.GetValueOrDefault(_spec.Icon, Icons[TileArtResolver.GenericIcon]))
         </g>
     </svg>
@@ -37,7 +37,7 @@ else
 
     private static string Slug(string id) => new(id.Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray());
 
-    // 24 x 24 grid, drawn at 8x; fixed markup (never built from catalog text).
+    // 24 x 24 grid, drawn at 6.4x; fixed markup (never built from catalog text).
     private static readonly Dictionary<string, string> Icons = new()
     {
         ["play"] = "<path d=\"M7 4.5v15l13-7.5z\"/>",

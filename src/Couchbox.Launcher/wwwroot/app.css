@@ -167,7 +167,7 @@ img {
     content: "";
     position: absolute;
     inset: 0;
-    background: rgba(6, 8, 14, 0.4);
+    background: rgba(6, 8, 14, 0.3);
     z-index: 1;
     pointer-events: none;
     transition: opacity 120ms ease;
@@ -179,7 +179,7 @@ img {
     left: 0;
     right: 0;
     bottom: 0;
-    height: 48%;
+    height: 40%;
     background: linear-gradient(to top, rgba(4, 6, 12, 0.82), rgba(4, 6, 12, 0));
     z-index: 1;
     pointer-events: none;
