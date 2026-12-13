@@ -241,6 +241,7 @@ builder.Services.AddSingleton(sp => new PlexPlayer(
     log: Console.WriteLine,
     leave: sp.GetRequiredService<LeaveGameStore>(),
     sound: sp.GetRequiredService<SoundPaths>(),
+    vaapi: new PlexVaapi(sp.GetRequiredService<AppsPaths>(), log: Console.WriteLine),
     // Never start Plex while the Store helper installs, updates or removes it.
     appsBusy: async ct =>
     {

@@ -194,10 +194,11 @@ public static class PlexApp
     /// and runs plex-bin, but it also forces LIBVA_DRIVERS_PATH=/app/bin/../lib/dri, a folder the flatpak does not have, so libva finds
     /// no driver and Plex never decodes in hardware. Here every variable of the script is set to the same value (/app for /app/bin/..,
     /// no empty path elements) except LIBVA_DRIVERS_PATH, which is left unset: libva then searches the runtime's own folders (the Intel
-    /// VA-API extension and the GL extension's Mesa drivers). Plex's data folders are the script's own PLEX_* values for this HOME, so
+    /// VA-API extension and the GL extension's Mesa drivers). <paramref name="bundledVaapi"/> (0.6.43) is the one exception, set only when
+    /// <see cref="PlexVaapi"/> found the stock driver unable to start and the bundled Intel driver able to: it adds LIBVA_DRIVER_NAME and LIBVA_DRIVERS_PATH. Plex's data folders are the script's own PLEX_* values for this HOME, so
     /// an existing sign-in is untouched. SESSION_MANAGER (the script unsets it) is not passed into a flatpak sandbox anyway.
     /// </summary>
-    public static string[] FlatpakArgs(bool softwareGraphics, AppsPaths apps)
+    public static string[] FlatpakArgs(bool softwareGraphics, AppsPaths apps, bool bundledVaapi = false)
     {
         var data = DataRoot(apps);
         var userData = Path.Combine(data, "data", "plex");
@@ -227,6 +228,12 @@ public static class PlexApp
         {
             // flatpak starts the app with a clean environment, so the software switch has to be handed in too.
             args.Add("--env=LIBGL_ALWAYS_SOFTWARE=1");
+        }
+
+        if (bundledVaapi)
+        {
+            // Only when the stock driver failed and the bundled one starts (PlexVaapi): see that class.
+            args.AddRange(PlexVaapi.EnvArgs(apps));
         }
 
         args.Add(AppId);

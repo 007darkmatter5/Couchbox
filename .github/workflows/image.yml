@@ -28,6 +28,12 @@ jobs:
         run: |
           python3 scripts/test_audio_firmware.py
           bash -n image/mkosi.prepare
+      - name: Intel video driver build script
+        run: |
+          bash -n image/vaapi/build.sh
+          grep -Eq '^MEDIA_SHA256=[0-9a-f]{64}$' image/vaapi/pins.env
+          grep -Eq '^GMMLIB_SHA256=[0-9a-f]{64}$' image/vaapi/pins.env
+          grep -Eq '^SDK_COMMIT=[0-9a-f]{64}$' image/vaapi/pins.env
       - name: Sound output tool tests
         run: |
           python3 scripts/test_make_chime.py
@@ -64,8 +70,26 @@ jobs:
         run: echo "VERSION=$(sed -n 's/^ImageVersion=//p' image/mkosi.conf | head -n1)" >> "$GITHUB_ENV"
       - name: Host tools
         run: ./scripts/ci-host-setup.sh
+      - name: Host tools for the Intel video driver
+        # build.sh pc builds the VA-API driver for Plex inside the Plex runtime's SDK (image/vaapi/), pinned and checksummed.
+        run: |
+          sudo apt-get install -y flatpak
       - name: Build the PC image
         run: ./build.sh pc
+      - name: Intel video driver check
+        run: |
+          R=out/mkosi-x86-64/rootfs
+          V=$R/usr/lib/couchbox/vaapi
+          sudo test -x "$V/dri/iHD_drv_video.so"
+          sudo test -s "$V/dri/libigdgmm.so.12"
+          sudo test -x "$V/vaprobe"
+          sudo test -s "$V/MANIFEST"
+          sudo test -s "$V/licenses/intel-media-driver-LICENSE.md"
+          # libva 2.19 in Plex's runtime looks for __vaDriverInit_1_19 (and older); a newer-only driver would never load.
+          sudo nm -D "$V/dri/iHD_drv_video.so" | grep ' T __vaDriverInit_1_19$'
+          sudo readelf -d "$V/dri/iHD_drv_video.so" | grep -E 'RUNPATH|RPATH'
+          sudo sh -c "cd '$V' && grep -E '^[0-9a-f]{64}  ' MANIFEST | sha256sum -c -"
+          cat "$V/MANIFEST"
       - name: Sound firmware check
         run: |
           sudo python3 image/audio-firmware/audio-firmware.py verify --root out/mkosi-x86-64/rootfs --profiles image/audio-firmware/profiles.json
@@ -144,6 +168,14 @@ jobs:
             exit 1
           fi
           echo "no PC sound firmware in the Pi image"
+      - name: No Intel video driver in the Pi image
+        run: |
+          R=out/mkosi-arm64/rootfs
+          if sudo test -e "$R/usr/lib/couchbox/vaapi" || sudo test -L "$R/usr/lib/couchbox/vaapi"; then
+            echo "Pi image contains the Intel video driver" >&2
+            exit 1
+          fi
+          echo "no Intel video driver in the Pi image"
       - name: Sound output check
         run: |
           R=out/mkosi-arm64/rootfs

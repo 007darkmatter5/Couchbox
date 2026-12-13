@@ -55,15 +55,32 @@ rootfs_ready() {
   sudo find "$dest" -maxdepth 3 -path '*/etc/os-release' -print -quit | grep -q .
 }
 
+# The Intel VA-API driver for Plex (PC images only, see image/vaapi/). Built inside the Plex runtime's own SDK with pinned
+# sources; rebuilt only when its inputs change (or REBUILD=1). The Pi images never get it.
+vaapi_tree=out/vaapi-tree
+vaapi() {
+  local stamp
+  stamp=$(cat image/vaapi/pins.env image/vaapi/build.sh image/vaapi/vaprobe.c | sha256sum | cut -d' ' -f1)
+  if [[ ${REBUILD:-} != 1 && -f $vaapi_tree/usr/lib/couchbox/vaapi/MANIFEST && -f out/vaapi-tree.stamp && $(<out/vaapi-tree.stamp) == "$stamp" ]]; then
+    log "reusing ${vaapi_tree}"
+    return
+  fi
+  mkdir -p out
+  image/vaapi/build.sh "$vaapi_tree"
+  echo "$stamp" > out/vaapi-tree.stamp
+}
+
+# rootfs <mkosi arch> <dir> [extra mkosi args]
 rootfs() {
   local arch=$1 dest=$2
+  shift 2
   mkdir -p "$dest"
   if [[ ${REBUILD:-} != 1 ]] && rootfs_ready "$dest"; then
     log "reusing ${dest}"
     return
   fi
   sudo mkosi -C image --architecture "$arch" \
-    --output-directory "$(pwd)/${dest}" --force build
+    --output-directory "$(pwd)/${dest}" "$@" --force build
 }
 
 img() { echo "out/couchbox-${version}-$1.img"; }
@@ -124,7 +141,8 @@ sums() {
 case "$target" in
   pc)
     publish linux-x64
-    rootfs x86-64 out/mkosi-x86-64
+    vaapi
+    rootfs x86-64 out/mkosi-x86-64 --extra-tree="$(pwd)/${vaapi_tree}"
     assemble pc linux-x64 out/mkosi-x86-64 --save-ext4 out/root-x86-64.img
     sudo chown "$(id -u):$(id -g)" out/root-x86-64.img
     compress "$(img pc)"
@@ -160,7 +178,8 @@ case "$target" in
   all)
     publish linux-x64
     publish linux-arm64
-    rootfs x86-64 out/mkosi-x86-64
+    vaapi
+    rootfs x86-64 out/mkosi-x86-64 --extra-tree="$(pwd)/${vaapi_tree}"
     rootfs arm64 out/mkosi-arm64
     assemble pc linux-x64 out/mkosi-x86-64 --save-ext4 out/root-x86-64.img
     sudo chown "$(id -u):$(id -g)" out/root-x86-64.img
