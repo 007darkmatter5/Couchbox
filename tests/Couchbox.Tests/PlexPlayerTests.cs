@@ -750,9 +750,11 @@ public class PlexFilesTests : PlexTestBase
     public void The_sound_setup_points_plain_alsa_at_the_chosen_card(string device, string card, string dev)
     {
         var text = PlexFiles.AsoundRc(device)!;
-        Assert.Equal(
-            "pcm.!default {\n    type plug\n    slave.pcm \"hw:CARD=" + card + ",DEV=" + dev + "\"\n}\nctl.!default {\n    type hw\n    card \"" + card + "\"\n}\n",
-            text);
+        Assert.Contains("type dmix", text);
+        Assert.Contains("pcm \"hw:CARD=" + card + ",DEV=" + dev + "\"", text);
+        Assert.Contains("slave.pcm \"couchbox_out\"", text);
+        Assert.Contains("card \"" + card + "\"", text);
+        Assert.DoesNotContain("slave.pcm \"hw:", text);
     }
 
     [Theory]
