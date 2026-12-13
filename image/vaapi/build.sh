@@ -58,7 +58,7 @@ inbox() {
   local rc=0
   "${bw[@]}" --ro-bind "$sdk" /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --symlink usr/sbin /sbin --proc /proc --dev /dev --tmpfs /tmp --bind "$work" /work --ro-bind "$here" /here \
-    --chdir /work --unshare-all --clearenv --setenv PATH /usr/bin --setenv HOME /tmp "$@" || rc=$?
+    --chdir /work --unshare-ipc --unshare-pid --unshare-uts --unshare-net --clearenv --setenv PATH /usr/bin --setenv HOME /tmp "$@" || rc=$?
   # root-run sandboxes leave root-owned files in the work folder
   [[ ${bw[0]} != sudo ]] || sudo chown -R "$(id -u):$(id -g)" "$work"
   return "$rc"
