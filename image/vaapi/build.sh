@@ -50,8 +50,11 @@ fetch "media-driver-$MEDIA_VERSION" "$MEDIA_URL" "$MEDIA_SHA256" "$work/src-medi
 
 # 3. Build inside the SDK. The sandbox has no network and sees only /usr (the SDK), /work and a private /tmp.
 inbox() {
+  # root's bwrap needs no user namespace (CI runners block them); otherwise use sudo when it works without a password.
   local bw=(bwrap)
-  bwrap --ro-bind / / --unshare-user true >/dev/null 2>&1 || bw=(sudo bwrap)
+  if [[ $EUID -ne 0 ]] && sudo -n true >/dev/null 2>&1; then
+    bw=(sudo bwrap)
+  fi
   local rc=0
   "${bw[@]}" --ro-bind "$sdk" /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --symlink usr/sbin /sbin --proc /proc --dev /dev --tmpfs /tmp --bind "$work" /work --ro-bind "$here" /here \
