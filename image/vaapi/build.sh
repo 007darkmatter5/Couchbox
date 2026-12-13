@@ -96,14 +96,19 @@ cp "$work/src-media/LICENSE.md" "$dest/licenses/intel-media-driver-LICENSE.md"
 cp "$work/src-gmmlib/LICENSE.md" "$dest/licenses/intel-gmmlib-LICENSE.md"
 chmod 755 "$dest/vaprobe" "$dest/dri/iHD_drv_video.so"
 chmod 644 "$dest/dri/libigdgmm.so.12" "$dest/licenses/"*
-nm -D "$dest/dri/iHD_drv_video.so" | grep -q ' T __vaDriverInit_1_19$' || { echo "iHD does not export __vaDriverInit_1_19" >&2; exit 1; }
-if nm -D "$dest/dri/iHD_drv_video.so" | grep -E ' T __vaDriverInit_1_(2[0-9]|[3-9][0-9])$'; then
+# Output goes to variables first: "grep -q" closing the pipe early would make nm fail under pipefail.
+exports=$(nm -D "$dest/dri/iHD_drv_video.so")
+if ! grep -q ' T __vaDriverInit_1_19$' <<<"$exports"; then
+  echo "iHD does not export __vaDriverInit_1_19" >&2
+  exit 1
+fi
+if grep -Eq ' T __vaDriverInit_1_(2[0-9]|[3-9][0-9])$' <<<"$exports"; then
   echo "iHD exports a newer VA-API entry than libva 2.19 knows" >&2
   exit 1
 fi
-readelf -d "$dest/dri/iHD_drv_video.so" | grep -E 'RUNPATH|RPATH' | grep -q '\$ORIGIN\]' || { echo "iHD has no \$ORIGIN run path" >&2; exit 1; }
-if readelf -d "$dest/dri/iHD_drv_video.so" | grep -E 'RUNPATH|RPATH' | grep -q work; then
-  echo "iHD run path points into the build" >&2
+runpath=$(readelf -d "$dest/dri/iHD_drv_video.so" | grep -E 'RUNPATH|RPATH' || true)
+if [[ $runpath != *'[$ORIGIN]'* || $runpath == *work* ]]; then
+  echo "iHD run path is not \$ORIGIN only: $runpath" >&2
   exit 1
 fi
 {
