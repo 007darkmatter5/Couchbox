@@ -53,6 +53,7 @@ public sealed class PlexPlayer : IDisposable
     private readonly Func<CancellationToken, Task<bool>>? _appsBusy;
     private readonly Func<IEnumerable<string>> _x11Sockets;
     private readonly Func<string, Task> _kill;
+    private readonly PlexVaapi? _vaapi;
     private readonly object _lock = new();
     private IRunningGame? _running;
     private IDisposable? _watch;
@@ -79,8 +80,10 @@ public sealed class PlexPlayer : IDisposable
         SoundPaths? sound = null,
         Func<CancellationToken, Task<bool>>? appsBusy = null,
         Func<IEnumerable<string>>? x11Sockets = null,
-        Func<string, Task>? kill = null)
+        Func<string, Task>? kill = null,
+        PlexVaapi? vaapi = null)
     {
+        _vaapi = vaapi;
         _runner = runner;
         _input = input;
         _injector = injector;
@@ -189,7 +192,10 @@ public sealed class PlexPlayer : IDisposable
                 environment["LIBGL_ALWAYS_SOFTWARE"] = "1";
             }
 
-            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, PlexApp.FlatpakArgs(software, _apps), _fileExists(GameLaunch.SetprivBinary));
+            var setpriv = _fileExists(GameLaunch.SetprivBinary);
+            // Intel chips the stock driver is too old for (PC images): see PlexVaapi. Anything but a clear "yes" leaves Plex as it was.
+            var bundledVaapi = _vaapi is not null && await _vaapi.ChooseAsync(environment, setpriv, ct);
+            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, PlexApp.FlatpakArgs(software, _apps, bundledVaapi), setpriv);
             var started = _time.GetUtcNow();
             var process = _runner.Start(file, args, environment);
             if (process is null)
