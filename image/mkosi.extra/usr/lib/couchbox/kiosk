@@ -22,6 +22,11 @@
 # COUCHBOX_GPU_FLAG, COUCHBOX_GPU_OFF_FLAG, COUCHBOX_RUN_DIR, COUCHBOX_CAGE, COUCHBOX_DRM_DIR,
 # COUCHBOX_GPU_STATE, COUCHBOX_OS_RELEASE, COUCHBOX_PAGE_SHOWN, COUCHBOX_GPU_PAGE_TIMEOUT,
 # COUCHBOX_GPU_KILL_WAIT.
+# The pointer (0.6.44). cage draws its own pointer (the Adwaita arrow) whenever a client has not hidden it: before the
+# first mouse move, over the splash, over error pages, over Plex and Retro Games. CSS cannot reach that. The pointer
+# theme couchbox-blank has only empty pointers, so cage, Chromium, foot and Xwayland all draw nothing; the launcher
+# draws its own pointer on the page (input.js) while the mouse is in use.
+export XCURSOR_THEME=couchbox-blank
 cmdline_file=${COUCHBOX_CMDLINE_FILE:-/proc/cmdline}
 gpu_flag=${COUCHBOX_GPU_FLAG:-/var/lib/couchbox/couchbox-gpu-on}
 gpu_off_flag=${COUCHBOX_GPU_OFF_FLAG:-/var/lib/couchbox/couchbox-gpu-off}

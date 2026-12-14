@@ -27,6 +27,11 @@ public enum PlexOutcome
 public sealed class PlexPlayer : IDisposable
 {
     public const string DidNotOpenText = "Plex didn't open. Try again.";
+
+    /// <summary>The card behind Plex while it starts, and the one that shows when Plex is over and the launcher is tidying up (0.6.44).</summary>
+    public const string OpeningText = "Opening Plex…";
+
+    public const string ClosingText = "Closing Plex…";
     public const string BusyText = "Plex can't open while something else is installing or running. Try again in a little while.";
 
     public static readonly TimeSpan IgnoreAfter = GamePlayer.IgnoreAfter;
@@ -116,6 +121,26 @@ public sealed class PlexPlayer : IDisposable
         }
     }
 
+    /// <summary>
+    /// True from the moment Plex's process is over (Back, Home or Guide, Plex quitting itself, a crash, a stop) until the launcher has swept
+    /// up and gone Home. The card behind Plex then says "Closing Plex…", never "Opening Plex…".
+    /// </summary>
+    public bool Closing
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _closing;
+            }
+        }
+    }
+
+    /// <summary>The text of the card behind Plex now.</summary>
+    public string CardText => Closing ? ClosingText : OpeningText;
+
+    private bool _closing;
+
     /// <summary>True after Plex stopped almost at once (and nobody asked it to leave). The page says so, then clears it.</summary>
     public bool DidNotOpen { get; private set; }
 
@@ -159,6 +184,7 @@ public sealed class PlexPlayer : IDisposable
             }
 
             _claimed = true;
+            _closing = false;
             DidNotOpen = false;
         }
 
@@ -178,7 +204,7 @@ public sealed class PlexPlayer : IDisposable
 
             var runtime = GameEnvironment.RuntimeDir(_games);
             var display = PlexApp.PickDisplay(Safe(_x11Sockets));
-            PlexFiles.Write(_apps, GameAudio.Device(_sound), _log);
+            PlexFiles.Write(_apps, AppSound.Device(AppsCore.PlexId, _sound), _log, _sound);
 
             var software = GameEnvironment.IsSoftwareGraphics(_games);
             var environment = new Dictionary<string, string>
@@ -301,6 +327,13 @@ public sealed class PlexPlayer : IDisposable
     private async Task WaitAsync(IRunningGame process, DateTimeOffset started)
     {
         var code = await process.Exited;
+        // The window is gone: say so at once, the clean-up below takes a moment.
+        lock (_lock)
+        {
+            _closing = true;
+        }
+
+        Changed?.Invoke();
         // Whatever the exit left running (the web engine, the sandbox) goes now; a no-op when it is all gone.
         await SweepAsync();
         _watch?.Dispose();
@@ -314,6 +347,7 @@ public sealed class PlexPlayer : IDisposable
             _running = null;
             _exitRequested = false;
             _claimed = false;
+            _closing = false;
             _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
             _gate?.Exit(RunGate.Plex);
         }

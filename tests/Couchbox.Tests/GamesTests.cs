@@ -269,6 +269,8 @@ public class GameLaunchTests
                 "--filesystem=/var/lib/couchbox/apps/games/cores:ro",
                 "--filesystem=/var/lib/couchbox/apps/games/saves",
                 "--filesystem=/run/couchbox/games:ro",
+                "--env=XCURSOR_THEME=couchbox-blank",
+                "--env=XCURSOR_PATH=/run/host/share/icons",
                 "org.libretro.RetroArch",
                 "-f",
                 "--config",

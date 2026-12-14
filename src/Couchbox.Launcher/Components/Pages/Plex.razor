@@ -7,7 +7,7 @@
 <PageTitle>Plex</PageTitle>
 
 @* The card behind Plex. It stays on screen the whole time Plex is open and goes away only when Plex is over. *@
-<p class="app-playing" role="status" aria-live="polite">Opening Plex…</p>
+<p class="app-playing" role="status" aria-live="polite">@Player.CardText</p>
 
 @code {
     protected override void OnInitialized()
@@ -37,6 +37,8 @@
     {
         if (Player.IsRunning)
         {
+            // Still tidying up after Plex's window went: the card changes to "Closing Plex…".
+            _ = InvokeAsync(StateHasChanged);
             return;
         }
 

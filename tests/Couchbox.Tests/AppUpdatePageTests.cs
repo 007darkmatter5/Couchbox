@@ -274,7 +274,7 @@ public class AppUpdatesNavigationTests
     public void It_is_not_in_main_settings()
     {
         Assert.DoesNotContain("updates-app", LauncherNavigation.MenuEntries);
-        Assert.Equal(11, LauncherNavigation.MenuEntries.Length);
+        Assert.Equal(12, LauncherNavigation.MenuEntries.Length);
         var nav = new LauncherNavigation();
         Assert.DoesNotContain(nav.Menu, m => m.Contains("app-updates") || m.Contains("games-updates"));
     }

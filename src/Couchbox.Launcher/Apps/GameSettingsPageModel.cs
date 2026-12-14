@@ -18,8 +18,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const int LeaveRow = 0;
     public const int RecordRow = 1;
     public const int TestRow = 2;
-    public const int BoxArtRow = 3;
-    public const int UpdatesRow = 4;
+    public const int SoundRow = 3;
+    public const int BoxArtRow = 4;
+    public const int UpdatesRow = 5;
 
     public const string Title = "Retro Games settings";
     public const string BoxArtLabel = "Box art";
@@ -40,12 +41,14 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     private readonly GameSoundTest _test;
     private readonly TimeSpan _recordTime;
     private readonly Func<PendingAppUpdate?>? _pendingUpdate;
+    private readonly AppSoundRow? _sound;
     private CancellationTokenSource? _recording;
     private bool _cancelled;
     private LeaveGameSetting _setting;
 
-    public GameSettingsPageModel(LeaveGameStore store, IComboRecorder recorder, GameSoundTest test, TimeSpan? recordTime = null, Func<PendingAppUpdate?>? pendingUpdate = null)
+    public GameSettingsPageModel(LeaveGameStore store, IComboRecorder recorder, GameSoundTest test, TimeSpan? recordTime = null, Func<PendingAppUpdate?>? pendingUpdate = null, AppSoundRow? sound = null)
     {
+        _sound = sound;
         _store = store;
         _recorder = recorder;
         _test = test;
@@ -81,6 +84,7 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
         new("Leave a game", Describe(_setting)),
         new(RecordLabel, null),
         new(TestLabel, null),
+        new(AppSoundRow.Label, _sound?.Value() ?? AppSoundRow.DefaultText),
         new(BoxArtLabel, null),
         new(UpdatesLabel, UpdatesValue()),
     ];
@@ -152,12 +156,20 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
                 {
                     Step(-1);
                 }
+                else if (Focus == SoundRow)
+                {
+                    StepSound(-1);
+                }
 
                 break;
             case NavCommand.Right:
                 if (Focus == LeaveRow)
                 {
                     Step(1);
+                }
+                else if (Focus == SoundRow)
+                {
+                    StepSound(1);
                 }
 
                 break;
@@ -198,6 +210,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
             case RecordRow:
                 StartRecording();
                 break;
+            case SoundRow:
+                StepSound(1);
+                break;
             case BoxArtRow:
                 BoxArtRequested?.Invoke();
                 break;
@@ -208,6 +223,12 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
                 StartTest();
                 break;
         }
+    }
+
+    /// <summary>"Send sound to": the next (or previous) output; saved at once, used from the next game.</summary>
+    private void StepSound(int by)
+    {
+        Status = _sound is null || _sound.Step(by) ? null : AppSoundRow.SaveFailedText;
     }
 
     private void Step(int by)

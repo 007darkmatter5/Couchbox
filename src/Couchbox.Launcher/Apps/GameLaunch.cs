@@ -248,6 +248,7 @@ public static class GameLaunch
             $"--filesystem={paths.SavesDir}",
             $"--filesystem={games.RunDir}:ro",
         };
+        args.AddRange(GameEnvironment.PointerArgs);
         if (softwareGraphics)
         {
             args.Add("--env=LIBGL_ALWAYS_SOFTWARE=1");

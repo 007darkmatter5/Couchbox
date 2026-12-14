@@ -23,6 +23,8 @@ UtmpMode=user
 WorkingDirectory=/var/lib/couch
 Environment=XDG_SESSION_TYPE=wayland
 Environment=XDG_CURRENT_DESKTOP=cage
+# The empty pointer theme (0.6.44): nothing draws a system pointer. See /usr/lib/couchbox/kiosk.
+Environment=XCURSOR_THEME=couchbox-blank
 ExecStart=/usr/lib/couchbox/kiosk
 Restart=on-failure
 RestartSec=2

@@ -19,6 +19,15 @@
 #   output         key=value lines: what was chosen and why (the Status page reads "label")
 #   candidates.tsv every output considered, in the order they are tried (the test uses it)
 #   test-status    key=value lines: how the last test went
+#   outputs.tsv    (0.6.44) EVERY output found, one per line, fields separated by 0x1f: id (card:device), plain name
+#                  ("TV (HDMI)", "Headphone jack", "Scarlett 8i6 USB"), card, device, kind, connected. The launcher's
+#                  Sound output page and each app's "Send sound to" row read it, so a USB interface plugged in appears
+#                  without a restart (the udev rule below runs a pick when a sound card is added or removed).
+#
+# The person's choice (0.6.44): /var/lib/couchbox/sound/choice, a file of the launcher user (read here as plain text and
+# matched strictly; only a "default=CARD:DEVICE" line is used). When that output is there it is ALSA's default, whatever the
+# automatic order says. When it is not there (unplugged) the automatic pick is used, and the choice is taken up again by the next
+# pick, which the udev rule runs when the device comes back. Nothing is added between an app and the device: no extra buffering.
 #
 # Choice order: (1) an HDMI/DisplayPort output with a monitor connected, (2) any other HDMI/DisplayPort
 # output, (3) an analog output, (4) nothing. A monitor counts as connected when the card's Jack control
@@ -38,6 +47,7 @@ shopt -s nocasematch
 ROOT=${COUCHBOX_SOUND_ROOT:-}
 run=${COUCHBOX_SOUND_RUN:-/run/couchbox-sound}
 chime=${COUCHBOX_SOUND_CHIME:-/usr/share/couchbox/chime.wav}
+choice_file=${COUCHBOX_SOUND_CHOICE:-/var/lib/couchbox/sound/choice}
 cmd_timeout=${COUCHBOX_SOUND_TIMEOUT:-5}
 play_timeout=${COUCHBOX_SOUND_PLAY_TIMEOUT:-8}
 [[ $cmd_timeout =~ ^[0-9]+$ ]] || cmd_timeout=5
@@ -317,6 +327,40 @@ make_label() { # kind connected monitor ordinal pcm_text
   esac
 }
 
+# The card's own short name: "USB-Audio - Scarlett 8i6 USB" -> "Scarlett 8i6 USB" (the part after the driver name).
+short_name() { # card text, fallback
+  local t=$1 fb=$2
+  t=${t##* - }
+  t=${t//[^A-Za-z0-9 ._+()-]/}
+  t=${t#"${t%%[![:space:]]*}"}
+  t=${t%"${t##*[![:space:]]}"}
+  [[ -n $t ]] || t=$fb
+  printf '%s' "${t:0:40}"
+}
+
+# The plain name people see in the lists (0.6.44).
+friendly_name() { # kind connected ordinal card_text
+  case $1 in
+    hdmi) if [[ $2 == yes ]]; then printf 'TV (HDMI)'; else printf 'HDMI port %s' "$3"; fi ;;
+    dp) if [[ $2 == yes ]]; then printf 'Screen (DisplayPort)'; else printf 'DisplayPort %s' "$3"; fi ;;
+    analog) printf 'Headphone jack' ;;
+    usb) short_name "$4" 'USB audio' ;;
+    *) short_name "$4" 'Audio output' ;;
+  esac
+}
+
+# CHOICE: the "default=CARD:DEVICE" line of the person's choice file, or empty. Strict, and nothing else of the file is used.
+CHOICE=""
+read_choice() {
+  CHOICE=""
+  [[ -r $choice_file && ! -L $choice_file ]] || return 0
+  local line
+  while IFS= read -r line; do
+    [[ $line =~ ^default=([A-Za-z0-9_-]{1,32}:[0-9]{1,2})$ ]] && CHOICE=${BASH_REMATCH[1]}
+  done < <(head -c 4096 "$choice_file" 2>/dev/null)
+  return 0
+}
+
 # ---- results of one pick (read by "test" too) ----------------------------------------------------
 c_card=()    # card id
 c_index=()   # card index
@@ -326,15 +370,30 @@ c_conn=()
 c_mon=()
 c_label=()
 c_why=()
+c_name=()
 chosen_state=none
 chosen_label="No sound output found"
 chosen_reason=""
+
+# promote N: output N becomes the first (the chosen one) and the others keep their order.
+promote() {
+  local n=$1 i
+  local -a ix=("$n") ci cc cd ck cn cm cl cw cm2
+  for i in "${!c_card[@]}"; do ((i == n)) || ix+=("$i"); done
+  ci=(); cc=(); cd=(); ck=(); cn=(); cm=(); cl=(); cw=(); cm2=()
+  for i in "${ix[@]}"; do
+    ci+=("${c_index[i]}"); cc+=("${c_card[i]}"); cd+=("${c_dev[i]}"); ck+=("${c_kind[i]}"); cn+=("${c_conn[i]}")
+    cm+=("${c_mon[i]}"); cl+=("${c_label[i]}"); cw+=("${c_why[i]}"); cm2+=("${c_name[i]}")
+  done
+  c_index=("${ci[@]}"); c_card=("${cc[@]}"); c_dev=("${cd[@]}"); c_kind=("${ck[@]}"); c_conn=("${cn[@]}")
+  c_mon=("${cm[@]}"); c_label=("${cl[@]}"); c_why=("${cw[@]}"); c_name=("${cm2[@]}")
+}
 
 do_pick() {
   local i c d id ctext text kind conn mon why ord info nsig
   local -a recs=() ord_of=() cnt_of=()
   local -A hdmi_count=()
-  c_card=(); c_index=(); c_dev=(); c_kind=(); c_conn=(); c_mon=(); c_label=(); c_why=()
+  c_card=(); c_index=(); c_dev=(); c_kind=(); c_conn=(); c_mon=(); c_label=(); c_why=(); c_name=()
   amixer_dead=0
   amixer_note=""
   read_cards
@@ -417,7 +476,9 @@ do_pick() {
       fi
       conn=unknown
       ord=0
-      if [[ $text$ctext =~ $analog_re ]]; then kind=analog; else kind=other; fi
+      if [[ -e $ROOT/proc/asound/card$c/usbid ]]; then kind=usb
+      elif [[ $text$ctext =~ $analog_re ]]; then kind=analog
+      else kind=other; fi
     fi
 
     local group sub
@@ -436,16 +497,23 @@ do_pick() {
     local key label
     printf -v key '%d%d%03d%03d' "$group" "$sub" "$c" "$d"
     label=$(make_label "$kind" "$conn" "$mon" "$ord" "$text$ctext")
-    recs+=("$key$US$c$US$id$US$d$US$kind$US$conn$US$mon$US$label$US$why")
+    recs+=("$key$US$c$US$id$US$d$US$kind$US$conn$US$mon$US$label$US$why$US$ord")
   done
 
   if ((${#recs[@]} > 0)); then
     local sorted line rest
     sorted=$(printf '%s\n' "${recs[@]}" | LC_ALL=C sort)
-    local f_key f_c f_id f_d f_kind f_conn f_mon f_label f_why
+    local f_key f_c f_id f_d f_kind f_conn f_mon f_label f_why f_ord nm
+    local -A name_seen=()
     while IFS= read -r line; do
       [[ -n $line ]] || continue
-      IFS=$US read -r f_key f_c f_id f_d f_kind f_conn f_mon f_label f_why <<<"$line"
+      IFS=$US read -r f_key f_c f_id f_d f_kind f_conn f_mon f_label f_why f_ord <<<"$line"
+      nm=$(friendly_name "$f_kind" "$f_conn" "$f_ord" "${card_text[$f_c]:-}")
+      # Two outputs with the same plain name get a number, so every row of a list is different.
+      name_seen[$nm]=$((${name_seen[$nm]:-0} + 1))
+      ((name_seen[$nm] > 1)) && nm+=" ${name_seen[$nm]}"
+      [[ $f_kind == usb ]] && f_label=$nm
+      c_name+=("$nm")
       c_index+=("$f_c")
       c_card+=("$f_id")
       c_dev+=("$f_d")
@@ -457,12 +525,38 @@ do_pick() {
     done <<<"$sorted"
   fi
 
+  # The list of every output, in the automatic order (so a list on screen does not jump when a choice is made).
+  local n all=""
+  for n in "${!c_card[@]}"; do
+    all+="${c_card[n]}:${c_dev[n]}$US${c_name[n]}$US${c_card[n]}$US${c_dev[n]}$US${c_kind[n]}$US${c_conn[n]}"$'\n'
+  done
+  atomic_write outputs.tsv "${all%$'\n'}"
+
+  # The person's choice goes first when that output is there. Unplugged: the automatic pick stays, until it comes back.
+  read_choice
+  choice_state=none
+  if [[ -n $CHOICE ]]; then
+    choice_state=missing
+    for n in "${!c_card[@]}"; do
+      if [[ ${c_card[n]}:${c_dev[n]} == "$CHOICE" ]]; then
+        choice_state=ok
+        promote "$n"
+        break
+      fi
+    done
+  fi
+
   # Write the results.
-  local conf out cand="" tsv="" n
+  local conf out cand="" tsv=""
+
   if ((${#c_card[@]} > 0)); then
     chosen_state=ok
     chosen_label=${c_label[0]}
-    case ${c_kind[0]}.${c_conn[0]} in
+    case $choice_state.${c_kind[0]}.${c_conn[0]} in
+      ok.*) chosen_reason="You chose this output in Settings, Sound output (card ${c_card[0]} device ${c_dev[0]})." ;;
+      *) ;;
+    esac
+    [[ -n $chosen_reason ]] || case ${c_kind[0]}.${c_conn[0]} in
       hdmi.yes | dp.yes) chosen_reason="A monitor is connected to the HDMI/DisplayPort output of card ${c_card[0]} device ${c_dev[0]} (${c_why[0]})." ;;
       hdmi.* | dp.*)
         chosen_reason="No monitor was detected on any HDMI/DisplayPort output; using the first one (card ${c_card[0]} device ${c_dev[0]})."
@@ -470,6 +564,8 @@ do_pick() {
         ;;
       *) chosen_reason="No HDMI/DisplayPort output was found; using the ${c_kind[0]} output of card ${c_card[0]} device ${c_dev[0]}." ;;
     esac
+    [[ $choice_state == missing ]] && chosen_reason+=" The output chosen in Settings ($CHOICE) is not connected, so the automatic pick is used until it is."
+    
     conf=$'# Written by couchbox-sound. /etc/asound.conf loads this file.\n'
     conf+="pcm.!default {"$'\n'
     conf+="    type plug"$'\n'
@@ -509,6 +605,8 @@ do_pick() {
     out="state=none"$'\n'
     out+="card="$'\n'"card_index="$'\n'"device="$'\n'"kind="$'\n'"connected=unknown"$'\n'"monitor="$'\n'"pcm="$'\n'
   fi
+  out+="choice=$(one_line "$CHOICE")"$'\n'
+  out+="choice_state=$choice_state"$'\n'
   out+="label=$(one_line "$chosen_label")"$'\n'
   out+="reason=$(one_line "$chosen_reason")"$'\n'
   out+="candidates=$(one_line "$cand")"$'\n'

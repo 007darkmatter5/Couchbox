@@ -36,6 +36,8 @@ public class GamesSettingsPageTests : SoundComboBase
             _ctx.Services.AddSingleton(new LeaveGameStore(Games));
             _ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(TestCatalog.BuildWithArcade()));
             _ctx.Services.AddSingleton(Apps);
+            _ctx.Services.AddSingleton(Sound);
+            _ctx.Services.AddSingleton(new SoundChoiceStore(Sound));
             _ctx.Services.AddSingleton(new EvdevGameInput(Path.Combine(Tmp.FullName, "input")));
             _ctx.Services.AddSingleton(new GameSoundTest(new NoRunner(), Games, Apps, () => false, Sound, _ => true, chime, null, _ => { }));
         }
@@ -49,7 +51,7 @@ public class GamesSettingsPageTests : SoundComboBase
         var page = Render();
         Assert.Equal("Retro Games settings", page.Find("h1").TextContent.Trim());
         Assert.Equal(
-            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Box art", "Updates: Up to date"],
+            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Updates: Up to date"],
             page.FindAll(".controls-row").Select(r => r.TextContent.Trim()));
         Assert.Contains("How to leave a game", page.Markup);
         Assert.Contains("The Xbox/Guide button, Home, Back and Esc still work too.", page.Markup);
@@ -84,7 +86,7 @@ public class GamesSettingsPageTests : SoundComboBase
         var model = new GameSettingsPageModel(new LeaveGameStore(Games), new EvdevGameInput(Path.Combine(Tmp.FullName, "input2")), new GameSoundTest(new NoRunner(), Games, Apps, () => false, Sound, _ => true, null, null, _ => { }));
         var opened = 0;
         model.BoxArtRequested += () => opened++;
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < GameSettingsPageModel.BoxArtRow; i++)
         {
             model.Handle(NavCommand.Down);
         }
