@@ -18,6 +18,21 @@
         {
             _ = StartAsync();
         }
+
+        // The card says "Opening Plex…" only for a while; draw it again when that time is over (Plex's window has long covered it).
+        _ = RefreshAfterOpeningAsync();
+    }
+
+    private async Task RefreshAfterOpeningAsync()
+    {
+        try
+        {
+            await Task.Delay(PlexPlayer.OpeningWindow + TimeSpan.FromSeconds(1), _stop.Token);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+        }
     }
 
     private async Task StartAsync()
@@ -56,5 +71,12 @@
         }
     });
 
-    public void Dispose() => Player.Changed -= OnPlayerChanged;
+    private readonly CancellationTokenSource _stop = new();
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        Player.Changed -= OnPlayerChanged;
+    }
 }

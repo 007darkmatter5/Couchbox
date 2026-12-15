@@ -250,7 +250,11 @@ public class PlexClosingCardTests : PlexTestBase
         await Player.LaunchAsync();
         Assert.Equal("Opening Plex…", Player.CardText);
         Time.Advance(TimeSpan.FromSeconds(5));
+        var told = 0;
+        Player.Changed += () => told++;
         Input.Press();
+        // The page redraws only when told: the leave key must raise Changed.
+        Assert.True(told >= 1);
         Assert.Equal(string.Empty, Player.CardText);
         Runner.Last!.Exit(0);
         await Until(() => !Player.IsRunning);

@@ -314,6 +314,8 @@ public sealed class PlexPlayer : IDisposable
             display = _display;
         }
 
+        // The page shows the card text only when it is told something changed.
+        Changed?.Invoke();
         LastInjection = Task.Run(() =>
         {
             try

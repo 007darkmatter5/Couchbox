@@ -1038,6 +1038,17 @@ public class PlexUiTests : PlexTestBase
     }
 
     [Fact]
+    public void A_leave_key_redraws_the_card_without_the_word_Opening()
+    {
+        var layout = Render<Plex>("/plex", true, false);
+        layout.WaitForAssertion(() => Assert.Single(Runner.Started));
+        layout.WaitForAssertion(() => Assert.Equal("Opening Plex…", layout.Find(".app-playing").TextContent.Trim()));
+        // Someone presses Home: Plex's own exit question is up, so its window is up. The page must be told and draw the card again.
+        Input.Press();
+        layout.WaitForAssertion(() => Assert.DoesNotContain("Opening", layout.Find(".app-playing").TextContent));
+    }
+
+    [Fact]
     public async Task When_plex_ends_the_card_leaves_for_home_on_the_plex_tile()
     {
         var layout = Render<Plex>("/plex", true, false);
