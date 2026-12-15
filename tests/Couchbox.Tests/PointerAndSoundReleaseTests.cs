@@ -88,3 +88,15 @@ public class PointerAndSoundReleaseTests
         Assert.Subset(Couchbox.Launcher.Apps.PlexApp.FlatpakArgs(false, apps).ToHashSet(), Couchbox.Launcher.Apps.GameEnvironment.PointerArgs.ToHashSet());
     }
 }
+
+public class SoundHotplugRuleTests
+{
+    [Fact]
+    public void A_removed_sound_card_starts_the_pick_directly_because_systemd_ignores_wants_on_remove()
+    {
+        var rules = File.ReadAllLines(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/usr/lib/udev/rules.d/61-couchbox-sound.rules")).Where(l => !l.StartsWith('#')).ToList();
+        Assert.Contains(rules, l => l.Contains("ACTION==\"add|change\"") && l.Contains("SYSTEMD_WANTS"));
+        Assert.DoesNotContain(rules, l => l.Contains("remove") && l.Contains("SYSTEMD_WANTS"));
+        Assert.Contains(rules, l => l.Contains("ACTION==\"remove\"") && l.Contains("RUN+=\"/usr/bin/systemctl --no-block start couchbox-sound-pick.service\""));
+    }
+}
