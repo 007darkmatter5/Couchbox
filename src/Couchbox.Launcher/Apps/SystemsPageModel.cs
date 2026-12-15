@@ -59,7 +59,7 @@ public sealed class SystemsPageModel : INavPage, IDisposable
             }
 
             var cpu = Shorten(h.Cpu.Model);
-            var gpu = h.Gpu.Name is { Length: > 0 } g ? Shorten(g) is var n && n.Contains("graphics", StringComparison.OrdinalIgnoreCase) ? n : Shorten(g) + " graphics" : "no graphics found";
+            var gpu = h.Gpu.Name is { Length: > 0 } g ? Shorten(g) is var n && (n.Contains("graphics", StringComparison.OrdinalIgnoreCase) || n.Contains("GPU", StringComparison.Ordinal)) ? n : Shorten(g) + " graphics" : "no graphics found";
             var gb = Math.Max(1, (long)Math.Round(h.RamMb / 1024.0));
             return string.Create(CultureInfo.InvariantCulture, $"{(cpu.Length > 0 ? cpu : "Processor not recognised")}, {gpu}, {gb} GB memory");
         }
@@ -92,7 +92,7 @@ public sealed class SystemsPageModel : INavPage, IDisposable
 
     public string? ConfirmId => _confirmId;
 
-    public static string WarningText(string name) => $"This box probably can't run {name}. Press again to switch it on anyway, or move away to leave it off.";
+    public static string WarningText(string name) => $"This box probably can't run {name}. Press again to switch it on anyway.";
 
     private void OnChanged() => Changed?.Invoke();
 

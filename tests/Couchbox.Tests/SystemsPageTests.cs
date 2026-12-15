@@ -171,7 +171,7 @@ public class SystemsPageTests : TestContext
         Assert.Equal("SNES | Won't work | Off | The processor is too slow for this system.", Row(layout, "snes"));
         await Key(layout, "ArrowDown");
         await Key(layout, "Enter");
-        Assert.Contains("This box probably can't run SNES. Press again to switch it on anyway", layout.Find(".systems-warning").TextContent);
+        Assert.Contains("This box probably can't run SNES. Press again to switch it on anyway.", layout.Find(".systems-warning").TextContent);
         Assert.False(_switches.IsOn("snes"));
         await Key(layout, "Enter");
         Assert.True(_switches.IsOn("snes"));

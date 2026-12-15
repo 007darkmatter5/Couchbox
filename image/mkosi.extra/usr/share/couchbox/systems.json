@@ -1,7 +1,7 @@
 {
   "version": 1,
   "_about": "What each Retro Games system needs. Retro Games, Systems reads this file and checks it against the detected hardware. One row per system id. To add a system (Nintendo 64, GameCube later), add a row under 'systems' with the same id the Retro Games catalog uses; nothing else needs to change.",
-  "_score": "'minScore' is the single-thread speed score from the 5 second processor test: about 2500 on a 2023 server core, a recent desktop core about 3500 to 4500, a Raspberry Pi 5 core about 1100 and a Raspberry Pi 4 core about 600 (estimates, to be confirmed on real boxes).",
+  "_score": "'minScore' is the single-thread speed score from the 5 second processor test: about 2600 on a virtual machine on a 12th generation Intel laptop core (measured), a recent desktop or mini PC core roughly 2700 to 3200, a Raspberry Pi 5 core about 800 and a Raspberry Pi 4 core about 450 (the last three are estimates, to be confirmed on real boxes).",
   "_graphics": "'minGraphics' is a graphics tier: none (no working Vulkan), basic, good or strong. The 'graphics' rules below sort this box's graphics into a tier; the first matching rule wins and anything else with working Vulkan is basic.",
   "_resolution": "'resolution' maps a graphics tier to the suggested resolution shown as 'Works, 4x'. Leave it out for systems it does not apply to (NES, SNES and Arcade draw at their own size).",
   "_reasons": "'reasons' (here for every system, or inside a system for just that one) are the plain-English sentences shown on the page. {name} is the system's name.",
@@ -27,13 +27,13 @@
     },
     "snes": {
       "needsVulkan": false,
-      "works": { "minScore": 800 },
+      "works": { "minScore": 700 },
       "cautioned": { "minScore": 300 }
     },
     "arcade": {
       "needsVulkan": false,
       "works": { "minScore": 1500 },
-      "cautioned": { "minScore": 500 }
+      "cautioned": { "minScore": 400 }
     }
   }
 }

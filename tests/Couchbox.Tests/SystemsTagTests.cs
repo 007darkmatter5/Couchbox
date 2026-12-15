@@ -114,7 +114,7 @@ public class SystemTagRuleTests
             "n64": {
               "needsVulkan": true,
               "works": { "minScore": 2000, "minGraphics": "basic" },
-              "cautioned": { "minScore": 900, "minGraphics": "basic" },
+              "cautioned": { "minScore": 700, "minGraphics": "basic" },
               "resolution": { "basic": "1x", "good": "2x", "strong": "4x" }
             },
             "gamecube": {

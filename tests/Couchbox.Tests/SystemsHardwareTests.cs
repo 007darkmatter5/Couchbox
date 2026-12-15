@@ -181,7 +181,7 @@ public class HardwareDetectionTests
     {
         var p = await HwFx.Detect("geekom");
         Assert.Equal("pc", p.Board);
-        Assert.Equal(("Intel(R) Core(TM) Ultra 5 225H", 14, 14, 4400), (p.Cpu.Model, p.Cpu.Cores, p.Cpu.Threads, p.Cpu.Score));
+        Assert.Equal(("Intel(R) Core(TM) Ultra 5 225H", 14, 14, 3200), (p.Cpu.Model, p.Cpu.Cores, p.Cpu.Threads, p.Cpu.Score));
         Assert.Equal(31355, p.RamMb);
         Assert.Equal(("8086", "7d51"), (p.Gpu.VendorId, p.Gpu.DeviceId));
         Assert.Equal(("yes", "1.4.309", "Intel(R) Graphics (ARL)", "works"), (p.Gpu.Vulkan, p.Gpu.VulkanVersion, p.Gpu.VulkanDeviceName, p.Gpu.DrawTest));
