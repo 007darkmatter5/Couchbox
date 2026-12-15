@@ -224,4 +224,26 @@ public class SystemsVisibilityTests : GamesScreenBase
         var all = await lib.ScanAsync();
         Assert.Equal(4, all.Games.Count);
     }
+
+    [Fact]
+    public async Task The_controller_map_has_no_pad_for_a_switched_off_system_and_never_ends_up_empty()
+    {
+        var (switches, lib) = await Setup();
+        // Pi 4 profile: SNES and Arcade are off, NES is on.
+        var pads = new ControllerMapViewModel(switches.Visible(lib.ChipSystems), new ControllerMapStore(Games), new NoControllers(), null);
+        Assert.Equal(["nes"], pads.Pads.Select(p => p.SystemId));
+
+        switches.Set("nes", false);
+        // Every system off: the page still gets its list, so it can open.
+        Assert.Equal(lib.ChipSystems.Select(s => s.Id), switches.Visible(lib.ChipSystems).Select(s => s.Id));
+        switches.Set("snes", true);
+        Assert.Equal(["snes"], switches.Visible(lib.ChipSystems).Select(s => s.Id));
+    }
+
+    private sealed class NoControllers : IControllerSource
+    {
+        public IReadOnlyList<ConnectedController> Connected() => [];
+
+        public string FriendlyName(ControllerKey key) => "pad";
+    }
 }

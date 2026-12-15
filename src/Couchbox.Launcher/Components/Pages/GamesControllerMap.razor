@@ -143,7 +143,11 @@ else
             _timeout = options.Timeout;
         }
 
-        _vm = new ControllerMapViewModel(Library.ChipSystems, Store, Source, Nav.TakeControllerMapSystem(), Nav.ControllerMapController);
+        // A switched-off system has no pad here either.
+        var systems = Services.GetService(typeof(Couchbox.Launcher.Hardware.SystemSwitches)) is Couchbox.Launcher.Hardware.SystemSwitches switches
+            ? switches.Visible(Library.ChipSystems)
+            : Library.ChipSystems;
+        _vm = new ControllerMapViewModel(systems, Store, Source, Nav.TakeControllerMapSystem(), Nav.ControllerMapController);
         _vm.Changed += OnChanged;
         _vm.WaitChanged += OnWaitChanged;
         Nav.Page = _vm;

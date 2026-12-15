@@ -143,6 +143,17 @@ public sealed class SystemSwitches
     /// <summary>The ids of the systems that are switched off (everything else, including a system this list does not know, is on).</summary>
     public HashSet<string> OffIds() => Rows().Where(r => !r.On).Select(r => r.Id).ToHashSet();
 
+    /// <summary>
+    /// The systems of this list that are on (the Controller map shows only these). Never empty for a non-empty list: with every system
+    /// off the whole list comes back, so a page that needs one never gets nothing.
+    /// </summary>
+    public IReadOnlyList<GameSystem> Visible(IReadOnlyList<GameSystem> systems)
+    {
+        var off = OffIds();
+        var on = systems.Where(s => !off.Contains(s.Id)).ToList();
+        return on.Count > 0 ? on : systems;
+    }
+
     private bool _switchedSinceLook;
 
     /// <summary>True once after a person switched a system by hand: the Games page then shows the scan it already has, without looking again.</summary>
