@@ -197,6 +197,9 @@ public class PlexClosingCardTests : PlexTestBase
         await Player.LaunchAsync();
         Assert.False(Player.Closing);
         Assert.Equal("Opening Plex…", Player.CardText);
+        // Plex's window went away but its process lingers: never "Opening" then.
+        Time.Advance(TimeSpan.FromSeconds(31));
+        Assert.Equal(string.Empty, Player.CardText);
         var changes = 0;
         var seenClosing = false;
         Player.Changed += () =>

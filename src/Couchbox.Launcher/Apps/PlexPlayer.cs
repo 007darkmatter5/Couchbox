@@ -136,10 +136,32 @@ public sealed class PlexPlayer : IDisposable
         }
     }
 
-    /// <summary>The text of the card behind Plex now.</summary>
-    public string CardText => Closing ? ClosingText : OpeningText;
+    /// <summary>How long after the start the card may still say "Opening Plex…" (Plex's window covers it long before this).</summary>
+    public static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The text of the card behind Plex now: "Opening Plex…" while it starts, "Closing Plex…" once its process is over, and nothing in between.
+    /// When Plex's window goes away (its own Exit, Plex quitting itself) its process lingers for a second or more; the card must never say
+    /// "Opening" then, so after the opening window it is blank until the process ends.
+    /// </summary>
+    public string CardText
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_closing)
+                {
+                    return ClosingText;
+                }
+
+                return _startedAt is { } at && _time.GetUtcNow() - at >= OpeningWindow ? string.Empty : OpeningText;
+            }
+        }
+    }
 
     private bool _closing;
+    private DateTimeOffset? _startedAt;
 
     /// <summary>True after Plex stopped almost at once (and nobody asked it to leave). The page says so, then clears it.</summary>
     public bool DidNotOpen { get; private set; }
@@ -185,6 +207,7 @@ public sealed class PlexPlayer : IDisposable
 
             _claimed = true;
             _closing = false;
+            _startedAt = _time.GetUtcNow();
             DidNotOpen = false;
         }
 
@@ -348,6 +371,7 @@ public sealed class PlexPlayer : IDisposable
             _exitRequested = false;
             _claimed = false;
             _closing = false;
+            _startedAt = null;
             _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
             _gate?.Exit(RunGate.Plex);
         }
