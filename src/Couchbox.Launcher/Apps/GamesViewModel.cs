@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Hardware;
 using System.Globalization;
 using Couchbox.Launcher.Focus;
 
@@ -20,6 +21,7 @@ public sealed class GamesViewModel : INavPage
     public const string EmptyText = "No NES or SNES games in your Games folder yet.";
     public const string DidNotStartText = "That game didn't start.";
     public const string ArcadeUpdateText = "Arcade games need an update: open Store, Retro Games, then Update.";
+    public const string AllOffText = "All your game systems are switched off. Turn some on in Retro Games settings, Systems.";
     public const string ScanningText = "Looking for your games…";
     public const string ChooseRomsTitle = "Choose your ROMs folder";
     public const string ChooseRomsLine = "Pick the folder inside your Games folder that holds your games.";
@@ -45,6 +47,10 @@ public sealed class GamesViewModel : INavPage
     private readonly GameLibrary _library;
     private readonly GamePlayer _player;
     private readonly GameArtResolver? _art;
+    private readonly SystemSwitches? _switches;
+    private IReadOnlyList<GameEntry> _scanned = [];
+    private LibraryState _scanState = LibraryState.Found;
+    private CancellationToken _artToken;
     private readonly GamesViewStore? _viewStore;
     private TileGrid _grid = new(Columns);
     private IReadOnlyList<GameEntry> _all = [];
@@ -53,8 +59,9 @@ public sealed class GamesViewModel : INavPage
 
     private readonly GameTidyService? _tidy;
 
-    public GamesViewModel(GameLibrary library, GamePlayer player, GameArtResolver? art = null, GamesViewStore? viewStore = null, GameTidyService? tidy = null)
+    public GamesViewModel(GameLibrary library, GamePlayer player, GameArtResolver? art = null, GamesViewStore? viewStore = null, GameTidyService? tidy = null, SystemSwitches? switches = null)
     {
+        _switches = switches;
         _library = library;
         _tidy = tidy;
         if (_tidy is not null)
@@ -159,7 +166,7 @@ public sealed class GamesViewModel : INavPage
 
     public string? EmptyMessage => Scanning || _all.Count > 0
         ? null
-        : State switch
+        : _scanned.Count > 0 ? AllOffText : State switch
         {
             LibraryState.NoFolder => ArcadeNeedsUpdate ? ArcadeUpdateText : NoFolderText,
             LibraryState.Offline => OfflineText,
@@ -288,13 +295,23 @@ public sealed class GamesViewModel : INavPage
     private async Task RunScanAsync(CancellationToken token)
     {
         LibraryResult result;
-        try
+        if (_switches?.TakeSwitchedSinceLook() == true && _library.Recent(RecentScan) is { } recent)
         {
-            result = await _library.ScanAsync(token);
+            // A system was just switched on or off: what the last scan found is still right, and visibility is only a filter. No rescan.
+            result = recent;
         }
-        catch (OperationCanceledException)
+        else
         {
-            return;
+            try
+            {
+                result = await _library.ScanAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            _library.Remember(result);
         }
 
         if (token.IsCancellationRequested)
@@ -302,17 +319,11 @@ public sealed class GamesViewModel : INavPage
             return;
         }
 
-        State = result.State;
         ArcadeNeedsUpdate = result.ArcadeNeedsUpdate;
-        _all = result.Games;
-        var present = _all.Select(g => g.SystemId).ToHashSet();
-        var systems = _library.ChipSystems.Where(s => present.Contains(s.Id)).ToList();
-        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ControllerMapId, ControllerMapLabel, false), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false), new BarItem(SettingsId, SettingsLabel, false)];
-        if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
-        {
-            SystemFilter = null;
-        }
-
+        _scanState = result.State;
+        _scanned = result.Games;
+        _artToken = token;
+        ApplyVisibility();
         BarIndex = Math.Clamp(BarIndex, 0, Bar.Count - 1);
         Scanning = false;
         InPrompt = ShowRomsAction;
@@ -341,6 +352,53 @@ public sealed class GamesViewModel : INavPage
         if (_all.Count > 0)
         {
             _art?.Request(_all, token);
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>How long a scan stays good for showing a system switched on or off without looking again.</summary>
+    public static readonly TimeSpan RecentScan = TimeSpan.FromMinutes(2);
+
+    // Everything the scan found is kept; what the grid, the chips, the search and the art see is only the games of systems that are on.
+    private void ApplyVisibility()
+    {
+        var off = _switches?.OffIds();
+        _all = off is null || off.Count == 0 ? _scanned : _scanned.Where(g => !off.Contains(g.SystemId)).ToList();
+        // Games are there but every system is off: the page says so and keeps its buttons, so Settings can be reached.
+        State = _scanned.Count > 0 && _all.Count == 0 ? LibraryState.Empty : _scanState;
+        var present = _all.Select(g => g.SystemId).ToHashSet();
+        var systems = _library.ChipSystems.Where(s => present.Contains(s.Id)).ToList();
+        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ControllerMapId, ControllerMapLabel, false), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false), new BarItem(SettingsId, SettingsLabel, false)];
+        if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
+        {
+            SystemFilter = null;
+        }
+    }
+
+    /// <summary>
+    /// A system was switched on or off (or its tag changed): show the games of the systems that are on, from the scan already done.
+    /// Never scans. Box art is asked for only the systems that are on, so a system switched on now gets its art now.
+    /// </summary>
+    public void RefreshVisibility()
+    {
+        if (Scanning)
+        {
+            return;
+        }
+
+        ApplyVisibility();
+        BarIndex = Math.Clamp(BarIndex, 0, Bar.Count - 1);
+        if (!ShowBar)
+        {
+            InBar = false;
+        }
+
+        InPrompt = !ShowBar && ShowRomsAction;
+        Refilter();
+        if (_all.Count > 0)
+        {
+            _art?.Request(_all, _artToken);
         }
 
         Changed?.Invoke();

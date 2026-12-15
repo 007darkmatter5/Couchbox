@@ -1,4 +1,5 @@
 using Couchbox.Launcher.Focus;
+using Couchbox.Launcher.Hardware;
 
 namespace Couchbox.Launcher.Apps;
 
@@ -7,7 +8,7 @@ public sealed record GameSettingsRow(string Label, string? Value);
 
 /// <summary>
 /// Retro Games settings (opened from the Settings button on the Retro Games page, behind the PIN): how to leave a game with the pad,
-/// recording your own two buttons, the game sound test, the Box art row (which opens the Box art page) and a last Updates row (which opens the generic
+/// recording your own two buttons, the game sound test, the Box art row (which opens the Box art page), the Systems row (which opens the Systems page: what this box can play, with an on/off switch each) and a last Updates row (which opens the generic
 /// app updates screen for Retro Games).
 /// Select or Right steps the first row forward, Left steps it back; every change is saved at once. While the two buttons
 /// are being recorded the page keeps every command to itself (the buttons being held may be Start or Back), and only Esc
@@ -20,10 +21,12 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const int TestRow = 2;
     public const int SoundRow = 3;
     public const int BoxArtRow = 4;
-    public const int UpdatesRow = 5;
+    public const int SystemsRow = 5;
+    public const int UpdatesRow = 6;
 
     public const string Title = "Retro Games settings";
     public const string BoxArtLabel = "Box art";
+    public const string SystemsLabel = "Systems";
     public const string UpdatesLabel = "Updates";
     public const string HelpText = "The Xbox/Guide button, Home, Back and Esc still work too.";
     public const string RecordLabel = "Record your own buttons";
@@ -42,12 +45,14 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     private readonly TimeSpan _recordTime;
     private readonly Func<PendingAppUpdate?>? _pendingUpdate;
     private readonly AppSoundRow? _sound;
+    private readonly SystemSwitches? _systems;
     private CancellationTokenSource? _recording;
     private bool _cancelled;
     private LeaveGameSetting _setting;
 
-    public GameSettingsPageModel(LeaveGameStore store, IComboRecorder recorder, GameSoundTest test, TimeSpan? recordTime = null, Func<PendingAppUpdate?>? pendingUpdate = null, AppSoundRow? sound = null)
+    public GameSettingsPageModel(LeaveGameStore store, IComboRecorder recorder, GameSoundTest test, TimeSpan? recordTime = null, Func<PendingAppUpdate?>? pendingUpdate = null, AppSoundRow? sound = null, SystemSwitches? systems = null)
     {
+        _systems = systems;
         _sound = sound;
         _store = store;
         _recorder = recorder;
@@ -74,6 +79,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     /// <summary>Raised when the Box art row is pressed: open the Box art page.</summary>
     public event Action? BoxArtRequested;
 
+    /// <summary>Raised when the Systems row is pressed: open the Systems page.</summary>
+    public event Action? SystemsRequested;
+
     /// <summary>Raised when the Updates row is pressed: open the generic updates screen for Retro Games.</summary>
     public event Action? UpdatesRequested;
 
@@ -86,6 +94,7 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
         new(TestLabel, null),
         new(AppSoundRow.Label, _sound?.Value() ?? AppSoundRow.DefaultText),
         new(BoxArtLabel, null),
+        new(SystemsLabel, _systems?.Summary()),
         new(UpdatesLabel, UpdatesValue()),
     ];
 
@@ -215,6 +224,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
                 break;
             case BoxArtRow:
                 BoxArtRequested?.Invoke();
+                break;
+            case SystemsRow:
+                SystemsRequested?.Invoke();
                 break;
             case UpdatesRow:
                 UpdatesRequested?.Invoke();

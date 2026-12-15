@@ -1,0 +1,27 @@
+==========
+VULKANINFO
+==========
+
+Vulkan Instance Version: 1.4.309
+
+GPU0:
+VkPhysicalDeviceProperties:
+---------------------------
+	apiVersion        = 1.4.305 (4210993)
+	vendorID          = 0x8086
+	deviceID          = 0x4692
+	deviceType        = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+	deviceName        = Intel(R) UHD Graphics 730 (ADL GT1)
+
+VkPhysicalDeviceMemoryProperties:
+=================================
+memoryHeaps: count = 1
+	memoryHeaps[0]:
+		size   = 33554432000 (0x7d0000000) (31.25 GiB)
+		budget = 33554432000 (0x7d0000000) (31.25 GiB)
+		usage  = 0 (0x0) (0.00 GiB)
+		flags: count = 1
+			MEMORY_HEAP_DEVICE_LOCAL_BIT
+memoryTypes: count = 1
+	memoryTypes[0]:
+		heapIndex     = 0

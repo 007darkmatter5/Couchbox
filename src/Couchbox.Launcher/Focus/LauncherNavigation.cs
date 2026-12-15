@@ -118,7 +118,7 @@ public sealed class LauncherNavigation
         && Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.GameSettings
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
             or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
@@ -341,7 +341,7 @@ public sealed class LauncherNavigation
         {
             LauncherScreen.GamesLibrary => Apps.GamesViewModel.LibraryId,
             LauncherScreen.ControllerMap => Apps.GamesViewModel.ControllerMapId,
-            LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.AppUpdates => Apps.GamesViewModel.SettingsId,
+            LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.AppUpdates => Apps.GamesViewModel.SettingsId,
             _ => Apps.GamesViewModel.RomsId,
         };
         Screen = LauncherScreen.Games;
@@ -349,6 +349,17 @@ public sealed class LauncherNavigation
 
     /// <summary>Set when Back leaves Box art for Retro Games settings: the Box art row there gets the highlight. The settings page takes it when it opens.</summary>
     public bool GameSettingsReturnsToBoxArt { get; private set; }
+
+    /// <summary>Set when Back leaves the Systems page for Retro Games settings: the Systems row there gets the highlight.</summary>
+    public bool GameSettingsReturnsToSystems { get; private set; }
+
+    /// <summary>True once after coming back from Systems: the Retro Games settings page puts the highlight on its Systems row.</summary>
+    public bool TakeGameSettingsSystemsReturn()
+    {
+        var was = GameSettingsReturnsToSystems;
+        GameSettingsReturnsToSystems = false;
+        return was;
+    }
 
     /// <summary>Set when Back leaves the app updates screen for Retro Games settings: the Updates row there gets the highlight.</summary>
     public bool GameSettingsReturnsToUpdates { get; private set; }
@@ -502,6 +513,7 @@ public sealed class LauncherNavigation
         LauncherScreen.ControlsMouse => "/settings/controls/mouse",
         LauncherScreen.ControlsController => "/settings/controls/controller",
         LauncherScreen.BoxArt => "/games/box-art",
+        LauncherScreen.Systems => "/games/systems",
         LauncherScreen.Background => "/settings/background",
         LauncherScreen.RomsFolder => "/games/roms-folder",
         LauncherScreen.GameSettings => "/games/settings",
@@ -552,6 +564,7 @@ public sealed class LauncherNavigation
             "/settings/controls/mouse" => LauncherScreen.ControlsMouse,
             "/settings/controls/controller" => LauncherScreen.ControlsController,
             "/games/box-art" => LauncherScreen.BoxArt,
+            "/games/systems" => LauncherScreen.Systems,
             "/settings/background" => LauncherScreen.Background,
             "/games/roms-folder" => LauncherScreen.RomsFolder,
             "/games/settings" => LauncherScreen.GameSettings,
@@ -577,7 +590,7 @@ public sealed class LauncherNavigation
 
         // Retro Games settings and Box art belong to the Retro Games app: without it they are not there.
         GamesPathBlocked = false;
-        if ((Screen is LauncherScreen.GameSettings or LauncherScreen.BoxArt || Screen == LauncherScreen.AppUpdates && AppUpdatesId == GamesId) && GamesInstalledCheck is { } installed && !installed())
+        if ((Screen is LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.Systems || Screen == LauncherScreen.AppUpdates && AppUpdatesId == GamesId) && GamesInstalledCheck is { } installed && !installed())
         {
             Screen = LauncherScreen.Home;
             GamesPathBlocked = true;
@@ -668,7 +681,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -685,12 +698,13 @@ public sealed class LauncherNavigation
                     break;
                 }
 
-                if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.AppUpdates)
+                if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.AppUpdates)
                 {
                     // Home always goes Home from the ROMs folder picker, Retro Games settings and Box art too (Back would go up a folder, step back or close a question first).
                     Screen = LauncherScreen.Home;
                     GamesReturnEntry = null;
                     GameSettingsReturnsToBoxArt = false;
+                    GameSettingsReturnsToSystems = false;
                     GameSettingsReturnsToUpdates = false;
                     PlexSettingsReturnsToUpdates = false;
                     Page = null;
@@ -805,7 +819,7 @@ public sealed class LauncherNavigation
                     PlexSettingsReturnsToUpdates = true;
                     Screen = LauncherScreen.PlexSettings;
                 }
-                else if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.AppUpdates)
+                else if (Screen is LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.AppUpdates)
                 {
                     // Entered from Retro Games: Esc on the pad goes back there, with that entry highlighted.
                     ReturnToGames();
@@ -903,6 +917,15 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     GameSettingsReturnsToBoxArt = true;
+                    Screen = LauncherScreen.GameSettings;
+                }
+
+                break;
+            case LauncherScreen.Systems:
+                // The page owns its rows and its warning; Back from its rows returns to Retro Games settings with the Systems row highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    GameSettingsReturnsToSystems = true;
                     Screen = LauncherScreen.GameSettings;
                 }
 

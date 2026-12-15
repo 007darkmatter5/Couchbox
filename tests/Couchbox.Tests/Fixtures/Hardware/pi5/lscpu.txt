@@ -1,0 +1,8 @@
+Architecture:                            aarch64
+CPU(s):                                  4
+On-line CPU(s) list:                     0-3
+Vendor ID:                               ARM
+Model name:                              Cortex-A76
+Thread(s) per core:                      1
+Core(s) per socket:                      4
+Socket(s):                               1

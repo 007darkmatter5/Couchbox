@@ -62,6 +62,9 @@ public sealed record GamesPaths
     /// <summary>Which controller button each console button reads from (Retro Games, Controls); see <see cref="ControllerMapStore"/>.</summary>
     public string ControllerMapFile => Path.Combine(ConfigDir, "controller-map.json");
 
+    /// <summary>Which systems the person switched on or off by hand (Retro Games, Systems); see <see cref="Couchbox.Launcher.Hardware.SystemSwitchStore"/>.</summary>
+    public string SystemsFile => Path.Combine(ConfigDir, "systems.json");
+
     public string ConfigFile =>Path.Combine(RunDir, "retroarch.cfg");
 
     public string InputDir { get; init; } = "/dev/input";
@@ -106,6 +109,29 @@ public sealed class GameLibrary
         _paths = paths;
         _systems = systems;
         _limits = limits ?? new ScanLimits();
+    }
+
+    private readonly Lock _recentLock = new();
+    private LibraryResult? _recent;
+    private DateTimeOffset _recentAt;
+
+    /// <summary>Keeps the last full scan, so a system switched on or off can be shown without looking again.</summary>
+    public void Remember(LibraryResult result)
+    {
+        lock (_recentLock)
+        {
+            _recent = result;
+            _recentAt = DateTimeOffset.UtcNow;
+        }
+    }
+
+    /// <summary>The last scan if it is newer than <paramref name="maxAge"/>, else null.</summary>
+    public LibraryResult? Recent(TimeSpan maxAge)
+    {
+        lock (_recentLock)
+        {
+            return _recent is not null && DateTimeOffset.UtcNow - _recentAt <= maxAge ? _recent : null;
+        }
     }
 
     /// <summary>The systems Games plays, in catalog order (the order of the filter chips).</summary>

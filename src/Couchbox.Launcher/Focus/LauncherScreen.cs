@@ -41,6 +41,9 @@ public enum LauncherScreen
     /// <summary>Retro Games, Settings, Box art (the optional ScreenScraper login), behind the PIN. Only while Retro Games is installed.</summary>
     BoxArt,
 
+    /// <summary>Retro Games, Settings, Systems (what this box can play, and an on/off switch for each system), behind the PIN. Only while Retro Games is installed.</summary>
+    Systems,
+
     /// <summary>Settings, Background (the Home picture).</summary>
     Background,
 

@@ -1,0 +1,27 @@
+==========
+VULKANINFO
+==========
+
+Vulkan Instance Version: 1.4.309
+
+GPU0:
+VkPhysicalDeviceProperties:
+---------------------------
+	apiVersion        = 1.4.305 (4210993)
+	vendorID          = 0x14e4
+	deviceID          = 0x55701c33
+	deviceType        = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+	deviceName        = V3D 7.1.7.0
+
+VkPhysicalDeviceMemoryProperties:
+=================================
+memoryHeaps: count = 1
+	memoryHeaps[0]:
+		size   = 7516192768 (0x1c0000000) (7.00 GiB)
+		budget = 7516192768 (0x1c0000000) (7.00 GiB)
+		usage  = 0 (0x0) (0.00 GiB)
+		flags: count = 1
+			MEMORY_HEAP_DEVICE_LOCAL_BIT
+memoryTypes: count = 1
+	memoryTypes[0]:
+		heapIndex     = 0

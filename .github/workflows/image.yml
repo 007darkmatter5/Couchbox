@@ -113,6 +113,19 @@ jobs:
             sudo test -s "$R/$f" || { echo "missing $f" >&2; exit 1; }
           done
           sudo ls -lL "$R/usr/bin/aplay" "$R/usr/bin/amixer" "$R/usr/share/couchbox/chime.wav" "$R/etc/asound.conf"
+      - name: Hardware detection check
+        run: |
+          R=out/mkosi-x86-64/rootfs
+          for f in usr/bin/lspci usr/bin/lscpu usr/bin/vulkaninfo usr/bin/vkmark; do
+            sudo test -x "$R/$f" || { echo "missing $f" >&2; exit 1; }
+          done
+          sudo test -s "$R/usr/share/couchbox/systems.json"
+          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
+          sudo grep -q '/var/lib/couchbox/hardware' "$R/etc/tmpfiles.d/couchbox.conf"
+          # vkmark's headless window system is what the draw test uses; a Vulkan driver for this board must be there.
+          sudo find "$R/usr/lib" -path '*vkmark/headless.so' | grep -q .
+          sudo find "$R/usr/share/vulkan/icd.d" -name '*_icd.*.json' -o -name '*_icd.json' | grep -q .
+          sudo ls -lL "$R/usr/bin/lspci" "$R/usr/bin/vulkaninfo" "$R/usr/bin/vkmark" "$R/usr/share/couchbox/systems.json"
       - name: Boot-file check
         run: python3 scripts/check_boot.py "out/couchbox-${VERSION}-pc.img" --kind pc
       - name: QEMU smoke
@@ -194,6 +207,19 @@ jobs:
             sudo test -s "$R/$f" || { echo "missing $f" >&2; exit 1; }
           done
           sudo ls -lL "$R/usr/bin/aplay" "$R/usr/bin/amixer" "$R/usr/share/couchbox/chime.wav" "$R/etc/asound.conf"
+      - name: Hardware detection check
+        run: |
+          R=out/mkosi-arm64/rootfs
+          for f in usr/bin/lspci usr/bin/lscpu usr/bin/vulkaninfo usr/bin/vkmark; do
+            sudo test -x "$R/$f" || { echo "missing $f" >&2; exit 1; }
+          done
+          sudo test -s "$R/usr/share/couchbox/systems.json"
+          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
+          sudo grep -q '/var/lib/couchbox/hardware' "$R/etc/tmpfiles.d/couchbox.conf"
+          # vkmark's headless window system is what the draw test uses; a Vulkan driver for this board must be there.
+          sudo find "$R/usr/lib" -path '*vkmark/headless.so' | grep -q .
+          sudo find "$R/usr/share/vulkan/icd.d" -name '*_icd.*.json' -o -name '*_icd.json' | grep -q .
+          sudo ls -lL "$R/usr/bin/lspci" "$R/usr/bin/vulkaninfo" "$R/usr/bin/vkmark" "$R/usr/share/couchbox/systems.json"
       - name: MBR and boot-file check
         run: |
           python3 scripts/check_boot.py "out/couchbox-${VERSION}-pi4.img" --kind pi4

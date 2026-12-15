@@ -40,6 +40,9 @@ public enum LaunchOutcome
 
     /// <summary>Tidy-up is moving files in the Games folders: no game starts until it is done.</summary>
     TidyBusy,
+
+    /// <summary>The game's system is switched off in Retro Games, Systems: it never starts.</summary>
+    SystemOff,
 }
 
 /// <summary>
@@ -75,6 +78,7 @@ public sealed class GamePlayer : IDisposable
     private Timer? _stamp;
     private bool _endRequested;
     private DateTimeOffset _ignoreUntil;
+    private readonly Func<string, bool>? _systemOn;
 
     public GamePlayer(
         IGameRunner runner,
@@ -92,8 +96,10 @@ public sealed class GamePlayer : IDisposable
         ControllerMapStore? padMaps = null,
         Func<GameEntry, string?>? art = null,
         LastPad? lastPad = null,
-        RunGate? gate = null)
+        RunGate? gate = null,
+        Func<string, bool>? systemOn = null)
     {
+        _systemOn = systemOn;
         _lastPad = lastPad;
         _gate = gate;
         _art = art;
@@ -159,6 +165,12 @@ public sealed class GamePlayer : IDisposable
 
     public async Task<LaunchOutcome> LaunchAsync(GameEntry game, CancellationToken ct = default)
     {
+        // A system that is switched off is invisible and never starts, however the game was reached.
+        if (_systemOn is not null && !_systemOn(game.SystemId))
+        {
+            return LaunchOutcome.SystemOff;
+        }
+
         lock (_lock)
         {
             if (Current is not null)

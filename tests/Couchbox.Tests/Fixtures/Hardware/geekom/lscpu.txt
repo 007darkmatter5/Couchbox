@@ -1,0 +1,8 @@
+Architecture:                            x86_64
+CPU(s):                                  14
+On-line CPU(s) list:                     0-13
+Vendor ID:                               GenuineIntel
+Model name:                              Intel(R) Core(TM) Ultra 5 225H
+Thread(s) per core:                      1
+Core(s) per socket:                      14
+Socket(s):                               1

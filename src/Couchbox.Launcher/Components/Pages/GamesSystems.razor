@@ -1,0 +1,96 @@
+@page "/games/systems"
+@using Couchbox.Launcher.Hardware
+@inject LauncherNavigation Nav
+@inject SystemSwitches Switches
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>@SystemsPageModel.Title</PageTitle>
+
+<h1 class="settings-title">@SystemsPageModel.Title</h1>
+
+<div class="controls-layout">
+<section class="controls-list" aria-label="@SystemsPageModel.Title">
+    <p class="net-help systems-intro">@SystemsPageModel.IntroText</p>
+    <p class="net-help systems-box" data-systems="hardware">This box: @_model.HardwareLine</p>
+    <div class="net-scroll controls-scroll">
+    <div class="settings-buttons" role="list">
+        @{
+            var rows = _model.Rows;
+        }
+        @for (var i = 0; i < rows.Count; i++)
+        {
+            var index = i;
+            var row = rows[i];
+            <button type="button"
+                    class="setting-button controls-row systems-row @(_model.Focus == index ? "focused" : null)"
+                    data-system="@row.Id" data-tag="@row.Tag" data-on="@(row.On ? "on" : "off")"
+                    @onclick="() => _model.Press(index)">
+                <span class="systems-main">
+                    <span class="systems-name">@row.Name</span>
+                    <span class="systems-tag systems-tag-@row.Tag.ToString().ToLowerInvariant()">@row.Rating.TagText</span>
+                    <span class="systems-switch @(row.On ? "systems-on" : "systems-off")">@SystemsPageModel.SwitchText(row)</span>
+                </span>
+                <span class="systems-reason">@row.Rating.Reason</span>
+            </button>
+        }
+        <button type="button"
+                class="setting-button controls-row systems-recheck @(_model.Focus == _model.RecheckIndex ? "focused" : null)"
+                data-systems="recheck"
+                @onclick="() => _model.Press(_model.RecheckIndex)">
+            @if (_model.Checking)
+            {
+                <span class="fold-spinner" aria-hidden="true"></span>
+            }
+            @_model.RecheckText
+        </button>
+        @if (_model.Status is { } status)
+        {
+            <p class="settings-status systems-warning" role="status" aria-live="polite">@status</p>
+        }
+    </div>
+    </div>
+</section>
+</div>
+
+@code {
+    private SystemsPageModel _model = null!;
+    private int _revealedFocus = -1;
+
+    protected override void OnInitialized()
+    {
+        _model = new SystemsPageModel(Switches);
+        _model.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_revealedFocus == _model.Focus)
+        {
+            return;
+        }
+
+        _revealedFocus = _model.Focus;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+
+        _model.Dispose();
+    }
+}

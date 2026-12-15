@@ -1607,3 +1607,58 @@ img {
 .map-note {
     margin: calc(var(--focus-ring) + 2vh) 0 calc(var(--focus-ring) + 2vh);
 }
+
+/* Retro Games > Settings > Systems: a name, its tag and the on/off switch on one line, the reason under it */
+.setting-button.systems-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4vh;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.systems-main {
+    display: flex;
+    align-items: baseline;
+    gap: 2vw;
+}
+
+.systems-name {
+    flex: 0 0 11vw;
+}
+
+.systems-tag {
+    flex: 1 1 auto;
+    font-weight: 600;
+}
+
+.systems-tag-works { color: #7bd88f; }
+.systems-tag-cautioned { color: #f2c94c; }
+.systems-tag-wontwork { color: #ff8a80; }
+.systems-tag-checking,
+.systems-tag-notrated { color: #9aa6ba; }
+
+.systems-switch {
+    flex: 0 0 auto;
+    padding: 0 1.2vw;
+    border-radius: 999px;
+    border: 2px solid currentColor;
+    font-weight: 600;
+}
+
+.systems-on { color: #8eb6ff; background: #1c2a45; }
+.systems-off { color: #9aa6ba; }
+
+.systems-reason {
+    font-size: 0.72em;
+    color: #b7c0d0;
+}
+
+.systems-intro,
+.systems-box {
+    margin: 0 0 1.2vh;
+}
+
+.systems-warning {
+    color: #f2c94c;
+}

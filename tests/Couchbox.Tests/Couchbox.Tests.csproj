@@ -14,6 +14,7 @@
   <ItemGroup>
     <None Include="Fixtures/Archives/*.7z" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/Config/*.cfg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/Hardware/**/*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Couchbox.Launcher/Couchbox.Launcher.csproj" />

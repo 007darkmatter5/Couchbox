@@ -7,6 +7,7 @@
 @inject GameSoundTest SoundTest
 @inject SoundChoiceStore ChoiceStore
 @inject SoundPaths SoundFiles
+@inject Couchbox.Launcher.Hardware.SystemSwitches Switches
 @inject ICatalogSource Source
 @inject AppsPaths Paths
 @inject IJSRuntime JS
@@ -52,15 +53,22 @@
 
     protected override void OnInitialized()
     {
-        _model = new GameSettingsPageModel(Store, Recorder, SoundTest, pendingUpdate: PendingGamesUpdate, sound: new AppSoundRow(AppsCore.GamesId, ChoiceStore, SoundFiles));
+        _model = new GameSettingsPageModel(Store, Recorder, SoundTest, pendingUpdate: PendingGamesUpdate, sound: new AppSoundRow(AppsCore.GamesId, ChoiceStore, SoundFiles), systems: Switches);
         _model.Changed += OnChanged;
         _model.BoxArtRequested += OnBoxArt;
         _model.UpdatesRequested += OnUpdates;
+        _model.SystemsRequested += OnSystems;
         Nav.Page = _model;
         // Back from Box art: the highlight returns to the Box art row.
         if (Nav.TakeGameSettingsReturn())
         {
             _model.FocusRow(GameSettingsPageModel.BoxArtRow);
+        }
+
+        // Back from Systems: the highlight returns to the Systems row.
+        if (Nav.TakeGameSettingsSystemsReturn())
+        {
+            _model.FocusRow(GameSettingsPageModel.SystemsRow);
         }
 
         // Back from the Retro Games updates screen: the highlight returns to the Updates row.
@@ -77,6 +85,13 @@
     private void OnUpdates() => _ = InvokeAsync(() =>
     {
         Nav.OpenAppUpdates(AppsCore.GamesId);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The Systems row: the Systems page (the PIN is already in; Back returns here with the row highlighted).
+    private void OnSystems() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.Systems);
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -111,6 +126,7 @@
         _model.Changed -= OnChanged;
         _model.BoxArtRequested -= OnBoxArt;
         _model.UpdatesRequested -= OnUpdates;
+        _model.SystemsRequested -= OnSystems;
         if (ReferenceEquals(Nav.Page, _model))
         {
             Nav.Page = null;
