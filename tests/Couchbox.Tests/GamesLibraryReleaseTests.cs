@@ -23,7 +23,7 @@ public sealed class GamesLibraryReleaseTests
     [Fact]
     public void The_image_version_is_0_6_29()
     {
-        Assert.Contains("ImageVersion=0.6.43", Repo("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.44", Repo("image/mkosi.conf"));
     }
 
     [Fact]

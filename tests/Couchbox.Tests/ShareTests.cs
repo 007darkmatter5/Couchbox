@@ -491,11 +491,11 @@ public class ShareUiTests : TestContext
     public async Task Settings_menu_has_three_entries_and_help_is_reachable_and_returns_highlighted()
     {
         var layout = Render<Settings>("/settings");
-        // 0.6.26: the first page of the tile grid holds eight tiles; the other three are on page 2 (0.6.35).
-        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox" }, Tiles(layout));
+        // 0.6.26: the first page of the tile grid holds eight tiles; the rest are on page 2 (0.6.35).
+        Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Sound output", "Controls", "Background" }, Tiles(layout));
 
-        // One row down, three tiles to the right: Help improve Couchbox, the last tile of page 1.
-        await Key(layout, "ArrowDown");
+        // Right on the last column of the first row turns the page: Help improve Couchbox is the first tile of page 2.
+        await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");

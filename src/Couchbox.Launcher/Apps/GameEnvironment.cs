@@ -10,6 +10,13 @@ public static class GameEnvironment
 {
     public const string WaylandDisplay = "wayland-0";
 
+    /// <summary>
+    /// 0.6.44: an app in a flatpak sandbox draws no system pointer. The image has the pointer theme couchbox-blank (every pointer one transparent
+    /// pixel); flatpak shows the host's icon folder inside the sandbox at /run/host/share/icons, and the two variables point the app's
+    /// pointer lookup (Xcursor, Qt, SDL) at it. A host without the theme just leaves the app's own pointer.
+    /// </summary>
+    public static readonly string[] PointerArgs = ["--env=XCURSOR_THEME=couchbox-blank", "--env=XCURSOR_PATH=/run/host/share/icons"];
+
     /// <summary>XDG_RUNTIME_DIR for the launcher user: the configured one, the environment's, else /run/user/uid.</summary>
     public static string RuntimeDir(GamesPaths games) =>
         games.RuntimeDir

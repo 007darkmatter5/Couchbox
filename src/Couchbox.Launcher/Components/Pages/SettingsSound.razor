@@ -1,0 +1,85 @@
+@page "/settings/sound"
+@inject LauncherNavigation Nav
+@inject SoundChoiceStore Choice
+@inject SoundPaths SoundFiles
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Sound output</PageTitle>
+
+<h1 class="settings-title">@SoundPageModel.Title</h1>
+
+<div class="net-scroll">
+    <section class="net-card" aria-label="@SoundPageModel.Title">
+        <p class="net-help">@SoundPageModel.HelpText</p>
+        <div class="net-list" role="list">
+            @for (var i = 0; i < _model.Rows.Count; i++)
+            {
+                var index = i;
+                var row = _model.Rows[i];
+                <button type="button" @key="@(row.Id ?? "auto")" class="setting-button net-network @(_model.Focus == index ? "focused" : null)" @onclick="() => _model.Activate(index)">
+                    <span>@row.Name@(row.InUse ? " ✓" : "")</span>
+                    @if (row.Detail is { } detail)
+                    {
+                        <span class="fold-detail">@detail</span>
+                    }
+                </button>
+            }
+        </div>
+        @if (_model.Status is { } status)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@status</p>
+        }
+    </section>
+</div>
+
+@code {
+    private SoundPageModel _model = null!;
+    private CancellationTokenSource _stop = new();
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _model = new SoundPageModel(Choice, SoundFiles);
+        _model.Changed += OnChanged;
+        Nav.Page = _model;
+        // A USB interface plugged in or out, or the helper finishing a switch, shows within a couple of seconds.
+        _ = PagePoll.RunAsync(_ =>
+        {
+            _model.Refresh();
+            return InvokeAsync(StateHasChanged);
+        }, TimeSpan.FromSeconds(2), _stop.Token);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Keep the focused row in view in a long list.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _model.Focus + "/" + _model.Rows.Count;
+        if (marker == _revealed)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (Exception e) when (e is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        _model.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

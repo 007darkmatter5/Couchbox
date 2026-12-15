@@ -23,6 +23,9 @@ public enum LauncherScreen
     /// <summary>Settings, Bluetooth (add and forget devices).</summary>
     Bluetooth,
 
+    /// <summary>Settings, Sound output (the default output for everything).</summary>
+    Sound,
+
     /// <summary>Settings, Help improve Couchbox (also the first-boot ask).</summary>
     Help,
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch for a change of the sound output choice (Settings, Sound output)
+
+[Path]
+# The launcher user writes this file (a temp file, then a rename). The pick reads it again and switches ALSA's default output.
+PathChanged=/var/lib/couchbox/sound/choice
+Unit=couchbox-sound-pick.service
+
+[Install]
+WantedBy=paths.target

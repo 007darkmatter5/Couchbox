@@ -17,6 +17,17 @@ public sealed record SoundPaths
 
     public string OutputFile => Path.Combine(SoundDir, "output");
 
+    /// <summary>Every output the helper found (0.6.44), one per line: id, name, card, device, kind, connected.</summary>
+    public string OutputsFile => Path.Combine(SoundDir, "outputs.tsv");
+
+    /// <summary>Couch-writable folder on the data partition: the sound choices (the box default and each app's own), kept across updates.</summary>
+    public string ChoiceDir { get; init; } = "/var/lib/couchbox/sound";
+
+    public string ChoiceFile => Path.Combine(ChoiceDir, "choice");
+
+    /// <summary>The kernel's sound card folder (the USB stream details for an app's private sound setup are read from it).</summary>
+    public string ProcAsound { get; init; } = "/proc/asound";
+
     public static SoundPaths Default { get; } = new();
 }
 

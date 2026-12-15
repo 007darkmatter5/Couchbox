@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Network;
 
 namespace Couchbox.Launcher.Apps;
@@ -224,6 +225,7 @@ public static class PlexApp
             "--env=PLEX_LOG_DIR=" + Path.Combine(userData, "Logs"),
             "--env=PLEX_MEDIA_SERVER_RESOURCES=/app/resources",
         };
+        args.AddRange(GameEnvironment.PointerArgs);
         if (softwareGraphics)
         {
             // flatpak starts the app with a clean environment, so the software switch has to be handed in too.
@@ -448,7 +450,7 @@ public static partial class PlexFiles
     }
 
     /// <summary>The ALSA setup that points Plex's player at the box's chosen output, or null for "no sound output" (or a card name this does not trust).</summary>
-    public static string? AsoundRc(string? device)
+    public static string? AsoundRc(string? device, SoundPaths? sound = null)
     {
         if (device is null || PlugDevice().Match(device) is not { Success: true } m)
         {
@@ -457,6 +459,7 @@ public static partial class PlexFiles
 
         var card = m.Groups[1].Value;
         var dev = m.Groups[2].Value;
+        var profile = Profile(device, card, sound);
         // 0.6.42: through dmix, not straight onto hw. A bare hw device can be opened by one client only; Plex's player found it
         // taken ("Device or resource busy") and played video with no sound. dmix lets Plex's web view and its player share the
         // output, and plug converts whatever the player asks for (7.1, 32 bit) to the stereo 48 kHz s32 the HDMI device takes.
@@ -466,9 +469,9 @@ public static partial class PlexFiles
             + "    ipc_perm 0666\n"
             + "    slave {\n"
             + $"        pcm \"hw:CARD={card},DEV={dev}\"\n"
-            + "        rate 48000\n"
-            + "        channels 2\n"
-            + "        format S32_LE\n"
+            + $"        rate {profile.Rate}\n"
+            + $"        channels {profile.Channels}\n"
+            + $"        format {profile.Format}\n"
             + "        period_size 1024\n"
             + "        buffer_size 8192\n"
             + "    }\n"
@@ -483,11 +486,111 @@ public static partial class PlexFiles
             + "}\n";
     }
 
+    /// <summary>What Plex's dmix asks the sound device for: the HDMI profile, or the analog / USB output's own (0.6.44).</summary>
+    public sealed record SoundProfile(int Rate, int Channels, string Format)
+    {
+        /// <summary>The 0.6.42 setup, which the TV's HDMI input takes: stereo, 48 kHz, 32 bit.</summary>
+        public static SoundProfile Hdmi { get; } = new(48000, 2, "S32_LE");
+
+        /// <summary>Any analog output: stereo, 48 kHz, 16 bit are always there.</summary>
+        public static SoundProfile Analog { get; } = new(48000, 2, "S16_LE");
+    }
+
+    /// <summary>
+    /// HDMI and DisplayPort (and an output the list does not know) keep the 0.6.42 setup exactly. An analog output asks for the plain
+    /// stereo 48 kHz 16 bit every codec has. A USB interface is asked for what it says it plays (its first format, its channel count, 48 kHz
+    /// if it lists it), because many interfaces play one format only; plug in front of dmix still converts whatever Plex asks for.
+    /// </summary>
+    private static SoundProfile Profile(string device, string card, SoundPaths? sound)
+    {
+        var output = SoundOutputs.FindByDevice(device, sound);
+        switch (output?.Kind)
+        {
+            case "analog" or "other":
+                return SoundProfile.Analog;
+            case "usb":
+                return UsbProfile(card, (sound ?? SoundPaths.Default).ProcAsound) ?? SoundProfile.Analog;
+            default:
+                return SoundProfile.Hdmi;
+        }
+    }
+
+    /// <summary>Reads the first Playback entry of /proc/asound/CARD/stream0. Null when it is not there or not understood.</summary>
+    public static SoundProfile? UsbProfile(string card, string procAsound)
+    {
+        try
+        {
+            var path = Path.Combine(procAsound, card, "stream0");
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length > 16 * 1024)
+            {
+                return null;
+            }
+
+            var inPlayback = false;
+            string? format = null;
+            int channels = 0;
+            List<int>? rates = null;
+            foreach (var raw in File.ReadAllLines(path))
+            {
+                var line = raw.Trim();
+                if (line.EndsWith(':') && !line.Contains(' '))
+                {
+                    if (inPlayback)
+                    {
+                        break; // the next section (Capture:)
+                    }
+
+                    inPlayback = line == "Playback:";
+                    continue;
+                }
+
+                if (!inPlayback)
+                {
+                    continue;
+                }
+
+                if (format is null && line.StartsWith("Format:", StringComparison.Ordinal))
+                {
+                    var first = line["Format:".Length..].Trim().Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                    if (first is not null && FormatName().IsMatch(first))
+                    {
+                        format = first;
+                    }
+                }
+                else if (channels == 0 && line.StartsWith("Channels:", StringComparison.Ordinal))
+                {
+                    int.TryParse(line["Channels:".Length..].Trim(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out channels);
+                }
+                else if (rates is null && line.StartsWith("Rates:", StringComparison.Ordinal))
+                {
+                    rates = [.. line["Rates:".Length..].Split([' ', ','], StringSplitOptions.RemoveEmptyEntries)
+                        .Select(r => int.TryParse(r, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : 0)
+                        .Where(n => n > 0)];
+                }
+            }
+
+            if (format is null || channels is < 1 or > 32 || rates is null || rates.Count == 0)
+            {
+                return null;
+            }
+
+            return new SoundProfile(rates.Contains(48000) ? 48000 : rates[0], channels, format);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    [GeneratedRegex(@"^[A-Z0-9_]{3,16}$")]
+    private static partial Regex FormatName();
+
     /// <summary>
     /// Writes the six input maps (and removes or writes the sound setup). Each one on its own: a failure is logged and the rest are still
     /// tried, and Plex starts anyway. Never throws.
     /// </summary>
-    public static void Write(AppsPaths apps, string? audioDevice, Action<string> log)
+    public static void Write(AppsPaths apps, string? audioDevice, Action<string> log, SoundPaths? sound = null)
     {
         var root = PlexApp.DataRoot(apps);
         var maps = Path.Combine(root, "data", "plex", "inputmaps");
@@ -508,7 +611,7 @@ public static partial class PlexFiles
         var asound = Path.Combine(root, "config", "alsa", "asoundrc");
         try
         {
-            if (AsoundRc(audioDevice) is { } text)
+            if (AsoundRc(audioDevice, sound) is { } text)
             {
                 AtomicFile.Write(asound, text);
             }

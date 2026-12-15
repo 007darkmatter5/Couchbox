@@ -833,13 +833,16 @@ public class PlexFilesTests : PlexTestBase
         ];
     }
 
+    // The blank pointer theme every flatpak game and Plex launch is given.
+    private static readonly string[] Pointer = ["--env=XCURSOR_THEME=couchbox-blank", "--env=XCURSOR_PATH=/run/host/share/icons"];
+
     [Fact]
     public void The_launch_command_runs_plex_bin_with_the_launcher_scripts_environment()
     {
         var home = new AppsPaths().PlexHomeDir;
         Assert.Equal("/var/lib/couchbox/apps/plex-player/home", home);
-        Assert.Equal([.. Common(home), "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(false, new AppsPaths()));
-        Assert.Equal([.. Common(home), "--env=LIBGL_ALWAYS_SOFTWARE=1", "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(true, new AppsPaths()));
+        Assert.Equal([.. Common(home), .. Pointer, "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(false, new AppsPaths()));
+        Assert.Equal([.. Common(home), .. Pointer, "--env=LIBGL_ALWAYS_SOFTWARE=1", "tv.plex.PlexHTPC"], PlexApp.FlatpakArgs(true, new AppsPaths()));
     }
 
     [Fact]

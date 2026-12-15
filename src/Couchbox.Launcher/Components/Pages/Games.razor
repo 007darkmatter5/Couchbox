@@ -11,7 +11,7 @@
 
 @if (_vm.Playing)
 {
-    <p class="app-playing" role="status" aria-live="polite">Playing @_vm.PlayingTitle</p>
+    <p class="app-playing" role="status" aria-live="polite">@(_vm.Closing ? GamePlayer.ClosingText : "Playing " + _vm.PlayingTitle)</p>
 }
 else
 {

@@ -751,7 +751,7 @@ public class GameSettingsPageTests : SoundComboBase
     {
         var page = Make();
         Assert.Equal(
-            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Box art", "Updates: Up to date"],
+            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Updates: Up to date"],
             page.Rows.Select(GameSettingsPageModel.Text));
         Assert.Contains("Xbox/Guide button, Home, Back and Esc still work", GameSettingsPageModel.HelpText);
     }
@@ -794,11 +794,14 @@ public class GameSettingsPageTests : SoundComboBase
         Assert.Equal(1, page.Focus);
         page.Handle(NavCommand.Down);
         page.Handle(NavCommand.Down);
+        Assert.Equal(GameSettingsPageModel.SoundRow, page.Focus);
+        page.Handle(NavCommand.Down);
         Assert.Equal(GameSettingsPageModel.BoxArtRow, page.Focus);
         page.Handle(NavCommand.Down);
         Assert.Equal(GameSettingsPageModel.UpdatesRow, page.Focus);
         page.Handle(NavCommand.Down);
         Assert.Equal(GameSettingsPageModel.UpdatesRow, page.Focus);
+        page.Handle(NavCommand.Up);
         page.Handle(NavCommand.Up);
         page.Handle(NavCommand.Up);
         Assert.Equal(GameSettingsPageModel.TestRow, page.Focus);
@@ -946,7 +949,7 @@ public class GameSettingsNavigationTests
 
         Assert.DoesNotContain("game-settings", LauncherNavigation.MenuEntries);
         Assert.DoesNotContain("boxart", LauncherNavigation.MenuEntries);
-        Assert.Equal(11, LauncherNavigation.MenuEntries.Length);
+        Assert.Equal(12, LauncherNavigation.MenuEntries.Length);
     }
 
     [Fact]

@@ -118,6 +118,11 @@ public sealed class GamePlayer : IDisposable
 
     public bool IsPlaying => Current is not null;
 
+    public const string ClosingText = "Closing Retro Games…";
+
+    /// <summary>True from the moment the game's process is over until the launcher is back on the grid (0.6.44): the card says "Closing Retro Games…".</summary>
+    public bool Closing { get; private set; }
+
     /// <summary>The game that was played last. The grid puts the highlight back on it.</summary>
     public string? LastPath { get; private set; }
 
@@ -181,6 +186,7 @@ public sealed class GamePlayer : IDisposable
         }
 
         DidNotStart = false;
+        Closing = false;
         try
         {
             // The folder has to answer before anything starts; a NAS that is off must not freeze the screen.
@@ -199,7 +205,7 @@ public sealed class GamePlayer : IDisposable
             }
 
             // An explicit ALSA device: inside the sandbox "default" is PulseAudio, which this box does not run.
-            var audio = GameAudio.Device(_sound);
+            var audio = AppSound.Device(AppsCore.GamesId, _sound);
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
             // The Loading card (a RetroArch overlay): any failure here just means no card, never a failed launch.
             var loading = await PrepareLoadingCardAsync(game);
@@ -322,6 +328,8 @@ public sealed class GamePlayer : IDisposable
     private async Task WaitAsync(IRunningGame process, DateTimeOffset started, Task watching)
     {
         var code = await process.Exited;
+        Closing = true;
+        Changed?.Invoke();
         // The watcher ends with the game; wait for it so it can't touch the files of the next game.
         await watching;
         CleanUpLoadingCard();
@@ -338,6 +346,7 @@ public sealed class GamePlayer : IDisposable
             _running = null;
             _endRequested = false;
             Current = null;
+            Closing = false;
             _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
             _gate?.Exit(RunGate.Game);
         }

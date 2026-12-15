@@ -3,6 +3,7 @@ using Bunit.TestDoubles;
 using Couchbox.Launcher.Apps;
 using Couchbox.Launcher.Components.Layout;
 using Couchbox.Launcher.Components.Pages;
+using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
 using Couchbox.Launcher.Folders;
 using Couchbox.Launcher.Pin;
@@ -872,11 +873,13 @@ public class PlexSettingsPageTests : AppsTestBase
     }
 
     [Fact]
-    public void There_are_two_rows_and_signing_out_confirms_first_with_keep_highlighted()
+    public void There_are_three_rows_and_signing_out_confirms_first_with_keep_highlighted()
     {
         var m = Model();
         Assert.Equal("Plex settings", PlexSettingsPageModel.Title);
-        Assert.Equal(["Updates: Up to date", "Sign out of Plex"], m.Buttons.Select(b => b.Label));
+        Assert.Equal(["Updates: Up to date", "Send sound to: Use box default", "Sign out of Plex"], m.Buttons.Select(b => b.Label));
+        m.Handle(NavCommand.Down);
+        Assert.Equal("sound", m.FocusId);
         m.Handle(NavCommand.Down);
         Assert.Equal("signout", m.FocusId);
         Assert.True(m.Handle(NavCommand.Select));
@@ -902,6 +905,7 @@ public class PlexSettingsPageTests : AppsTestBase
         Directory.CreateDirectory(Paths.PlexHomeDir);
         Seed();
         var m = Model();
+        m.Handle(NavCommand.Down);
         m.Handle(NavCommand.Down);
         m.Handle(NavCommand.Select);
         m.Handle(NavCommand.Right);
@@ -1034,6 +1038,17 @@ public class PlexUiTests : PlexTestBase
     }
 
     [Fact]
+    public void A_leave_key_redraws_the_card_without_the_word_Opening()
+    {
+        var layout = Render<Plex>("/plex", true, false);
+        layout.WaitForAssertion(() => Assert.Single(Runner.Started));
+        layout.WaitForAssertion(() => Assert.Equal("Opening Plex…", layout.Find(".app-playing").TextContent.Trim()));
+        // Someone presses Home: Plex's own exit question is up, so its window is up. The page must be told and draw the card again.
+        Input.Press();
+        layout.WaitForAssertion(() => Assert.DoesNotContain("Opening", layout.Find(".app-playing").TextContent));
+    }
+
+    [Fact]
     public async Task When_plex_ends_the_card_leaves_for_home_on_the_plex_tile()
     {
         var layout = Render<Plex>("/plex", true, false);
@@ -1114,7 +1129,7 @@ public class PlexUiTests : PlexTestBase
         Assert.Equal(["Open", "Settings", "Remove"], page.FindAll(".settings-buttons .setting-button").Select(b => b.TextContent.Trim()));
 
         var settings = Render2Settings();
-        Assert.Equal(["Updates: Up to date", "Sign out of Plex"], settings.FindAll(".settings-buttons .setting-button").Select(b => b.TextContent.Trim()));
+        Assert.Equal(["Updates: Up to date", "Send sound to: Use box default", "Sign out of Plex"], settings.FindAll(".settings-buttons .setting-button").Select(b => b.TextContent.Trim()));
         Assert.Contains("Plex settings", settings.Markup);
     }
 
@@ -1148,6 +1163,9 @@ public class PlexUiTests : PlexTestBase
         ctx.Services.AddSingleton(Apps);
         ctx.Services.AddSingleton(Player);
         ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(PlexKit.Build()));
+        var sound = new SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound"), RunDir = Path.Combine(Tmp.FullName, "run") };
+        ctx.Services.AddSingleton(sound);
+        ctx.Services.AddSingleton(new SoundChoiceStore(sound));
         return ctx.RenderComponent<PlexSettings>();
     }
 

@@ -28,11 +28,12 @@ public class ControlsNavigationTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void Controls_comes_right_after_bluetooth_in_every_menu_variant(bool install, bool tailscale)
+    public void Controls_comes_after_sound_output_which_follows_bluetooth_in_every_menu_variant(bool install, bool tailscale)
     {
         var nav = Nav(install, tailscale);
         var menu = nav.Menu.ToList();
-        Assert.Equal(menu.IndexOf("bluetooth") + 1, menu.IndexOf("controls"));
+        Assert.Equal(menu.IndexOf("bluetooth") + 1, menu.IndexOf("sound"));
+        Assert.Equal(menu.IndexOf("sound") + 1, menu.IndexOf("controls"));
         Assert.Equal("background", menu[menu.IndexOf("controls") + 1]);
         Assert.Equal("help", menu[menu.IndexOf("controls") + 2]);
         Assert.Equal("pin", menu[menu.IndexOf("controls") + 3]);
@@ -177,9 +178,10 @@ public class ControlsPagesUiTests : TestContext
     public async Task Settings_opens_controls_from_its_entry_after_bluetooth()
     {
         var layout = Render<Settings>("/settings");
-        // 0.6.26: a tile grid, eight to a page; Controls is the second tile of the second row.
-        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Controls", "Background", "Help improve Couchbox"], layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
+        // 0.6.26: a tile grid, eight to a page; Controls is the third tile of the second row (Sound output sits between Bluetooth and it).
+        Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Sound output", "Controls", "Background"], layout.FindAll(".settings-tile").Select(b => b.TextContent.Trim()).ToArray());
         await Key(layout, "ArrowDown");
+        await Key(layout, "ArrowRight");
         await Key(layout, "ArrowRight");
 
         Assert.Equal("Controls", layout.Find(".settings-tile.focused").TextContent.Trim());

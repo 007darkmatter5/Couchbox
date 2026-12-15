@@ -12,6 +12,7 @@ public sealed class PlexSettingsPageModel : INavPage
     public const string Title = "Plex settings";
     public const string UpdatesLabel = "Updates";
     public const string UpdatesId = "updates";
+    public const string SoundId = "sound";
     public const string SignOutId = "signout";
     public const string SignOutLabel = "Sign out of Plex";
     public const string ConfirmText = "Sign out of Plex? Plex will ask for a code next time.";
@@ -27,10 +28,15 @@ public sealed class PlexSettingsPageModel : INavPage
     private readonly Func<bool> _plexRunning;
     private readonly Func<AppsPaths, bool> _delete;
     private readonly Func<PendingAppUpdate?>? _pendingUpdate;
+    private readonly AppSoundRow? _sound;
     private int _focus;
 
-    public PlexSettingsPageModel(AppsPaths paths, Func<bool> plexRunning, Func<AppsPaths, bool>? delete = null, Func<PendingAppUpdate?>? pendingUpdate = null)
+    /// <summary>Where the Sign out row is among the rows (Updates, Send sound to, Sign out).</summary>
+    private const int SignOutIndex = 2;
+
+    public PlexSettingsPageModel(AppsPaths paths, Func<bool> plexRunning, Func<AppsPaths, bool>? delete = null, Func<PendingAppUpdate?>? pendingUpdate = null, AppSoundRow? sound = null)
     {
+        _sound = sound;
         _pendingUpdate = pendingUpdate;
         _paths = paths;
         _plexRunning = plexRunning;
@@ -51,7 +57,7 @@ public sealed class PlexSettingsPageModel : INavPage
     /// <summary>The buttons now showing, in order.</summary>
     public IReadOnlyList<AppButton> Buttons => Confirming
         ? [new(KeepId, KeepLabel), new(ConfirmId, SignOutLabel)]
-        : [new(UpdatesId, UpdatesText()), new(SignOutId, SignOutLabel)];
+        : [new(UpdatesId, UpdatesText()), new(SoundId, _sound?.Text() ?? AppSoundRow.Label + ": " + AppSoundRow.DefaultText), new(SignOutId, SignOutLabel)];
 
     /// <summary>"Updates: Up to date" or why an update is waiting ("Updates: new version").</summary>
     private string UpdatesText()
@@ -75,6 +81,12 @@ public sealed class PlexSettingsPageModel : INavPage
     {
         switch (command)
         {
+            case NavCommand.Left when !Confirming && FocusId == SoundId:
+                StepSound(-1);
+                break;
+            case NavCommand.Right when !Confirming && FocusId == SoundId:
+                StepSound(1);
+                break;
             case NavCommand.Up:
             case NavCommand.Left:
                 _focus = Math.Max(0, _focus - 1);
@@ -90,7 +102,7 @@ public sealed class PlexSettingsPageModel : INavPage
                 if (Confirming)
                 {
                     Confirming = false;
-                    _focus = 1;
+                    _focus = SignOutIndex;
                     Changed?.Invoke();
                     return true;
                 }
@@ -127,6 +139,9 @@ public sealed class PlexSettingsPageModel : INavPage
             case UpdatesId:
                 UpdatesRequested?.Invoke();
                 break;
+            case SoundId:
+                StepSound(1);
+                break;
             case SignOutId:
                 Status = null;
                 Confirming = true;
@@ -134,7 +149,7 @@ public sealed class PlexSettingsPageModel : INavPage
                 break;
             case KeepId:
                 Confirming = false;
-                _focus = 1;
+                _focus = SignOutIndex;
                 break;
             case ConfirmId:
                 SignOut();
@@ -142,10 +157,16 @@ public sealed class PlexSettingsPageModel : INavPage
         }
     }
 
+    /// <summary>"Send sound to": the next (or previous) output; saved at once, used the next time Plex starts.</summary>
+    private void StepSound(int by)
+    {
+        Status = _sound is null || _sound.Step(by) ? null : AppSoundRow.SaveFailedText;
+    }
+
     private void SignOut()
     {
         Confirming = false;
-        _focus = 1;
+        _focus = SignOutIndex;
         if (_plexRunning())
         {
             // Never under a running Plex: its files are in use.

@@ -86,7 +86,7 @@ systemctl mask rpcbind.service rpcbind.socket rpcbind.target nfs-client.target \
 systemctl enable couchbox-diag-boot.service couchbox-diag.path
 # TV sound (0.6.16): pick the sound output once at boot (nothing waits for it), and watch for Status > Play test sound.
 # The udev rule 61-couchbox-sound.rules starts the pick again when a TV or a sound card comes or goes.
-systemctl enable couchbox-sound-pick.service couchbox-sound-test.path
+systemctl enable couchbox-sound-pick.service couchbox-sound-test.path couchbox-sound-choice.path
 # 0.4.9: early page-cache prefetch, only does anything when booting from a USB stick.
 systemctl enable couchbox-prefetch.service
 # 0.4.5 boot debugging: durable boot logs on the boot partition.
@@ -124,6 +124,28 @@ systemctl enable couchbox-web-firewall.service
 # Tailscale web switch or Diagnostic mode's end time changes.
 systemctl enable couchbox-tailnet-firewall.service couchbox-tailnet.path
 
+# The pointer (0.6.44): a pointer theme whose every pointer is one transparent pixel. cage (and Xwayland, Chromium, foot) read it
+# through XCURSOR_THEME (couchbox-kiosk.service and /usr/lib/couchbox/kiosk set it) and through the "default" theme (the Inherits
+# line below), so no system pointer is ever drawn. The launcher draws its own pointer while the mouse is in use. One file in the Xcursor
+# format (header, one table entry, one 1x1 ARGB image with alpha 0), and every pointer name of Adwaita and the common X names point at it.
+blank=/usr/share/icons/couchbox-blank
+mkdir -p "$blank/cursors"
+printf '\130\143\165\162\020\000\000\000\000\000\001\000\001\000\000\000\002\000\375\377\030\000\000\000\034\000\000\000\044\000\000\000\002\000\375\377\030\000\000\000\001\000\000\000\001\000\000\000\001\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' >"$blank/cursors/blank"
+test "$(stat -c %s "$blank/cursors/blank")" = 68
+printf '[Icon Theme]\nName=Couchbox blank pointer\nComment=No pointer is drawn\n' >"$blank/index.theme"
+names="left_ptr default arrow text xterm ibeam pointer hand hand1 hand2 grab grabbing watch wait progress left_ptr_watch crosshair cross move fleur not-allowed help question_arrow context-menu all-scroll copy dnd-copy dnd-move dnd-none dnd-link alias link no-drop cell vertical-text zoom-in zoom-out col-resize row-resize e-resize w-resize n-resize s-resize ne-resize nw-resize se-resize sw-resize ew-resize ns-resize nesw-resize nwse-resize sb_h_double_arrow sb_v_double_arrow top_left_corner top_right_corner bottom_left_corner bottom_right_corner top_side bottom_side left_side right_side X_cursor"
+for f in /usr/share/icons/Adwaita/cursors/*; do
+  [[ -e $f || -L $f ]] && names+=" ${f##*/}"
+done
+for n in $names; do
+  [[ $n == blank ]] || ln -sf blank "$blank/cursors/$n"
+done
+# The "default" theme (what every toolkit uses when XCURSOR_THEME is not set, flatpak apps included) is this one too.
+mkdir -p /usr/share/icons/default
+rm -f /usr/share/icons/default/index.theme
+printf '[Icon Theme]\nInherits=couchbox-blank\n' >/usr/share/icons/default/index.theme
+test -e "$blank/cursors/left_ptr"
+
 echo "couchbox: checking ${DISTRIBUTION_ARCHITECTURE:-unknown} rootfs"
 for tool in sshd ssh-keygen sudo loginctl xz sfdisk partx resize2fs e2fsck tune2fs findmnt mountpoint mount umount blkid dd sync curl bash timeout flock; do
   command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
@@ -147,7 +169,7 @@ done
 for f in /usr/share/couchbox/chime.wav /etc/asound.conf /usr/lib/udev/rules.d/61-couchbox-sound.rules \
   /usr/lib/udev/hwdb.d/61-couchbox-remote.hwdb \
   /etc/systemd/system/couchbox-sound-pick.service /etc/systemd/system/couchbox-sound-test.path \
-  /etc/systemd/system/couchbox-sound-test.service; do
+  /etc/systemd/system/couchbox-sound-test.service /etc/systemd/system/couchbox-sound-choice.path; do
   test -s "$f" || { echo "couchbox: missing $f" >&2; exit 1; }
 done
 test -f /etc/flatpak/installations.d/couchbox.conf

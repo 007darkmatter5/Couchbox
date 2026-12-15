@@ -125,6 +125,9 @@ public sealed class GamesViewModel : INavPage
 
     public string? PlayingTitle => _player.Current?.Title;
 
+    /// <summary>The game's process is over and the launcher is tidying up: the card says so instead of "Playing …".</summary>
+    public bool Closing => _player.Closing;
+
     /// <summary>The text of the search (as typed; compared ignoring case and extra spaces).</summary>
     public string Search { get; private set; } = string.Empty;
 

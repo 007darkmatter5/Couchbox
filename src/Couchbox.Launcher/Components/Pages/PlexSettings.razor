@@ -4,6 +4,8 @@
 @inject ICatalogSource Source
 @inject AppsPaths Paths
 @inject PlexPlayer Player
+@inject SoundChoiceStore ChoiceStore
+@inject SoundPaths SoundFiles
 @implements IDisposable
 
 <PageTitle>@PlexSettingsPageModel.Title</PageTitle>
@@ -39,7 +41,7 @@
 
     protected override void OnInitialized()
     {
-        _model = new PlexSettingsPageModel(Paths, () => Player.IsRunning, pendingUpdate: PendingPlexUpdate);
+        _model = new PlexSettingsPageModel(Paths, () => Player.IsRunning, pendingUpdate: PendingPlexUpdate, sound: new AppSoundRow(AppsCore.PlexId, ChoiceStore, SoundFiles));
         _model.Changed += OnChanged;
         _model.UpdatesRequested += OnUpdates;
         Nav.Page = _model;

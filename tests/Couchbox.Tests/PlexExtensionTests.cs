@@ -392,7 +392,7 @@ public class PlexSettingsUpdatesRowTests : AppsTestBase
     {
         var pending = (PendingAppUpdate?)null;
         var model = new PlexSettingsPageModel(Paths, () => false, pendingUpdate: () => pending);
-        Assert.Equal(["Updates: Up to date", "Sign out of Plex"], model.Buttons.Select(b => b.Label));
+        Assert.Equal(["Updates: Up to date", "Send sound to: Use box default", "Sign out of Plex"], model.Buttons.Select(b => b.Label));
         Assert.Equal("updates", model.FocusId);
         pending = new PendingAppUpdate("plex", "Plex", "new version");
         Assert.Equal("Updates: new version", model.Buttons[0].Label);
@@ -403,6 +403,8 @@ public class PlexSettingsUpdatesRowTests : AppsTestBase
         model.Activate("updates");
         Assert.Equal(2, asked);
         Assert.False(model.Confirming);
+        model.Handle(NavCommand.Down);
+        Assert.Equal("sound", model.FocusId);
         model.Handle(NavCommand.Down);
         Assert.Equal("signout", model.FocusId);
         model.FocusUpdates();
@@ -514,7 +516,7 @@ public class PlexSettingsUpdatesRowTests : AppsTestBase
     [Fact]
     public void Main_settings_has_nothing_new_for_plex()
     {
-        Assert.Equal(11, LauncherNavigation.MenuEntries.Length);
+        Assert.Equal(12, LauncherNavigation.MenuEntries.Length);
         Assert.DoesNotContain(new LauncherNavigation().Menu, m => m.Contains("plex", StringComparison.OrdinalIgnoreCase));
     }
 }

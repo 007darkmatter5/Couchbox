@@ -5,6 +5,8 @@
 @inject LeaveGameStore Store
 @inject EvdevGameInput Recorder
 @inject GameSoundTest SoundTest
+@inject SoundChoiceStore ChoiceStore
+@inject SoundPaths SoundFiles
 @inject ICatalogSource Source
 @inject AppsPaths Paths
 @inject IJSRuntime JS
@@ -50,7 +52,7 @@
 
     protected override void OnInitialized()
     {
-        _model = new GameSettingsPageModel(Store, Recorder, SoundTest, pendingUpdate: PendingGamesUpdate);
+        _model = new GameSettingsPageModel(Store, Recorder, SoundTest, pendingUpdate: PendingGamesUpdate, sound: new AppSoundRow(AppsCore.GamesId, ChoiceStore, SoundFiles));
         _model.Changed += OnChanged;
         _model.BoxArtRequested += OnBoxArt;
         _model.UpdatesRequested += OnUpdates;

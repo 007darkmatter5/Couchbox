@@ -127,7 +127,7 @@ public sealed class GameSoundTest
 
         try
         {
-            var output = GameAudio.Read(_sound);
+            var output = AppSound.Output(AppsCore.GamesId, _sound);
             if (output is null)
             {
                 return new GameSoundResult(false, NoOutputText);
