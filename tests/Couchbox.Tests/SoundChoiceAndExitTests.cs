@@ -198,7 +198,7 @@ public class PlexClosingCardTests : PlexTestBase
         Assert.False(Player.Closing);
         Assert.Equal("Opening Plex…", Player.CardText);
         // Plex's window went away but its process lingers: never "Opening" then.
-        Time.Advance(TimeSpan.FromSeconds(31));
+        Time.Advance(TimeSpan.FromSeconds(21));
         Assert.Equal(string.Empty, Player.CardText);
         var changes = 0;
         var seenClosing = false;
@@ -242,5 +242,17 @@ public class PlexClosingCardTests : PlexTestBase
         Assert.Equal(PlexOutcome.Started, await player.LaunchAsync());
         var rc = File.ReadAllText(Path.Combine(DataRoot, "config", "alsa", "asoundrc"));
         Assert.Contains("pcm \"hw:CARD=USB,DEV=0\"", rc);
+    }
+
+    [Fact]
+    public async Task A_leave_key_means_Plex_is_up_so_the_card_never_says_Opening_even_in_the_first_seconds()
+    {
+        await Player.LaunchAsync();
+        Assert.Equal("Opening Plex…", Player.CardText);
+        Time.Advance(TimeSpan.FromSeconds(5));
+        Input.Press();
+        Assert.Equal(string.Empty, Player.CardText);
+        Runner.Last!.Exit(0);
+        await Until(() => !Player.IsRunning);
     }
 }

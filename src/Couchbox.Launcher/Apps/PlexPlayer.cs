@@ -137,7 +137,7 @@ public sealed class PlexPlayer : IDisposable
     }
 
     /// <summary>How long after the start the card may still say "Opening Plex…" (Plex's window covers it long before this).</summary>
-    public static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(20);
 
     /// <summary>
     /// The text of the card behind Plex now: "Opening Plex…" while it starts, "Closing Plex…" once its process is over, and nothing in between.
@@ -309,6 +309,8 @@ public sealed class PlexPlayer : IDisposable
 
             _noTriggerUntil = now + _debounce;
             _exitRequested = true;
+            // Someone is leaving Plex, so its window is up: the card must not say "Opening" any more, even in the first seconds.
+            _startedAt = DateTimeOffset.MinValue;
             display = _display;
         }
 
