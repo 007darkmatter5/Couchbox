@@ -10,6 +10,7 @@ After=local-fs.target sound.target systemd-udev-trigger.service
 Type=oneshot
 # Let the monitor's ELD data settle after a plug event (also the debounce for udev bursts).
 ExecStartPre=-/bin/sleep 2
+Environment=COUCHBOX_SOUND_SETTLE=3
 ExecStart=/usr/lib/couchbox/couchbox-sound pick
 TimeoutStartSec=60
 StandardOutput=journal

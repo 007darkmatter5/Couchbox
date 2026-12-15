@@ -48,6 +48,10 @@ ROOT=${COUCHBOX_SOUND_ROOT:-}
 run=${COUCHBOX_SOUND_RUN:-/run/couchbox-sound}
 chime=${COUCHBOX_SOUND_CHIME:-/usr/share/couchbox/chime.wav}
 choice_file=${COUCHBOX_SOUND_CHOICE:-/var/lib/couchbox/sound/choice}
+# Seconds to wait after a pick and look again if the sound cards changed meanwhile (0 = pick once). The service sets 3: a USB
+# interface being unplugged raises several udev events over a moment, and the ones that arrive while a pick runs start nothing.
+settle=${COUCHBOX_SOUND_SETTLE:-0}
+[[ $settle =~ ^[0-9]+$ ]] || settle=0
 cmd_timeout=${COUCHBOX_SOUND_TIMEOUT:-5}
 play_timeout=${COUCHBOX_SOUND_PLAY_TIMEOUT:-8}
 [[ $cmd_timeout =~ ^[0-9]+$ ]] || cmd_timeout=5
@@ -389,7 +393,11 @@ promote() {
   c_mon=("${cm[@]}"); c_label=("${cl[@]}"); c_why=("${cw[@]}"); c_name=("${cm2[@]}")
 }
 
+# What the kernel says about sound cards right now (compared before and after the settle wait).
+cards_snapshot() { cat "$ROOT/proc/asound/cards" "$ROOT/proc/asound/pcm" 2>/dev/null; }
+
 do_pick() {
+  chosen_reason=""
   local i c d id ctext text kind conn mon why ord info nsig
   local -a recs=() ord_of=() cnt_of=()
   local -A hdmi_count=()
@@ -627,7 +635,16 @@ cmd_pick() {
       return 0
     fi
   fi
-  do_pick
+  local before after tries=0
+  while :; do
+    before=$(cards_snapshot)
+    do_pick
+    ((settle > 0)) || break
+    sleep "$settle"
+    after=$(cards_snapshot)
+    [[ $before == "$after" ]] && break
+    ((++tries >= 4)) && break
+  done
   flock -u 9 2>/dev/null
   return 0
 }

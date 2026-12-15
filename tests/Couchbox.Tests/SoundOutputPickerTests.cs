@@ -130,3 +130,33 @@ public sealed class SoundOutputPickerTests : IDisposable
         Assert.True(mode.HasFlag(UnixFileMode.OtherRead));
     }
 }
+
+public sealed class SoundSettleTests : IDisposable
+{
+    private readonly SoundHarness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    [Fact]
+    public void With_a_settle_time_a_card_that_goes_while_the_pick_runs_is_noticed_and_the_pick_runs_again()
+    {
+        _h.ExtraEnv["COUCHBOX_SOUND_CHOICE"] = Path.Combine(_h.Data, "choice");
+        _h.ExtraEnv["COUCHBOX_SOUND_SETTLE"] = "1";
+        File.WriteAllText(Path.Combine(_h.Data, "choice"), "default=USB:0\n");
+        _h.Geekom();
+        _h.Cards(File.ReadAllText(Path.Combine(_h.Root, "proc/asound/cards")) + " 1 [USB             ]: USB-Audio - Scarlett 8i6 USB\n   x\n");
+        _h.Pcms(File.ReadAllText(Path.Combine(_h.Root, "proc/asound/pcm")) + "01-00: USB Audio : USB Audio : playback 1\n");
+        _h.Write("proc/asound/card1/usbid", "1:1\n");
+        using var p = _h.Start("pick");
+        // The pick has run once (USB chosen); now the interface goes, as in a real unplug.
+        for (var i = 0; i < 100 && !File.Exists(Path.Combine(_h.Run, "output")); i++)
+        {
+            Thread.Sleep(20);
+        }
+
+        _h.Geekom();
+        p.WaitForExit(20_000);
+        Assert.Equal("sofhdadsp", _h.Output["card"]);
+        Assert.Equal("missing", _h.Output["choice_state"]);
+    }
+}
