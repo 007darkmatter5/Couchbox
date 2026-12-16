@@ -194,7 +194,8 @@ def check_package(app, errs, where):
             errs.append("%s: package.%s must look like 0.6.47" % (where, key))
     carried = [k for k in ("url", "size", "sha256") if k in p]
     if carried:
-        if len(carried) != 3 or not https_url(p["url"], allow_http=False) or not p["url"].endswith(".tar.gz") \
+        # STORE_FEED_ALLOW_HTTP=1 is for the test harness only (a plain-http test server); the box itself accepts http only with a test FeedBase.
+        if len(carried) != 3 or not https_url(p["url"], allow_http=os.environ.get("STORE_FEED_ALLOW_HTTP") == "1") or not p["url"].endswith(".tar.gz") \
                 or not isinstance(p["size"], int) or not 0 < p["size"] <= 64 * 1024 * 1024 \
                 or not isinstance(p["sha256"], str) or not HEX64.match(p["sha256"]):
             errs.append(where + ": package needs an https .tar.gz url, a size (up to 64 MB) and a sha256 together")

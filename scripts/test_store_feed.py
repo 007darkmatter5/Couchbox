@@ -119,7 +119,7 @@ class ToolTests(unittest.TestCase):
         source = json.load(open(SOURCE))
         builtin = json.load(open(os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")))
         self.assertEqual(source, builtin)
-        self.assertEqual(5, source["serial"])
+        self.assertEqual(6, source["serial"])
         plex = [a for a in source["apps"] if a["id"] == "plex"][0]
         self.assertEqual(
             [{"ref": "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/23.08",
@@ -192,6 +192,40 @@ class ToolTests(unittest.TestCase):
         cat = copy.deepcopy(self.cat)
         del cat["apps"][0]["arcade"]
         self.assertEqual([], tool.check_catalog(cat))
+
+    def test_the_package_block_is_checked_and_attach_fills_it_from_the_build_output(self):
+        with open(SOURCE) as f:
+            cat = json.load(f)
+        games = next(a for a in cat["apps"] if a["id"] == "games")
+        sha = "b" * 64
+        good = {"version": "1.1", "compat": 1, "testedWith": "0.6.47", "url": "https://example.invalid/p.tar.gz", "size": 100, "sha256": sha, "notes": ["One thing"]}
+        games["package"] = dict(good)
+        self.assertEqual([], tool.check_catalog(cat))
+        for bad in ({"version": "x"}, {"compat": 0}, {"url": "http://example.invalid/p.tar.gz"}, {"url": "https://example.invalid/p.zip"},
+                    {"size": 0}, {"sha256": "nope"}, {"needsCouchbox": "soon"}, {"notes": ["a"] * 13}, {"notes": [""]}):
+            games["package"] = {**good, **bad}
+            self.assertNotEqual([], tool.check_catalog(cat), bad)
+        games["package"] = {"version": "1.0", "compat": 1, "testedWith": "0.6.47"}  # built in only: no download
+        self.assertEqual([], tool.check_catalog(cat))
+        tailscale = next(a for a in cat["apps"] if a["id"] == "tailscale")
+        tailscale["package"] = {"version": "1.0", "compat": 1}
+        self.assertNotEqual([], tool.check_catalog(cat))  # only flatpak apps have pieces
+
+        apps_json = os.path.join(self.dir, "apps.json")
+        with open(apps_json, "w") as f:
+            json.dump([{"id": "games", "version": "1.2", "compat": 1, "testedWith": "0.6.47", "file": "couchbox-app-games-1.2.tar.gz", "size": 123, "sha256": sha}], f)
+        out = os.path.join(self.dir, "out.json")
+        args = type("A", (), dict(catalog=SOURCE, apps=apps_json, base_url="https://example.invalid/pieces/", builtin=False,
+                                  needs="0.6.48", notes=["games=What changed"], serial=7, out=out))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, tool.cmd_attach(args))
+        with open(out) as f:
+            made = json.load(f)
+        block = next(a for a in made["apps"] if a["id"] == "games")["package"]
+        self.assertEqual(7, made["serial"])
+        self.assertEqual({"version": "1.2", "compat": 1, "testedWith": "0.6.47", "needsCouchbox": "0.6.48",
+                          "url": "https://example.invalid/pieces/couchbox-app-games-1.2.tar.gz", "size": 123, "sha256": sha,
+                          "notes": ["What changed"]}, block)
 
     def test_serial_rules(self):
         for bad in (0, -1, "3", 1.5, True, None):
