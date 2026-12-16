@@ -383,6 +383,17 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddAdditionalAssemblies(appRegistry.Assemblies.ToArray());
 
+// An app with no screens right now (needs a Couchbox update, or could not start): a page load of its addresses (the browser
+// reloading there) goes to Home. Opening its tile from Home shows the plain sentence instead (Routes.razor).
+foreach (var unavailable in appRegistry.Selections.Where(s => !s.Loaded))
+{
+    foreach (var route in unavailable.Routes)
+    {
+        app.MapGet(route, () => Results.Redirect("/"));
+        app.MapGet(route + "/{**rest}", () => Results.Redirect("/"));
+    }
+}
+
 // Look at the disks once at startup; Settings looks again whenever it opens.
 app.Lifetime.ApplicationStarted.Register(() =>
 {
