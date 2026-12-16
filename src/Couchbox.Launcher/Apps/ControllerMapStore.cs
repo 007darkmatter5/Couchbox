@@ -29,7 +29,7 @@ public sealed class ControllerMapStore(GamesPaths paths)
         public Dictionary<string, ControllerMap> Legacy { get; } = new();
     }
 
-    private static Dictionary<string, ControllerMap> ReadMaps(JsonElement maps)
+    private static Dictionary<string, ControllerMap> ReadMaps(JsonElement maps, ControllerKey? key = null)
     {
         var result = new Dictionary<string, ControllerMap>();
         if (maps.ValueKind != JsonValueKind.Object)
@@ -50,7 +50,7 @@ public sealed class ControllerMapStore(GamesPaths paths)
                 words[button.Name] = button.Value.ValueKind == JsonValueKind.String ? button.Value.GetString() : null;
             }
 
-            var map = ControllerMap.FromWords(pad, words);
+            var map = ControllerMap.FromWords(pad, words, key is null ? null : N64Layouts.LayoutFor(pad, key));
             if (!map.IsDefault)
             {
                 result[pad.SystemId] = map;
@@ -106,7 +106,7 @@ public sealed class ControllerMapStore(GamesPaths paths)
                     }
 
                     var key = new ControllerKey(vendor.GetString()!.ToLowerInvariant(), product.GetString()!.ToLowerInvariant(), name.GetString()!);
-                    var read = ReadMaps(maps);
+                    var read = ReadMaps(maps, key);
                     if (key.IsValid && read.Count > 0 && !state.Controllers.Any(c => c.Key == key))
                     {
                         state.Controllers.Add((key, read));
@@ -208,7 +208,7 @@ public sealed class ControllerMapStore(GamesPaths paths)
         lock (Gate)
         {
             var found = Read().Controllers.FirstOrDefault(c => c.Key == key);
-            return found.Maps is not null && found.Maps.TryGetValue(pad.SystemId, out var map) ? map : new ControllerMap(pad);
+            return found.Maps is not null && found.Maps.TryGetValue(pad.SystemId, out var map) ? map : ControllerMap.StartFor(pad, key);
         }
     }
 

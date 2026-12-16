@@ -79,6 +79,7 @@ public sealed class GamePlayer : IDisposable
     private bool _endRequested;
     private DateTimeOffset _ignoreUntil;
     private readonly Func<string, bool>? _systemOn;
+    private readonly Func<GameEntry, N64Plan?>? _n64;
 
     public GamePlayer(
         IGameRunner runner,
@@ -97,9 +98,11 @@ public sealed class GamePlayer : IDisposable
         Func<GameEntry, string?>? art = null,
         LastPad? lastPad = null,
         RunGate? gate = null,
-        Func<string, bool>? systemOn = null)
+        Func<string, bool>? systemOn = null,
+        Func<GameEntry, N64Plan?>? n64 = null)
     {
         _systemOn = systemOn;
+        _n64 = n64;
         _lastPad = lastPad;
         _gate = gate;
         _art = art;
@@ -208,7 +211,18 @@ public sealed class GamePlayer : IDisposable
                 return LaunchOutcome.Offline;
             }
 
-            var core = Path.Combine(_apps.CoresDir, game.Core);
+            // Nintendo 64 (0.6.46): the core is chosen per game (ParaLLEl, or Mupen64Plus-Next as the fallback); every other system has its one core.
+            N64Plan? n64 = null;
+            try
+            {
+                n64 = _n64?.Invoke(game);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                n64 = null;
+            }
+
+            var core = Path.Combine(_apps.CoresDir, n64?.CoreFile ?? game.Core);
             var runtime = GameEnvironment.RuntimeDir(_games);
             if (!File.Exists(core) || !File.Exists(Path.Combine(runtime, GameEnvironment.WaylandDisplay)))
             {
@@ -226,8 +240,13 @@ public sealed class GamePlayer : IDisposable
             _log(playerOne is null
                 ? (_lastPad?.Id is null ? "couchbox-games: no controller pressed yet; RetroArch picks player 1" : "couchbox-games: the last controller could not be identified; RetroArch picks player 1")
                 : $"couchbox-games: player 1 is the controller that started the game ({playerOne.Describe})");
-            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn(), loading, playerOne);
-            var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn());
+            if (n64 is not null)
+            {
+                _log($"couchbox-games: Nintendo 64 game, core {(n64.Core == N64Core.ParaLLEl ? "ParaLLEl" : "Mupen64Plus-Next")} ({n64.Why}), picture {n64.Resolution}x");
+            }
+
+            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn(), loading, playerOne, n64);
+            var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn(), coreFile: n64?.CoreFile);
             var environment = GameEnvironment.For(runtime);
 
             var started = _time.GetUtcNow();

@@ -119,7 +119,7 @@ class ToolTests(unittest.TestCase):
         source = json.load(open(SOURCE))
         builtin = json.load(open(os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")))
         self.assertEqual(source, builtin)
-        self.assertEqual(4, source["serial"])
+        self.assertEqual(5, source["serial"])
         plex = [a for a in source["apps"] if a["id"] == "plex"][0]
         self.assertEqual(
             [{"ref": "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/23.08",
@@ -173,7 +173,7 @@ class ToolTests(unittest.TestCase):
         self.assertIn("mame2010_libretro.so", [f["name"] for f in games["cores"]["files"]])
         self.assertEqual([], tool.check_catalog(self.cat))
         # The "systems" list keeps its old shape: arcade is never a system there.
-        self.assertEqual(["nes", "snes"], [s["id"] for s in games["systems"]])
+        self.assertEqual(["nes", "snes", "n64"], [s["id"] for s in games["systems"]])
         edits = [
             lambda a: a["arcade"].update(core="other_libretro.so"),
             lambda a: a["arcade"].update(core=None),

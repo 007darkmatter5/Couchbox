@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "_about": "Nintendo 64 games that Retro Games plays with Mupen64Plus-Next (GLideN64) instead of ParaLLEl. A game matches when any one of its fields matches what the game's own header says: 'id' is the first 3 letters of its game id (the 4th is the region, so one entry covers every region), 'title' is the internal name in the header, 'crc' is its CRC pair as 'XXXXXXXX-XXXXXXXX'. To add a game, add a line to 'mupenOnly'; nothing else needs to change. The same file in the Retro Games config folder is read as well and its games are added to these.",
+  "_starting_list": "Starting entries only: games reported to need the other emulator. Confirm each on real hardware and extend as testers find more.",
+  "mupenOnly": [
+    { "id": "NFU", "title": "CONKER BFD", "note": "Conker's Bad Fur Day" },
+    { "id": "NPD", "title": "Perfect Dark", "note": "Perfect Dark" },
+    { "id": "NR2", "title": "RESIDENT EVIL II", "note": "Resident Evil 2" }
+  ]
+}

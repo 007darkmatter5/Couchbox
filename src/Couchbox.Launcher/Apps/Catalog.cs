@@ -20,7 +20,11 @@ public sealed record CatalogCore(string? Name, string? Sha256);
 
 public sealed record CatalogCores(string? Url, long Size, string? Sha256, string? Prefix, List<CatalogCore>? Files);
 
-public sealed record GameSystem(string Id, string Name, List<string> Extensions, string Core);
+/// <summary>
+/// One system Retro Games plays. <paramref name="FallbackCore"/> (0.6.46, Nintendo 64) is the core used instead of <paramref name="Core"/> for a game
+/// on the known-problem list and wherever the main core can't run on this box (see <see cref="N64Cores"/>); null for a system with one core.
+/// </summary>
+public sealed record GameSystem(string Id, string Name, List<string> Extensions, string Core, string? FallbackCore = null);
 
 /// <summary>
 /// The Games app's arcade core, kept apart from "systems" so a list that names it still reads on older versions (they
@@ -278,7 +282,8 @@ public sealed class Catalog
         }
 
         // Every system names a core that is one of the files, and at least one extension.
-        return a.GameSystems.All(s => s is not null && c.Files.Any(x => x.Name == s.Core) && s.Extensions is { Count: > 0 });
+        return a.GameSystems.All(s => s is not null && c.Files.Any(x => x.Name == s.Core) && s.Extensions is { Count: > 0 }
+            && (s.FallbackCore is null || (CoreFile.IsMatch(s.FallbackCore) && c.Files.Any(x => x.Name == s.FallbackCore))));
     }
 
     /// <summary>

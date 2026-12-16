@@ -5,7 +5,16 @@ namespace Couchbox.Launcher.Apps;
 /// <see cref="Index"/> is the Gamepad API "standard" button number the browser reports; <see cref="RetroId"/> is the
 /// RetroPad id RetroArch's udev autoconfig gives that place on an Xbox-style pad (bottom is RetroPad B, right is A ...).
 /// </summary>
-public sealed record PadPosition(string Name, int Index, int RetroId, string Text);
+public sealed record PadPosition(string Name, int Index, int RetroId, string Text)
+{
+    /// <summary>
+    /// For a place that is a direction of the right stick (Nintendo 64: the C buttons live there): the RetroArch autoconfig key of that
+    /// direction ("input_r_y_minus"; its "_axis" or "_btn" binding is the place). Null for a button, which is read by <see cref="RetroId"/>.
+    /// </summary>
+    public string? StickKey { get; init; }
+
+    public bool IsStick => StickKey is not null;
+}
 
 /// <summary>
 /// One button of a classic console pad. <see cref="RetroId"/> is the RetroPad id the core reads it as. <see cref="X"/> and <see cref="Y"/>
@@ -19,10 +28,22 @@ public sealed record SystemButton(string Id, string Label, int RetroId, string D
 /// SVG file made for Couchbox, no logos (<see cref="ArtUrl"/>, covering <see cref="ViewBox"/>), the inline <see cref="Defs"/> the buttons
 /// use, and the buttons on top. <see cref="EntryId"/> is the spot the highlight enters first (null: the top-most). Adding a system
 /// (Genesis ...) is adding one of these to <see cref="ControllerPads.All"/>.
+/// <see cref="Places"/> are the places on the player's controller a button of this console may read from (null: the twelve buttons
+/// of <see cref="ControllerPads.Positions"/>; Nintendo 64 adds the four directions of the right stick).
 /// </summary>
-public sealed record SystemPad(string SystemId, string Name, string ViewBox, string ArtUrl, string Defs, IReadOnlyList<SystemButton> Buttons, string? EntryId = null)
+public sealed record SystemPad(string SystemId, string Name, string ViewBox, string ArtUrl, string Defs, IReadOnlyList<SystemButton> Buttons, string? EntryId = null, IReadOnlyList<PadPosition>? Places = null)
 {
     public SystemButton? Find(string id) => Buttons.FirstOrDefault(b => b.Id == id);
+
+    public IReadOnlyList<PadPosition> AllowedPlaces => Places ?? ControllerPads.Positions;
+
+    public PadPosition? Place(string? name) => AllowedPlaces.FirstOrDefault(p => p.Name == name);
+
+    /// <summary>
+    /// Where each button starts for a kind of controller (<see cref="N64Layouts"/>): by button id. A button the layout does not name starts at
+    /// its <see cref="SystemButton.DefaultPosition"/>. Consoles without layouts have none and every controller starts the same.
+    /// </summary>
+    public Func<string?, IReadOnlyDictionary<string, string>?>? Layouts { get; init; }
 }
 
 public static class ControllerPads
@@ -43,10 +64,24 @@ public static class ControllerPads
         new("r3", 11, 15, "right stick click"),
     ];
 
+    /// <summary>
+    /// The four directions of the right stick, as places a Nintendo 64 button can read from (the C buttons start here). They are not
+    /// buttons of the Gamepad API, so a button press can't pick one (Index -1); a button reaches one by swapping with the C button there, or by Reset.
+    /// RetroId 16 to 19 are only labels here: the generated profile reads the stick's own binding (see <see cref="PadPosition.StickKey"/>).
+    /// </summary>
+    public static readonly IReadOnlyList<PadPosition> StickPlaces =
+    [
+        new("rsup", -1, 16, "right stick up") { StickKey = "input_r_y_minus" },
+        new("rsdown", -1, 17, "right stick down") { StickKey = "input_r_y_plus" },
+        new("rsleft", -1, 18, "right stick left") { StickKey = "input_r_x_minus" },
+        new("rsright", -1, 19, "right stick right") { StickKey = "input_r_x_plus" },
+    ];
+
     /// <summary>The RetroPad ids in the order RetroArch's autoconfig files name them (input_NAME_btn, input_NAME_axis).</summary>
     public static readonly string[] RetroNames = ["b", "y", "select", "start", "up", "down", "left", "right", "a", "x", "l", "r", "l2", "r2", "l3", "r3"];
 
-    public static PadPosition? Position(string? name) => Positions.FirstOrDefault(p => p.Name == name);
+    public static PadPosition? Position(string? name) =>
+        Positions.FirstOrDefault(p => p.Name == name) ?? StickPlaces.FirstOrDefault(p => p.Name == name);
 
     /// <summary>The place a Gamepad API standard button number (0 to 11) is on the controller, or null (d-pad, Guide, anything else).</summary>
     public static PadPosition? PositionOfIndex(int index) => Positions.FirstOrDefault(p => p.Index == index);
@@ -111,38 +146,80 @@ public static class ControllerPads
         ],
         EntryId: "b1");
 
+    /// <summary>
+    /// Nintendo 64: ten buttons. RetroIds are what the cores read in their "independent C-button" layout (which Couchbox always switches on, see
+    /// <see cref="N64Launch"/>): A is RetroPad B, B is Y, Z is L2, L is Select, R is R2, Start, and the C buttons are X (up), A (down), L (left), R (right).
+    /// The default places are the Xbox pad's: A bottom, B left, Z left trigger, L and R the bumpers, the C buttons on the right stick.
+    /// The d-pad and the left stick are drawn by the picture and never set.
+    /// </summary>
+    public static readonly SystemPad N64 = new(
+        N64Systems.Id,
+        "Nintendo 64",
+        ControllerPadArtN64.ViewBox,
+        "img/pads/n64.svg",
+        ControllerPadArtN64.Defs,
+        [
+            Wide("l", "L", 2, "lb", 400, 200, ControllerPadArtN64.L, ControllerPadArtN64.LFocus),
+            Wide("z", "Z", 12, "lt", 1025, 215, ControllerPadArtN64.Z, ControllerPadArtN64.ZFocus),
+            Wide("r", "R", 13, "rb", 1650, 200, ControllerPadArtN64.R, ControllerPadArtN64.RFocus),
+            Round("cup", "C-Up", 9, "rsup", 1640, 400, ControllerPadArtN64.CUp, ControllerPadArtN64.CUpFocus),
+            Round("cleft", "C-Left", 10, "rsleft", 1530, 510, ControllerPadArtN64.CLeft, ControllerPadArtN64.CLeftFocus),
+            Round("cright", "C-Right", 11, "rsright", 1750, 510, ControllerPadArtN64.CRight, ControllerPadArtN64.CRightFocus),
+            Round("start", "Start", 3, "start", 1025, 520, ControllerPadArtN64.Start, ControllerPadArtN64.StartFocus),
+            Round("cdown", "C-Down", 8, "rsdown", 1640, 620, ControllerPadArtN64.CDown, ControllerPadArtN64.CDownFocus),
+            Round("b", "B", 1, "left", 1440, 715, ControllerPadArtN64.B, ControllerPadArtN64.BFocus),
+            Round("a", "A", 0, "bottom", 1690, 830, ControllerPadArtN64.A, ControllerPadArtN64.AFocus),
+        ],
+        EntryId: "a",
+        Places: [.. Positions, .. StickPlaces])
+    {
+        Layouts = N64Layouts.For,
+    };
+
     /// <summary>Every system that has a picture. A system the Games app plays but is not here has no controller map.</summary>
-    public static readonly IReadOnlyList<SystemPad> All = [Nes, Snes, Arcade];
+    public static readonly IReadOnlyList<SystemPad> All = [Nes, Snes, N64, Arcade];
 
     public static SystemPad? For(string? systemId) => All.FirstOrDefault(p => p.SystemId == systemId);
 }
 
 /// <summary>
 /// Which place on the player's controller each button of one console reads from. Always one place per button and one button
-/// per place (nothing lost, nothing twice); a place that no button uses is simply free.
+/// per place (nothing lost, nothing twice); a place that no button uses is simply free. <see cref="Layout"/> names the kind of
+/// controller whose starting places this map uses (null: the standard ones; see <see cref="SystemPad.Layouts"/>).
 /// </summary>
 public sealed class ControllerMap
 {
     private readonly Dictionary<string, string> _at = new();
 
-    public ControllerMap(SystemPad pad)
+    public ControllerMap(SystemPad pad, string? layout = null)
     {
         Pad = pad;
+        Layout = layout;
         Reset();
     }
 
     public SystemPad Pad { get; }
 
+    /// <summary>The kind of controller this map starts from ("nintendo" ...), or null for the standard layout.</summary>
+    public string? Layout { get; }
+
+    /// <summary>The starting map of one console for one controller: its kind's layout (a Switch Pro pad starts with Nintendo's A and B).</summary>
+    public static ControllerMap StartFor(SystemPad pad, ControllerKey key) => new(pad, N64Layouts.LayoutFor(pad, key));
+
+    /// <summary>Where a button starts for this map's layout.</summary>
+    public string DefaultOf(SystemButton b) =>
+        Pad.Layouts?.Invoke(Layout) is { } own && own.TryGetValue(b.Id, out var place) ? place : b.DefaultPosition;
+
     /// <summary>The place of a button ("bottom" ...). Null for a button this console does not have.</summary>
     public string? PositionOf(string buttonId) => _at.GetValueOrDefault(buttonId);
 
-    public bool IsDefault => Pad.Buttons.All(b => _at[b.Id] == b.DefaultPosition);
+    public bool IsDefault => Pad.Buttons.All(b => _at[b.Id] == DefaultOf(b));
 
     public void Reset()
     {
         foreach (var b in Pad.Buttons)
         {
-            _at[b.Id] = b.DefaultPosition;
+            _at[b.Id] = DefaultOf(b);
         }
     }
 
@@ -152,7 +229,7 @@ public sealed class ControllerMap
     /// </summary>
     public string? Set(string buttonId, string position)
     {
-        if (!_at.TryGetValue(buttonId, out var old) || ControllerPads.Position(position) is null || old == position)
+        if (!_at.TryGetValue(buttonId, out var old) || Pad.Place(position) is null || old == position)
         {
             return null;
         }
@@ -170,7 +247,7 @@ public sealed class ControllerMap
     /// <summary>A copy that can change without changing this one.</summary>
     public ControllerMap Copy()
     {
-        var copy = new ControllerMap(Pad);
+        var copy = new ControllerMap(Pad, Layout);
         foreach (var b in Pad.Buttons)
         {
             copy._at[b.Id] = _at[b.Id];
@@ -180,15 +257,15 @@ public sealed class ControllerMap
     }
 
     /// <summary>
-    /// Builds a map from saved words. A missing or unknown word keeps that button's default; if that (or the file) leaves two
-    /// buttons on one place the whole map is the default.
+    /// Builds a map from saved words. A missing or unknown word keeps that button's starting place; if that (or the file) leaves two
+    /// buttons on one place the whole map is the starting layout.
     /// </summary>
-    public static ControllerMap FromWords(SystemPad pad, IReadOnlyDictionary<string, string?> words)
+    public static ControllerMap FromWords(SystemPad pad, IReadOnlyDictionary<string, string?> words, string? layout = null)
     {
-        var map = new ControllerMap(pad);
+        var map = new ControllerMap(pad, layout);
         foreach (var b in pad.Buttons)
         {
-            if (words.TryGetValue(b.Id, out var word) && ControllerPads.Position(word) is not null)
+            if (words.TryGetValue(b.Id, out var word) && pad.Place(word) is not null)
             {
                 map._at[b.Id] = word!;
             }

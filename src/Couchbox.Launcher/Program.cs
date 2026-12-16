@@ -209,6 +209,12 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddHostedService(sp => new HardwareBootCheck(
     sp.GetRequiredService<HardwareService>(),
     () => sp.GetRequiredService<GamePlayer>().IsPlaying || sp.GetRequiredService<PlexPlayer>().IsRunning));
+builder.Services.AddSingleton(sp => new N64PlanSource(
+    sp.GetRequiredService<GamesPaths>(),
+    sp.GetRequiredService<AppsPaths>(),
+    sp.GetRequiredService<HardwareService>(),
+    () => SystemNeeds.Load(sp.GetRequiredService<HardwarePaths>().NeedsFile),
+    () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []));
 builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new GamesViewStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new ControllerMapStore(sp.GetRequiredService<GamesPaths>()));
@@ -223,7 +229,8 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<ITidyRootSource>(),
         sp.GetRequiredService<GamesPaths>(),
         sp.GetRequiredService<AppsPaths>(),
-        () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? [],
+        // Tidy-up knows NES, SNES and arcade by content; a Nintendo 64 game is left exactly where it is.
+        () => (sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []).Where(s => GameLists.For(s.Id) is not null).ToList(),
         sp.GetRequiredService<TidyGate>(),
         () => sp.GetRequiredService<GamePlayer>().IsPlaying,
         sp.GetRequiredService<UpdateService>().CurrentVersion.ToString(),
@@ -257,7 +264,9 @@ builder.Services.AddSingleton(sp => new GamePlayer(
     },
     gate: sp.GetRequiredService<RunGate>(),
     // A system that is switched off in Retro Games, Systems never starts.
-    systemOn: id => sp.GetRequiredService<SystemSwitches>().IsOn(id)));
+    systemOn: id => sp.GetRequiredService<SystemSwitches>().IsOn(id),
+    // Nintendo 64: ParaLLEl, or Mupen64Plus-Next as the fallback, chosen per game.
+    n64: game => sp.GetRequiredService<N64PlanSource>().Plan(game)));
 // Plex (Plex HTPC from the Store, pc only): run as this user like a game, leaves by typing Plex's own exit key into it.
 builder.Services.AddSingleton(sp => new PlexPlayer(
     new FlatpakGameRunner(),

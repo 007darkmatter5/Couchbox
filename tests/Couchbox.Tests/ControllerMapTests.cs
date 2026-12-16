@@ -35,7 +35,7 @@ public class ControllerMapModelTests : PlayerTestBase
             ControllerPads.Snes.Buttons.Select(b => b.Id + ":" + snes.PositionOf(b.Id)));
         var nes = new ControllerMap(ControllerPads.Nes);
         Assert.Equal(["select:back", "start:start", "b:bottom", "a:right"], ControllerPads.Nes.Buttons.Select(b => b.Id + ":" + nes.PositionOf(b.Id)));
-        Assert.Equal(["nes", "snes", "arcade"], ControllerPads.All.Select(p => p.SystemId));
+        Assert.Equal(["nes", "snes", "n64", "arcade"], ControllerPads.All.Select(p => p.SystemId));
     }
 
     [Fact]
@@ -307,9 +307,16 @@ public class ControllerMapViewModelTests : PlayerTestBase
 
     internal static readonly GameSystem ArcadeChip = new("arcade", "Arcade", [], "mame2010_libretro.so");
 
+    private static readonly GameSystem N64Chip = new("n64", "Nintendo 64", [".z64"], "parallel_n64_libretro.so", "mupen64plus_next_libretro.so");
+
     private ControllerMapViewModel Open(string? system = null, bool seen = true, ControllerKey? controller = null, bool arcade = false)
     {
         IReadOnlyList<GameSystem> systems = TestCatalog.Build().Find("games")!.GameSystems;
+        if (system == "n64")
+        {
+            systems = [.. systems, N64Chip];
+        }
+
         var vm = new ControllerMapViewModel(arcade ? [.. systems, ArcadeChip] : systems, new ControllerMapStore(Games), _pads, system, controller);
         vm.SetPadIds(seen ? [TestPads.XboxPadId, TestPads.F310PadId] : []);
         return vm;

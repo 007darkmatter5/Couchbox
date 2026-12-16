@@ -336,6 +336,8 @@ public static class ControllerAutoconfig
 
     private static bool ValueIsSafe(string value) => value.IndexOfAny(['"', '\n', '\r', '\\']) < 0;
 
+    private static bool IsRightStickKey(string key) => key.StartsWith("input_r_x_", StringComparison.Ordinal) || key.StartsWith("input_r_y_", StringComparison.Ordinal);
+
     /// <summary>
     /// The text of the generated profile for one controller: the stock one's driver, ids and every non-button key as they are (no
     /// alternatives, no labels), and the button bindings permuted by the map. A null map is the standard layout.
@@ -356,6 +358,23 @@ public static class ControllerAutoconfig
             }
 
             sets[id] = list;
+        }
+
+        // A console whose buttons can sit on a direction of the right stick (Nintendo 64): that direction's own binding (an axis, or a button some
+        // pads give it) is a place like any other. The stick's own analog keys are then not copied, so the stick never does two things.
+        var hasStickPlaces = pad.Places is not null;
+        foreach (var place in ControllerPads.StickPlaces)
+        {
+            var list = new List<(string, string)>();
+            foreach (var kind in new[] { "axis", "btn" })
+            {
+                if (stock.Values.TryGetValue(place.StickKey + "_" + kind, out var value) && ValueIsSafe(value))
+                {
+                    list.Add((kind, value));
+                }
+            }
+
+            sets[place.RetroId] = list;
         }
 
         // Place's RetroPad id -> the RetroPad id of the console button now read from it.
@@ -412,7 +431,7 @@ public static class ControllerAutoconfig
         foreach (var (k, value) in stock.Lines)
         {
             if (BindingKeys.Contains(k) || IdentityKeys.Contains(k) || k.EndsWith("_label", StringComparison.Ordinal) || k.StartsWith("input_phys", StringComparison.Ordinal)
-                || Regex.IsMatch(k, @"_alt\d*$") || !ValueIsSafe(value))
+                || Regex.IsMatch(k, @"_alt\d*$") || !ValueIsSafe(value) || (hasStickPlaces && IsRightStickKey(k)))
             {
                 continue;
             }
@@ -445,6 +464,9 @@ public static class ControllerAutoconfig
             }
 
             var pad = store is null ? null : ControllerPads.For(game.SystemId);
+            // Nintendo 64: every connected controller gets a profile of its own (its starting layout when it has no saved map), because the cores are
+            // always run in their independent C-button layout (see N64Launch) and no stock profile fits that.
+            var everyPad = pad is not null && pad.SystemId == N64Systems.Id;
             var connected = ControllerDevices.Scan(games.ProcInputDevices);
             var real = StockProfiles.Load(apps.StockAutoconfigDir);
             var all = StockProfiles.WithBuiltIn(real);
@@ -465,14 +487,14 @@ public static class ControllerAutoconfig
                 store.AdoptLegacy(connected.FirstOrDefault()?.Key);
                 foreach (var record in store.LoadAll().OrderBy(r => r.Key.Vendor, StringComparer.Ordinal).ThenBy(r => r.Key.Product, StringComparer.Ordinal).ThenBy(r => r.Key.Name, StringComparer.Ordinal))
                 {
-                    if (record.Maps.TryGetValue(pad.SystemId, out var map) && !map.IsDefault)
+                    if (record.Maps.TryGetValue(pad.SystemId, out var map) && (everyPad || !map.IsDefault))
                     {
                         mapped.Add((record.Key, map));
                     }
                 }
             }
 
-            if (builtIn.Count == 0 && (mapped.Count == 0 || real.Count == 0))
+            if (builtIn.Count == 0 && ((mapped.Count == 0 && !(everyPad && connected.Count > 0)) || real.Count == 0))
             {
                 return null;
             }
@@ -481,7 +503,7 @@ public static class ControllerAutoconfig
             // Stock files with an entry that fits a generated controller by exact name and ids get that entry's input_device line
             // taken out (it would score up to 49 next to the generated profile's 50, but never tie or win); the rest is untouched.
             var rewritten = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
-            if (pad is not null && mapped.Count > 0)
+            if (pad is not null && (mapped.Count > 0 || (everyPad && connected.Count > 0)))
             {
                 // Every connected controller without a map of its own gets a standard profile of its own too, so a stray match with
                 // a mapped controller of the same kind never decides for it.
@@ -490,7 +512,7 @@ public static class ControllerAutoconfig
                 {
                     if (!mapped.Any(m => m.Key == c.Key))
                     {
-                        everyone.Add((c.Key, null));
+                        everyone.Add((c.Key, everyPad ? ControllerMap.StartFor(pad, c.Key) : null));
                     }
                 }
 

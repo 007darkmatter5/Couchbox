@@ -13,6 +13,7 @@ public static class ArtSystems
     [
         new("nes", "Nintendo_-_Nintendo_Entertainment_System", 3),
         new("snes", "Nintendo_-_Super_Nintendo_Entertainment_System", 4),
+        new("n64", "Nintendo_-_Nintendo_64", 14),
         // Arcade (MAME): libretro lists its pictures by the MAME description; ScreenScraper's system 75 is MAME.
         new("arcade", "MAME", 75),
     ];

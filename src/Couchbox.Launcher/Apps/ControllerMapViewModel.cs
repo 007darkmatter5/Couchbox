@@ -120,7 +120,7 @@ public sealed class ControllerMapViewModel : INavPage, IPadCapture
     {
         if (!_maps.TryGetValue((key, pad.SystemId), out var map))
         {
-            map = _store.Get(key, pad.SystemId) ?? new ControllerMap(pad);
+            map = _store.Get(key, pad.SystemId) ?? ControllerMap.StartFor(pad, key);
             _maps[(key, pad.SystemId)] = map;
         }
 
