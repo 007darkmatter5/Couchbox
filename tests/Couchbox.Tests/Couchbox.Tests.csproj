@@ -18,5 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Couchbox.Launcher/Couchbox.Launcher.csproj" />
+    <ProjectReference Include="../../src/Couchbox.Apps.RetroGames/Couchbox.Apps.RetroGames.csproj" />
+    <ProjectReference Include="../../src/Couchbox.Apps.Plex/Couchbox.Apps.Plex.csproj" />
   </ItemGroup>
 </Project>

@@ -26,12 +26,33 @@
         <p class="settings-status" aria-live="polite">@Updates.Message</p>
     }
 
-    @if (Updates.AppLines is { Count: > 0 } appLines)
+    @if (Updates.AppRows is { Count: > 0 } appRows)
     {
         <ul class="update-apps" aria-label="App updates">
-            @foreach (var line in appLines)
+            @foreach (var row in appRows)
             {
-                <li>@line</li>
+                <li>
+                    @row.Line
+                    @if (row.Notes.Count > 0)
+                    {
+                        <ul class="update-app-notes" aria-label="What's new in @row.Line">
+                            @foreach (var note in row.Notes)
+                            {
+                                <li>@note</li>
+                            }
+                        </ul>
+                    }
+                </li>
+            }
+        </ul>
+    }
+
+    @if (Updates.AppFailures is { Count: > 0 } failures && !Updates.Busy)
+    {
+        <ul class="update-apps update-app-failed" aria-label="App updates that did not work">
+            @foreach (var failure in failures)
+            {
+                <li>@failure</li>
             }
         </ul>
     }

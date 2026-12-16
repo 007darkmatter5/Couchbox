@@ -1,5 +1,7 @@
 using Couchbox.Launcher.Focus;
 
+using static Couchbox.Launcher.Apps.GamesLibraryText;
+
 namespace Couchbox.Launcher.Apps;
 
 public enum GlView
@@ -31,7 +33,7 @@ public sealed record GlItem(string Id, string Label, string? Detail = null, bool
 /// this page (Back or Home) never stops it, and coming back shows its progress or what it ended with.
 /// Back goes one level up and puts the highlight back on the item that was opened. Nothing here logs a path or a name.
 /// </summary>
-public sealed class GamesLibraryViewModel : INavPage, IDisposable
+public sealed class GamesLibraryViewModel : INavPage, ILeaveForHomePage, IDisposable
 {
     public const string TidyId = "tidy";
     public const string StyleId = "style";
@@ -55,17 +57,9 @@ public sealed class GamesLibraryViewModel : INavPage, IDisposable
     public const string ActKeepId = "act-keep";
     public const string ActPutBackId = "act-putback";
 
-    public const string TidyText = "Tidy up my library";
-    public const string LookingText = "Looking at your games…";
-    public const string PleaseWaitText = "Please don't turn off the Couchbox.";
-    public const string InterruptedText = "A tidy-up was interrupted.";
     public const string UndoThisRunText = "Undo this run";
     public const string FinishItText = "Finish it";
-    public const string NothingToDoText = "Everything is already tidy.";
-    public const string NothingNeedsText = "Nothing needs attention.";
     public const string TypeToSearchText = "Type part of the name";
-    public const string NoMatchText = "No games match.";
-    public const string NewerFirstText = GameTidyService.NewerFirstText;
     public const string SearchLabel = "Search game names";
     private const int MaxSearch = 40;
     private const int Window = 8;
@@ -299,12 +293,6 @@ public sealed class GamesLibraryViewModel : INavPage, IDisposable
 
     // ---- labels ----
 
-    public static string StyleName(TidyStyle style) => style switch
-    {
-        TidyStyle.EsDe => "RetroArch / ES-DE style",
-        TidyStyle.Plain => "Plain names",
-        _ => "Couchbox style",
-    };
 
     private IReadOnlyList<GlItem> MainItems()
     {
@@ -401,49 +389,7 @@ public sealed class GamesLibraryViewModel : INavPage, IDisposable
         return lines;
     }
 
-    public static string ConfirmSentence(TidyPreview p)
-    {
-        var parts = new List<string>();
-        var n = p.Moved;
-        if (p.Kind == TidyPreviewKind.Import)
-        {
-            n += p.Converted;
-            parts.Add($"file {n} new {(n == 1 ? "game" : "games")}");
-        }
-        else
-        {
-            if (p.Moved > 0)
-            {
-                parts.Add($"move {p.Moved} {(p.Moved == 1 ? "game" : "games")}");
-            }
 
-            if (p.Converted > 0)
-            {
-                parts.Add($"convert {p.Converted} .7z {(p.Converted == 1 ? "game" : "games")} to .zip");
-            }
-        }
-
-        if (p.NeedsAttention > 0)
-        {
-            parts.Add($"put {p.NeedsAttention} {(p.NeedsAttention == 1 ? "file" : "files")} in Needs attention");
-        }
-
-        if (parts.Count == 0)
-        {
-            return "Go ahead?";
-        }
-
-        var sentence = parts.Count switch
-        {
-            1 => parts[0],
-            2 => parts[0] + " and " + parts[1],
-            _ => string.Join(", ", parts.Take(parts.Count - 1)) + ", and " + parts[^1],
-        };
-        return char.ToUpperInvariant(sentence[0]) + sentence[1..] + "?";
-    }
-
-    public static string UndoSentence(TidyRunSummary run) =>
-        $"Put the files back the way they were before this? {run.Summary}";
 
     private string LookingProgress() =>
         _jobs.Progress is { Progress.Total: > 0 } p ? $"{LookingText} {p.Progress.Done} of {p.Progress.Total}" : LookingText;
@@ -474,16 +420,6 @@ public sealed class GamesLibraryViewModel : INavPage, IDisposable
         return lines;
     }
 
-    public static string ImportSentence(TidyResult r)
-    {
-        var parts = new List<string> { $"{r.Moved + r.Converted} new {(r.Moved + r.Converted == 1 ? "game" : "games")} filed" };
-        if (r.NeedsAttention > 0)
-        {
-            parts.Add($"{r.NeedsAttention} {(r.NeedsAttention == 1 ? "file" : "files")} in Needs attention");
-        }
-
-        return "Done. " + string.Join(", ", parts) + ".";
-    }
 
     private IReadOnlyList<GlItem> DoneItems()
     {
@@ -539,8 +475,6 @@ public sealed class GamesLibraryViewModel : INavPage, IDisposable
         return items;
     }
 
-    /// <summary>"Needs attention/x.zip -> SNES/Super Mario World (USA).zip": the service's From already starts with the Needs attention folder.</summary>
-    public static string IdentifyLineText(AttentionPreview line) => $"{line.From} -> {line.To}";
 
     // ---- loading ----
 

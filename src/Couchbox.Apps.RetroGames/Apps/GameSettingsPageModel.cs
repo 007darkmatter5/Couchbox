@@ -1,6 +1,8 @@
 using Couchbox.Launcher.Focus;
 using Couchbox.Launcher.Hardware;
 
+using static Couchbox.Launcher.Apps.GamesLibraryText;
+
 namespace Couchbox.Launcher.Apps;
 
 /// <summary>One line the highlight can stop on in Retro Games settings.</summary>
@@ -35,7 +37,6 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const string SavedText = "Saved. Hold those two buttons for 2 seconds to leave a game.";
     public const string CancelledText = "Recording cancelled.";
     public const string NothingHeldText = "No buttons were held. Nothing changed.";
-    public const string NotSavedText = "Couldn't save that. Nothing changed.";
 
     public static readonly TimeSpan RecordTime = TimeSpan.FromSeconds(15);
 

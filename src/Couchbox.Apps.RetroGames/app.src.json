@@ -1,0 +1,9 @@
+{
+  "id": "games",
+  "name": "Retro Games",
+  "version": "1.0",
+  "compat": 1,
+  "assembly": "Couchbox.Apps.RetroGames.dll",
+  "module": "Couchbox.Launcher.Apps.RetroGamesApp",
+  "routes": ["/games"]
+}

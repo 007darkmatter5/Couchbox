@@ -6,11 +6,16 @@
 @inject PlexPlayer Player
 @inject SoundChoiceStore ChoiceStore
 @inject SoundPaths SoundFiles
+@inject AppRegistry AppPieces
 @implements IDisposable
 
 <PageTitle>@PlexSettingsPageModel.Title</PageTitle>
 
 <h1 class="settings-title consent-title">@PlexSettingsPageModel.Title</h1>
+@if (AppPieces.VersionOf("plex") is { } pieceVersion)
+{
+    <p class="settings-version">Plex Player @pieceVersion</p>
+}
 
 <section class="settings-panel consent-panel" aria-label="@PlexSettingsPageModel.Title">
     @if (_model.Confirming)

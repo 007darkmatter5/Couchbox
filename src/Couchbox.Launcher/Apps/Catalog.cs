@@ -92,6 +92,64 @@ public sealed class CatalogTileConverter : System.Text.Json.Serialization.JsonCo
     }
 }
 
+/// <summary>
+/// The app piece (the screens) of an app, as the list names it (0.6.47): its own version, the shared app API number it needs
+/// (<paramref name="Compat"/>), the Couchbox it was tested with and, only if the list can carry it, the first Couchbox that
+/// has the API it needs (<paramref name="NeedsCouchbox"/>), and where to get it. A package without a url is only a statement
+/// of what the image carries (nothing to download). <paramref name="Notes"/> is the app's What's new (plain lines).
+/// </summary>
+public sealed record CatalogPackage(
+    string? Version,
+    int Compat,
+    string? TestedWith,
+    string? NeedsCouchbox,
+    string? Url,
+    long Size,
+    string? Sha256,
+    List<string>? Notes)
+{
+    public bool Downloadable => Url is not null && Sha256 is not null && Size > 0;
+
+    public IReadOnlyList<string> NoteList => Notes ?? [];
+}
+
+/// <summary>Reads the "package" object leniently, like <see cref="CatalogTileConverter"/>: anything else is just not there.</summary>
+public sealed class CatalogPackageConverter : System.Text.Json.Serialization.JsonConverter<CatalogPackage?>
+{
+    public override CatalogPackage? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var doc = JsonDocument.ParseValue(ref reader);
+        var e = doc.RootElement;
+        if (e.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        string? Text(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        long Number(string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+        List<string>? notes = null;
+        if (e.TryGetProperty("notes", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            notes = list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
+        }
+
+        return new CatalogPackage(Text("version"), (int)Math.Clamp(Number("compat"), 0, int.MaxValue), Text("testedWith"), Text("needsCouchbox"), Text("url"), Number("size"), Text("sha256"), notes);
+    }
+
+    public override void Write(Utf8JsonWriter writer, CatalogPackage? value, JsonSerializerOptions options)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("version", value?.Version);
+        writer.WriteNumber("compat", value?.Compat ?? 0);
+        writer.WriteString("testedWith", value?.TestedWith);
+        writer.WriteString("needsCouchbox", value?.NeedsCouchbox);
+        writer.WriteString("url", value?.Url);
+        writer.WriteNumber("size", value?.Size ?? 0);
+        writer.WriteString("sha256", value?.Sha256);
+        writer.WriteEndObject();
+    }
+}
+
 public sealed record SystemFile(string? Name, string? Sha256, bool Executable);
 
 public sealed record SystemPayload(string? Arch, string? Url, long Size, string? Sha256, string? Prefix, List<SystemFile>? Files);
@@ -118,7 +176,8 @@ public sealed record CatalogApp(
     List<GameSystem>? Systems,
     CatalogSystem? System = null,
     [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogArcadeConverter))] CatalogArcade? Arcade = null,
-    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogTileConverter))] CatalogTile? Tile = null)
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogTileConverter))] CatalogTile? Tile = null,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogPackageConverter))] CatalogPackage? Package = null)
 {
     public bool IsSystem => Kind == Catalog.SystemKind;
 
@@ -221,7 +280,8 @@ public sealed class Catalog
                     // A bad arcade object only drops arcade, never the app.
                     var kept = UsableArcade(app) ? app : app with { Arcade = null };
                     // Bad tile hints are dropped one by one, never the app (0.6.41).
-                    apps.Add(kept with { Tile = TileArtResolver.CleanTile(kept.Tile) });
+                    // A bad app piece block is dropped the same way: the app is still listed, just without a piece of its own (0.6.47).
+                    apps.Add(kept with { Tile = TileArtResolver.CleanTile(kept.Tile), Package = CleanPackage(kept, allowHttp) });
                 }
             }
 
@@ -233,6 +293,38 @@ public sealed class Catalog
         {
             return false;
         }
+    }
+
+    public const int MaxNotes = 12;
+    public const int MaxNoteLength = 200;
+    private static readonly Regex AppVersion = new(@"^[0-9]+\.[0-9]+(\.[0-9]+)?$", RegexOptions.CultureInvariant);
+    private static readonly Regex CouchboxVersion = new(@"^[0-9]+\.[0-9]+\.[0-9]+$", RegexOptions.CultureInvariant);
+
+    /// <summary>The app piece block if it is usable on a flatpak app, else null. Notes are trimmed to short plain lines.</summary>
+    public static CatalogPackage? CleanPackage(CatalogApp app, bool allowHttp)
+    {
+        var p = app.Package;
+        if (p is null || app.Kind != FlatpakKind || p.Version is null || !AppVersion.IsMatch(p.Version) || p.Compat < 1
+            || (p.TestedWith is not null && !CouchboxVersion.IsMatch(p.TestedWith))
+            || (p.NeedsCouchbox is not null && !CouchboxVersion.IsMatch(p.NeedsCouchbox)))
+        {
+            return null;
+        }
+
+        if (p.Url is not null || p.Sha256 is not null || p.Size != 0)
+        {
+            if (p.Url is null || !Uri.TryCreate(p.Url, UriKind.Absolute, out var uri)
+                || !(uri.Scheme == Uri.UriSchemeHttps || (allowHttp && uri.Scheme == Uri.UriSchemeHttp))
+                || !uri.AbsolutePath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase)
+                || p.Size <= 0 || p.Size > 64 * 1024 * 1024 || p.Sha256 is null || !Hex64.IsMatch(p.Sha256))
+            {
+                return null;
+            }
+        }
+
+        var notes = (p.Notes ?? []).Select(n => n.Trim()).Where(n => n.Length > 0)
+            .Select(n => n.Length > MaxNoteLength ? n[..(MaxNoteLength - 1)] + "…" : n).Take(MaxNotes).ToList();
+        return p with { Notes = notes };
     }
 
     private static bool Usable(CatalogApp a, bool allowHttp)

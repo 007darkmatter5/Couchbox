@@ -11,11 +11,16 @@
 @inject ICatalogSource Source
 @inject AppsPaths Paths
 @inject IJSRuntime JS
+@inject AppRegistry AppPieces
 @implements IDisposable
 
 <PageTitle>@GameSettingsPageModel.Title</PageTitle>
 
 <h1 class="settings-title">@GameSettingsPageModel.Title</h1>
+@if (AppPieces.VersionOf("games") is { } pieceVersion)
+{
+    <p class="settings-version">Retro Games @pieceVersion</p>
+}
 
 <div class="controls-layout">
 <section class="controls-list" aria-label="@GameSettingsPageModel.Title">

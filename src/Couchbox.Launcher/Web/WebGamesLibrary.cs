@@ -286,7 +286,7 @@ public static class WebGamesLibrary
     }
 
     public static string DoneText(TidyResult result, TidyPreviewKind kind) =>
-        kind == TidyPreviewKind.Import && result.Outcome == TidyOutcome.Done ? GamesLibraryViewModel.ImportSentence(result) : result.Message;
+        kind == TidyPreviewKind.Import && result.Outcome == TidyOutcome.Done ? GamesLibraryText.ImportSentence(result) : result.Message;
 
     private static string StyleOption(string value, string label, bool selected) =>
         $"<option value=\"{value}\"{(selected ? " selected" : "")}>{Enc(label)}</option>";
@@ -301,7 +301,7 @@ public static class WebGamesLibrary
 
         if (status.Interrupted is { } cut)
         {
-            html.Append("<section><h2>").Append(Enc(GamesLibraryViewModel.InterruptedText)).Append("</h2><p>").Append(Enc(cut.Summary)).Append("</p>");
+            html.Append("<section><h2>").Append(Enc(GamesLibraryText.InterruptedText)).Append("</h2><p>").Append(Enc(cut.Summary)).Append("</p>");
             if (cut.CanUndo)
             {
                 html.Append("<a class=\"button plain\" href=\"/games-library/undo?run=").Append(Url(cut.Id)).Append("\">Undo this run</a> ");
@@ -318,17 +318,17 @@ public static class WebGamesLibrary
 
         html.Append("<section><h2>How to tidy</h2><form method=\"post\" action=\"/games-library/settings\">").Append(token)
             .Append("<label>Style<select name=\"style\">")
-            .Append(StyleOption("couchbox", GamesLibraryViewModel.StyleName(TidyStyle.Couchbox), settings.Style == TidyStyle.Couchbox))
-            .Append(StyleOption("esde", GamesLibraryViewModel.StyleName(TidyStyle.EsDe), settings.Style == TidyStyle.EsDe))
-            .Append(StyleOption("plain", GamesLibraryViewModel.StyleName(TidyStyle.Plain), settings.Style == TidyStyle.Plain))
+            .Append(StyleOption("couchbox", GamesLibraryText.StyleName(TidyStyle.Couchbox), settings.Style == TidyStyle.Couchbox))
+            .Append(StyleOption("esde", GamesLibraryText.StyleName(TidyStyle.EsDe), settings.Style == TidyStyle.EsDe))
+            .Append(StyleOption("plain", GamesLibraryText.StyleName(TidyStyle.Plain), settings.Style == TidyStyle.Plain))
             .Append("</select></label>")
             .Append("<label class=\"check\"><input type=\"checkbox\" name=\"prefer\" value=\"on\"").Append(settings.PreferCompressed ? " checked" : "").Append("> Prefer compressed copies</label>")
             .Append("<button type=\"submit\">Save</button></form></section>");
 
-        html.Append("<section><h2>").Append(Enc(GamesLibraryViewModel.TidyText)).Append("</h2>")
+        html.Append("<section><h2>").Append(Enc(GamesLibraryText.TidyText)).Append("</h2>")
             .Append("<p>Looks at your games first and shows you what would change. Nothing is deleted, and you can undo it.</p>")
             .Append("<form method=\"post\" action=\"/games-library/tidy\" class=\"inline\">").Append(token)
-            .Append("<button type=\"submit\">").Append(Enc(GamesLibraryViewModel.TidyText)).Append("</button></form>");
+            .Append("<button type=\"submit\">").Append(Enc(GamesLibraryText.TidyText)).Append("</button></form>");
         if (status.ImportCount > 0)
         {
             html.Append(" <form method=\"post\" action=\"/games-library/import\" class=\"inline\">").Append(token)
@@ -364,7 +364,7 @@ public static class WebGamesLibrary
     public static string ProgressHtml(TidyJobs jobs, string token, bool looking)
     {
         var progress = jobs.Progress;
-        var phase = progress?.Phase ?? (looking ? GamesLibraryViewModel.LookingText : "Working…");
+        var phase = progress?.Phase ?? (looking ? GamesLibraryText.LookingText : "Working…");
         var text = progress is { Progress.Total: > 0 } p ? $"{phase} {p.Progress.Done} of {p.Progress.Total}" : phase;
         var percent = progress is { Progress.Total: > 0 } q ? Math.Clamp((int)Math.Round(100.0 * q.Progress.Done / q.Progress.Total), 0, 100) : 0;
         var html = new StringBuilder("<p class=\"note progress fill-").Append(percent).Append("\" role=\"status\" aria-live=\"polite\"><span>").Append(Enc(text)).Append("</span></p>");
@@ -374,7 +374,7 @@ public static class WebGamesLibrary
         }
         else
         {
-            html.Append("<p>").Append(Enc(GamesLibraryViewModel.PleaseWaitText)).Append("</p>")
+            html.Append("<p>").Append(Enc(GamesLibraryText.PleaseWaitText)).Append("</p>")
                 .Append("<p class=\"hint\">You can leave this page. It keeps going.</p>");
         }
 
@@ -413,7 +413,7 @@ public static class WebGamesLibrary
     public static string ConfirmHtml(TidyPreview preview, string token)
     {
         var yes = preview.Kind == TidyPreviewKind.Import ? "Yes, file them" : "Yes, tidy up";
-        return "<section><p role=\"status\">" + Enc(GamesLibraryViewModel.ConfirmSentence(preview)) + "</p>"
+        return "<section><p role=\"status\">" + Enc(GamesLibraryText.ConfirmSentence(preview)) + "</p>"
             + "<form method=\"post\" action=\"/games-library/apply\" class=\"inline\">" + token
             + "<input type=\"hidden\" name=\"preview\" value=\"" + Enc(preview.Id) + "\"><button type=\"submit\">" + Enc(yes) + "</button></form> "
             + "<a class=\"button plain\" href=\"/games-library\">Back to the list</a></section>";
@@ -423,7 +423,7 @@ public static class WebGamesLibrary
     public static string PreviewHtml(TidyPreview preview, string q, string group, string token)
     {
         var import = preview.Kind == TidyPreviewKind.Import;
-        var html = new StringBuilder("<section><h2>").Append(import ? "Import" : GamesLibraryViewModel.TidyText).Append(" — ").Append(Enc(GamesLibraryViewModel.StyleName(preview.Style))).Append("</h2><ul>");
+        var html = new StringBuilder("<section><h2>").Append(import ? "Import" : GamesLibraryText.TidyText).Append(" — ").Append(Enc(GamesLibraryText.StyleName(preview.Style))).Append("</h2><ul>");
         if (import)
         {
             var n = preview.Moved + preview.Converted;
@@ -455,7 +455,7 @@ public static class WebGamesLibrary
 
         if (preview.NothingToDo)
         {
-            html.Append("<li>").Append(import ? "Nothing to file." : GamesLibraryViewModel.NothingToDoText).Append("</li>");
+            html.Append("<li>").Append(import ? "Nothing to file." : GamesLibraryText.NothingToDoText).Append("</li>");
         }
 
         html.Append("</ul>");
@@ -545,7 +545,7 @@ public static class WebGamesLibrary
     {
         if (items.Count == 0)
         {
-            return "<section><p>" + GamesLibraryViewModel.NothingNeedsText + "</p></section>";
+            return "<section><p>" + GamesLibraryText.NothingNeedsText + "</p></section>";
         }
 
         var html = new StringBuilder("<table><thead><tr><th>File</th><th>Why</th><th>What to do</th></tr></thead><tbody>");
@@ -596,7 +596,7 @@ public static class WebGamesLibrary
             .Append("<button type=\"submit\">Search</button></form></section>");
         if (line is not null)
         {
-            html.Append("<section><p role=\"status\">").Append(Enc(GamesLibraryViewModel.IdentifyLineText(line))).Append("</p>");
+            html.Append("<section><p role=\"status\">").Append(Enc(GamesLibraryText.IdentifyLineText(line))).Append("</p>");
             if (line.Note is { } note)
             {
                 html.Append("<p class=\"hint\">").Append(Enc(note)).Append("</p>");
@@ -611,7 +611,7 @@ public static class WebGamesLibrary
         {
             if (matches.Count == 0)
             {
-                html.Append("<p>").Append(GamesLibraryViewModel.NoMatchText).Append("</p>");
+                html.Append("<p>").Append(GamesLibraryText.NoMatchText).Append("</p>");
             }
             else
             {
@@ -642,7 +642,7 @@ public static class WebGamesLibrary
             html.Append("<tr><td>").Append(Enc(run.Summary)).Append("</td><td>");
             html.Append(run.CanUndo
                 ? "<a class=\"button\" href=\"/games-library/undo?run=" + Url(run.Id) + "\">Undo</a>"
-                : "<span class=\"hint\">" + Enc(run.CannotUndoWhy ?? GamesLibraryViewModel.NewerFirstText) + "</span>");
+                : "<span class=\"hint\">" + Enc(run.CannotUndoWhy ?? GamesLibraryText.NewerFirstText) + "</span>");
             html.Append("</td></tr>");
         }
 
@@ -650,7 +650,7 @@ public static class WebGamesLibrary
     }
 
     public static string UndoConfirmHtml(TidyRunSummary run, string token) =>
-        "<section><p role=\"status\">" + Enc(GamesLibraryViewModel.UndoSentence(run)) + "</p>"
+        "<section><p role=\"status\">" + Enc(GamesLibraryText.UndoSentence(run)) + "</p>"
         + "<form method=\"post\" action=\"/games-library/undo/run\" class=\"inline\">" + token
         + "<input type=\"hidden\" name=\"run\" value=\"" + Enc(run.Id) + "\"><button type=\"submit\">Yes, undo</button></form> "
         + "<a class=\"button plain\" href=\"/games-library/undo\">Cancel</a></section>";

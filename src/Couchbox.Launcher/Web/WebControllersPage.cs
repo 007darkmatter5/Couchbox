@@ -98,7 +98,7 @@ public static class WebControllersPage
                     return UnknownText;
                 }
 
-                return store.Save(current with { Choice = choice }) ? null : GameSettingsPageModel.NotSavedText;
+                return store.Save(current with { Choice = choice }) ? null : GamesLibraryText.NotSavedText;
             }
         }
 

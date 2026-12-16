@@ -17,6 +17,32 @@ public interface INavPage
     bool HandleText(string key);
 }
 
+/// <summary>Part of the shared app API: a page that can say whether Back may leave it (Retro Games while a game plays).</summary>
+public interface IReadyToLeavePage
+{
+    bool ReadyToLeave { get; }
+}
+
+/// <summary>Part of the shared app API: a page that must be closed or stopped when Home is pressed on it.</summary>
+public interface IClosablePage
+{
+    void Close();
+}
+
+public interface ILeaveForHomePage
+{
+    void LeaveForHome();
+}
+
+/// <summary>The ids the Retro Games page uses for the entries that open other screens (the screens remember which one to highlight on return).</summary>
+public static class GamesEntryIds
+{
+    public const string RomsId = "roms-folder";
+    public const string LibraryId = "games-library";
+    public const string SettingsId = "games-settings";
+    public const string ControllerMapId = "controller-map";
+}
+
 /// <summary>
 /// A page that, for a moment, wants the next controller button for itself (Retro Games, Controls waiting for the button to use for a
 /// spot). While <see cref="Capturing"/> the layout offers it every pad button press first; true means the press was taken and must not
@@ -339,10 +365,10 @@ public sealed class LauncherNavigation
     {
         GamesReturnEntry = Screen switch
         {
-            LauncherScreen.GamesLibrary => Apps.GamesViewModel.LibraryId,
-            LauncherScreen.ControllerMap => Apps.GamesViewModel.ControllerMapId,
-            LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.AppUpdates => Apps.GamesViewModel.SettingsId,
-            _ => Apps.GamesViewModel.RomsId,
+            LauncherScreen.GamesLibrary => GamesEntryIds.LibraryId,
+            LauncherScreen.ControllerMap => GamesEntryIds.ControllerMapId,
+            LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.AppUpdates => GamesEntryIds.SettingsId,
+            _ => GamesEntryIds.RomsId,
         };
         Screen = LauncherScreen.Games;
     }
@@ -689,7 +715,7 @@ public sealed class LauncherNavigation
         {
             case NavCommand.Home:
                 Notice = null;
-                if (Screen == LauncherScreen.Games && Page is Apps.GamesViewModel { ReadyToLeave: true })
+                if (Screen == LauncherScreen.Games && Page is IReadyToLeavePage { ReadyToLeave: true })
                 {
                     // Home always goes Home, even with the search keyboard open or a search on (Back would only clear those).
                     Screen = LauncherScreen.Home;
@@ -715,7 +741,7 @@ public sealed class LauncherNavigation
                 if (Screen == LauncherScreen.ControllerMap)
                 {
                     // Home always goes Home from the Controller map, also while it waits for a button.
-                    (Page as Apps.ControllerMapViewModel)?.Close();
+                    (Page as IClosablePage)?.Close();
                     Screen = LauncherScreen.Home;
                     GamesReturnEntry = null;
                     Page = null;
@@ -723,7 +749,7 @@ public sealed class LauncherNavigation
                     break;
                 }
 
-                if (Screen == LauncherScreen.GamesLibrary && Page is Apps.GamesLibraryViewModel library)
+                if (Screen == LauncherScreen.GamesLibrary && Page is ILeaveForHomePage library)
                 {
                     // Home always goes Home from every Games library screen. A look is stopped; a run goes on in the service.
                     library.LeaveForHome();
@@ -773,7 +799,7 @@ public sealed class LauncherNavigation
 
     private void OpenSettingsMenu()
     {
-        if (Screen == LauncherScreen.GamesLibrary && Page is Apps.GamesLibraryViewModel library && !PadShowing)
+        if (Screen == LauncherScreen.GamesLibrary && Page is ILeaveForHomePage library && !PadShowing)
         {
             // The Menu key leaves the Games library (a look is stopped; a run goes on in the service), then goes through Home to Settings.
             library.LeaveForHome();
@@ -979,7 +1005,7 @@ public sealed class LauncherNavigation
                 // The page owns the keys while it waits for a controller button (Back cancels that); otherwise Back returns to Retro Games with Controls highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
-                    (Page as Apps.ControllerMapViewModel)?.Close();
+                    (Page as IClosablePage)?.Close();
                     ReturnToGames();
                 }
 

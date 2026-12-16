@@ -42,12 +42,21 @@ publish() {
   local rid=$1
   if [[ -x out/publish/${rid}/Couchbox.Launcher && ${REBUILD:-} != 1 ]]; then
     log "reusing out/publish/${rid}"
+    stage_apps "$rid"
     return
   fi
   dotnet publish src/Couchbox.Launcher/Couchbox.Launcher.csproj \
     -c Release -r "$rid" --self-contained true \
     -p:DebugType=none -p:DebugSymbols=false \
     -o "out/publish/${rid}"
+  stage_apps "$rid"
+}
+
+# The app pieces (Retro Games, Plex Player) go into the launcher folder of the image, in apps/ID/. They run on every target (plain .NET code).
+stage_apps() {
+  local rid=$1
+  rm -rf "out/publish/${rid}/apps"
+  python3 scripts/build-apps.py stage --out "out/publish/${rid}/apps"
 }
 
 rootfs_ready() {
