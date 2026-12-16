@@ -1,5 +1,6 @@
 using Couchbox.Launcher.Apps;
 using Couchbox.Launcher.Hardware;
+using Couchbox.Launcher.Folders;
 using Xunit;
 
 namespace Couchbox.Tests;
@@ -644,5 +645,26 @@ public class N64ReleaseTests
         var ci = Repo(".github/workflows/image.yml");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "n64-games.json").Count);
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "'arcade','n64'").Count);
+    }
+}
+
+public class N64CoreOnBoxTests : IDisposable
+{
+    private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-n64c-");
+
+    public void Dispose() => _tmp.Delete(true);
+
+    [Fact]
+    public void Nintendo_64_is_not_listed_until_one_of_its_core_files_is_on_the_box()
+    {
+        var apps = new AppsPaths { AppsDir = Path.Combine(_tmp.FullName, "apps") };
+        Directory.CreateDirectory(apps.CoresDir);
+        var games = new GamesPaths { ConfigDir = Path.Combine(_tmp.FullName, "config"), LocalGamesDir = Path.Combine(_tmp.FullName, "local") };
+        var nes = new GameSystem("nes", "NES", [".nes"], "fceumm_libretro.so");
+        File.WriteAllText(Path.Combine(apps.CoresDir, "fceumm_libretro.so"), "c");
+        var library = new GameLibrary(new MockFolderClient(), FolderPaths.Default, games, () => [nes, N64Kit.System], apps: apps);
+        Assert.Equal(["nes"], library.Systems.Select(s => s.Id));
+        File.WriteAllText(Path.Combine(apps.CoresDir, "mupen64plus_next_libretro.so"), "c");
+        Assert.Equal(["nes", "n64"], library.Systems.Select(s => s.Id));
     }
 }

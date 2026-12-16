@@ -188,7 +188,7 @@ public sealed class GameLibrary
     /// </summary>
     public async Task<LibraryResult> ScanAsync(CancellationToken ct = default)
     {
-        var systems = _systems();
+        var systems = Systems;
         var items = (await _folders.ListAsync(ct) ?? []).Where(IsGamesFolder).ToList();
         var found = new List<GameEntry>();
         var state = LibraryState.Empty;
