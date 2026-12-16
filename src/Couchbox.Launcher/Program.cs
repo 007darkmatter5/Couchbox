@@ -123,7 +123,22 @@ builder.Services.AddSingleton(sp => new UpdateService(
     // "Update now" never updates Plex while it is open.
     appRunning: id => id == AppsCore.PlexId && sp.GetRequiredService<PlexPlayer>().IsRunning,
     launcherStale: () => sp.GetRequiredService<AppRegistry>().IsStale(sp.GetRequiredService<AppsPaths>(), sp.GetRequiredService<AppState>())
-        && !sp.GetRequiredService<GamePlayer>().IsPlaying && !sp.GetRequiredService<PlexPlayer>().IsRunning));
+        && !sp.GetRequiredService<GamePlayer>().IsPlaying && !sp.GetRequiredService<PlexPlayer>().IsRunning,
+    refreshAppList: async ct =>
+    {
+        // Ask the helper to fetch the signed online list, then wait (a few seconds at most) for it to write down how it went.
+        var paths = sp.GetRequiredService<AppsPaths>();
+        var before = FeedState.Read(paths)?.LastAttemptAt;
+        await sp.GetRequiredService<IAppsClient>().RefreshFeedAsync(ct);
+        for (var i = 0; i < 20 && !ct.IsCancellationRequested; i++)
+        {
+            await Task.Delay(500, ct);
+            if (FeedState.Read(paths)?.LastAttemptAt is { } now && now != before)
+            {
+                return;
+            }
+        }
+    }));
 builder.Services.AddSingleton(RemotePaths.Default);
 builder.Services.AddSingleton(sp => new RemoteMode(sp.GetRequiredService<RemotePaths>()));
 builder.Services.AddSingleton(InstallPaths.Default);

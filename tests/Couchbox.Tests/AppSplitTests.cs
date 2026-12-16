@@ -485,6 +485,26 @@ public class CheckForUpdatesLinesTests : SplitTestBase
         Assert.Equal("Version 0.6.48 is ready", service.Message);
     }
 
+    [Fact]
+    public async Task Check_for_updates_looks_at_the_online_app_list_and_a_list_that_cannot_be_reached_never_fails_the_check()
+    {
+        var calls = 0;
+        UpdateService Make(Func<CancellationToken, Task> refresh) => new(
+            _update, new AppUpdateKit.Checker(null), log: _ => { }, apps: new ScriptedApps(Split), refreshAppList: refresh);
+        var ok = Make(_ =>
+        {
+            calls++;
+            return Task.CompletedTask;
+        });
+        await ok.CheckAsync();
+        Assert.Equal(1, calls);
+        Assert.Equal(UpdateState.UpToDate, ok.Status.State);
+
+        var broken = Make(_ => throw new HttpRequestException("offline"));
+        await broken.CheckAsync();
+        Assert.Equal(UpdateState.UpToDate, broken.Status.State);
+    }
+
     // ---- Update now order ----------------------------------------------------------------
 
     [Fact]

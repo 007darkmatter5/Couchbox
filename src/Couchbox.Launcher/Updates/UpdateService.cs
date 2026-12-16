@@ -35,6 +35,7 @@ public sealed class UpdateService
     private readonly TimeSpan _appsLimit;
     private readonly Func<string, bool>? _appRunning;
     private readonly Func<bool>? _launcherStale;
+    private readonly Func<CancellationToken, Task>? _refreshAppList;
     private IReadOnlyList<string> _appFailures = [];
 
     public UpdateService(
@@ -48,8 +49,10 @@ public sealed class UpdateService
         TimeSpan? appsPoll = null,
         TimeSpan? appsLimit = null,
         Func<string, bool>? appRunning = null,
-        Func<bool>? launcherStale = null)
+        Func<bool>? launcherStale = null,
+        Func<CancellationToken, Task>? refreshAppList = null)
     {
+        _refreshAppList = refreshAppList;
         _launcherStale = launcherStale;
         _appRunning = appRunning;
         _apps = apps;
@@ -171,7 +174,10 @@ public sealed class UpdateService
         var mine = SetLocal(new UpdateStatus(UpdateState.Checking));
         try
         {
+            // The signed online app list is looked at in the same breath (at most a few seconds; nothing here can fail the check).
+            var listRefresh = RefreshAppListAsync();
             var result = await RunCheckAsync();
+            await listRefresh;
             var saved = result.SavedListAt?.ToUnixTimeSeconds() ?? 0;
             SetLocalFor(mine, result.Offer is null
                 ? new UpdateStatus(UpdateState.UpToDate, SavedListAt: saved)
@@ -187,6 +193,24 @@ public sealed class UpdateService
             // Offline, a bad feed, a timeout: all of them are just "can't check right now".
             _log(FailureLine(e));
             SetLocalFor(mine, new UpdateStatus(UpdateState.CheckFailed));
+        }
+    }
+
+    private async Task RefreshAppListAsync()
+    {
+        if (_refreshAppList is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var cap = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            await _refreshAppList(cap.Token);
+        }
+        catch (Exception e)
+        {
+            _log($"couchbox-update: app list not refreshed: {e.GetType().Name}");
         }
     }
 
