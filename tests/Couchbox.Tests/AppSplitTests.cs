@@ -873,3 +873,37 @@ public class AppSplitMigrationTests : SplitTestBase
         }
     }
 }
+
+/// <summary>An app is built against the Couchbox that built it; it must still bind to the Couchbox that is running.</summary>
+public class AppLoadContextTests
+{
+    [Theory]
+    [InlineData("0.0.1")]
+    [InlineData("1.0.0")]
+    [InlineData("0.6.47")]
+    [InlineData("9.9.9")]
+    public void An_apps_Couchbox_reference_binds_to_the_running_Couchbox_whatever_version_it_names(string version)
+    {
+        var resolved = AppLoadContext.Resolve(new System.Reflection.AssemblyName("Couchbox.Launcher") { Version = Version.Parse(version) });
+        Assert.Same(typeof(AppLoadContext).Assembly, resolved);
+    }
+
+    [Theory]
+    [InlineData("MudBlazor")]
+    [InlineData("Microsoft.AspNetCore.Components")]
+    [InlineData("Couchbox.Apps.Plex")]
+    public void Nothing_else_is_redirected(string name)
+    {
+        Assert.Null(AppLoadContext.Resolve(new System.Reflection.AssemblyName(name)));
+    }
+
+    [Fact]
+    public void A_real_app_assembly_loads_into_a_context_of_its_own_and_makes_its_module()
+    {
+        var path = typeof(Couchbox.Launcher.Apps.PlexPlayerApp).Assembly.Location;
+        var context = new AppLoadContext("test-app-load-context");
+        var assembly = context.LoadFromAssemblyPath(path);
+        Assert.Equal("Couchbox.Apps.Plex", assembly.GetName().Name);
+        _ = assembly.GetTypes();
+    }
+}

@@ -432,7 +432,7 @@ public static class AppHost
             throw new InvalidOperationException("an assembly of that name is already loaded");
         }
 
-        var context = new AssemblyLoadContext($"couchbox-app-{candidate.Manifest.Id}-{candidate.Manifest.Version}", isCollectible: false);
+        var context = new AppLoadContext($"couchbox-app-{candidate.Manifest.Id}-{candidate.Manifest.Version}");
         var assembly = context.LoadFromAssemblyPath(candidate.Path);
         // Force every type to resolve now, so an app built against a Couchbox that is newer (or older) than this one fails here, not on a page.
         _ = assembly.GetTypes();
@@ -444,4 +444,20 @@ public static class AppHost
 
         return (assembly, module);
     }
+}
+
+/// <summary>
+/// Where one app copy is loaded. An app is compiled against the Couchbox that built it, so it names that Couchbox's exact assembly
+/// version; the box may run a different (newer or previous) Couchbox that still speaks the same shared app API number.
+/// The app's Couchbox reference therefore binds to the Couchbox that is running, whatever version it was compiled against.
+/// If a feature it needs is missing, the types fail to load and the copy is set aside, as for any copy that will not start.
+/// </summary>
+public sealed class AppLoadContext(string name) : AssemblyLoadContext(name, isCollectible: false)
+{
+    public const string CouchboxAssembly = "Couchbox.Launcher";
+
+    protected override Assembly? Load(AssemblyName assemblyName) => Resolve(assemblyName);
+
+    public static Assembly? Resolve(AssemblyName assemblyName) =>
+        string.Equals(assemblyName.Name, CouchboxAssembly, StringComparison.Ordinal) ? typeof(AppLoadContext).Assembly : null;
 }

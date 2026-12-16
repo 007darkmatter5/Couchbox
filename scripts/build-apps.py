@@ -55,7 +55,10 @@ def read_source(proj):
 
 def build(proj):
     cmd = ["dotnet", "build", str(proj), "-c", "Release", "-p:ContinuousIntegrationBuild=true", "-p:Deterministic=true",
-           "-p:DebugType=none", "-p:DebugSymbols=false", f"-p:PathMap={ROOT}=/src", "--nologo", "-v", "q", "-clp:ErrorsOnly"]
+           "-p:DebugType=none", "-p:DebugSymbols=false", f"-p:PathMap={ROOT}=/src",
+           # CI hands the image version to MSBuild through the VERSION environment variable; say it here so a build anywhere
+           # gives the same assemblies (the app's reference to Couchbox then names this image's version).
+           f"-p:Version={image_version()}", "--nologo", "-v", "q", "-clp:ErrorsOnly"]
     subprocess.run(cmd, check=True, stdout=sys.stderr)
 
 
