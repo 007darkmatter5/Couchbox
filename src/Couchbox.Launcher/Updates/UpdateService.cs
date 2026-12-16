@@ -144,6 +144,12 @@ public sealed class UpdateService
     private string Words(UpdateStatus status, AppUpdateReport apps)
     {
         var text = StatusText.Message(status, _time.LocalTimeZone);
+        // With apps on the box, the line says which thing is ready: "Couchbox 0.7.3 is ready" (the apps have lines of their own).
+        if (status.State == UpdateState.Available && apps.AnyInstalled && text.StartsWith("Version ", StringComparison.Ordinal))
+        {
+            return "Couchbox " + text["Version ".Length..];
+        }
+
         if (status.State != UpdateState.UpToDate || !text.StartsWith(StatusText.UpToDate, StringComparison.Ordinal))
         {
             return text;

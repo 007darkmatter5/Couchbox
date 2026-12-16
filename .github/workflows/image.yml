@@ -34,6 +34,8 @@ jobs:
           grep -Eq '^MEDIA_SHA256=[0-9a-f]{64}$' image/vaapi/pins.env
           grep -Eq '^GMMLIB_SHA256=[0-9a-f]{64}$' image/vaapi/pins.env
           grep -Eq '^SDK_COMMIT=[0-9a-f]{64}$' image/vaapi/pins.env
+      - name: App pieces tool tests
+        run: python3 scripts/test_build_apps.py
       - name: Sound output tool tests
         run: |
           python3 scripts/test_make_chime.py
@@ -95,6 +97,21 @@ jobs:
           sudo python3 image/audio-firmware/audio-firmware.py verify --root out/mkosi-x86-64/rootfs --profiles image/audio-firmware/profiles.json
           sudo ls -lL out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
           sudo sha256sum out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
+      - name: App pieces check
+        run: |
+          for app in games plex; do
+            D=out/publish/linux-x64/apps/$app
+            test -s "$D/app.json" || { echo "missing $D/app.json" >&2; exit 1; }
+            python3 - "$D" <<'PY'
+          import hashlib, json, sys
+          d = sys.argv[1]
+          m = json.load(open(d + "/app.json"))
+          assert m["format"] == 1 and m["compat"] == 1 and m["version"] == "1.0", m
+          for f in m["files"]:
+              assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
+          print("ok:", m["id"], m["version"], "compat", m["compat"], "tested with", m["testedWith"])
+          PY
+          done
       - name: Sound output check
         run: |
           R=out/mkosi-x86-64/rootfs
@@ -190,6 +207,21 @@ jobs:
             exit 1
           fi
           echo "no Intel video driver in the Pi image"
+      - name: App pieces check
+        run: |
+          for app in games plex; do
+            D=out/publish/linux-arm64/apps/$app
+            test -s "$D/app.json" || { echo "missing $D/app.json" >&2; exit 1; }
+            python3 - "$D" <<'PY'
+          import hashlib, json, sys
+          d = sys.argv[1]
+          m = json.load(open(d + "/app.json"))
+          assert m["format"] == 1 and m["compat"] == 1 and m["version"] == "1.0", m
+          for f in m["files"]:
+              assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
+          print("ok:", m["id"], m["version"], "compat", m["compat"], "tested with", m["testedWith"])
+          PY
+          done
       - name: Sound output check
         run: |
           R=out/mkosi-arm64/rootfs

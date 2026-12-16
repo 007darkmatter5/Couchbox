@@ -5,6 +5,7 @@
 #   ./build.sh pi     # Pi 4 and Pi 5 from one arm64 rootfs
 #   ./build.sh pi4
 #   ./build.sh pi5
+#   ./build.sh apps   # only the app pieces (Retro Games, Plex Player), as .tar.gz files for the online list
 #
 # The version comes from ImageVersion in image/mkosi.conf. For each target
 # this writes, in out/:
@@ -33,7 +34,7 @@ if ! command -v dotnet >/dev/null; then
   echo "dotnet SDK 10 is required (see scripts/ci-host-setup.sh)" >&2
   exit 1
 fi
-if ! command -v mkosi >/dev/null; then
+if [[ $target != apps ]] && ! command -v mkosi >/dev/null; then
   echo "mkosi is required (see scripts/ci-host-setup.sh)" >&2
   exit 1
 fi
@@ -148,6 +149,15 @@ sums() {
 }
 
 case "$target" in
+  apps)
+    # The app pieces on their own (no image): out/apps/couchbox-app-ID-VERSION.tar.gz for each app, and out/apps/apps.json with their
+    # sizes and sha256, which `scripts/store-feed.py attach` puts into the Store list. Same bytes every time for the same sources.
+    rm -rf out/apps
+    python3 scripts/build-apps.py package --out out/apps
+    (cd out/apps && sha256sum couchbox-app-*.tar.gz > SHA256SUMS-apps)
+    log "app pieces in out/apps"
+    exit 0
+    ;;
   pc)
     publish linux-x64
     vaapi
@@ -201,7 +211,7 @@ case "$target" in
     pi_payloads
     ;;
   *)
-    echo "usage: ./build.sh [all|pc|pi|pi4|pi5]" >&2
+    echo "usage: ./build.sh [all|pc|pi|pi4|pi5|apps]" >&2
     exit 2
     ;;
 esac
