@@ -16,9 +16,8 @@ public class AppSplitReleaseTests
     }
 
     [Fact]
-    public void The_release_is_0_6_47_with_short_notes_that_say_only_what_changed_and_a_readme_section()
+    public void The_0_6_47_release_has_short_notes_that_say_only_what_changed_and_a_readme_section()
     {
-        Assert.Contains("ImageVersion=0.6.47", Repo("image/mkosi.conf"));
         var lines = Repo("whats-new/0.6.47.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.InRange(lines.Length, 1, 4);
         foreach (var line in lines)

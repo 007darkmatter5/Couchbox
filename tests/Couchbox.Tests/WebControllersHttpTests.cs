@@ -56,7 +56,7 @@ public sealed class WebControllersHttpTests : IDisposable
         var roms = new RomsFolderService(client, new FolderPaths { SharesDir = Path.Combine(_dir.FullName, "shares") }, new RomsFolderStore(_games), _apps);
         var look = new LookStore(new LookPaths { Directory = Path.Combine(_dir.FullName, "look") });
         var door = new WebDoor(new WebShared(pin, client, new UpdateService(_updatePaths, new NoChecker()),
-            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, _controls, _leave));
+            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, _controls, null, WebKit.Parts(roms, _games)));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(
             webPaths, pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),
@@ -227,7 +227,7 @@ public sealed class WebControllersHttpTests : IDisposable
         Assert.Contains("Leave a game", page.Body);
         Assert.Contains("href=\"/settings?page=1&from=controllers#tile-controllers\"", page.Body.Replace("page=2", "page=1"));
         Assert.Contains("id=\"tile-games\"", (await Get("/settings", cookie)).Body);
-        Assert.Contains(WebUtility.HtmlEncode(WebControllersPage.RecordHint), page.Body);
+        Assert.Contains(WebUtility.HtmlEncode(WebLeaveGame.RecordHint), page.Body);
         var reply = await Post("/controllers/leave", cookie, Token(page.Body), ("choice", "lb-rb"));
         Assert.Equal(HttpStatusCode.SeeOther, reply.Status);
         Assert.Equal(LeaveChoice.LbRb, _leave.Load().Choice);

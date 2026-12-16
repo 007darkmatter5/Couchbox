@@ -16,22 +16,12 @@ public static class WebControllersPage
 {
     public const string SavedText = "Saved.";
     public const string UnknownText = "That choice isn't one of the options. Nothing changed.";
-    public const string RecordHint = "To record your own two buttons, use Retro Games > Settings on the TV with the controller in your hand.";
 
-    public const string LeavePath = "/controllers/leave";
     public const string PadPath = "/controllers/controller";
     public const string MousePath = "/controllers/mouse";
 
-    /// <summary>The words the Leave a game select posts; these are the file's own words too.</summary>
-    private static readonly (LeaveChoice Choice, string Word, string Label)[] LeaveOptions =
-    [
-        (LeaveChoice.StartSelect, "start-select", "Start + Select"),
-        (LeaveChoice.LbRb, "lb-rb", "LB + RB"),
-        (LeaveChoice.Custom, "custom", "Your own buttons"),
-    ];
-
     /// <summary>The page body. <paramref name="csrf"/> is the hidden antiforgery field, put in every form.</summary>
-    public static string Render(ControlsStore controls, LeaveGameStore? leave, bool gamesInstalled, string csrf)
+    public static string Render(ControlsStore controls, bool gamesInstalled, string csrf, IReadOnlyList<string?>? partSections = null)
     {
         var map = controls.Current;
         var b = new StringBuilder();
@@ -43,22 +33,9 @@ public static class WebControllersPage
 
         b.Append("</dl><p class=\"hint\">").Append(Enc(ControlCommands.FixedText)).Append("</p></section>");
 
-        if (gamesInstalled && leave is not null)
+        foreach (var section in partSections ?? [])
         {
-            var setting = leave.Load();
-            b.Append("<section><h2>").Append(Enc(ControlCommands.LeaveName)).Append("</h2><form method=\"post\" action=\"").Append(LeavePath).Append("\">").Append(csrf)
-                .Append("<label>Hold for 2 seconds<select name=\"choice\">");
-            foreach (var (choice, word, label) in LeaveOptions)
-            {
-                if (choice == LeaveChoice.Custom && !setting.HasCustom)
-                {
-                    continue;
-                }
-
-                b.Append(Option(word, label, setting.Choice == choice));
-            }
-
-            b.Append("</select></label><button type=\"submit\">Save</button></form><p class=\"hint\">").Append(Enc(RecordHint)).Append("</p></section>");
+            b.Append(section);
         }
 
         b.Append("<section><h2>").Append(Enc(ControlsPageModel.ControllerTitle)).Append("</h2><form method=\"post\" action=\"").Append(PadPath).Append("\">").Append(csrf);
@@ -77,32 +54,6 @@ public static class WebControllersPage
 
         b.Append(Buttons()).Append("</form></section>");
         return b.ToString();
-    }
-
-    /// <summary>Saves the Leave a game choice. Null when it worked, else the sentence to show (nothing was changed).</summary>
-    public static string? SaveLeave(LeaveGameStore store, IFormCollection form)
-    {
-        if (!Single(form, "choice", out var word))
-        {
-            return UnknownText;
-        }
-
-        var current = store.Load();
-        foreach (var (choice, known, _) in LeaveOptions)
-        {
-            if (string.Equals(known, word, StringComparison.Ordinal))
-            {
-                // Your own buttons can only be picked once a pair was recorded on the TV.
-                if (choice == LeaveChoice.Custom && !current.HasCustom)
-                {
-                    return UnknownText;
-                }
-
-                return store.Save(current with { Choice = choice }) ? null : GamesLibraryText.NotSavedText;
-            }
-        }
-
-        return UnknownText;
     }
 
     /// <summary>Saves (or resets) one device's buttons. Null when it worked, else the sentence to show (nothing was changed).</summary>

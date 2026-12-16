@@ -2,7 +2,7 @@
 """Make the game lists Couchbox ships, for "Tidy up my library" (0.6.28).
 
 The launcher knows its games by content, not by file name, so tidy-up can tell which game a file is. It ships three
-small lists in src/Couchbox.Launcher/Apps/GameLists/ (gzip of UTF-8 text, one entry per line, sorted):
+small lists (gzip of UTF-8 text, one entry per line, sorted):
 
   nes.txt.gz, snes.txt.gz   CRC32 <tab> size <tab> kind <tab> canonical name
       kind: h = with the 16-byte iNES header (.nes), u = without it (.unh), p = plain (everything else).
@@ -15,7 +15,10 @@ small lists in src/Couchbox.Launcher/Apps/GameLists/ (gzip of UTF-8 text, one en
 Sources (not in the repo, they are big): the libretro-database No-Intro .dat files for NES and SNES, and the MAME 0.139
 (MAME 2010) -listxml output. To regenerate:
 
-  python3 scripts/game-lists.py DATA_DIR src/Couchbox.Launcher/Apps/GameLists
+  python3 scripts/game-lists.py DATA_DIR OUT_DIR
+
+Then put nes.txt.gz and snes.txt.gz in src/Couchbox.Apps.RetroGames/GameLists/ (they ship with the Retro Games app, so a Retro Games update can change
+them) and arcade.txt.gz in src/Couchbox.Launcher/Apps/GameLists/ (the library scan needs it too).
 
 DATA_DIR holds "Nintendo - Nintendo Entertainment System.dat", "Nintendo - Super Nintendo Entertainment System.dat" and
 mame2010.xml. The gzip header has no time and no file name, so the same input always gives the same bytes.

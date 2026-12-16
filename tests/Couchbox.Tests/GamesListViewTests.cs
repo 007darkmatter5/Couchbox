@@ -328,11 +328,11 @@ public class WebControllersPageTests : IDisposable
     [Fact]
     public void The_page_lists_the_commands_the_forms_and_no_scripts_or_inline_styles()
     {
-        var html = WebControllersPage.Render(_controls, _leave, gamesInstalled: true, "<input type=\"hidden\" name=\"t\" value=\"x\">");
+        var html = WebControllersPage.Render(_controls, gamesInstalled: true, "<input type=\"hidden\" name=\"t\" value=\"x\">", [WebLeaveGame.Render(_leave, "<input type=\"hidden\" name=\"t\" value=\"x\">")]);
         Assert.Contains("What each choice does", html);
         Assert.Contains("<dt>Select</dt><dd>Opens or presses whatever is highlighted.</dd>", html);
         Assert.Contains("<dt>Leave a game</dt>", html);
-        Assert.Contains(System.Net.WebUtility.HtmlEncode(WebControllersPage.RecordHint), html);
+        Assert.Contains(System.Net.WebUtility.HtmlEncode(WebLeaveGame.RecordHint), html);
         Assert.Contains("action=\"/controllers/leave\"", html);
         Assert.Contains("action=\"/controllers/controller\"", html);
         Assert.Contains("action=\"/controllers/mouse\"", html);
@@ -349,7 +349,7 @@ public class WebControllersPageTests : IDisposable
     [Fact]
     public void Leave_a_game_is_left_out_when_the_games_app_is_not_installed()
     {
-        var html = WebControllersPage.Render(_controls, _leave, gamesInstalled: false, string.Empty);
+        var html = WebControllersPage.Render(_controls, gamesInstalled: false, string.Empty);
         Assert.DoesNotContain("Leave a game", html);
         Assert.DoesNotContain("/controllers/leave", html);
         Assert.Contains("/controllers/controller", html);
@@ -359,26 +359,26 @@ public class WebControllersPageTests : IDisposable
     public void Your_own_buttons_show_only_once_recorded_and_the_current_choice_is_selected()
     {
         Assert.True(_leave.Save(new LeaveGameSetting(LeaveChoice.Custom, 0x130, 0x131)));
-        var html = WebControllersPage.Render(_controls, _leave, true, string.Empty);
+        var html = WebControllersPage.Render(_controls, true, string.Empty, [WebLeaveGame.Render(_leave, string.Empty)]);
         Assert.Contains("<option value=\"custom\" selected>Your own buttons</option>", html);
     }
 
     [Fact]
     public void Leave_a_game_saves_a_known_word_into_the_file_the_tv_reads()
     {
-        Assert.Null(WebControllersPage.SaveLeave(_leave, Form(("choice", "lb-rb"))));
+        Assert.Null(WebLeaveGame.Save(_leave, Form(("choice", "lb-rb"))));
         Assert.Equal(LeaveChoice.LbRb, _leave.Load().Choice);
-        Assert.Null(WebControllersPage.SaveLeave(_leave, Form(("choice", "start-select"))));
+        Assert.Null(WebLeaveGame.Save(_leave, Form(("choice", "start-select"))));
         Assert.Equal(LeaveChoice.StartSelect, _leave.Load().Choice);
     }
 
     [Fact]
     public void Leave_a_game_refuses_unknown_missing_repeated_and_custom_without_a_pair()
     {
-        Assert.Null(WebControllersPage.SaveLeave(_leave, Form(("choice", "lb-rb"))));
+        Assert.Null(WebLeaveGame.Save(_leave, Form(("choice", "lb-rb"))));
         foreach (var form in new[] { Form(("choice", "Start")), Form(("choice", "")), Form(), Form(("choice", "lb-rb"), ("choice", "start-select")), Form(("choice", "custom")) })
         {
-            Assert.Equal(WebControllersPage.UnknownText, WebControllersPage.SaveLeave(_leave, form));
+            Assert.Equal(WebControllersPage.UnknownText, WebLeaveGame.Save(_leave, form));
             Assert.Equal(LeaveChoice.LbRb, _leave.Load().Choice);
         }
     }
@@ -387,10 +387,10 @@ public class WebControllersPageTests : IDisposable
     public void A_recorded_pair_survives_changing_the_choice_on_the_web()
     {
         Assert.True(_leave.Save(new LeaveGameSetting(LeaveChoice.Custom, 0x130, 0x131)));
-        Assert.Null(WebControllersPage.SaveLeave(_leave, Form(("choice", "lb-rb"))));
+        Assert.Null(WebLeaveGame.Save(_leave, Form(("choice", "lb-rb"))));
         var now = _leave.Load();
         Assert.Equal((LeaveChoice.LbRb, (ushort)0x130, (ushort)0x131), (now.Choice, now.CustomA, now.CustomB));
-        Assert.Null(WebControllersPage.SaveLeave(_leave, Form(("choice", "custom"))));
+        Assert.Null(WebLeaveGame.Save(_leave, Form(("choice", "custom"))));
         Assert.Equal(LeaveChoice.Custom, _leave.Load().Choice);
     }
 

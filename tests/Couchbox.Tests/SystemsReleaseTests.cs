@@ -11,7 +11,7 @@ public class SystemsReleaseTests
     [Fact]
     public void The_version_and_the_release_note_are_in_place_and_each_line_is_short_and_says_only_what_changed()
     {
-        Assert.Contains("ImageVersion=0.6.47", Repo("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.48", Repo("image/mkosi.conf"));
         var lines = Repo("whats-new/0.6.45.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(3, lines.Length);
         Assert.All(lines, l =>

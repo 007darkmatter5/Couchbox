@@ -85,6 +85,8 @@ def stage_one(proj, out, tested_with):
         "routes": src["routes"],
         "files": [{"name": src["assembly"], "sha256": sha256(dest / src["assembly"])}],
     }
+    if src.get("webRoutes"):
+        manifest["webRoutes"] = src["webRoutes"]
     (dest / "app.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest, dest
 

@@ -397,7 +397,7 @@ public class ArcadeArtTests : IDisposable
     private GameEntry Game(string set)
     {
         var path = ArcadeKit.Set(Folder, set);
-        var s = GameLists.Arcade.Find(set)!;
+        var s = ArcadeLists.Arcade.Find(set)!;
         return new GameEntry(ArcadeFolders.FriendlyName(s), "arcade", "Arcade", "mame2010_libretro.so", path, ArtName: s.Description);
     }
 

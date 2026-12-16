@@ -77,14 +77,9 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
 // App pieces (0.6.47): Retro Games and Plex Player screens are separate pieces, one copy of each picked here (the newer of the one in the
 // image and an installed one that fits this Couchbox) and loaded before the launcher serves anything.
 var appStateStore = new AppState(AppsPaths.Default);
-var loadedApps = new List<(System.Reflection.Assembly Assembly, ICouchboxApp Module, string Id)>();
-var appSelections = AppHost.Select(AppsPaths.Default, appStateStore, AppApi.Supported, candidate =>
-{
-    var (assembly, module) = AppHost.LoadReal(candidate);
-    module.ConfigureServices(builder.Services);
-    loadedApps.Add((assembly, module, candidate.Manifest.Id));
-});
-var appRegistry = new AppRegistry(appSelections, loadedApps.Select(a => a.Assembly).ToList());
+var loadedAssemblies = new List<System.Reflection.Assembly>();
+var appSelections = AppHost.Load(AppsPaths.Default, appStateStore, AppApi.Supported, builder.Services, loadedAssemblies, AppHost.LoadReal);
+var appRegistry = new AppRegistry(appSelections, loadedAssemblies);
 builder.Services.AddSingleton(appRegistry);
 builder.Services.AddSingleton(appStateStore);
 builder.Services.AddHostedService(sp => new AppProvenTimer(sp.GetRequiredService<AppRegistry>(), sp.GetRequiredService<AppState>()));
@@ -256,25 +251,7 @@ builder.Services.AddSingleton(sp => new ControllerMapStore(sp.GetRequiredService
 builder.Services.AddSingleton<IControllerSource>(sp => new ControllerSource(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<AppsPaths>()));
 builder.Services.AddSingleton(sp => new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir));
 builder.Services.AddSingleton<TidyGate>();
-builder.Services.AddSingleton<ITidyRootSource>(sp => new NetworkTidyRoots(
-    sp.GetRequiredService<IFolderClient>(), FolderPaths.Default, sp.GetRequiredService<RomsFolderStore>(), sp.GetRequiredService<GamesPaths>()));
-builder.Services.AddSingleton(sp =>
-{
-    var tidy = new GameTidyService(
-        sp.GetRequiredService<ITidyRootSource>(),
-        sp.GetRequiredService<GamesPaths>(),
-        sp.GetRequiredService<AppsPaths>(),
-        // Tidy-up knows NES, SNES and arcade by content; a Nintendo 64 game is left exactly where it is.
-        () => (sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []).Where(s => GameLists.For(s.Id) is not null).ToList(),
-        sp.GetRequiredService<TidyGate>(),
-        () => sp.GetRequiredService<GamePlayer>().IsPlaying,
-        sp.GetRequiredService<UpdateService>().CurrentVersion.ToString(),
-        arcade: () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.ArcadeSystem);
-    // The grid puts its highlight back on the last game played; when a tidy-up moves it, the highlight follows.
-    tidy.PathsMoved += moves => sp.GetRequiredService<GamePlayer>().Remap(moves);
-    return tidy;
-});
-builder.Services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyService>()));
+// Tidy-up (the Games library: GameTidyService and TidyJobs) is part of the Retro Games app piece and registered by it (0.6.48).
 builder.Services.AddSingleton<LastPad>();
 // One app at a time: Retro Games and Plex share this, so a game and Plex can never run together.
 builder.Services.AddSingleton<RunGate>();
@@ -362,9 +339,10 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<Couchbox.Launcher.Look.LookStore>(),
         sp.GetRequiredService<RomsFolderService>(),
         sp.GetRequiredService<Couchbox.Launcher.Controls.ControlsStore>(),
-        sp.GetRequiredService<LeaveGameStore>(),
         sp.GetRequiredService<Couchbox.Launcher.Look.RotationControl>(),
-        sp.GetRequiredService<TidyJobs>())),
+        // The computer web pages of each app come from the app piece in use (0.6.48): its tiles and pages show only while it is installed.
+        sp.GetServices<IWebPart>().ToList(),
+        WebParts.Absent(sp.GetRequiredService<AppRegistry>(), sp.GetServices<IWebPart>()))),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));

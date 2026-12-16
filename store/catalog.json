@@ -85,9 +85,9 @@
         }
       ],
       "package": {
-        "version": "1.0",
-        "compat": 1,
-        "testedWith": "0.6.47"
+        "version": "1.1",
+        "compat": 2,
+        "testedWith": "0.6.48"
       }
     },
     {
@@ -118,7 +118,7 @@
       "package": {
         "version": "1.0",
         "compat": 1,
-        "testedWith": "0.6.47"
+        "testedWith": "0.6.48"
       }
     },
     {

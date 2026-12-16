@@ -104,45 +104,15 @@ public sealed class GameList
     }
 }
 
-/// <summary>One arcade set from the shipped MAME 2010 list. The set name is the zip's name.</summary>
-public sealed record ArcadeSet(string Name, bool IsBios, string? Needs, string Description);
-
-public sealed class ArcadeList
-{
-    private readonly Dictionary<string, ArcadeSet> _sets = new(StringComparer.OrdinalIgnoreCase);
-
-    public ArcadeList(IEnumerable<string> lines)
-    {
-        foreach (var line in lines)
-        {
-            var p = line.Split('\t', 4);
-            if (p.Length == 4 && p[0].Length > 0)
-            {
-                _sets[p[0]] = new ArcadeSet(p[0], p[1] == "b", p[2].Length > 0 ? p[2] : null, p[3]);
-            }
-        }
-    }
-
-    public int Count => _sets.Count;
-
-    /// <summary>The set with this name (a zip's name without ".zip"), case ignored; null when it is not one.</summary>
-    public ArcadeSet? Find(string setName) => _sets.TryGetValue(setName, out var set) ? set : null;
-}
-
-/// <summary>The shipped lists, each read from the launcher's embedded resources once, when first asked for.</summary>
+/// <summary>The shipped cartridge lists (NES, SNES), each read from the Retro Games app's embedded resources once, when first asked for. The arcade list stays with Couchbox (<see cref="ArcadeLists"/>): the library scan needs it too.</summary>
 public static class GameLists
 {
     private static readonly Dictionary<string, Lazy<GameList?>> Lists = new[] { "nes", "snes" }
         .ToDictionary(id => id, id => new Lazy<GameList?>(() => LoadList(id), LazyThreadSafetyMode.ExecutionAndPublication));
 
-    private static readonly Lazy<ArcadeList> ArcadeLazy = new(
-        () => new ArcadeList(ReadLines("arcade") ?? []), LazyThreadSafetyMode.ExecutionAndPublication);
-
     /// <summary>The list for a system id ("nes", "snes"); null for a system with no list.</summary>
     public static GameList? For(string systemId) =>
         Lists.TryGetValue(systemId.ToLowerInvariant(), out var list) ? list.Value : null;
-
-    public static ArcadeList Arcade => ArcadeLazy.Value;
 
     private static GameList? LoadList(string id) => ReadLines(id) is { } lines ? new GameList(id, lines) : null;
 

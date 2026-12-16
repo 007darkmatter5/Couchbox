@@ -29,7 +29,7 @@ public class GameListsTests
     [Fact]
     public void The_arcade_list_has_split_sets_with_the_set_they_need_and_marks_bios_sets()
     {
-        var arcade = GameLists.Arcade;
+        var arcade = ArcadeLists.Arcade;
         Assert.Equal("aliens", arcade.Find("aliensu")!.Needs);
         Assert.Equal("ddsom", arcade.Find("ddsomu")!.Needs);
         Assert.Equal("ddtod", arcade.Find("ddtodu")!.Needs);
