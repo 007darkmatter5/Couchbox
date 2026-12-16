@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Couchbox.Launcher.Apps;
+using Couchbox.Launcher.Web;
 
 namespace Couchbox.Launcher.Web;
 
@@ -38,9 +39,9 @@ public static class WebGamesLibrary
 
     public delegate Task ShowPage(HttpContext ctx, string title, string active, string body, int status = 200, string? extraHead = null);
 
-    public static void Map(WebApplication app, WebShared shared, Func<HttpContext, string> csrf, ShowPage show, Action<HttpContext, string, bool> flash)
+    public static void Map(WebApplication app, WebShared shared, Func<TidyJobs> tidy, Func<HttpContext, string> csrf, ShowPage show, Action<HttpContext, string, bool> flash)
     {
-        bool Available() => shared.Roms is { GamesInstalled: true } && shared.Tidy is not null;
+        bool Available() => shared.Roms is { GamesInstalled: true };
 
         // One gate for every route: 404 unless Games is installed.
         void Get(string path, Func<HttpContext, TidyJobs, Task> handler) => app.MapGet(path, async ctx =>
@@ -51,7 +52,7 @@ public static class WebGamesLibrary
                 return;
             }
 
-            await handler(ctx, shared.Tidy!);
+            await handler(ctx, tidy());
         });
 
         void Post(string path, Func<HttpContext, TidyJobs, Task<string>> handler) => app.MapPost(path, async ctx =>
@@ -62,7 +63,7 @@ public static class WebGamesLibrary
                 return;
             }
 
-            var target = await handler(ctx, shared.Tidy!);
+            var target = await handler(ctx, tidy());
             SeeOther(ctx, target);
         });
 

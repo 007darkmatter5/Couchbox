@@ -260,16 +260,22 @@ public class AppHostSelectionTests : SplitTestBase
     }
 
     [Fact]
-    public void This_couchbox_runs_api_one_and_the_shipped_apps_ask_for_it()
+    public void This_couchbox_runs_api_two_and_one_and_the_shipped_apps_ask_for_a_number_it_runs()
     {
-        Assert.Equal(1, AppApi.Current);
-        Assert.Contains(AppApi.Current, AppApi.Supported);
-        foreach (var src in Directory.EnumerateFiles(RepoRoot("src"), "app.src.json", SearchOption.AllDirectories))
+        Assert.Equal(2, AppApi.Current);
+        Assert.Equal([1, 2], AppApi.Supported);
+        var seen = new Dictionary<string, (string Version, int Compat)>();
+        foreach (var src in Directory.EnumerateFiles(RepoRoot("src"), "app.src.json", SearchOption.AllDirectories).Where(f => !f.Contains("/bin/") && !f.Contains("/obj/")))
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(src));
-            Assert.Contains(doc.RootElement.GetProperty("compat").GetInt32(), AppApi.Supported);
-            Assert.Equal("1.0", doc.RootElement.GetProperty("version").GetString());
+            var compat = doc.RootElement.GetProperty("compat").GetInt32();
+            Assert.Contains(compat, AppApi.Supported);
+            seen[doc.RootElement.GetProperty("id").GetString()!] = (doc.RootElement.GetProperty("version").GetString()!, compat);
         }
+
+        // Retro Games 1.1 brings its computer web pages with it, so it needs number 2; Plex Player has none and stays at 1.0 on number 1.
+        Assert.Equal(("1.1", 2), seen["games"]);
+        Assert.Equal(("1.0", 1), seen["plex"]);
     }
 
     private static string RepoRoot(string sub)
@@ -820,7 +826,7 @@ public class AppSplitMigrationTests : SplitTestBase
     }
 
     [Fact]
-    public void The_shipped_catalogs_carry_the_one_point_oh_pieces_as_built_in_only()
+    public void The_shipped_catalogs_carry_the_built_in_pieces_without_a_download()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "store")))
@@ -831,11 +837,12 @@ public class AppSplitMigrationTests : SplitTestBase
         var builtin = File.ReadAllText(Path.Combine(root!.FullName, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json"));
         Assert.Equal(builtin, File.ReadAllText(Path.Combine(root.FullName, "store/catalog.json")));
         var catalog = Catalog.Parse(builtin);
-        foreach (var id in new[] { "games", "plex" })
+        // Retro Games 1.1 (0.6.48) carries its computer web pages, so it asks for shared app API 2; Plex Player 1.0 has none and stays on 1.
+        foreach (var (id, version, compat) in new[] { ("games", "1.1", 2), ("plex", "1.0", 1) })
         {
             var piece = catalog.Find(id)!.Package!;
-            Assert.Equal("1.0", piece.Version);
-            Assert.Equal(1, piece.Compat);
+            Assert.Equal(version, piece.Version);
+            Assert.Equal(compat, piece.Compat);
             Assert.False(piece.Downloadable);
         }
 

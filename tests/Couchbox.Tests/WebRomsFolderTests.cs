@@ -53,7 +53,7 @@ public sealed class WebRomsFolderTests : IDisposable
         var roms = new RomsFolderService(client, new FolderPaths { SharesDir = Path.Combine(_dir.FullName, "shares") }, new RomsFolderStore(_games), _apps);
         var look = new LookStore(new LookPaths { Directory = Path.Combine(_dir.FullName, "look") });
         var door = new WebDoor(new WebShared(pin, client, new UpdateService(paths, new NoChecker()),
-            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms));
+            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, Parts: WebKit.Parts(roms, _games)));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(
             webPaths, pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),

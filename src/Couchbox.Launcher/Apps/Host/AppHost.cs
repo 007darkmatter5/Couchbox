@@ -8,16 +8,20 @@ namespace Couchbox.Launcher.Apps.Host;
 
 /// <summary>
 /// The shared app API: the set of features Couchbox gives every app (the PIN prompt, folders, starting full-screen programs,
-/// the Home button, Back and the Loading screens). It has one number. Couchbox says which numbers it can run; each app
+/// the Home button, Back, the Loading screens, and from 0.6.48 the sign-in, PIN gate and page frame of the web page). It has one number. Couchbox says which numbers it can run; each app
 /// version says which one it was built for.
 /// </summary>
 public static class AppApi
 {
     /// <summary>The number this Couchbox builds apps for.</summary>
-    public const int Current = 1;
+    public const int Current = 2;
 
-    /// <summary>The numbers this Couchbox runs: the current one and the previous one (testing stays manageable).</summary>
-    public static IReadOnlyList<int> Supported { get; } = [1];
+    /// <summary>
+    /// The numbers this Couchbox runs: the current one and the previous one (testing stays manageable).
+    /// Number 2 (0.6.48) adds the app's own pages on the computer web page (<c>IWebPart</c>), so an app can change them without a
+    /// Couchbox update. An app built for 2 is not run by Couchbox 0.6.47, which says it needs a Couchbox update and keeps the app it has.
+    /// </summary>
+    public static IReadOnlyList<int> Supported { get; } = [1, 2];
 }
 
 /// <summary>The one class an app assembly exports. Couchbox makes it once when the app is loaded.</summary>
@@ -42,7 +46,8 @@ public sealed record AppManifest(
     string Assembly,
     string Module,
     List<string>? Routes,
-    List<AppFile>? Files)
+    List<AppFile>? Files,
+    List<string>? WebRoutes = null)
 {
     public const int KnownFormat = 1;
     public const string FileName = "app.json";
@@ -53,6 +58,9 @@ public sealed record AppManifest(
     private static readonly Regex RoutePattern = new(@"^/[a-z0-9/-]{0,40}$", RegexOptions.CultureInvariant);
 
     public IReadOnlyList<string> RouteList => Routes ?? [];
+
+    /// <summary>The addresses of the app's pages on the computer web page ("/games", "/games-library"); empty for an app without any.</summary>
+    public IReadOnlyList<string> WebRouteList => WebRoutes ?? [];
 
     public static Version? ParseVersion(string? text) =>
         text is { Length: > 0 and <= 20 } && Regex.IsMatch(text, @"^[0-9]+\.[0-9]+(\.[0-9]+)?$") && System.Version.TryParse(text, out var v) ? v : null;
@@ -87,6 +95,7 @@ public sealed record AppManifest(
         && AssemblyPattern.IsMatch(Assembly ?? string.Empty)
         && TypePattern.IsMatch(Module ?? string.Empty)
         && RouteList.All(r => RoutePattern.IsMatch(r))
+        && WebRouteList.All(r => RoutePattern.IsMatch(r))
         && Files is { Count: > 0 } files
         && files.All(f => f.Name is { Length: > 0 } n && !n.Contains('/') && !n.Contains('\\') && n != ".." && f.Sha256 is { Length: 64 })
         && files.Any(f => f.Name == Assembly);
@@ -124,6 +133,9 @@ public enum AppProblem
 /// <summary>What happened to one app at start: the copy in use, copies that were passed over, and why there is none.</summary>
 public sealed record AppSelection(string Id, string Name, AppCandidate? Chosen, AppProblem Problem, IReadOnlyList<string> Notes, IReadOnlyList<string> Routes)
 {
+    /// <summary>The addresses of the app's computer web pages, from the manifests of every copy on the box.</summary>
+    public IReadOnlyList<string> WebRoutes { get; init; } = [];
+
     public bool Loaded => Chosen is not null;
 
     public string? Version => Chosen?.Manifest.Version;
@@ -417,11 +429,37 @@ public static class AppHost
             say(chosen is null
                 ? $"couchbox-apps: {id}: no copy can run ({problem})"
                 : $"couchbox-apps: {id} {chosen.Manifest.Version} ({(chosen.Source == AppSource.BuiltIn ? "built in" : "installed")})");
-            results.Add(new AppSelection(id, name, chosen, problem, notes, routes));
+            results.Add(new AppSelection(id, name, chosen, problem, notes, routes) { WebRoutes = group.SelectMany(c => c.Manifest.WebRouteList).Distinct().ToList() });
         }
 
         return results;
     }
+
+    /// <summary>
+    /// Picks and loads the app copies and registers what the chosen copies put in the launcher's services (their screens' helpers and, from
+    /// shared app API 2, their computer web part). A copy's services are added only when it started: one that fails halfway adds nothing,
+    /// so a copy that is passed over never leaves a web page or a helper behind. <paramref name="load"/> is <see cref="LoadReal"/> in the launcher.
+    /// </summary>
+    public static IReadOnlyList<AppSelection> Load(
+        AppsPaths paths,
+        AppState state,
+        IReadOnlyCollection<int> supported,
+        IServiceCollection services,
+        List<Assembly> assemblies,
+        Func<AppCandidate, (Assembly Assembly, ICouchboxApp Module)> load,
+        Action<string>? log = null) =>
+        Select(paths, state, supported, candidate =>
+        {
+            var (assembly, module) = load(candidate);
+            var own = new ServiceCollection();
+            module.ConfigureServices(own);
+            foreach (var descriptor in own)
+            {
+                services.Add(descriptor);
+            }
+
+            assemblies.Add(assembly);
+        }, log);
 
     /// <summary>Loads one copy into an assembly context of its own and checks that it is the app the manifest says. Throws if not.</summary>
     public static (Assembly Assembly, ICouchboxApp Module) LoadReal(AppCandidate candidate)

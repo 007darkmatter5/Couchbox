@@ -106,7 +106,8 @@ jobs:
           import hashlib, json, sys
           d = sys.argv[1]
           m = json.load(open(d + "/app.json"))
-          assert m["format"] == 1 and m["compat"] == 1 and m["version"] == "1.0", m
+          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (2, "1.1"), "plex": (1, "1.0")}[m["id"]], m
+          assert (m["id"] != "games") or m.get("webRoutes") == ["/games", "/games-library"], m
           for f in m["files"]:
               assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
           print("ok:", m["id"], m["version"], "compat", m["compat"], "tested with", m["testedWith"])
@@ -216,7 +217,8 @@ jobs:
           import hashlib, json, sys
           d = sys.argv[1]
           m = json.load(open(d + "/app.json"))
-          assert m["format"] == 1 and m["compat"] == 1 and m["version"] == "1.0", m
+          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (2, "1.1"), "plex": (1, "1.0")}[m["id"]], m
+          assert (m["id"] != "games") or m.get("webRoutes") == ["/games", "/games-library"], m
           for f in m["files"]:
               assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
           print("ok:", m["id"], m["version"], "compat", m["compat"], "tested with", m["testedWith"])

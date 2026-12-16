@@ -51,7 +51,7 @@ public sealed class WebSettingsGridTests : IDisposable
         var roms = new RomsFolderService(client, new FolderPaths { SharesDir = Path.Combine(_dir.FullName, "shares") }, new RomsFolderStore(games), _apps);
         var look = new LookStore(new LookPaths { Directory = Path.Combine(_dir.FullName, "look") });
         var door = new WebDoor(new WebShared(pin, client, new UpdateService(updatePaths, new NoChecker()),
-            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, controls, new LeaveGameStore(games)));
+            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, controls, null, WebKit.Parts(roms, games)));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(
             webPaths, pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),

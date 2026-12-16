@@ -46,7 +46,7 @@ public sealed class WebGamesLibraryTests : TidyTestBase
         var look = new LookStore(new LookPaths { Directory = Path.Combine(Tmp.FullName, "look") });
         _jobs = new TidyJobs(Svc);
         var door = new WebDoor(new WebShared(pin, client, new UpdateService(paths, new NoChecker()),
-            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, Tidy: _jobs));
+            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, Parts: WebKit.Parts(roms, Games, _jobs)));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(Tmp.FullName, "web") };
         _web = new WebSettingsService(
             webPaths, pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),

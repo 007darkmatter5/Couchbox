@@ -8,6 +8,14 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The game lists tidy-up knows NES and SNES games by (see scripts/game-lists.py): part of the Retro Games app, so a Retro Games update can change them. -->
+    <EmbeddedResource Include="GameLists/*.txt.gz" LogicalName="GameLists.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Microsoft.AspNetCore.Builder" />
+    <Using Include="Microsoft.AspNetCore.Http" />
+  </ItemGroup>
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="MudBlazor" Version="9.14.0" />
     <ProjectReference Include="../Couchbox.Launcher/Couchbox.Launcher.csproj" Private="false" ExcludeAssets="runtime" />

@@ -30,7 +30,7 @@ public static class WebPages
     private static string Carry(HttpContext ctx, string target) =>
         IsExpired(ctx) ? target + (target.Contains('?') ? "&" : "?") + ExpiredFlag : target;
 
-    private static string? KnownPage(string path) => path switch
+    private static string? KnownPage(string path, IEnumerable<IWebPart>? parts = null) => path switch
     {
         "/signin" => "/signin",
         "/account/new" => "/account/new",
@@ -40,12 +40,10 @@ public static class WebPages
         "/updates/check" or "/updates/update" => "/updates",
         "/background/upload" or "/background/reset" or "/background/rotation" or "/background/folders" or "/background/folder/use"
             or "/background/key" or "/background/key/remove" => "/background",
-        "/games/roms/use" or "/games/roms/create" => "/games",
-        _ when Array.IndexOf(WebGamesLibrary.PostPaths, path) >= 0 => WebGamesLibrary.Path,
         "/controllers/leave" or "/controllers/controller" or "/controllers/mouse" => "/controllers",
         "/pin" => "/pin",
         "/diagnostic/on" or "/diagnostic/off" => "/diagnostic",
-        _ => null,
+        _ => parts?.Select(p => p.PageForPost(path)).FirstOrDefault(page => page is not null),
     };
 
     /// <summary>The door's body limit for everything else; only the picture upload gets more (see <see cref="UploadBodyLimit"/>).</summary>
@@ -108,7 +106,7 @@ public static class WebPages
 
         string ExpiredTarget(HttpContext ctx)
         {
-            if (KnownPage(ctx.Request.Path.Value ?? "") is { } page)
+            if (KnownPage(ctx.Request.Path.Value ?? "", shared.Parts) is { } page)
             {
                 return page;
             }
@@ -205,7 +203,7 @@ public static class WebPages
                 .Append("<title>").Append(Enc(title)).Append(" - Couchbox</title>")
                 .Append("<link rel=\"stylesheet\" href=\"/couchbox.css").Append(AssetV()).Append("\">").Append(extraHead).Append("</head><body>")
                 .Append("<header>");
-            var tiles = WebSettingsGrid.Tiles(shared.Roms is { GamesInstalled: true }, shared.Controls is not null);
+            var tiles = WebSettingsGrid.Tiles(shared.Parts, shared.Controls is not null);
             // Signed in (not first-visit setup): the brand goes to the Settings grid, which lists every page.
             var home = active is not ("signin" or "setup");
             page.Append(home ? "<a class=\"brand\" href=\"/settings\">Couchbox</a>" : "<span class=\"brand\">Couchbox</span>");
@@ -476,7 +474,7 @@ public static class WebPages
 
         app.MapGet("/settings", async ctx =>
         {
-            var tiles = WebSettingsGrid.Tiles(shared.Roms is { GamesInstalled: true }, shared.Controls is not null);
+            var tiles = WebSettingsGrid.Tiles(shared.Parts, shared.Controls is not null);
             var q = ctx.Request.Query;
             var from = tiles.FirstOrDefault(t => t.Id == q["from"].ToString())?.Id;
             var pages = Couchbox.Launcher.Focus.SettingsGrid.WebPageCount(tiles.Count);
@@ -1258,163 +1256,14 @@ public static class WebPages
             SeeOther(ctx, "/background");
         });
 
-        // ---- games: the ROMs folder ----------------------------------------------------------------
-        // Only while the Games app is installed. f is checked against the online Games folders and p against the one
-        // path-safety helper on every request; the page never shows a mount path.
-
-        async Task BadRoms(HttpContext ctx, string text)
+        // ---- apps' own pages (0.6.48): each installed app's web part maps its pages here; an app that is not installed gets a friendly page ----
+        var webParts = shared.Parts ?? [];
+        WebParts.MapFriendly(app, webParts, shared.Absent ?? [], Show);
+        var partHost = new WebPartHost(Csrf, Show, (ctx, text, error) => Flash(ctx, text, error));
+        foreach (var part in webParts)
         {
-            await Show(ctx, "ROMs folder", "games", $"<p class=\"note bad\" role=\"status\">{Enc(text)}</p><p><a class=\"button plain\" href=\"/games\">Back to Retro Games</a></p>", StatusCodes.Status400BadRequest);
+            part.Map(app, shared, partHost);
         }
-
-        static string RomsLink(string folderId, string path) =>
-            "/games/roms?f=" + Uri.EscapeDataString(folderId) + (path.Length > 0 ? "&p=" + Uri.EscapeDataString(path) : "");
-
-        WebGamesLibrary.Map(app, shared, Csrf, Show, (ctx, text, error) => Flash(ctx, text, error));
-
-        app.MapGet("/games", async ctx =>
-        {
-            if (shared.Roms is not { GamesInstalled: true } roms)
-            {
-                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-
-            var current = await roms.CurrentAsync(ctx.RequestAborted);
-            var body = new StringBuilder("<section><h2>ROMs folder</h2>")
-                .Append("<p>Pick the folder inside your Games folder that holds your games.</p>")
-                .Append("<p><strong>").Append(Enc(current ?? "Not chosen yet")).Append("</strong></p>")
-                .Append("<p><a class=\"button\" href=\"/games/roms\">Choose ROMs folder</a></p></section>");
-            await Show(ctx, "Retro Games", "games", body.ToString());
-        });
-
-        app.MapGet("/games/roms", async ctx =>
-        {
-            if (shared.Roms is not { GamesInstalled: true } roms)
-            {
-                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-
-            var f = ctx.Request.Query["f"].ToString();
-            var p = ctx.Request.Query["p"].ToString();
-            var body = new StringBuilder("<section>");
-            if (f.Length == 0)
-            {
-                var items = await roms.GamesFoldersAsync(ctx.RequestAborted);
-                body.Append("<h2>Games folders</h2>");
-                if (items.Count == 0)
-                {
-                    body.Append("<p>").Append(Enc(RomsFolderService.NoGamesFolderText)).Append("</p>");
-                }
-
-                body.Append("<ul>");
-                foreach (var item in items)
-                {
-                    body.Append("<li><a href=\"").Append(Enc(RomsLink(item.Id, ""))).Append("\">").Append(Enc(item.Name)).Append("</a></li>");
-                }
-
-                body.Append("</ul></section>");
-                await Show(ctx, "Choose ROMs folder", "games", body.ToString());
-                return;
-            }
-
-            if (!RomsPath.IsSafeRelative(p, allowRoot: true) || await roms.FindAsync(f, ctx.RequestAborted) is not { } folder)
-            {
-                await BadRoms(ctx, "That folder can't be used.");
-                return;
-            }
-
-            var listing = await roms.ListAsync(folder, p, ctx.RequestAborted);
-            if (listing is null)
-            {
-                body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(RomsFolderService.CouldNotOpenText)).Append("</p></section>");
-                await Show(ctx, "Choose ROMs folder", "games", body.ToString());
-                return;
-            }
-
-            body.Append("<h2>").Append(Enc(p.Length == 0 ? folder.Name : folder.Name + " / " + p.Replace("/", " / "))).Append("</h2>");
-            if (p.Length > 0)
-            {
-                body.Append("<form method=\"post\" action=\"/games/roms/use\">").Append(Csrf(ctx))
-                    .Append("<input type=\"hidden\" name=\"f\" value=\"").Append(Enc(folder.Id)).Append("\">")
-                    .Append("<input type=\"hidden\" name=\"p\" value=\"").Append(Enc(p)).Append("\">")
-                    .Append("<button type=\"submit\">Use this folder</button></form>");
-            }
-            else if (!listing.HasRomsChild)
-            {
-                if (folder.Access == FolderAccess.ReadWrite)
-                {
-                    body.Append("<form method=\"post\" action=\"/games/roms/create\">").Append(Csrf(ctx))
-                        .Append("<input type=\"hidden\" name=\"f\" value=\"").Append(Enc(folder.Id)).Append("\">")
-                        .Append("<button type=\"submit\">Create ROMs folder</button></form>");
-                }
-                else
-                {
-                    body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(RomsFolderService.ReadOnlyText)).Append("</p>");
-                }
-            }
-
-            body.Append("<ul>");
-            foreach (var name in listing.Folders)
-            {
-                body.Append("<li><a href=\"").Append(Enc(RomsLink(folder.Id, RomsPath.Join(p, name)))).Append("\">").Append(Enc(name)).Append("</a></li>");
-            }
-
-            body.Append("</ul>");
-            if (listing.Truncated)
-            {
-                body.Append("<p class=\"hint\">Showing the first 500.</p>");
-            }
-
-            var up = p.Contains('/') ? RomsLink(folder.Id, p[..p.LastIndexOf('/')]) : p.Length > 0 ? RomsLink(folder.Id, "") : "/games/roms";
-            body.Append("<p><a class=\"button plain\" href=\"").Append(Enc(up)).Append("\">Back</a></p></section>");
-            await Show(ctx, "Choose ROMs folder", "games", body.ToString());
-        });
-
-        app.MapPost("/games/roms/use", async ctx =>
-        {
-            if (shared.Roms is not { GamesInstalled: true } roms)
-            {
-                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-
-            var form = await ctx.Request.ReadFormAsync();
-            var p = form["p"].ToString();
-            if (!RomsPath.IsSafeRelative(p) || !await roms.UseAsync(form["f"].ToString(), p, ctx.RequestAborted))
-            {
-                await BadRoms(ctx, "That folder can't be used.");
-                return;
-            }
-
-            Flash(ctx, RomsFolderService.SavedText);
-            SeeOther(ctx, "/games");
-        });
-
-        app.MapPost("/games/roms/create", async ctx =>
-        {
-            if (shared.Roms is not { GamesInstalled: true } roms)
-            {
-                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-
-            var f = (await ctx.Request.ReadFormAsync())["f"].ToString();
-            switch (await roms.CreateAsync(f, ctx.RequestAborted))
-            {
-                case RomsOutcome.Ok:
-                    SeeOther(ctx, RomsLink(f, RomsFolderService.RomsName));
-                    break;
-                case RomsOutcome.ReadOnly:
-                    Flash(ctx, RomsFolderService.ReadOnlyText, true);
-                    SeeOther(ctx, RomsLink(f, ""));
-                    break;
-                default:
-                    await BadRoms(ctx, "That folder can't be used.");
-                    break;
-            }
-        });
 
         // ---- updates ---------------------------------------------------------------------------
 
@@ -1522,7 +1371,7 @@ public static class WebPages
                 return;
             }
 
-            await Show(ctx, "Controllers", "controllers", WebControllersPage.Render(controls, shared.Leave, shared.Roms is { GamesInstalled: true }, Csrf(ctx)));
+            await Show(ctx, "Controllers", "controllers", WebControllersPage.Render(controls, shared.Roms is { GamesInstalled: true }, Csrf(ctx), shared.Parts?.Where(p => p.Available).Select(p => p.ControllersSection(Csrf(ctx))).Where(x => x is not null).ToList()));
         });
 
         // Each form changes one thing in the store the TV uses; a refused form changes nothing and says why.
@@ -1540,8 +1389,6 @@ public static class WebPages
                 SeeOther(ctx, "/controllers");
             });
 
-        MapControllersPost(WebControllersPage.LeavePath, (s, form) =>
-            s.Roms is { GamesInstalled: true } && s.Leave is { } leave ? WebControllersPage.SaveLeave(leave, form) : WebControllersPage.UnknownText);
         MapControllersPost(WebControllersPage.PadPath, (s, form) => WebControllersPage.SaveButtons(s.Controls!, pad: true, form));
         MapControllersPost(WebControllersPage.MousePath, (s, form) => WebControllersPage.SaveButtons(s.Controls!, pad: false, form));
 
