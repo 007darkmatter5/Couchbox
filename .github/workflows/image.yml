@@ -120,7 +120,8 @@ jobs:
             sudo test -x "$R/$f" || { echo "missing $f" >&2; exit 1; }
           done
           sudo test -s "$R/usr/share/couchbox/systems.json"
-          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
+          sudo test -s "$R/usr/share/couchbox/n64-games.json"
+          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade','n64'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
           sudo grep -q '/var/lib/couchbox/hardware' "$R/etc/tmpfiles.d/couchbox.conf"
           # vkmark's headless window system is what the draw test uses; a Vulkan driver for this board must be there.
           sudo find "$R/usr/lib" -path '*vkmark/headless.so' | grep -q .
@@ -214,7 +215,8 @@ jobs:
             sudo test -x "$R/$f" || { echo "missing $f" >&2; exit 1; }
           done
           sudo test -s "$R/usr/share/couchbox/systems.json"
-          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
+          sudo test -s "$R/usr/share/couchbox/n64-games.json"
+          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade','n64'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
           sudo grep -q '/var/lib/couchbox/hardware' "$R/etc/tmpfiles.d/couchbox.conf"
           # vkmark's headless window system is what the draw test uses; a Vulkan driver for this board must be there.
           sudo find "$R/usr/lib" -path '*vkmark/headless.so' | grep -q .

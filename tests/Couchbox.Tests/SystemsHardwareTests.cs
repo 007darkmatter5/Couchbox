@@ -75,7 +75,7 @@ public class HardwareParserTests
     [Fact]
     public void Meminfo_gives_megabytes()
     {
-        Assert.Equal(31355, HardwareParsers.ParseMeminfo(Read("geekom", "meminfo.txt")));
+        Assert.Equal(31647, HardwareParsers.ParseMeminfo(Read("geekom", "meminfo.txt")));
         Assert.Equal(64000, HardwareParsers.ParseMeminfo(Read("asrock", "meminfo.txt")));
         Assert.Equal(0, HardwareParsers.ParseMeminfo("nothing here"));
     }
@@ -123,7 +123,7 @@ public class HardwareParserTests
     [Fact]
     public void Video_memory_is_the_device_local_heaps_in_device_order()
     {
-        Assert.Equal([16002L], HardwareParsers.ParseVulkanMemoryMb(Read("geekom", "vulkan-full.txt")));
+        Assert.Equal([15823L], HardwareParsers.ParseVulkanMemoryMb(Read("geekom", "vulkan-full.txt")));
         Assert.Equal([32000L], HardwareParsers.ParseVulkanMemoryMb(Read("asrock", "vulkan-full.txt")));
         // The real llvmpipe output: one device-local heap of about 15.6 GiB.
         Assert.Equal([16002L], HardwareParsers.ParseVulkanMemoryMb(Read("software-only", "vulkan-full.txt")));
@@ -182,10 +182,10 @@ public class HardwareDetectionTests
         var p = await HwFx.Detect("geekom");
         Assert.Equal("pc", p.Board);
         Assert.Equal(("Intel(R) Core(TM) Ultra 5 225H", 14, 14, 3200), (p.Cpu.Model, p.Cpu.Cores, p.Cpu.Threads, p.Cpu.Score));
-        Assert.Equal(31355, p.RamMb);
+        Assert.Equal(31647, p.RamMb);
         Assert.Equal(("8086", "7d51"), (p.Gpu.VendorId, p.Gpu.DeviceId));
         Assert.Equal(("yes", "1.4.309", "Intel(R) Graphics (ARL)", "works"), (p.Gpu.Vulkan, p.Gpu.VulkanVersion, p.Gpu.VulkanDeviceName, p.Gpu.DrawTest));
-        Assert.Equal(16002, p.Gpu.VideoMemoryMb);
+        Assert.Equal(15823, p.Gpu.VideoMemoryMb);
         Assert.True(p.VulkanUsable);
     }
 

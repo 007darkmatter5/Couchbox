@@ -65,6 +65,11 @@ public sealed record GamesPaths
     /// <summary>Which systems the person switched on or off by hand (Retro Games, Systems); see <see cref="Couchbox.Launcher.Hardware.SystemSwitchStore"/>.</summary>
     public string SystemsFile => Path.Combine(ConfigDir, "systems.json");
 
+    /// <summary>The Nintendo 64 games that use the Mupen64Plus-Next core (see <see cref="N64GameList"/>): the one in the image, and one in the config folder that adds to it.</summary>
+    public string N64ImageGamesFile { get; init; } = "/usr/share/couchbox/n64-games.json";
+
+    public string N64GamesFile => Path.Combine(ConfigDir, "n64-games.json");
+
     public string ConfigFile =>Path.Combine(RunDir, "retroarch.cfg");
 
     public string InputDir { get; init; } = "/dev/input";
@@ -134,8 +139,15 @@ public sealed class GameLibrary
         }
     }
 
-    /// <summary>The systems Games plays, in catalog order (the order of the filter chips).</summary>
-    public IReadOnlyList<GameSystem> Systems => _systems();
+    /// <summary>
+    /// The systems Games plays, in catalog order (the order of the filter chips). A system whose emulator is not on the box yet (Nintendo 64 right after
+    /// an update, until Retro Games has fetched its new emulator files) is not in it: no tile, no chip, no row that can't start.
+    /// </summary>
+    public IReadOnlyList<GameSystem> Systems => _systems().Where(CoreThere).ToList();
+
+    private bool CoreThere(GameSystem system) =>
+        _apps is null || File.Exists(Path.Combine(_apps.CoresDir, system.Core))
+        || (system.FallbackCore is { } fallback && File.Exists(Path.Combine(_apps.CoresDir, fallback)));
 
     /// <summary>The Arcade "system" when the list in use has one; null otherwise (then zips are looked at as they always were).</summary>
     public GameSystem? Arcade => _arcade();

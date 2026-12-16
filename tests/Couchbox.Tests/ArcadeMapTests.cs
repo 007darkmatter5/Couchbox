@@ -21,7 +21,7 @@ public class ArcadeMapPadTests
         Assert.Equal(["Button 1", "Button 2", "Button 3", "Button 4", "Button 5", "Button 6", "Coin", "Start"], Arcade.Buttons.Select(b => b.Label));
         Assert.Equal([0, 8, 1, 9, 10, 11, 2, 3], Arcade.Buttons.Select(b => b.RetroId));
         Assert.Equal("b1", Arcade.EntryId);
-        Assert.Equal(["nes", "snes", "arcade"], ControllerPads.All.Select(p => p.SystemId));
+        Assert.Equal(["nes", "snes", "n64", "arcade"], ControllerPads.All.Select(p => p.SystemId));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public class ArcadeMapPadTests
     [Fact]
     public void The_release_is_0_6_38_with_one_short_whats_new_bullet_and_a_readme_section()
     {
-        Assert.Contains("ImageVersion=0.6.45", File.ReadAllText(RepoFile("image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.46", File.ReadAllText(RepoFile("image/mkosi.conf")));
         var bullets = File.ReadAllLines(RepoFile("whats-new/0.6.38.md")).Where(l => l.Trim().Length > 0).ToList();
         Assert.NotEmpty(bullets);
         Assert.All(bullets, b =>

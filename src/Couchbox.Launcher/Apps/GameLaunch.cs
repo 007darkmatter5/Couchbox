@@ -23,10 +23,12 @@ public static class RetroArchConfig
     /// <see cref="ArcadeLaunch"/> are switched on; without it the text is exactly what it was for NES and SNES.
     /// With <paramref name="loading"/> (the Loading card was written, see <see cref="LoadingCardFiles"/>) the overlay, stdin-command and
     /// screenshot keys are added; without it the text has none of them.
+    /// With <paramref name="n64"/> (0.6.46: a Nintendo 64 game and the core chosen for it) the core options file, the Vulkan video driver (for ParaLLEl) and the N64 keyboard keys
+    /// are added; without it the text is exactly what it was.
     /// With <paramref name="playerOne"/> (0.6.40: the controller last used in the launcher) RetroArch's own device reservation puts that controller in
     /// port 1 whatever order the kernel lists the pads in (PREFERRED, so a pad that is not there never blocks the others); without it the text has no such key.
     /// </summary>
-    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false, bool arcade = false, bool loading = false, PlayerOnePad? playerOne = null)
+    public static string Build(AppsPaths paths, string? audioDevice = null, GamesPaths? games = null, string? autoconfigDir = null, bool verbose = false, bool arcade = false, bool loading = false, PlayerOnePad? playerOne = null, N64Plan? n64 = null)
     {
         var lines = new List<(string Key, string Value)>
         {
@@ -120,6 +122,41 @@ public static class RetroArchConfig
             ]);
         }
 
+        if (n64 is not null)
+        {
+            var run = games ?? GamesPaths.Default;
+            void Put(string key, string value)
+            {
+                var at = lines.FindIndex(l => l.Key == key);
+                if (at >= 0)
+                {
+                    lines[at] = (key, value);
+                }
+                else
+                {
+                    lines.Add((key, value));
+                }
+            }
+
+            if (n64.Vulkan)
+            {
+                Put("video_driver", "vulkan");
+            }
+
+            foreach (var (key, value) in N64Launch.KeyboardKeys)
+            {
+                Put(key, value);
+            }
+
+            lines.AddRange(
+            [
+                ("global_core_options", "true"),
+                ("core_options_path", N64Launch.CoreOptionsFile(run)),
+                // WHY: the game folder and the run folder are read-only in the sandbox; the saves folder is the one place a game can write (memory pak saves).
+                ("system_directory", ArcadeLaunch.SystemDir(paths)),
+            ]);
+        }
+
         if (loading)
         {
             var run = games ?? GamesPaths.Default;
@@ -170,7 +207,7 @@ public static class RetroArchConfig
     }
 
     /// <summary>Writes the file fresh. It is in RAM and belongs to the launcher user.</summary>
-    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null, bool verbose = false, bool loading = false, PlayerOnePad? playerOne = null)
+    public static void Write(GamesPaths games, AppsPaths paths, string? audioDevice = null, GameEntry? game = null, ControllerMapStore? padMaps = null, bool verbose = false, bool loading = false, PlayerOnePad? playerOne = null, N64Plan? n64 = null)
     {
         Directory.CreateDirectory(games.RunDir);
         // An earlier game's profiles never stay: the folder is cleared, then written only if a controller has a map of its own for this console.
@@ -187,7 +224,22 @@ public static class RetroArchConfig
             ArcadeLaunch.Clear(games);
         }
 
-        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose, arcade, loading, playerOne));
+        if (n64 is not null)
+        {
+            // Throws when it can't: a Nintendo 64 game never starts without these, so no core menu can show.
+            if (!N64Launch.Prepare(games, n64))
+            {
+                throw new IOException("could not write the Nintendo 64 core options");
+            }
+
+            Directory.CreateDirectory(ArcadeLaunch.SystemDir(paths));
+        }
+        else
+        {
+            N64Launch.Clear(games);
+        }
+
+        File.WriteAllText(games.ConfigFile, Build(paths, audioDevice, games, autoconfig, verbose, arcade, loading, playerOne, n64));
         // The 0.6.31 core remaps are gone: an old folder of them is removed so nothing stacks on the new profiles.
         try
         {
@@ -235,7 +287,7 @@ public static class GameLaunch
         Path.Combine(games.RunDir, GameSoundTest.ChimeName),
     ];
 
-    public static string[] FlatpakArgs(GamesPaths games, AppsPaths paths, GameEntry game, bool softwareGraphics, bool verbose = false)
+    public static string[] FlatpakArgs(GamesPaths games, AppsPaths paths, GameEntry game, bool softwareGraphics, bool verbose = false, string? coreFile = null)
     {
         var args = new List<string>
         {
@@ -270,7 +322,7 @@ public static class GameLaunch
             "--config",
             games.ConfigFile,
             "-L",
-            Path.Combine(paths.CoresDir, game.Core),
+            Path.Combine(paths.CoresDir, coreFile ?? game.Core),
             game.Path,
         ]);
         return [.. args];

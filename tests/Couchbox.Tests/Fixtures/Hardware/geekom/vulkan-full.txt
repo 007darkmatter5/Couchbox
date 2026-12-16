@@ -17,8 +17,8 @@ VkPhysicalDeviceMemoryProperties:
 =================================
 memoryHeaps: count = 1
 	memoryHeaps[0]:
-		size   = 16779681792 (0x3e825a000) (15.63 GiB)
-		budget = 16779681792 (0x3e825a000) (15.63 GiB)
+		size   = 16591618048 (0x3dcf00000) (15.45 GiB)
+		budget = 16591618048 (0x3dcf00000) (15.45 GiB)
 		usage  = 0 (0x0) (0.00 GiB)
 		flags: count = 1
 			MEMORY_HEAP_DEVICE_LOCAL_BIT

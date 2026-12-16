@@ -140,6 +140,10 @@ public sealed class SystemNeeds
         return "basic";
     }
 
+    /// <summary>The suggested resolution ("4x") of a system for a graphics tier, whatever its tag (Retro Games uses it when the system is on); null when the data file has none.</summary>
+    public string? ResolutionFor(string systemId, string tier) =>
+        Systems.TryGetValue(systemId, out var need) && need.Resolution is { } res && res.TryGetValue(tier, out var value) ? value : null;
+
     private string Text(SystemNeed need, string key, string name, string fallback)
     {
         var text = need.Reasons is { } own && own.TryGetValue(key, out var a) ? a : Reasons.TryGetValue(key, out var b) ? b : fallback;

@@ -362,11 +362,11 @@ public class ArcadeCatalogTests
         foreach (var path in new[] { "store/catalog.json", "image/mkosi.extra/usr/lib/couchbox/store/catalog.json" })
         {
             var catalog = Catalog.Parse(File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), path)));
-            Assert.Equal(4, catalog.Serial);
+            Assert.Equal(5, catalog.Serial);
             var games = catalog.Find("games")!;
-            Assert.Equal("Play your NES, SNES and arcade games", games.Short);
-            Assert.Equal(["nes", "snes"], games.GameSystems.Select(s => s.Id));
-            Assert.Equal(["fceumm_libretro.so", "snes9x_libretro.so"], games.GameSystems.Select(s => s.Core));
+            Assert.Equal("Play your NES, SNES, Nintendo 64 and arcade games", games.Short);
+            Assert.Equal(["nes", "snes", "n64"], games.GameSystems.Select(s => s.Id));
+            Assert.Equal(["fceumm_libretro.so", "snes9x_libretro.so", "parallel_n64_libretro.so"], games.GameSystems.Select(s => s.Core));
             Assert.Equal("mame2010_libretro.so", games.ArcadeSystem!.Core);
             var mame = Assert.Single(games.Cores!.Files!, f => f.Name == "mame2010_libretro.so");
             Assert.Equal("36f248ec49b8c58559bb7a5cf11cfcb89320b0f08c657cf9f733a0636727269f", mame.Sha256);

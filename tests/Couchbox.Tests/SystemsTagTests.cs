@@ -171,18 +171,18 @@ public class SystemTagRuleTests
     }
 
     [Fact]
-    public void The_shipped_data_file_has_one_row_for_each_system_Retro_Games_has_today_and_none_for_N64_or_GameCube()
+    public void The_shipped_data_file_has_one_row_for_each_system_Retro_Games_has_today_and_none_for_GameCube()
     {
         var needs = HwFx.Needs();
         var catalog = TestCatalog.BuildWithArcade().Find("games")!;
         var ids = catalog.GameSystems.Select(s => s.Id).Append(catalog.ArcadeSystem!.Id).ToList();
         Assert.Equal(["nes", "snes", "arcade"], ids);
-        Assert.Equal(ids.Order(), needs.Systems.Keys.Order());
+        Assert.Equal(ids.Append("n64").Order(), needs.Systems.Keys.Order());
         var real = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json")));
         var app = real.RootElement.GetProperty("apps").EnumerateArray().First(a => a.GetProperty("id").GetString() == "games");
         var shipped = app.GetProperty("systems").EnumerateArray().Select(s => s.GetProperty("id").GetString()!).Append(app.GetProperty("arcade").GetProperty("id").GetString()!).Order();
         Assert.Equal(shipped, needs.Systems.Keys.Order());
-        Assert.DoesNotContain("n64", needs.Systems.Keys);
+        Assert.Contains("n64", needs.Systems.Keys);
         Assert.DoesNotContain("gamecube", needs.Systems.Keys);
     }
 

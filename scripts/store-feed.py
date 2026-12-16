@@ -110,7 +110,8 @@ def check_flatpak(app, errs, where):
         else:
             names.add(x["name"])
     for s in app.get("systems") or []:
-        if not isinstance(s, dict) or s.get("core") not in names or not s.get("extensions"):
+        if not isinstance(s, dict) or s.get("core") not in names or not s.get("extensions") \
+                or ("fallbackCore" in s and s["fallbackCore"] not in names):
             errs.append(where + ": a game system is wrong")
     # Arcade sits beside "systems" (older versions ignore it). The launcher drops an arcade object that fails this
     # (the rest of the app still works); here it is an error, so a list that would lose arcade is never published.

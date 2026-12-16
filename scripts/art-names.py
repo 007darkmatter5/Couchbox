@@ -2,12 +2,14 @@
 """Make one box-art name list for Couchbox from a libretro-thumbnails git tree.
 
 The launcher ships one list per system (src/Couchbox.Launcher/Apps/ArtNames/<system>.txt.gz) so it can pick the
-right art name without guessing. To regenerate both lists:
+right art name without guessing. To regenerate the lists:
 
   gh api 'repos/libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/git/trees/HEAD?recursive=1' \\
     | python3 scripts/art-names.py src/Couchbox.Launcher/Apps/ArtNames/nes.txt.gz
   gh api 'repos/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/git/trees/HEAD?recursive=1' \\
     | python3 scripts/art-names.py src/Couchbox.Launcher/Apps/ArtNames/snes.txt.gz
+  gh api 'repos/libretro-thumbnails/Nintendo_-_Nintendo_64/git/trees/HEAD?recursive=1' \\
+    | python3 scripts/art-names.py src/Couchbox.Launcher/Apps/ArtNames/n64.txt.gz
 
 Input (stdin): the JSON tree. Output: gzip of UTF-8 text, one Named_Boxarts name per line WITHOUT ".png",
 sorted, unique. Git symlinks are included (the launcher follows them). The gzip header has no time and no

@@ -351,7 +351,7 @@ public class CatalogTests
         var games = catalog.Apps[0];
         Assert.Equal("games", games.Id);
         Assert.Equal("Retro Games", games.Name);
-        Assert.Equal("Play your NES, SNES and arcade games", games.Short);
+        Assert.Equal("Play your NES, SNES, Nintendo 64 and arcade games", games.Short);
         Assert.Equal(["x86_64"], games.Architectures);
         Assert.Equal("app/org.libretro.RetroArch/x86_64/stable", games.Flatpak!.Ref);
         Assert.Equal("flathub", games.Flatpak.Remote);
@@ -360,9 +360,9 @@ public class CatalogTests
         Assert.Equal(274237400, games.Cores.Size);
         Assert.Equal("4b7ed8dc97d4bf035fce182c64b5658c7662e2e9e5d42129538afbd4b6096307", games.Cores.Sha256);
         Assert.Equal(
-            [("fceumm_libretro.so", "e7a17d1a5dacaeb7e02067f73aafab168f6a249a5dc0059ff16a5df44784d65c"), ("snes9x_libretro.so", "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442"), ("mame2010_libretro.so", "36f248ec49b8c58559bb7a5cf11cfcb89320b0f08c657cf9f733a0636727269f")],
+            [("fceumm_libretro.so", "e7a17d1a5dacaeb7e02067f73aafab168f6a249a5dc0059ff16a5df44784d65c"), ("snes9x_libretro.so", "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442"), ("mame2010_libretro.so", "36f248ec49b8c58559bb7a5cf11cfcb89320b0f08c657cf9f733a0636727269f"), ("parallel_n64_libretro.so", "26f61c0ed65e23302b6f53d21a638e9952ea1f4cb31b8d55f61b2b15593f5335"), ("mupen64plus_next_libretro.so", "9d4a083bb6bed904e4d8732be628181064bae7aac20299327e416a0298d627b9")],
             games.Cores.Files!.Select(f => (f.Name!, f.Sha256!)).ToArray());
-        Assert.Equal(["nes", "snes"], games.GameSystems.Select(s => s.Id));
+        Assert.Equal(["nes", "snes", "n64"], games.GameSystems.Select(s => s.Id));
         Assert.Equal([".sfc", ".smc"], games.GameSystems[1].Extensions);
     }
 
