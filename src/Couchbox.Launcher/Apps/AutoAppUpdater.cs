@@ -47,6 +47,9 @@ public sealed class AutoAppUpdater : BackgroundService
     private readonly Func<bool> _gameRunning;
     private readonly Func<bool> _osUpdateBusy;
     private readonly Func<bool> _plexRunning;
+    private readonly Func<AppUpdateContext?> _context;
+    private readonly Func<bool> _diagnosticOn;
+    private readonly Func<Task>? _afterUpdates;
     private readonly Func<DateTimeOffset?> _lastInput;
     private readonly TimeProvider _time;
     private readonly Action<string> _log;
@@ -71,8 +74,14 @@ public sealed class AutoAppUpdater : BackgroundService
         TimeSpan? poll = null,
         TimeSpan? jobLimit = null,
         TimeZoneInfo? zone = null,
-        Func<bool>? plexRunning = null)
+        Func<bool>? plexRunning = null,
+        Func<AppUpdateContext?>? context = null,
+        Func<bool>? diagnosticOn = null,
+        Func<Task>? afterUpdates = null)
     {
+        _context = context ?? (() => null);
+        _diagnosticOn = diagnosticOn ?? (() => false);
+        _afterUpdates = afterUpdates;
         _plexRunning = plexRunning ?? (() => false);
         _catalog = catalog;
         _client = client;
@@ -180,7 +189,7 @@ public sealed class AutoAppUpdater : BackgroundService
             IReadOnlyList<PendingAppUpdate> pending;
             try
             {
-                pending = AppUpdates.Pending(_catalog.Catalog, InstalledStore.Read(_paths), _arch);
+                pending = AppUpdates.Pending(_catalog.Catalog, InstalledStore.Read(_paths), _arch, _context());
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
@@ -188,6 +197,8 @@ public sealed class AutoAppUpdater : BackgroundService
                 return AutoUpdateCycle.Failed;
             }
 
+            // An app piece that needs a newer Couchbox waits for it (the Couchbox update comes first, then this runs again after the restart).
+            pending = pending.Where(p => !p.NeedsCouchbox).ToList();
             if (pending.Count == 0)
             {
                 _deferLogged = false;
@@ -240,6 +251,18 @@ public sealed class AutoAppUpdater : BackgroundService
             }
 
             LastUpdated = updated;
+            if (_afterUpdates is not null)
+            {
+                try
+                {
+                    await _afterUpdates();
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    SafeLog($"couchbox-apps: after updates failed: {e.GetType().Name}");
+                }
+            }
+
             return AutoUpdateCycle.Done;
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -257,7 +280,7 @@ public sealed class AutoAppUpdater : BackgroundService
     {
         try
         {
-            return AppUpdates.Pending(_catalog.Catalog, InstalledStore.Read(_paths), _arch).Any(p => p.Id == id);
+            return AppUpdates.Pending(_catalog.Catalog, InstalledStore.Read(_paths), _arch, _context()).Any(p => p.Id == id);
         }
         catch (Exception)
         {
@@ -268,6 +291,12 @@ public sealed class AutoAppUpdater : BackgroundService
     /// <summary>Why now is not a good time, or null. Playing wins over everything: nothing is ever started under a game.</summary>
     private async Task<string?> BusyReasonAsync(TimeSpan quiet, CancellationToken ct)
     {
+        if (Safe(_diagnosticOn))
+        {
+            // Diagnostic mode is on: someone is looking at this box. Updates wait for the maintainer's OK (Update now on the TV is that OK).
+            return "diagnostic";
+        }
+
         if (Safe(_gameRunning))
         {
             return "game";

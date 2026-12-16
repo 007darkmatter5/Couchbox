@@ -188,6 +188,10 @@ public sealed partial class AppsCore
         var isGames = app.Id == GamesId;
         // Install on a box that already has the app is an update: the same job, run again (see InstallAsync).
         var updating = isFlatpak && InstalledStore.IsInstalled(_paths, app.Id!);
+        // The app's own piece (its screens), when the list has a newer one that fits this Couchbox (0.6.47). On a box whose app parts are
+        // already current, that is all this job does: no emulator or flatpak step runs.
+        var offer = isFlatpak ? PackageToInstall(app) : null;
+        var packageOnly = offer is not null && updating && AppUpdates.For(app, InstalledStore.Read(_paths), _system.Arch) is null;
         try
         {
             if (!app.SupportsArch(_system.Arch))
@@ -197,20 +201,25 @@ public sealed partial class AppsCore
 
             var (free, total) = _system.DiskSpace(_paths.DataDir);
             // Retro Games that is already installed keeps its emulator: an update only needs room for the cores (the archive and what is unpacked).
-            var need = updating && isGames ? Math.Min(app.NeedBytes, app.Cores!.Size * 2) : app.NeedBytes;
+            var need = packageOnly ? app.Package!.Size * 4 : updating && isGames ? Math.Min(app.NeedBytes, app.Cores!.Size * 2) : app.NeedBytes;
             if (!AppsSpace.EnoughRoom(free, total, need))
             {
                 return Refuse(AppsCodes.Space, isGames ? AppsSentences.NotEnoughRoom : AppsSentences.NotEnoughRoomFor(app.Name!, app.Size));
             }
 
             var endpoints = new List<(string Host, int Port)>();
-            var url = isGames ? app.Cores!.Url : isFlatpak ? null : app.System!.PayloadFor(_system.Arch)!.Url;
+            var url = packageOnly ? app.Package!.Url : isGames ? app.Cores!.Url : isFlatpak ? null : app.System!.PayloadFor(_system.Arch)!.Url;
             if (url is not null && Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
                 endpoints.Add((uri.Host, uri.Port));
             }
 
-            if (isFlatpak)
+            if (offer?.Version is not null && !packageOnly && Uri.TryCreate(app.Package!.Url, UriKind.Absolute, out var pieceUri))
+            {
+                endpoints.Add((pieceUri.Host, pieceUri.Port));
+            }
+
+            if (isFlatpak && !packageOnly)
             {
                 endpoints.Add(("dl.flathub.org", 443));
             }
@@ -227,7 +236,18 @@ public sealed partial class AppsCore
         }
 
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
-        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, () => isFlatpak ? InstallAsync(app) : InstallSystemAsync(app), updating));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, async () =>
+        {
+            if (!packageOnly)
+            {
+                await (isFlatpak ? InstallAsync(app) : InstallSystemAsync(app));
+            }
+
+            if (offer is not null)
+            {
+                await InstallPackageAsync(app, offer, packageOnly ? 0 : 98, packageOnly ? 99 : 99);
+            }
+        }, updating));
         return AppsResult.Success(Status);
     }
 

@@ -41,6 +41,7 @@ public class GamesSettingsPageTests : SoundComboBase
                 new Couchbox.Launcher.Hardware.SystemSwitchStore(Games)));
             _ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(TestCatalog.BuildWithArcade()));
             _ctx.Services.AddSingleton(Apps);
+            _ctx.Services.AddSingleton(Couchbox.Launcher.Apps.Host.AppRegistry.Empty);
             _ctx.Services.AddSingleton(Sound);
             _ctx.Services.AddSingleton(new SoundChoiceStore(Sound));
             _ctx.Services.AddSingleton(new EvdevGameInput(Path.Combine(Tmp.FullName, "input")));

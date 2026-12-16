@@ -1,11 +1,20 @@
-<Router AppAssembly="typeof(Program).Assembly">
+@inject AppRegistry Apps
+@inject NavigationManager Navigation
+<Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="Apps.Assemblies">
     <Found Context="routeData">
         <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
     <NotFound>
         <LayoutView Layout="typeof(MainLayout)">
-            <p class="page-title">Not found</p>
+            @if (Apps.OwnerOf(Navigation.ToBaseRelativePath(Navigation.Uri)) is { } owner)
+            {
+                <p class="page-title" role="alert">@AppRegistry.Unavailable(owner)</p>
+            }
+            else
+            {
+                <p class="page-title">Not found</p>
+            }
         </LayoutView>
     </NotFound>
 </Router>

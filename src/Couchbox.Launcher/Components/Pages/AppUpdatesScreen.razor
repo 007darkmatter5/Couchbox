@@ -7,6 +7,8 @@
 @inject GamePlayer Player
 @inject PlexPlayer Plex
 @inject UpdateService OsUpdate
+@inject AppRegistry AppPieces
+@inject AppState PieceState
 @implements IDisposable
 
 <PageTitle>@_model.Title</PageTitle>
@@ -17,6 +19,10 @@
 <section class="controls-list" aria-label="@_model.Title">
     <div class="net-scroll controls-scroll">
     <div class="settings-buttons" role="list">
+        @if (_model.VersionLine.Length > 0)
+        {
+            <p class="settings-version">@_model.VersionLine</p>
+        }
         <p class="settings-status" role="status" aria-live="polite">@_model.StatusLine</p>
         @if (_model.View == AppUpdateView.Updating)
         {
@@ -50,7 +56,10 @@
         _model = new AppUpdatePageModel(
             Id ?? AppsCore.GamesId, Source, Client, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
             gameRunning: () => Player.IsPlaying, osUpdateBusy: () => OsUpdate.Busy,
-            appRunning: () => (Id ?? string.Empty) == AppsCore.PlexId && Plex.IsRunning);
+            appRunning: () => (Id ?? string.Empty) == AppsCore.PlexId && Plex.IsRunning,
+            context: () => new AppUpdateContext(Paths, OsUpdate.CurrentVersion, AppApi.Supported, PieceState),
+            versionOf: () => AppPieces.VersionOf(Id ?? string.Empty),
+            afterUpdate: () => OsUpdate.RestartLauncherIfStaleAsync());
         _model.Changed += OnChanged;
         _model.BackRequested += OnBack;
         Nav.Page = _model;

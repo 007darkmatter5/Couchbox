@@ -39,7 +39,7 @@ public sealed record PickerEntry(ControllerKey? Key, string Name, PickerState St
 /// another spot of the same console swaps with it. The d-pad is drawn but never set. Back (remote or Esc) cancels a wait, or else
 /// leaves; so does the page's 10 seconds. Only this page's own maps change: the launcher's buttons and the leave-a-game buttons are not touched.
 /// </summary>
-public sealed class ControllerMapViewModel : INavPage, IPadCapture
+public sealed class ControllerMapViewModel : INavPage, IPadCapture, IClosablePage
 {
     public const int WaitSeconds = 10;
     public const string ConnectText = "Connect a controller to set buttons.";

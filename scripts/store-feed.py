@@ -2,6 +2,8 @@
 """Couchbox Store feed tool (python3 standard library + the openssl CLI + gh).
 
   check   store/catalog.json                         strict check of the plain catalog
+  attach  store/catalog.json --apps apps.json --out FILE [--builtin | --base-url URL] [--notes ID=LINE]... [--needs 0.6.48] [--serial N]
+                                                     fill each app's "package" block from scripts/build-apps.py's apps.json
   sign    store/catalog.json --key PATH --out FILE [--serial N]
                                                      make the signed envelope (--serial rewrites "serial" in the
                                                      signed bytes, nothing else)
@@ -170,6 +172,38 @@ def check_system(app, errs, where):
             errs.append(where + ": service.exec is not an executable file of the %s payload" % p["arch"])
 
 
+APPVER = re.compile(r"^[0-9]+\.[0-9]+(\.[0-9]+)?$")
+CBXVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+
+
+def check_package(app, errs, where):
+    """The optional "package" block (0.6.47): the app's own piece (its screens). Mirrors Catalog.CleanPackage: a bad block
+    is dropped by the box (the app stays listed), but a list that carries one should not be published."""
+    if "package" not in app:
+        return
+    p = app["package"]
+    if app.get("kind") != "flatpak" or not isinstance(p, dict):
+        errs.append(where + ": package is wrong")
+        return
+    if not isinstance(p.get("version"), str) or not APPVER.match(p["version"]):
+        errs.append(where + ": package.version is wrong")
+    if not isinstance(p.get("compat"), int) or isinstance(p.get("compat"), bool) or p["compat"] < 1:
+        errs.append(where + ": package.compat must be an integer >= 1")
+    for key in ("testedWith", "needsCouchbox"):
+        if key in p and not (isinstance(p[key], str) and CBXVER.match(p[key])):
+            errs.append("%s: package.%s must look like 0.6.47" % (where, key))
+    carried = [k for k in ("url", "size", "sha256") if k in p]
+    if carried:
+        # STORE_FEED_ALLOW_HTTP=1 is for the test harness only (a plain-http test server); the box itself accepts http only with a test FeedBase.
+        if len(carried) != 3 or not https_url(p["url"], allow_http=os.environ.get("STORE_FEED_ALLOW_HTTP") == "1") or not p["url"].endswith(".tar.gz") \
+                or not isinstance(p["size"], int) or not 0 < p["size"] <= 64 * 1024 * 1024 \
+                or not isinstance(p["sha256"], str) or not HEX64.match(p["sha256"]):
+            errs.append(where + ": package needs an https .tar.gz url, a size (up to 64 MB) and a sha256 together")
+    notes = p.get("notes", [])
+    if not isinstance(notes, list) or len(notes) > 12 or not all(isinstance(n, str) and 0 < len(n.strip()) <= 200 for n in notes):
+        errs.append(where + ": package.notes must be up to 12 short lines")
+
+
 def check_catalog(cat):
     """Returns a list of problems (empty = fine)."""
     errs = []
@@ -211,6 +245,7 @@ def check_catalog(cat):
         if not isinstance(app.get("needBytes", 0), int) or app.get("needBytes", 0) < 0:
             errs.append(where + ": needBytes is wrong")
         (check_flatpak if app["kind"] == "flatpak" else check_system)(app, errs, where)
+        check_package(app, errs, where)
     return errs
 
 
@@ -291,6 +326,40 @@ def set_serial(raw, serial):
     if old_doc != new_doc:
         raise Bad("rewriting the serial changed something else; refusing")
     return new.encode("utf-8")
+
+
+def cmd_attach(a):
+    """Writes a catalog with each app's "package" block filled from build-apps.py's apps.json.
+    --base-url is where the .tar.gz files are published; --builtin leaves url/size/sha256 out (the image carries the piece).
+    --notes ID=LINE adds a What's new line to that app (repeat for more)."""
+    raw, cat = load_json(a.catalog)
+    pieces = {p["id"]: p for p in json.loads(open(a.apps, "rb").read())}
+    notes = {}
+    for item in a.notes or []:
+        pid, _, line = item.partition("=")
+        notes.setdefault(pid, []).append(line)
+    for app in cat["apps"]:
+        piece = pieces.get(app["id"])
+        if piece is None or app["kind"] != "flatpak":
+            continue
+        block = {"version": piece["version"], "compat": piece["compat"], "testedWith": piece["testedWith"]}
+        if a.needs:
+            block["needsCouchbox"] = a.needs
+        if not a.builtin:
+            block.update(url=a.base_url.rstrip("/") + "/" + piece["file"], size=piece["size"], sha256=piece["sha256"])
+        if notes.get(app["id"]):
+            block["notes"] = notes[app["id"]]
+        app["package"] = block
+    if a.serial:
+        cat["serial"] = a.serial
+    errs = check_catalog(cat)
+    if errs:
+        raise Bad("the result does not pass check: " + errs[0])
+    with open(a.out, "w") as f:
+        json.dump(cat, f, indent=2)
+        f.write("\n")
+    print("attached: %s" % ", ".join("%s %s" % (x["id"], x["package"]["version"]) for x in cat["apps"] if "package" in x))
+    return 0
 
 
 def cmd_sign(a):
@@ -385,6 +454,9 @@ def cmd_pins(a):
             c = app.get("cores")
             if c is not None:
                 pins.append((app["id"], c["url"], c["size"], c["sha256"]))
+            pk = app.get("package")
+            if pk is not None and "url" in pk:
+                pins.append((app["id"] + "/package", pk["url"], pk["size"], pk["sha256"]))
         else:
             for p in app["system"]["payloads"]:
                 pins.append((app["id"] + "/" + p["arch"], p["url"], p["size"], p["sha256"]))
@@ -495,6 +567,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Couchbox Store feed tool")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("check"); p.add_argument("catalog"); p.set_defaults(fn=cmd_check)
+    p = sub.add_parser("attach"); p.add_argument("catalog"); p.add_argument("--apps", required=True); p.add_argument("--base-url", default="")
+    p.add_argument("--builtin", action="store_true"); p.add_argument("--needs"); p.add_argument("--notes", action="append"); p.add_argument("--serial", type=int)
+    p.add_argument("--out", required=True); p.set_defaults(fn=cmd_attach)
     p = sub.add_parser("sign"); p.add_argument("catalog"); p.add_argument("--key", required=True); p.add_argument("--out", required=True); p.add_argument("--serial", type=int); p.set_defaults(fn=cmd_sign)
     p = sub.add_parser("next-serial"); p.add_argument("--repo", required=True); p.add_argument("--catalog", action="append"); p.set_defaults(fn=cmd_next_serial)
     p = sub.add_parser("verify"); p.add_argument("file"); p.add_argument("--keys", required=True); p.add_argument("--serial", type=int); p.set_defaults(fn=cmd_verify)

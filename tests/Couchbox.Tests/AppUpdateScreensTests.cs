@@ -92,7 +92,7 @@ public class UpdateNowWithAppsTests : AppsTestBase
     {
         var service = Service(AppUpdateKit.Offer());
         await service.CheckAsync();
-        Assert.Equal("Version 0.7.0 is ready", service.Message);
+        Assert.Equal("Couchbox 0.7.0 is ready", service.Message);
         Assert.Equal(["Games: new arcade emulator"], service.AppLines);
     }
 
@@ -314,7 +314,7 @@ public class AppUpdateTvScreenTests : TestContext
     {
         var layout = Render(AppUpdateKit.OldCores(), AppUpdateKit.Offer());
         await layout.InvokeAsync(() => layout.Instance.OnKey("Enter", false));
-        layout.WaitForAssertion(() => Assert.Equal("Version 0.7.0 is ready", layout.Find(".settings-status").TextContent.Trim()));
+        layout.WaitForAssertion(() => Assert.Equal("Couchbox 0.7.0 is ready", layout.Find(".settings-status").TextContent.Trim()));
         Assert.Equal(["Games: new arcade emulator"], Lines(layout));
     }
 

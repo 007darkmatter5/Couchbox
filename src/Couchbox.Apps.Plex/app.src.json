@@ -1,0 +1,9 @@
+{
+  "id": "plex",
+  "name": "Plex Player",
+  "version": "1.0",
+  "compat": 1,
+  "assembly": "Couchbox.Apps.Plex.dll",
+  "module": "Couchbox.Launcher.Apps.PlexPlayerApp",
+  "routes": ["/plex"]
+}

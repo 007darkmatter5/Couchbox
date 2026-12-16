@@ -1,5 +1,6 @@
 using Couchbox.Launcher.Hardware;
 using Couchbox.Launcher.Apps;
+using Couchbox.Launcher.Apps.Host;
 using Couchbox.Launcher.Bluetooth;
 using Couchbox.Launcher.Components;
 using Couchbox.Launcher.Diagnostics;
@@ -73,6 +74,21 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
         .PersistKeysToFileSystem(new DirectoryInfo(keyDirectory));
 }
 
+// App pieces (0.6.47): Retro Games and Plex Player screens are separate pieces, one copy of each picked here (the newer of the one in the
+// image and an installed one that fits this Couchbox) and loaded before the launcher serves anything.
+var appStateStore = new AppState(AppsPaths.Default);
+var loadedApps = new List<(System.Reflection.Assembly Assembly, ICouchboxApp Module, string Id)>();
+var appSelections = AppHost.Select(AppsPaths.Default, appStateStore, AppApi.Supported, candidate =>
+{
+    var (assembly, module) = AppHost.LoadReal(candidate);
+    module.ConfigureServices(builder.Services);
+    loadedApps.Add((assembly, module, candidate.Manifest.Id));
+});
+var appRegistry = new AppRegistry(appSelections, loadedApps.Select(a => a.Assembly).ToList());
+builder.Services.AddSingleton(appRegistry);
+builder.Services.AddSingleton(appStateStore);
+builder.Services.AddHostedService(sp => new AppProvenTimer(sp.GetRequiredService<AppRegistry>(), sp.GetRequiredService<AppState>()));
+
 builder.Services.AddScoped<LauncherNavigation>();
 builder.Services.AddScoped<Couchbox.Launcher.Controls.PadLights>();
 builder.Services.AddSingleton(DiagnosticsPaths.Default);
@@ -92,6 +108,8 @@ builder.Services.AddSingleton<PinSession>();
 builder.Services.AddSingleton(ShareContext.Default);
 builder.Services.AddHostedService<ShareSendService>();
 builder.Services.AddSingleton(UpdatePaths.Default);
+static AppUpdateContext UpdateContext(IServiceProvider sp) => new(
+    sp.GetRequiredService<AppsPaths>(), sp.GetRequiredService<UpdateService>().CurrentVersion, AppApi.Supported, sp.GetRequiredService<AppState>());
 builder.Services.AddSingleton<IUpdateChecker>(sp =>
 {
     var updatePaths = sp.GetRequiredService<UpdatePaths>();
@@ -101,9 +119,26 @@ builder.Services.AddSingleton(sp => new UpdateService(
     sp.GetRequiredService<UpdatePaths>(),
     sp.GetRequiredService<IUpdateChecker>(),
     apps: sp.GetRequiredService<IAppsClient>(),
-    appReport: () => AppUpdates.Report(sp.GetRequiredService<ICatalogSource>(), sp.GetRequiredService<AppsPaths>(), Catalog.CurrentArch()),
+    appReport: () => AppUpdates.Report(sp.GetRequiredService<ICatalogSource>(), sp.GetRequiredService<AppsPaths>(), Catalog.CurrentArch(), UpdateContext(sp)),
     // "Update now" never updates Plex while it is open.
-    appRunning: id => id == AppsCore.PlexId && sp.GetRequiredService<PlexPlayer>().IsRunning));
+    appRunning: id => id == AppsCore.PlexId && sp.GetRequiredService<PlexPlayer>().IsRunning,
+    launcherStale: () => sp.GetRequiredService<AppRegistry>().IsStale(sp.GetRequiredService<AppsPaths>(), sp.GetRequiredService<AppState>())
+        && !sp.GetRequiredService<GamePlayer>().IsPlaying && !sp.GetRequiredService<PlexPlayer>().IsRunning,
+    refreshAppList: async ct =>
+    {
+        // Ask the helper to fetch the signed online list, then wait (a few seconds at most) for it to write down how it went.
+        var paths = sp.GetRequiredService<AppsPaths>();
+        var before = FeedState.Read(paths)?.LastAttemptAt;
+        await sp.GetRequiredService<IAppsClient>().RefreshFeedAsync(ct);
+        for (var i = 0; i < 20 && !ct.IsCancellationRequested; i++)
+        {
+            await Task.Delay(500, ct);
+            if (FeedState.Read(paths)?.LastAttemptAt is { } now && now != before)
+            {
+                return;
+            }
+        }
+    }));
 builder.Services.AddSingleton(RemotePaths.Default);
 builder.Services.AddSingleton(sp => new RemoteMode(sp.GetRequiredService<RemotePaths>()));
 builder.Services.AddSingleton(InstallPaths.Default);
@@ -296,7 +331,15 @@ builder.Services.AddHostedService(sp => new AutoAppUpdater(
     gameRunning: () => sp.GetRequiredService<GamePlayer>().IsPlaying,
     osUpdateBusy: () => sp.GetRequiredService<UpdateService>().Busy,
     lastInput: () => AutoAppUpdater.ReadLastInput(sp.GetRequiredService<UpdatePaths>()),
-    plexRunning: () => sp.GetRequiredService<PlexPlayer>().IsRunning));
+    plexRunning: () => sp.GetRequiredService<PlexPlayer>().IsRunning,
+    context: () => UpdateContext(sp),
+    // While Diagnostic mode is on, apps wait for the maintainer's OK like Couchbox does: nothing installs by itself.
+    diagnosticOn: () =>
+    {
+        var remote = sp.GetRequiredService<RemoteMode>();
+        return remote.ReadStatus().IsActive(remote.Now);
+    },
+    afterUpdates: () => sp.GetRequiredService<UpdateService>().RestartLauncherIfStaleAsync()));
 builder.Services.AddSingleton(sp => new GameSoundTest(
     new FlatpakGameRunner(keepErrors: true),
     sp.GetRequiredService<GamesPaths>(),
@@ -352,7 +395,19 @@ GameArtEndpoint.Map(app);
 Couchbox.Launcher.Look.LookEndpoint.Map(app);
 app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+    .AddInteractiveServerRenderMode()
+    .AddAdditionalAssemblies(appRegistry.Assemblies.ToArray());
+
+// An app with no screens right now (needs a Couchbox update, or could not start): a page load of its addresses (the browser
+// reloading there) goes to Home. Opening its tile from Home shows the plain sentence instead (Routes.razor).
+foreach (var unavailable in appRegistry.Selections.Where(s => !s.Loaded))
+{
+    foreach (var route in unavailable.Routes)
+    {
+        app.MapGet(route, () => Results.Redirect("/"));
+        app.MapGet(route + "/{**rest}", () => Results.Redirect("/"));
+    }
+}
 
 // Look at the disks once at startup; Settings looks again whenever it opens.
 app.Lifetime.ApplicationStarted.Register(() =>

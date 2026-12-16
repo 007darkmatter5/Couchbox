@@ -254,7 +254,7 @@ public class ArcadeUpdateJobTests : AppsTestBase
         System.TarFails = true;
         var status = await RunAsync(NewCore(TestCatalog.BuildWithArcade()));
         Assert.Equal(AppsJobStates.Failed, status.State);
-        Assert.Equal("Couldn't finish updating Retro Games. Nothing on your box changed. Try again.", status.Message);
+        Assert.Equal("Retro Games update didn't work. Kept the old version.", status.Message);
         Assert.Equal(AppsSentences.CouldNotUpdate, status.Message);
         Assert.Equal(before, File.ReadAllText(Paths.InstalledFile));
         Assert.Equal("from the old install", File.ReadAllText(Path.Combine(Paths.CoresDir, OldMarker)));

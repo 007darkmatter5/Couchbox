@@ -37,6 +37,14 @@ internal sealed class ScriptedApps(AppsPaths paths) : IAppsClient
 
     public Task RefreshFeedAsync(CancellationToken ct = default) => Task.CompletedTask;
 
+    public int Restarts { get; private set; }
+
+    public Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default)
+    {
+        Restarts++;
+        return Task.FromResult(AppsResult.Success(AppsJobStatus.Idle));
+    }
+
     public Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default) => Task.FromResult(AppsResult.Fail(AppsCodes.Invalid, "no"));
 
     public async Task<AppsResult> InstallAsync(string id, CancellationToken ct = default)

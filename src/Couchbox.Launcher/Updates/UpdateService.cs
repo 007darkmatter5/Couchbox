@@ -7,6 +7,9 @@ namespace Couchbox.Launcher.Updates;
 /// needs root, so it only drops a request file that a systemd path unit turns
 /// into the root updater; progress comes back through status.json.
 /// </summary>
+/// <summary>One line on the Updates screen for an app, with its own What's new items under it (only when it has more than one).</summary>
+public sealed record AppUpdateRow(string Id, string Line, IReadOnlyList<string> Notes);
+
 public sealed class UpdateService
 {
     private static readonly TimeSpan RequestGrace = TimeSpan.FromSeconds(30);
@@ -31,6 +34,9 @@ public sealed class UpdateService
     private readonly TimeSpan _appsPoll;
     private readonly TimeSpan _appsLimit;
     private readonly Func<string, bool>? _appRunning;
+    private readonly Func<bool>? _launcherStale;
+    private readonly Func<CancellationToken, Task>? _refreshAppList;
+    private IReadOnlyList<string> _appFailures = [];
 
     public UpdateService(
         UpdatePaths paths,
@@ -42,8 +48,12 @@ public sealed class UpdateService
         Func<AppUpdateReport>? appReport = null,
         TimeSpan? appsPoll = null,
         TimeSpan? appsLimit = null,
-        Func<string, bool>? appRunning = null)
+        Func<string, bool>? appRunning = null,
+        Func<bool>? launcherStale = null,
+        Func<CancellationToken, Task>? refreshAppList = null)
     {
+        _refreshAppList = refreshAppList;
+        _launcherStale = launcherStale;
         _appRunning = appRunning;
         _apps = apps;
         _appReport = appReport;
@@ -100,13 +110,49 @@ public sealed class UpdateService
     }
 
     /// <summary>One plain line per app that needs an update: "Retro Games: new arcade emulator". Not shown while an update runs.</summary>
-    public IReadOnlyList<string> AppLines => Busy ? [] : Apps.Pending.Select(p => p.Line).ToList();
+    public IReadOnlyList<string> AppLines => AppRows.Select(r => r.Line).ToList();
+
+    /// <summary>
+    /// The same, with each app's own What's new list under it when there are several notes. An app piece that needs a newer Couchbox says
+    /// so, and says "installs right after" only while a Couchbox update is actually ready.
+    /// </summary>
+    public IReadOnlyList<AppUpdateRow> AppRows
+    {
+        get
+        {
+            if (Busy)
+            {
+                return [];
+            }
+
+            var couchboxReady = Status.State == UpdateState.Available;
+            return Apps.Pending.Select(p => new AppUpdateRow(p.Id, p.Describe(couchboxReady), p.ListedNotes)).ToList();
+        }
+    }
+
+    /// <summary>Apps whose update did not work the last time Update now ran: "Retro Games update didn't work. Kept the old version."</summary>
+    public IReadOnlyList<string> AppFailures
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _appFailures;
+            }
+        }
+    }
 
     public string Message => Words(Status, Apps);
 
     private string Words(UpdateStatus status, AppUpdateReport apps)
     {
         var text = StatusText.Message(status, _time.LocalTimeZone);
+        // With apps on the box, the line says which thing is ready: "Couchbox 0.7.3 is ready" (the apps have lines of their own).
+        if (status.State == UpdateState.Available && apps.AnyInstalled && text.StartsWith("Version ", StringComparison.Ordinal))
+        {
+            return "Couchbox " + text["Version ".Length..];
+        }
+
         if (status.State != UpdateState.UpToDate || !text.StartsWith(StatusText.UpToDate, StringComparison.Ordinal))
         {
             return text;
@@ -128,7 +174,10 @@ public sealed class UpdateService
         var mine = SetLocal(new UpdateStatus(UpdateState.Checking));
         try
         {
+            // The signed online app list is looked at in the same breath (at most a few seconds; nothing here can fail the check).
+            var listRefresh = RefreshAppListAsync();
             var result = await RunCheckAsync();
+            await listRefresh;
             var saved = result.SavedListAt?.ToUnixTimeSeconds() ?? 0;
             SetLocalFor(mine, result.Offer is null
                 ? new UpdateStatus(UpdateState.UpToDate, SavedListAt: saved)
@@ -144,6 +193,24 @@ public sealed class UpdateService
             // Offline, a bad feed, a timeout: all of them are just "can't check right now".
             _log(FailureLine(e));
             SetLocalFor(mine, new UpdateStatus(UpdateState.CheckFailed));
+        }
+    }
+
+    private async Task RefreshAppListAsync()
+    {
+        if (_refreshAppList is null)
+        {
+            return;
+        }
+
+        try
+        {
+            using var cap = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            await _refreshAppList(cap.Token);
+        }
+        catch (Exception e)
+        {
+            _log($"couchbox-update: app list not refreshed: {e.GetType().Name}");
         }
     }
 
@@ -188,7 +255,13 @@ public sealed class UpdateService
             return Task.CompletedTask;
         }
 
-        var pending = _apps is null ? [] : Apps.Pending;
+        lock (_gate)
+        {
+            _appFailures = [];
+        }
+
+        // An app piece that needs a newer Couchbox waits for it: Couchbox goes first, the app installs by itself after the restart.
+        var pending = _apps is null ? [] : Apps.Pending.Where(p => !p.NeedsCouchbox).ToList();
         if (pending.Count == 0)
         {
             RequestOs();
@@ -204,6 +277,7 @@ public sealed class UpdateService
     private async Task UpdateAppsThenAsync(IReadOnlyList<PendingAppUpdate> pending, bool osWanted, int generation)
     {
         var failed = false;
+        var failures = new List<string>();
         try
         {
             foreach (var app in pending)
@@ -236,6 +310,7 @@ public sealed class UpdateService
                 if (!outcome.Done)
                 {
                     failed = true;
+                    failures.Add(AppsSentences.CouldNotUpdateApp(app.Name));
                     _log($"couchbox-apps: update now {app.Id} failed: {outcome.Kind}");
                 }
             }
@@ -246,6 +321,11 @@ public sealed class UpdateService
             _log($"couchbox-apps: update now failed: {e.GetType().Name}");
         }
 
+        lock (_gate)
+        {
+            _appFailures = failures;
+        }
+
         if (osWanted)
         {
             // An app that could not be updated does not hold the Couchbox update back; it is tried again by the automatic update.
@@ -254,6 +334,24 @@ public sealed class UpdateService
         else
         {
             SetLocalFor(generation, failed ? new UpdateStatus(UpdateState.InstallFailed) : new UpdateStatus(UpdateState.UpToDate));
+            await RestartLauncherIfStaleAsync();
+        }
+    }
+
+    /// <summary>When an app piece on disk is newer than the one the launcher opened, restart the launcher (a few seconds, not the box).</summary>
+    public async Task RestartLauncherIfStaleAsync()
+    {
+        try
+        {
+            if (_apps is not null && _launcherStale?.Invoke() == true)
+            {
+                _log("couchbox-apps: restarting the launcher for new app screens");
+                await _apps.RestartLauncherAsync();
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-apps: could not restart the launcher: {e.GetType().Name}");
         }
     }
 

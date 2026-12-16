@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Tests for scripts/build-apps.py (needs the dotnet SDK): the app pieces build, say what they are, and build the same twice."""
+import gzip
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOL = ROOT / "scripts" / "build-apps.py"
+
+
+def run(*args):
+    return subprocess.run([sys.executable, str(TOOL), *args], check=True, capture_output=True, text=True)
+
+
+class BuildApps(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.one = tempfile.TemporaryDirectory()
+        cls.two = tempfile.TemporaryDirectory()
+        run("package", "--out", cls.one.name)
+        run("package", "--out", cls.two.name)
+
+    def test_lists_both_apps_at_one_point_oh(self):
+        out = run("list", "--out", self.one.name).stdout.split("\n")
+        self.assertIn("games 1.0", out)
+        self.assertIn("plex 1.0", out)
+
+    def test_the_same_sources_give_the_same_bytes(self):
+        a = json.loads((Path(self.one.name) / "apps.json").read_text())
+        b = json.loads((Path(self.two.name) / "apps.json").read_text())
+        self.assertEqual(a, b)
+        for piece in a:
+            self.assertEqual(
+                (Path(self.one.name) / piece["file"]).read_bytes(),
+                (Path(self.two.name) / piece["file"]).read_bytes(),
+            )
+
+    def test_each_package_holds_its_manifest_and_dll_and_the_checksums_match(self):
+        for piece in json.loads((Path(self.one.name) / "apps.json").read_text()):
+            data = (Path(self.one.name) / piece["file"]).read_bytes()
+            self.assertEqual(hashlib.sha256(data).hexdigest(), piece["sha256"])
+            self.assertEqual(len(data), piece["size"])
+            with tarfile.open(fileobj=io.BytesIO(gzip.decompress(data))) as tar:
+                names = sorted(tar.getnames())
+                manifest = json.loads(tar.extractfile("app.json").read())
+                self.assertEqual(names, sorted(["app.json", manifest["assembly"]]))
+                dll = tar.extractfile(manifest["assembly"]).read()
+                self.assertEqual(manifest["files"], [{"name": manifest["assembly"], "sha256": hashlib.sha256(dll).hexdigest()}])
+                for member in tar.getmembers():
+                    self.assertEqual((member.mtime, member.uid, member.gid), (0, 0, 0))
+            self.assertEqual(manifest["id"], piece["id"])
+            self.assertEqual(manifest["version"], piece["version"])
+            self.assertEqual(manifest["compat"], 1)
+
+    def test_stage_writes_the_folder_the_image_carries(self):
+        with tempfile.TemporaryDirectory() as out:
+            run("stage", "--out", out)
+            for app in ("games", "plex"):
+                manifest = json.loads((Path(out) / app / "app.json").read_text())
+                self.assertTrue((Path(out) / app / manifest["assembly"]).is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

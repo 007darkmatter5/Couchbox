@@ -20,7 +20,7 @@ public class RemoteImageTests
         var conf = Read("image/mkosi.conf");
         Assert.Contains("openssh-server", conf);
         Assert.Matches(@"(?m)^\s+sudo\s*$", conf);
-        Assert.Contains("ImageVersion=0.6.46", conf);
+        Assert.Contains("ImageVersion=0.6.47", conf);
     }
 
     [Fact]

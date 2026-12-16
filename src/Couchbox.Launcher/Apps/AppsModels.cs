@@ -82,6 +82,15 @@ public sealed record AppsPaths
     /// <summary>Plex's HOME. flatpak keeps the app's data under it (.var/app/tv.plex.PlexHTPC), on the data partition, so it survives restarts and OS updates.</summary>
     public string PlexHomeDir => Path.Combine(PlexDir, "home");
 
+    /// <summary>The app pieces built into the image (one folder per app). Read-only.</summary>
+    public string BuiltinAppsDir { get; init; } = Path.Combine(AppContext.BaseDirectory, "apps");
+
+    /// <summary>The app pieces installed from the online list: PACKAGES/ID/VERSION/. Root writes (the helper), anyone reads. Survives OS updates.</summary>
+    public string PackagesDir => Path.Combine(DataDir, "app-pkgs");
+
+    /// <summary>What the launcher remembers about each app piece (set aside, on trial, proven): STATE/ID/. The launcher user writes.</summary>
+    public string AppStateDir => Path.Combine(DataDir, "app-state");
+
     public string GamesDir => Path.Combine(AppsDir, "games");
 
     public string CoresDir => Path.Combine(GamesDir, "cores");
@@ -91,7 +100,9 @@ public sealed record AppsPaths
     /// <summary>The Games app's own settings (roms.json). Deleted with the cores when Games is removed.</summary>
     public string ConfigDir => Path.Combine(GamesDir, "config");
 
-    public static AppsPaths Default { get; } = new();
+    public static AppsPaths Default { get; } = Environment.GetEnvironmentVariable("COUCHBOX_APPS_BUILTIN") is { Length: > 1 } dir && dir[0] == '/'
+        ? new AppsPaths { BuiltinAppsDir = dir }
+        : new AppsPaths();
 }
 
 public static class AppsCodes
@@ -116,13 +127,13 @@ public static class AppsSentences
     public const string CouldNotRemove = "Couldn't finish removing Retro Games. Try again.";
 
     /// <summary>Retro Games is already installed and the update didn't finish: its cores and its record are as they were.</summary>
-    public const string CouldNotUpdate = "Couldn't finish updating Retro Games. Nothing on your box changed. Try again.";
+    public const string CouldNotUpdate = "Retro Games update didn't work. Kept the old version.";
     public const string Unavailable = "The Store isn't available right now.";
 
     /// <summary>The one line the Store page shows when the online list could not be refreshed.</summary>
     public const string FeedNotRefreshed = "Couldn't refresh the Store list. Showing the last good one.";
 
-    public static string CouldNotUpdateApp(string name) => $"Couldn't finish updating {name}. Nothing on your box changed. Try again.";
+    public static string CouldNotUpdateApp(string name) => $"{name} update didn't work. Kept the old version.";
 
     public static string CouldNotInstallApp(string name) => $"Couldn't finish installing {name}. Nothing on your box changed. Try again.";
 

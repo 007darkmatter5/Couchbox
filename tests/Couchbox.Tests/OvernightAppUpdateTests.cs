@@ -454,6 +454,8 @@ internal sealed class StatusScript(int runningLooks, bool unreachable = false) :
 
     public Task RefreshFeedAsync(CancellationToken ct = default) => Task.CompletedTask;
 
+    public Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default) => Task.FromResult(AppsResult.Success(AppsJobStatus.Idle));
+
     public Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default) => Task.FromResult(AppsResult.Fail(AppsCodes.Invalid, "no"));
 
     public Task<AppsResult> InstallAsync(string id, CancellationToken ct = default) => Task.FromResult(AppsResult.Fail(AppsCodes.Invalid, "no"));

@@ -209,7 +209,7 @@ public class PlexExtensionAppsCoreTests : AppsTestBase
         System.RuntimePinIgnored.Add(PlexKit.ExtRef);
         var status = await Run(Core());
         Assert.Equal(AppsJobStates.Failed, status.State);
-        Assert.Equal("Couldn't finish updating Plex. Nothing on your box changed. Try again.", status.Message);
+        Assert.Equal("Plex update didn't work. Kept the old version.", status.Message);
         Assert.Null(Assert.Single(InstalledStore.Read(Paths)).Extensions);
         Assert.Contains(Flat + "uninstall -y --noninteractive " + PlexKit.ExtRef, FlatpakCalls());
         Assert.DoesNotContain(Flat + "uninstall -y --noninteractive tv.plex.PlexHTPC", FlatpakCalls());

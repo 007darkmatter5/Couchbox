@@ -40,6 +40,9 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
     private readonly Func<bool> _gameRunning;
     private readonly Func<bool> _osUpdateBusy;
     private readonly Func<bool> _appRunning;
+    private readonly Func<AppUpdateContext?> _context;
+    private readonly Func<string?> _versionOf;
+    private readonly Func<Task>? _afterUpdate;
     private readonly TimeProvider _time;
     private readonly TimeSpan _poll;
     private readonly TimeSpan _limit;
@@ -60,8 +63,14 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
         TimeProvider? time = null,
         TimeSpan? poll = null,
         TimeSpan? limit = null,
-        Func<bool>? appRunning = null)
+        Func<bool>? appRunning = null,
+        Func<AppUpdateContext?>? context = null,
+        Func<string?>? versionOf = null,
+        Func<Task>? afterUpdate = null)
     {
+        _context = context ?? (() => null);
+        _versionOf = versionOf ?? (() => null);
+        _afterUpdate = afterUpdate;
         _appRunning = appRunning ?? (() => false);
         _id = id;
         _catalog = catalog;
@@ -88,6 +97,9 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
 
     public string Title => AppName + " updates";
 
+    /// <summary>"Version 1.0": the version of the app's own screens in use right now. Empty for an app that has none (it is only a program).</summary>
+    public string VersionLine => _versionOf() is { Length: > 0 } v ? $"Version {v}" : string.Empty;
+
     /// <summary>Progress of the running update, 0 to 100.</summary>
     public int Percent { get; private set; }
 
@@ -107,10 +119,12 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
         ? _waiting ? WaitingText : $"Updating… {Percent}%"
         : !_present ? NotInstalledText
         : FailureText is not null ? FailureText
-        : _message ?? (_pending is null ? UpToDateText : $"Update available: {_pending.Reason}");
+        : _message ?? (_pending is null ? UpToDateText
+            : _pending.NewVersion is not null ? (_pending.NeedsCouchbox ? _pending.Describe(couchboxUpdateOut: true) : $"Update available: {_pending.Describe(true)}")
+            : $"Update available: {_pending.Reason}");
 
     /// <summary>Whether the Update button is offered (something is pending and no update is running).</summary>
-    public bool CanUpdate => _present && _pending is not null && View == AppUpdateView.Ready;
+    public bool CanUpdate => _present && _pending is not null && !_pending.NeedsCouchbox && View == AppUpdateView.Ready;
 
     /// <summary>The focusable rows: Update when there is one to run, otherwise Back, so there is always something highlighted.</summary>
     public IReadOnlyList<string> Rows => CanUpdate ? [UpdateLabel] : [BackLabel];
@@ -124,7 +138,7 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
             AppName = app?.Name ?? _id;
             var installed = InstalledStore.Read(_paths);
             _present = app is not null && app.SupportsArch(_arch) && installed.Any(a => a.Id == _id);
-            _pending = app is null ? null : AppUpdates.For(app, installed, _arch);
+            _pending = app is null ? null : AppUpdates.For(app, installed, _arch, _context());
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -227,6 +241,11 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
             {
                 // The helper lost track of the job but the disk shows it worked.
                 outcome = AppJobOutcome.Finished;
+            }
+
+            if (outcome.Done && _afterUpdate is not null)
+            {
+                await _afterUpdate();
             }
 
             End(outcome.Done ? null : outcome.Kind switch

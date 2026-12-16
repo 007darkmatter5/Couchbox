@@ -74,10 +74,10 @@ public class PlexCatalogTests
     }
 
     [Fact]
-    public void Both_copies_are_byte_identical_and_the_serial_is_five()
+    public void Both_copies_are_byte_identical_and_the_serial_is_six()
     {
         Assert.Equal(Repo("store/catalog.json"), Repo("image/mkosi.extra/usr/lib/couchbox/store/catalog.json"));
-        Assert.Equal(5, Catalog.Parse(Repo("store/catalog.json")).Serial);
+        Assert.Equal(6, Catalog.Parse(Repo("store/catalog.json")).Serial);
     }
 
     [Fact]
@@ -350,7 +350,7 @@ public class PlexAppsCoreTests : AppsTestBase
         System.ActiveCommit = PlexKit.Commit; // the pin never lands
         var status = await Run(NewCore(PlexKit.Build(PlexKit.NewCommit)));
         Assert.Equal(AppsJobStates.Failed, status.State);
-        Assert.Equal("Couldn't finish updating Plex. Nothing on your box changed. Try again.", status.Message);
+        Assert.Equal("Plex update didn't work. Kept the old version.", status.Message);
         Assert.Equal(PlexKit.Commit, Assert.Single(InstalledStore.Read(Paths)).Commit);
         Assert.DoesNotContain(FlatpakCalls(), c => c.Contains(" uninstall ", StringComparison.Ordinal));
     }
@@ -992,6 +992,8 @@ public class PlexUiTests : PlexTestBase
         pins.Create("1234");
         Couchbox.Tests.Look.HomeTestServices.Add(_ctx.Services, Path.Combine(_home.FullName, "home"));
         _ctx.Services.AddSingleton(Apps);
+        _ctx.Services.AddSingleton(Couchbox.Launcher.Apps.Host.AppRegistry.Empty);
+        _ctx.Services.AddSingleton(new Couchbox.Launcher.Apps.Host.AppState(Apps));
         _ctx.Services.AddSingleton(pins);
         _ctx.Services.AddSingleton(new PinSession());
         _ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(PlexKit.Build()));
@@ -1147,6 +1149,8 @@ public class PlexUiTests : PlexTestBase
         ctx.Services.AddSingleton(Apps);
         ctx.Services.AddSingleton(Player);
         ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(PlexKit.Build()));
+        ctx.Services.AddSingleton(Couchbox.Launcher.Apps.Host.AppRegistry.Empty);
+        ctx.Services.AddSingleton(new Couchbox.Launcher.Apps.Host.AppState(Apps));
         ctx.Services.AddSingleton<IAppsClient>(new MockAppsClient());
         ctx.Services.AddSingleton(new GamePlayer(new FakeGameRunner(), new FakeInput(), Games, Apps, Time, _ => { }, TimeSpan.FromHours(1), fileExists: _ => true));
         ctx.Services.AddSingleton(new UpdateService(AppUpdateKit.UpdatePaths(Tmp.FullName), new AppUpdateKit.Checker(null), log: _ => { }));
@@ -1163,6 +1167,8 @@ public class PlexUiTests : PlexTestBase
         ctx.Services.AddSingleton(Apps);
         ctx.Services.AddSingleton(Player);
         ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(PlexKit.Build()));
+        ctx.Services.AddSingleton(Couchbox.Launcher.Apps.Host.AppRegistry.Empty);
+        ctx.Services.AddSingleton(new Couchbox.Launcher.Apps.Host.AppState(Apps));
         var sound = new SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound"), RunDir = Path.Combine(Tmp.FullName, "run") };
         ctx.Services.AddSingleton(sound);
         ctx.Services.AddSingleton(new SoundChoiceStore(sound));

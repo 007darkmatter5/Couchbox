@@ -14,7 +14,7 @@ public sealed record BarItem(string Id, string Label, bool IsSearch);
 /// highlighted game and remembers the choice (<see cref="GamesViewStore"/>). Search and the chip combine, in both views.
 /// Back clears both before it goes Home.
 /// </summary>
-public sealed class GamesViewModel : INavPage
+public sealed class GamesViewModel : INavPage, IReadyToLeavePage
 {
     public const string OfflineText = "Your Games folder is offline right now.";
     public const string NoFolderText = "Add a Games folder in Settings, Network folders.";

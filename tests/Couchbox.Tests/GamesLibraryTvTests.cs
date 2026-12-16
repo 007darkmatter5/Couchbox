@@ -177,9 +177,9 @@ public class GamesLibraryTvTests : TidyTestBase
     public async Task The_confirm_sentence_names_every_part_with_commas_for_three()
     {
         var p = new TidyPreview("x", TidyPreviewKind.Tidy, TidyStyle.Couchbox, 212, 4, 18, 3, [], [], true, null, []);
-        Assert.Equal("Move 212 games, convert 4 .7z games to .zip, and put 3 files in Needs attention?", GamesLibraryViewModel.ConfirmSentence(p));
-        Assert.Equal("Move 1 game?", GamesLibraryViewModel.ConfirmSentence(p with { Moved = 1, Converted = 0, NeedsAttention = 0 }));
-        Assert.Equal("File 5 new games?", GamesLibraryViewModel.ConfirmSentence(p with { Kind = TidyPreviewKind.Import, Moved = 5, Converted = 0, NeedsAttention = 0 }));
+        Assert.Equal("Move 212 games, convert 4 .7z games to .zip, and put 3 files in Needs attention?", GamesLibraryText.ConfirmSentence(p));
+        Assert.Equal("Move 1 game?", GamesLibraryText.ConfirmSentence(p with { Moved = 1, Converted = 0, NeedsAttention = 0 }));
+        Assert.Equal("File 5 new games?", GamesLibraryText.ConfirmSentence(p with { Kind = TidyPreviewKind.Import, Moved = 5, Converted = 0, NeedsAttention = 0 }));
         await Task.CompletedTask;
     }
 
@@ -190,7 +190,7 @@ public class GamesLibraryTvTests : TidyTestBase
         Select(vm, "tidy");
         // The look is quick on a few files, so make the page think it is still looking.
         await Until(() => vm.View == GlView.Preview);
-        Assert.Equal(GamesLibraryViewModel.LookingText, GamesLibraryViewModel.LookingText);
+        Assert.Equal(GamesLibraryText.LookingText, GamesLibraryText.LookingText);
         Press(vm, NavCommand.Back);
         Assert.Equal(GlView.Main, vm.View);
         Assert.Equal(TidyJobState.Idle, _jobs.State);
@@ -539,7 +539,7 @@ public class GamesLibraryTvTests : TidyTestBase
         Make();
         _jobs = new TidyJobs(Svc);
         var vm = await OpenAsync();
-        Assert.Contains(GamesLibraryViewModel.InterruptedText, vm.Text);
+        Assert.Contains(GamesLibraryText.InterruptedText, vm.Text);
         Assert.Contains("undo-run", Ids(vm));
         Assert.Contains("finish", Ids(vm));
         Select(vm, "finish");

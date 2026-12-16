@@ -16,6 +16,9 @@ public interface IAppsClient
 
     /// <summary>Asks the helper to look for a newer Store list. Returns at once; the helper does it in the background.</summary>
     Task RefreshFeedAsync(CancellationToken ct = default);
+
+    /// <summary>Asks the helper to restart the launcher (not the box) so it opens the app pieces now on disk.</summary>
+    Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default);
 }
 
 /// <summary>What the Tailscale page talks to: the root helper over the same socket, or a fake. Every call has its own time limit.</summary>
@@ -52,6 +55,9 @@ public sealed class SocketAppsClient : IAppsClient, ITailscaleClient
 
     public async Task RefreshFeedAsync(CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("refresh"), TimeSpan.FromSeconds(8), ct);
+
+    public async Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default) =>
+        await CallAsync(new AppsRequest("restart-launcher"), TimeSpan.FromSeconds(10), ct) ?? Unavailable();
 
     async Task<TailscaleStatus?> ITailscaleClient.StatusAsync(CancellationToken ct) =>
         (await CallAsync(new AppsRequest("ts-status"), TimeSpan.FromSeconds(15), ct))?.Tailscale;
@@ -116,6 +122,17 @@ public sealed class MockAppsClient : IAppsClient
     public List<string> Removed { get; } = [];
 
     public int Refreshes { get; private set; }
+
+    public int Restarts { get; private set; }
+
+    public Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            Restarts++;
+            return Task.FromResult(Unreachable ? AppsResult.Fail(AppsCodes.Failed, AppsSentences.Unavailable) : AppsResult.Success(_status));
+        }
+    }
 
     public Task RefreshFeedAsync(CancellationToken ct = default)
     {
