@@ -1,0 +1,32 @@
+processor	: 0
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: Some CPU
+stepping	: 1
+cpu MHz		: 2500.000
+cache size	: 18432 KB
+physical id	: 0
+siblings	: 2
+core id		: 0
+cpu cores	: 2
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep
+bogomips	: 4992.00
+address sizes	: 46 bits physical, 48 bits virtual
+
+processor	: 1
+vendor_id	: GenuineIntel
+cpu family	: 6
+model		: 183
+model name	: Some CPU
+stepping	: 1
+cpu MHz		: 2500.000
+cache size	: 18432 KB
+physical id	: 0
+siblings	: 2
+core id		: 1
+cpu cores	: 2
+flags		: fpu vme de pse tsc msr pae mce cx8 apic sep
+bogomips	: 4992.00
+address sizes	: 46 bits physical, 48 bits virtual
+

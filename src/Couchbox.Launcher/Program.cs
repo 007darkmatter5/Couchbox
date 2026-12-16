@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Hardware;
 using Couchbox.Launcher.Apps;
 using Couchbox.Launcher.Bluetooth;
 using Couchbox.Launcher.Components;
@@ -184,6 +185,30 @@ builder.Services.AddSingleton(sp =>
     http.DefaultRequestHeaders.UserAgent.ParseAdd("Couchbox/" + sp.GetRequiredService<UpdateService>().CurrentVersion);
     return new GameArtResolver(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<ScreenScraperLoginStore>(), http);
 });
+// Hardware detection (0.6.45): what this box is made of (hardware.json), and the Retro Games Systems matrix built on it.
+builder.Services.AddSingleton(HardwarePaths.Default);
+builder.Services.AddSingleton(sp => new HardwareStore(sp.GetRequiredService<HardwarePaths>()));
+builder.Services.AddSingleton<IHardwareSource>(sp =>
+{
+    var paths = sp.GetRequiredService<HardwarePaths>();
+    return paths.FixtureDir is { } dir
+        ? new FixtureHardwareSource(dir)
+        : new SystemHardwareSource(paths, () => sp.GetRequiredService<UpdatePaths>().DetectTarget());
+});
+builder.Services.AddSingleton(sp => new HardwareService(sp.GetRequiredService<HardwareStore>(), sp.GetRequiredService<IHardwareSource>()));
+builder.Services.AddSingleton(sp =>
+{
+    SystemNeeds? needs = null;
+    var path = sp.GetRequiredService<HardwarePaths>().NeedsFile;
+    return new SystemSwitches(
+        () => sp.GetRequiredService<GameLibrary>().ChipSystems,
+        sp.GetRequiredService<HardwareService>(),
+        () => needs ??= SystemNeeds.Load(path),
+        new SystemSwitchStore(sp.GetRequiredService<GamesPaths>()));
+});
+builder.Services.AddHostedService(sp => new HardwareBootCheck(
+    sp.GetRequiredService<HardwareService>(),
+    () => sp.GetRequiredService<GamePlayer>().IsPlaying || sp.GetRequiredService<PlexPlayer>().IsRunning));
 builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new GamesViewStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new ControllerMapStore(sp.GetRequiredService<GamesPaths>()));
@@ -230,7 +255,9 @@ builder.Services.AddSingleton(sp => new GamePlayer(
         var remote = sp.GetRequiredService<RemoteMode>();
         return remote.ReadStatus().IsActive(remote.Now);
     },
-    gate: sp.GetRequiredService<RunGate>()));
+    gate: sp.GetRequiredService<RunGate>(),
+    // A system that is switched off in Retro Games, Systems never starts.
+    systemOn: id => sp.GetRequiredService<SystemSwitches>().IsOn(id)));
 // Plex (Plex HTPC from the Store, pc only): run as this user like a game, leaves by typing Plex's own exit key into it.
 builder.Services.AddSingleton(sp => new PlexPlayer(
     new FlatpakGameRunner(),

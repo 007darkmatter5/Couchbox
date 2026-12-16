@@ -1,0 +1,8 @@
+Architecture:                            x86_64
+CPU(s):                                  12
+On-line CPU(s) list:                     0-11
+Vendor ID:                               GenuineIntel
+Model name:                              12th Gen Intel(R) Core(TM) i5-12400
+Thread(s) per core:                      2
+Core(s) per socket:                      6
+Socket(s):                               1

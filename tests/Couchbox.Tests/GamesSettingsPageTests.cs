@@ -34,6 +34,11 @@ public class GamesSettingsPageTests : SoundComboBase
             var chime = Path.Combine(Tmp.FullName, "chime-src.wav");
             _ctx.Services.AddSingleton(nav ?? new LauncherNavigation());
             _ctx.Services.AddSingleton(new LeaveGameStore(Games));
+            _ctx.Services.AddSingleton(new Couchbox.Launcher.Hardware.SystemSwitches(
+                () => [new GameSystem("nes", "NES", [".nes"], "a"), new GameSystem("snes", "SNES", [".sfc"], "b"), new GameSystem("arcade", "Arcade", [], "c")],
+                new Couchbox.Launcher.Hardware.HardwareService(new Couchbox.Launcher.Hardware.HardwareStore(new Couchbox.Launcher.Hardware.HardwarePaths { StateDir = Path.Combine(Tmp.FullName, "hw") }), new Couchbox.Launcher.Hardware.FixtureHardwareSource(HwFx.Dir("geekom")), log: _ => { }),
+                HwFx.Needs,
+                new Couchbox.Launcher.Hardware.SystemSwitchStore(Games)));
             _ctx.Services.AddSingleton<ICatalogSource>(new FixedCatalogSource(TestCatalog.BuildWithArcade()));
             _ctx.Services.AddSingleton(Apps);
             _ctx.Services.AddSingleton(Sound);
@@ -51,7 +56,7 @@ public class GamesSettingsPageTests : SoundComboBase
         var page = Render();
         Assert.Equal("Retro Games settings", page.Find("h1").TextContent.Trim());
         Assert.Equal(
-            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Updates: Up to date"],
+            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Systems: 3 of 3 on", "Updates: Up to date"],
             page.FindAll(".controls-row").Select(r => r.TextContent.Trim()));
         Assert.Contains("How to leave a game", page.Markup);
         Assert.Contains("The Xbox/Guide button, Home, Back and Esc still work too.", page.Markup);
@@ -97,6 +102,23 @@ public class GamesSettingsPageTests : SoundComboBase
     }
 
     [Fact]
+    public void Pressing_the_Systems_row_opens_the_Systems_page_and_Back_returns_with_it_highlighted()
+    {
+        var nav = new LauncherNavigation();
+        var page = Render(nav);
+        page.FindAll(".controls-row").First(r => r.TextContent.Trim().StartsWith("Systems")).Click();
+        Assert.Equal(LauncherScreen.Systems, nav.Screen);
+        Assert.EndsWith("/games/systems", _ctx.Services.GetRequiredService<FakeNavigationManager>().Uri);
+
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
+        _ctx.DisposeComponents();
+        Assert.Equal("Systems: 3 of 3 on", Render(nav).Find(".controls-row.focused").TextContent.Trim());
+        _ctx.DisposeComponents();
+        Assert.Equal("Leave a game: Hold Start + Select for 2 seconds", Render(nav).Find(".controls-row.focused").TextContent.Trim());
+    }
+
+    [Fact]
     public void The_Updates_row_says_Up_to_date_or_the_pending_reason()
     {
         var page = Render();
@@ -133,7 +155,7 @@ public class GamesSettingsPageTests : SoundComboBase
         var model = new GameSettingsPageModel(new LeaveGameStore(Games), new EvdevGameInput(Path.Combine(Tmp.FullName, "input3")), new GameSoundTest(new NoRunner(), Games, Apps, () => false, Sound, _ => true, null, null, _ => { }));
         var opened = 0;
         model.UpdatesRequested += () => opened++;
-        for (var i = 0; i < 9; i++)
+        for (var i = 0; i < 10; i++)
         {
             model.Handle(NavCommand.Down);
         }

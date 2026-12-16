@@ -1,0 +1,28 @@
+==========
+VULKANINFO
+==========
+
+Vulkan Instance Version: 1.4.309
+
+
+Instance Extensions: count = 18
+-------------------------------
+VK_EXT_debug_report                    : extension revision 10
+VK_KHR_surface                         : extension revision 25
+
+Instance Layers:
+----------------
+
+Devices:
+========
+GPU0:
+	apiVersion         = 1.4.305
+	driverVersion      = 25.0.7
+	vendorID           = 0x8086
+	deviceID           = 0x4692
+	deviceType         = PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
+	deviceName         = Intel(R) UHD Graphics 730 (ADL GT1)
+	driverID           = DRIVER_ID_INTEL_OPEN_SOURCE_MESA
+	driverName         = Intel open-source Mesa driver
+	driverInfo         = Mesa 25.0.7-2+deb13u1
+	conformanceVersion = 1.4.0.0
