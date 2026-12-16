@@ -188,6 +188,34 @@ public sealed class WebRomsFolderTests : IDisposable
     }
 
     [Fact]
+    public async Task Removing_Games_takes_its_tiles_and_pages_away_and_the_old_addresses_say_so_kindly_and_putting_it_back_brings_them_back()
+    {
+        await _web.TurnOnAsync();
+        Install();
+        var cookie = await SignIn();
+        Assert.Contains("id=\"tile-games\"", (await Get("/settings", cookie)).Body);
+
+        InstalledStore.Write(_apps, []);
+        var settings = (await Get("/settings", cookie)).Body;
+        Assert.DoesNotContain("tile-games", settings);
+        Assert.DoesNotContain("Games library", settings);
+        foreach (var path in new[] { "/games", "/games/roms", "/games/roms?f=games&p=ROMs", "/games-library", "/games-library/undo", "/games-library/identify" })
+        {
+            var gone = await Get(path, cookie);
+            Assert.Equal(HttpStatusCode.NotFound, gone.Status);
+            Assert.Contains("Retro Games isn&#39;t installed. You can add it from the Store on the TV.", gone.Body);
+            Assert.Contains("href=\"/settings\">Back to Settings</a>", gone.Body);
+        }
+
+        // Without a session the same addresses still go to sign-in (the PIN and sign-in gates are the page frame's, not the app's).
+        Assert.Equal("/signin", (await Get("/games-library")).Location);
+
+        Install();
+        Assert.Equal(HttpStatusCode.OK, (await Get("/games", cookie)).Status);
+        Assert.Contains("id=\"tile-games-library\"", (await Get("/settings", cookie)).Body);
+    }
+
+    [Fact]
     public async Task Without_a_session_the_pages_go_to_sign_in()
     {
         await _web.TurnOnAsync();
