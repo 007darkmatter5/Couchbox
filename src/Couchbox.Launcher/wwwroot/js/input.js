@@ -14,10 +14,39 @@ window.couchboxInput = {
   },
   // Defaults match ControlsMap.DefaultMouse; .NET pushes the saved ones with setMaps.
   maps: { mouse: { left: "select", right: "back", middle: "home", back: "back", forward: "nothing" } },
+  // Remote keys the saved remote map knows (the defaults until .NET pushes them), and whether the Remote buttons
+  // page is open: then every remote button is sent so the page can name it.
+  remoteKeys: new Set(),
+  learning: false,
   setMaps(maps) {
     if (maps && maps.mouse) {
       this.maps = { ...this.maps, mouse: { ...maps.mouse } };
     }
+    if (maps && Array.isArray(maps.remote)) {
+      this.remoteKeys = new Set(maps.remote);
+    }
+  },
+  setLearning(on) {
+    this.learning = !!on;
+  },
+  // The name for a key event: its key, or when that is empty or "Unidentified" its code ("code:..."), or its key
+  // code ("keycode:178"), or "Unidentified" when it has none of them (the launcher shows that as not supported).
+  keyId(event) {
+    const key = event.key;
+    if (key && key !== "Unidentified") {
+      return key;
+    }
+    if (event.code && event.code !== "Unidentified") {
+      return "code:" + event.code;
+    }
+    if (event.keyCode && event.keyCode !== 229) {
+      return "keycode:" + event.keyCode;
+    }
+    return "Unidentified";
+  },
+  // Modifier and lock keys are never remote buttons.
+  isModifier(key) {
+    return ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock", "ScrollLock", "Fn", "FnLock", "OS", "Hyper", "Super", "Dead", "Process"].includes(key);
   },
   // The action word for a DOM button: select, back, home, settings or nothing.
   mouseAction(button) {
@@ -166,13 +195,11 @@ window.couchboxInput = {
   },
   start(dotNet) {
     const state = { dotNet, raf: 0, buttons: new Map(), stick: "" };
-    const keys = new Set([
-      "ArrowUp",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowRight",
-      "Enter",
-      "NumpadEnter",
+    // Arrows and OK: always sent, never remapped (KeyMap.FromFixedKey).
+    const fixedKeys = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "NumpadEnter"]);
+    // Remote keys the launcher has always used (the default remote map, ControlsMap/RemoteKeys.Defaults); the saved map
+    // adds the buttons that were learned (api.remoteKeys).
+    const defaultKeys = new Set([
       "Escape",
       "BrowserBack",
       "GoBack",
@@ -184,6 +211,7 @@ window.couchboxInput = {
       "ChannelUp",
       "ChannelDown",
     ]);
+    const known = (k) => fixedKeys.has(k) || defaultKeys.has(k) || window.couchboxInput.remoteKeys.has(k);
     // Remote keys the launcher ignores and Chromium must not act on (search, forward, reload ...).
     // Must match KeyMap.IsSwallowed.
     const swallowed = new Set([
@@ -196,19 +224,42 @@ window.couchboxInput = {
     ]);
 
     state.onKey = (event) => {
+      const api = window.couchboxInput;
       // Some remote keys arrive with an unhelpful key but a named code.
       let key = event.key;
-      if (!keys.has(key) && !swallowed.has(key) && (keys.has(event.code) || swallowed.has(event.code))) {
+      if (!known(key) && !swallowed.has(key) && (known(event.code) || swallowed.has(event.code))) {
         key = event.code;
       }
-      if (swallowed.has(key)) {
+      if (!known(key) && !swallowed.has(key) && (!key || key === "Unidentified")) {
+        // No DOM key: a code or key code if there is one (it can be learned), else "Unidentified" (not supported).
+        key = api.keyId(event);
+        if (!known(key) && !api.learning) {
+          return;
+        }
+      }
+      if (swallowed.has(key) && !known(key)) {
         event.preventDefault();
         event.stopPropagation();
-        // Still counts as activity (idle timer); the launcher does nothing with it.
+        // Still counts as activity (idle timer); the launcher does nothing with it (unless the Remote buttons page is open).
         state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
         return;
       }
-      if (!keys.has(key)) {
+      if (!known(key)) {
+        if (
+          api.learning &&
+          !event.ctrlKey &&
+          !event.altKey &&
+          !event.metaKey &&
+          (key.length > 1 || key === "Unidentified") &&
+          key !== "Backspace" &&
+          !api.isModifier(key)
+        ) {
+          // The Remote buttons page is open: tell it which button this is.
+          event.preventDefault();
+          event.stopPropagation();
+          state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
+          return;
+        }
         // Typing on a physical keyboard. The launcher only uses it while its
         // on-screen keyboard is open.
         if (

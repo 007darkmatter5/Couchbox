@@ -75,6 +75,33 @@ public sealed class ControlsStore
                 }
             }
 
+            var remote = RemoteKeys.Defaults();
+            var learned = new List<string>();
+            if (Section(root, "remote") is { } r)
+            {
+                foreach (var property in r.EnumerateObject())
+                {
+                    var key = property.Name;
+                    var action = property.Value.ValueKind == JsonValueKind.String ? RemoteActions.Parse(property.Value.GetString()) : null;
+                    if (action is null || RemoteKeys.IsFixed(key) || (!remote.ContainsKey(key) && (!RemoteKeys.IsLearnable(key) || learned.Count >= RemoteKeys.MaxLearned)))
+                    {
+                        continue;
+                    }
+
+                    if (!remote.ContainsKey(key))
+                    {
+                        learned.Add(key);
+                    }
+
+                    remote[key] = action.Value;
+                }
+            }
+
+            if (RemoteKeys.HasWayOut(remote))
+            {
+                map.ReplaceRemote(remote, learned);
+            }
+
             if (ControlsMap.HasWayOut(mouse))
             {
                 map.Replace(mouse);
@@ -150,6 +177,12 @@ public sealed class ControlsStore
             }
         }
 
+        var remote = new Dictionary<string, string>();
+        foreach (var key in map.RemoteKeyList)
+        {
+            remote[key] = map.GetRemote(key).FileWord();
+        }
+
         var data = new Dictionary<string, object>
         {
             ["version"] = 1,
@@ -157,6 +190,7 @@ public sealed class ControlsStore
                 .ToDictionary(p => p.First, p => Name(map.Get(p.Second))),
             ["controller"] = PadKeys.Zip(Enum.GetValues<PadButton>())
                 .ToDictionary(p => p.First, p => Name(map.Get(p.Second))),
+            ["remote"] = remote,
         };
 
         var temp = Path.Combine(_paths.Directory, "controls.json.tmp");

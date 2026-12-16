@@ -105,11 +105,12 @@
         }
 
         var map = _store.Current;
+        var remote = map.RemoteKeySet.ToArray();
         var mouse = Enum.GetValues<Couchbox.Launcher.Controls.MouseButton>()
             .ToDictionary(b => b.ToString().ToLowerInvariant(), b => map.Get(b).ToString().ToLowerInvariant());
         try
         {
-            await JS.InvokeVoidAsync("couchboxInput.setMaps", new { mouse });
+            await JS.InvokeVoidAsync("couchboxInput.setMaps", new { mouse, remote });
         }
         catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
         {
@@ -146,12 +147,26 @@
 
         Nav.NoteInput();
         InputActivity.Touch();
-        if (key == "Escape" && Nav.Page is IEscapeAware escape && escape.HandleEscape())
+        var map = (Services.GetService(typeof(Couchbox.Launcher.Controls.ControlsStore)) as Couchbox.Launcher.Controls.ControlsStore)?.Current;
+        var command = KeyMap.FromKey(key, map);
+        var learned = false;
+        if (Nav.Page is IRemoteLearning learning && !Couchbox.Launcher.Controls.RemoteKeys.IsFixed(key))
+        {
+            // Settings > Controls > Remote buttons: name the button. It still does what it is set to if that leaves the page.
+            learning.Pressed(key);
+            learned = true;
+        }
+
+        if (learned && command is null or NavCommand.Select or NavCommand.PageNext or NavCommand.PagePrevious)
         {
             return InvokeAsync(StateHasChanged);
         }
 
-        var command = KeyMap.FromKey(key);
+        if (key == "Escape" && command == NavCommand.Back && Nav.Page is IEscapeAware escape && escape.HandleEscape())
+        {
+            return InvokeAsync(StateHasChanged);
+        }
+
         if (command is null || (repeat && KeyMap.IgnoreRepeat(command.Value)))
         {
             return Task.CompletedTask;

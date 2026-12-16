@@ -5,13 +5,27 @@
 @inject PadLights Lights
 @inject IJSRuntime JS
 @inject IServiceProvider Services
-@implements IDisposable
+@implements IAsyncDisposable
 
 <h1 class="settings-title">Settings</h1>
 
 @if (_model.Message is { } message)
 {
     <p class="settings-status" role="status" aria-live="polite">@message</p>
+}
+
+@if (_model.Kind == ControlsPageKind.Remote)
+{
+    <p class="settings-status controls-prompt" role="status" aria-live="polite">
+        @if (_model.LastPressed is { } pressed)
+        {
+            <text>You pressed: <strong>@pressed</strong></text>
+        }
+        else
+        {
+            <text>@ControlsPageModel.RemotePrompt</text>
+        }
+    </p>
 }
 
 <div class="controls-layout">
@@ -108,6 +122,11 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender && Kind == ControlsPageKind.Remote)
+        {
+            await SetLearning(true);
+        }
+
         if (_revealedFocus == _model.Focus)
         {
             return;
@@ -123,7 +142,7 @@
         }
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
         _model.Changed -= OnChanged;
         Store.Changed -= OnChanged;
@@ -132,6 +151,23 @@
         if (ReferenceEquals(Nav.Page, _model))
         {
             Nav.Page = null;
+        }
+
+        if (Kind == ControlsPageKind.Remote)
+        {
+            await SetLearning(false);
+        }
+    }
+
+    // While the Remote buttons page is open the page hears every remote button, so it can name it.
+    private async Task SetLearning(bool on)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.setLearning", on);
+        }
+        catch (Exception e) when (e is JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
         }
     }
 }

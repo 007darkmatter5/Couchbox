@@ -38,6 +38,9 @@ public enum LauncherScreen
     /// <summary>Settings, Controls, Controller buttons.</summary>
     ControlsController,
 
+    /// <summary>Settings, Controls, Remote buttons.</summary>
+    ControlsRemote,
+
     /// <summary>Retro Games, Settings, Box art (the optional ScreenScraper login), behind the PIN. Only while Retro Games is installed.</summary>
     BoxArt,
 

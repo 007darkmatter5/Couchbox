@@ -1108,19 +1108,19 @@ public class GameSettingsNavigationTests
     }
 
     [Fact]
-    public void The_controls_menu_has_only_the_two_buttons_even_with_games()
+    public void The_controls_menu_has_the_same_three_buttons_even_with_games()
     {
-        Assert.Equal(["Mouse buttons", "Controller buttons"], Controls(false).Model.Rows.Select(r => r.Label));
-        Assert.Equal(["Mouse buttons", "Controller buttons"], Controls(true).Model.Rows.Select(r => r.Label));
+        Assert.Equal(["Mouse buttons", "Controller buttons", "Remote buttons"], Controls(false).Model.Rows.Select(r => r.Label));
+        Assert.Equal(["Mouse buttons", "Controller buttons", "Remote buttons"], Controls(true).Model.Rows.Select(r => r.Label));
         var (nav, model) = Controls(true);
         for (var i = 0; i < 4; i++)
         {
             nav.Apply(NavCommand.Down);
         }
 
-        Assert.Equal(1, model.Focus);
+        Assert.Equal(2, model.Focus);
         nav.Apply(NavCommand.Select);
-        Assert.Equal(LauncherScreen.ControlsController, nav.Screen);
+        Assert.Equal(LauncherScreen.ControlsRemote, nav.Screen);
 
         var (nav2, _) = Controls(true);
         nav2.Apply(NavCommand.Select);
@@ -1128,14 +1128,14 @@ public class GameSettingsNavigationTests
     }
 
     [Fact]
-    public void A_saved_third_button_index_never_lands_past_the_second_button()
+    public void A_saved_button_index_never_lands_past_the_last_button()
     {
         var dir = Path.Combine(Path.GetTempPath(), "cbx-ctl624-" + Guid.NewGuid().ToString("N"));
-        var nav = new LauncherNavigation { ControlsIndex = 2 };
+        var nav = new LauncherNavigation { ControlsIndex = 5 };
         foreach (var games in new[] { false, true })
         {
             var model = new ControlsPageModel(ControlsPageKind.Menu, new ControlsStore(new ControlsPaths { Directory = dir }), nav, games);
-            Assert.Equal(1, model.Focus);
+            Assert.Equal(2, model.Focus);
         }
     }
 }

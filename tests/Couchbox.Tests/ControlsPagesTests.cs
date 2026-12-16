@@ -191,11 +191,11 @@ public class ControlsPagesUiTests : TestContext
     }
 
     [Fact]
-    public void The_controls_page_has_two_buttons_and_the_settings_title()
+    public void The_controls_page_has_three_buttons_and_the_settings_title()
     {
         var layout = Render<SettingsControls>("/settings/controls");
         Assert.Equal("Settings", layout.Find("h1.settings-title").TextContent.Trim());
-        Assert.Equal(["Mouse buttons", "Controller buttons"], Rows(layout));
+        Assert.Equal(["Mouse buttons", "Controller buttons", "Remote buttons"], Rows(layout));
         Assert.Equal("Mouse buttons", Focused(layout));
     }
 
