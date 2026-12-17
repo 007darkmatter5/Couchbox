@@ -170,8 +170,18 @@ public sealed partial class AppsCore
             throw new InvalidDataException("an emulator in the app piece is not allowed");
         }
 
+        // Room is only needed for what is not on the box yet.
+        var missing = new List<AppEmulator>();
+        foreach (var emulator in wanted)
+        {
+            if (!await EmulatorPresentAsync(emulator))
+            {
+                missing.Add(emulator);
+            }
+        }
+
         var (free, total) = _system.DiskSpace(_paths.DataDir);
-        if (!AppsSpace.EnoughRoom(free, total, wanted.Sum(e => e.NeedBytes)))
+        if (missing.Count > 0 && !AppsSpace.EnoughRoom(free, total, missing.Sum(e => e.NeedBytes)))
         {
             throw new IOException("not enough room for the emulator");
         }
@@ -194,6 +204,81 @@ public sealed partial class AppsCore
         }
 
         return done;
+    }
+
+    // True when the emulator is already on the box (the flatpak is installed, or the payload folder holds this very file).
+    private async Task<bool> EmulatorPresentAsync(AppEmulator emulator)
+    {
+        if (emulator.IsFlatpak)
+        {
+            return (await Flatpak(FlatpakCommands.Info(emulator.AppId!), "info emulator", TimeSpan.FromMinutes(5))).Ok;
+        }
+
+        var marker = Path.Combine(_paths.EmulatorDir(emulator.Id!), ".payload-sha256");
+        return emulator.PayloadFor(_system.Arch) is { } payload && File.Exists(marker) && Same(File.ReadAllText(marker).Trim(), payload.Sha256!);
+    }
+
+    /// <summary>
+    /// The piece of this app the launcher would run now (newest that fits this Couchbox, in the image or installed; an installed one that was
+    /// set aside or does not match its checksums is skipped), or null. Reinstalling the app brings back the emulators this piece names.
+    /// </summary>
+    private AppManifest? PieceInUse(string id)
+    {
+        var state = new AppState(_paths);
+        foreach (var candidate in AppHost.Order(AppHost.Discover(_paths).Where(c => c.Manifest.Id == id), AppApi.Supported))
+        {
+            if (candidate.Source == AppSource.Installed
+                && (state.IsSetAside(id, candidate.Manifest.Version!) || !AppHost.FilesMatch(candidate, out _)))
+            {
+                continue;
+            }
+
+            return candidate.Manifest;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Installing the app (no newer piece to install): the emulators the piece already on the box names go in first, then the app itself.
+    /// If anything fails, the emulators this job added go again, like a piece install. One that was already there stays and is not fetched again.
+    /// </summary>
+    private async Task InstallWithPieceEmulatorsAsync(CatalogApp app)
+    {
+        var undo = new List<Func<Task>>();
+        var commit = new List<Action>();
+        try
+        {
+            var emulators = new List<InstalledEmulator>();
+            if (PieceInUse(app.Id!) is { } piece && piece.EmulatorList.Count > 0)
+            {
+                emulators = await InstallEmulatorsAsync(piece, false, undo, commit, 0, 98);
+            }
+
+            await InstallAsync(app);
+            RecordEmulators(app.Id!, emulators);
+        }
+        catch
+        {
+            for (var i = undo.Count - 1; i >= 0; i--)
+            {
+                try
+                {
+                    await undo[i]();
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    _log($"couchbox-apps: could not undo an emulator step: {e.GetType().Name}");
+                }
+            }
+
+            throw;
+        }
+
+        foreach (var done in commit)
+        {
+            done();
+        }
     }
 
     private async Task<InstalledEmulator> InstallFlatpakEmulatorAsync(AppEmulator emulator, List<Func<Task>> undo, int percent)
