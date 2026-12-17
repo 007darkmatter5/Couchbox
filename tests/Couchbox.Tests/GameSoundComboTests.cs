@@ -751,7 +751,7 @@ public class GameSettingsPageTests : SoundComboBase
     {
         var page = Make();
         Assert.Equal(
-            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Systems", "Updates: Up to date"],
+            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Systems", "Controls", "ROMs folder", "Games library", "Updates: Up to date"],
             page.Rows.Select(GameSettingsPageModel.Text));
         Assert.Contains("Xbox/Guide button, Home, Back and Esc still work", GameSettingsPageModel.HelpText);
     }
@@ -799,14 +799,22 @@ public class GameSettingsPageTests : SoundComboBase
         Assert.Equal(GameSettingsPageModel.BoxArtRow, page.Focus);
         page.Handle(NavCommand.Down);
         Assert.Equal(GameSettingsPageModel.SystemsRow, page.Focus);
+        // The three entries moved here from the Retro Games page come in this order: Controls, ROMs folder, Games library.
+        page.Handle(NavCommand.Down);
+        Assert.Equal(GameSettingsPageModel.ControlsRow, page.Focus);
+        page.Handle(NavCommand.Down);
+        Assert.Equal(GameSettingsPageModel.RomsFolderRow, page.Focus);
+        page.Handle(NavCommand.Down);
+        Assert.Equal(GameSettingsPageModel.LibraryRow, page.Focus);
         page.Handle(NavCommand.Down);
         Assert.Equal(GameSettingsPageModel.UpdatesRow, page.Focus);
         page.Handle(NavCommand.Down);
         Assert.Equal(GameSettingsPageModel.UpdatesRow, page.Focus);
-        page.Handle(NavCommand.Up);
-        page.Handle(NavCommand.Up);
-        page.Handle(NavCommand.Up);
-        page.Handle(NavCommand.Up);
+        for (var i = 0; i < 7; i++)
+        {
+            page.Handle(NavCommand.Up);
+        }
+
         Assert.Equal(GameSettingsPageModel.TestRow, page.Focus);
         page.Handle(NavCommand.Up);
         Assert.Equal(1, page.Focus);

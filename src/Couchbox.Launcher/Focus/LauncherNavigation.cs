@@ -369,17 +369,34 @@ public sealed class LauncherNavigation
         return was;
     }
 
-    // Back from the ROMs folder picker, the Games library, Retro Games settings (or the PIN pad in front of them) or the Controller map returns to Retro Games.
+    // Back from Retro Games settings (or the PIN pad in front of it or in front of the ROMs folder picker or Games library) returns to Retro Games, Settings highlighted.
     private void ReturnToGames()
     {
-        GamesReturnEntry = Screen switch
+        GamesReturnEntry = GamesEntryIds.SettingsId;
+        GameSettingsReturnEntry = null;
+        Screen = LauncherScreen.Games;
+    }
+
+    /// <summary>Set when Back leaves the Controller map, the ROMs folder picker or the Games library for Retro Games settings: the id of the row that opened it (the <see cref="GamesEntryIds"/> id). The settings page takes it when it opens.</summary>
+    public string? GameSettingsReturnEntry { get; private set; }
+
+    public string? TakeGameSettingsReturnEntry()
+    {
+        var was = GameSettingsReturnEntry;
+        GameSettingsReturnEntry = null;
+        return was;
+    }
+
+    // Back from the Controller map, the ROMs folder picker or the Games library returns to Retro Games settings with that row highlighted.
+    private void ReturnToGameSettings()
+    {
+        GameSettingsReturnEntry = Screen switch
         {
             LauncherScreen.GamesLibrary => GamesEntryIds.LibraryId,
             LauncherScreen.ControllerMap => GamesEntryIds.ControllerMapId,
-            LauncherScreen.GameSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.AppUpdates => GamesEntryIds.SettingsId,
             _ => GamesEntryIds.RomsId,
         };
-        Screen = LauncherScreen.Games;
+        Screen = LauncherScreen.GameSettings;
     }
 
     /// <summary>Set when Back leaves Box art for Retro Games settings: the Box art row there gets the highlight. The settings page takes it when it opens.</summary>
@@ -740,6 +757,7 @@ public sealed class LauncherNavigation
                     // Home always goes Home from the ROMs folder picker, Retro Games settings and Box art too (Back would go up a folder, step back or close a question first).
                     Screen = LauncherScreen.Home;
                     GamesReturnEntry = null;
+                    GameSettingsReturnEntry = null;
                     GameSettingsReturnsToBoxArt = false;
                     GameSettingsReturnsToSystems = false;
                     GameSettingsReturnsToUpdates = false;
@@ -755,6 +773,7 @@ public sealed class LauncherNavigation
                     (Page as IClosablePage)?.Close();
                     Screen = LauncherScreen.Home;
                     GamesReturnEntry = null;
+                    GameSettingsReturnEntry = null;
                     Page = null;
                     LockPinIfHome();
                     break;
@@ -764,6 +783,7 @@ public sealed class LauncherNavigation
                 {
                     // Home always goes Home from every Games library screen. A look is stopped; a run goes on in the service.
                     library.LeaveForHome();
+                    GameSettingsReturnEntry = null;
                     Screen = LauncherScreen.Home;
                     Page = null;
                     LockPinIfHome();
@@ -1012,27 +1032,27 @@ public sealed class LauncherNavigation
 
                 break;
             case LauncherScreen.RomsFolder:
-                // The page owns its folder browser (Back goes up one folder at a time); Back from its main view returns to Retro Games.
+                // The page owns its folder browser (Back goes up one folder at a time); Back from its main view returns to Retro Games settings.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
-                    ReturnToGames();
+                    ReturnToGameSettings();
                 }
 
                 break;
             case LauncherScreen.ControllerMap:
-                // The page owns the keys while it waits for a controller button (Back cancels that); otherwise Back returns to Retro Games with Controls highlighted.
+                // The page owns the keys while it waits for a controller button (Back cancels that); otherwise Back returns to Retro Games settings with Controls highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     (Page as IClosablePage)?.Close();
-                    ReturnToGames();
+                    ReturnToGameSettings();
                 }
 
                 break;
             case LauncherScreen.GamesLibrary:
-                // The library steps back through its own screens; Back from its main screen returns to Retro Games.
+                // The library steps back through its own screens; Back from its main screen returns to Retro Games settings.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
-                    ReturnToGames();
+                    ReturnToGameSettings();
                 }
 
                 break;

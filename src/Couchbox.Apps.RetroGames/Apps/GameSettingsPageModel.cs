@@ -10,7 +10,8 @@ public sealed record GameSettingsRow(string Label, string? Value);
 
 /// <summary>
 /// Retro Games settings (opened from the Settings button on the Retro Games page, behind the PIN): how to leave a game with the pad,
-/// recording your own two buttons, the game sound test, the Box art row (which opens the Box art page), the Systems row (which opens the Systems page: what this box can play, with an on/off switch each) and a last Updates row (which opens the generic
+/// recording your own two buttons, the game sound test, the Box art row (which opens the Box art page), the Systems row (which opens the Systems page: what this box can play, with an on/off switch each), the Controls row (the Controller map),
+/// the ROMs folder row (which folder of the Games folder holds the games), the Games library row (tidy up, Needs attention, Undo, Import) and a last Updates row (which opens the generic
 /// app updates screen for Retro Games).
 /// Select or Right steps the first row forward, Left steps it back; every change is saved at once. While the two buttons
 /// are being recorded the page keeps every command to itself (the buttons being held may be Start or Back), and only Esc
@@ -24,12 +25,18 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const int SoundRow = 3;
     public const int BoxArtRow = 4;
     public const int SystemsRow = 5;
-    public const int UpdatesRow = 6;
+    public const int ControlsRow = 6;
+    public const int RomsFolderRow = 7;
+    public const int LibraryRow = 8;
+    public const int UpdatesRow = 9;
 
     public const string Title = "Retro Games settings";
     public const string BoxArtLabel = "Box art";
     public const string SystemsLabel = "Systems";
     public const string UpdatesLabel = "Updates";
+    public const string ControlsLabel = "Controls";
+    public const string RomsFolderLabel = "ROMs folder";
+    public const string LibraryLabel = "Games library";
     public const string HelpText = "The Xbox/Guide button, Home, Back and Esc still work too.";
     public const string RecordLabel = "Record your own buttons";
     public const string TestLabel = "Test game sound";
@@ -83,6 +90,15 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     /// <summary>Raised when the Systems row is pressed: open the Systems page.</summary>
     public event Action? SystemsRequested;
 
+    /// <summary>Raised when the Controls row is pressed: open the Controller map.</summary>
+    public event Action? ControlsRequested;
+
+    /// <summary>Raised when the ROMs folder row is pressed: open the ROMs folder picker.</summary>
+    public event Action? RomsFolderRequested;
+
+    /// <summary>Raised when the Games library row is pressed: open the Games library.</summary>
+    public event Action? LibraryRequested;
+
     /// <summary>Raised when the Updates row is pressed: open the generic updates screen for Retro Games.</summary>
     public event Action? UpdatesRequested;
 
@@ -96,6 +112,9 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
         new(AppSoundRow.Label, _sound?.Value() ?? AppSoundRow.DefaultText),
         new(BoxArtLabel, null),
         new(SystemsLabel, _systems?.Summary()),
+        new(ControlsLabel, null),
+        new(RomsFolderLabel, null),
+        new(LibraryLabel, null),
         new(UpdatesLabel, UpdatesValue()),
     ];
 
@@ -228,6 +247,15 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
                 break;
             case SystemsRow:
                 SystemsRequested?.Invoke();
+                break;
+            case ControlsRow:
+                ControlsRequested?.Invoke();
+                break;
+            case RomsFolderRow:
+                RomsFolderRequested?.Invoke();
+                break;
+            case LibraryRow:
+                LibraryRequested?.Invoke();
                 break;
             case UpdatesRow:
                 UpdatesRequested?.Invoke();

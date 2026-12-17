@@ -33,7 +33,7 @@ public class SystemsVisibilityTests : GamesScreenBase
 
         // SNES is Cautioned on a Pi 4 and so off: only the NES games, no SNES chip, and a search for a SNES game finds nothing.
         Assert.Equal(["Contra", "Metroid"], Titles(vm));
-        Assert.Equal(["Search", "All", "NES", "Controls", "View", "ROMs folder", "Games library", "Settings"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "View", "Settings"], vm.Bar.Select(b => b.Label));
         foreach (var c in "zelda")
         {
             vm.HandleText(c.ToString());
@@ -51,7 +51,7 @@ public class SystemsVisibilityTests : GamesScreenBase
         var vm = new GamesViewModel(lib, Player, switches: switches);
         await vm.ScanAsync();
         Assert.Equal(["Contra", "Metroid", "Super Mario World", "Zelda"], Titles(vm));
-        Assert.Equal(["Search", "All", "NES", "SNES", "Controls", "View", "ROMs folder", "Games library", "Settings"], vm.Bar.Select(b => b.Label));
+        Assert.Equal(["Search", "All", "NES", "SNES", "View", "Settings"], vm.Bar.Select(b => b.Label));
     }
 
     [Fact]
