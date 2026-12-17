@@ -92,6 +92,140 @@ public static class TidyConverter
         }
     }
 
+    /// <summary>True when the file the archive step makes is a .zip (a converted .7z); false when it is a GameCube disc image taken out of the archive.</summary>
+    public static bool IsZipTarget(string path) => path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Takes the one GameCube disc image out of a .zip or .7z (standalone Dolphin cannot open an archive). Same safety as <see cref="Convert"/>: written
+    /// as a hidden partial next to its final place, its size and CRC32 checked against what the archive says, then renamed, never over anything. The
+    /// archive is not touched. The data is streamed through a small buffer, so a multi-gigabyte disc never sits in memory. The final name's extension
+    /// is the disc file's; anything else in the archive (a readme, a picture) is left alone.
+    /// </summary>
+    public static ConvertResult ExtractDisc(string archivePath, string finalPath, CancellationToken ct = default)
+    {
+        var dir = Path.GetDirectoryName(finalPath)!;
+        var partial = Path.Combine(dir, "." + Path.GetFileName(finalPath) + PartialSuffix);
+        try
+        {
+            using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var sevenZip = archivePath.EndsWith(".7z", StringComparison.OrdinalIgnoreCase);
+            using var zip = sevenZip ? null : new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
+            using var seven = sevenZip ? SevenZipArchive.Open(input) : null;
+            long size;
+            uint expectedCrc;
+            Func<Stream> open;
+            if (sevenZip)
+            {
+                var discs = seven!.Entries.Where(e => !e.IsDirectory && GameCubeSystems.IsDiscFile(e.Key ?? "")).ToList();
+                if (discs.Count != 1)
+                {
+                    return new ConvertResult(false, discs.Count == 0 ? "empty" : "several", 0, null, null);
+                }
+
+                if (discs[0].IsEncrypted)
+                {
+                    return new ConvertResult(false, "locked", 0, null, null);
+                }
+
+                size = discs[0].Size;
+                expectedCrc = (uint)discs[0].Crc;
+                var entry = discs[0];
+                open = () => entry.OpenEntryStream();
+            }
+            else
+            {
+                var discs = zip!.Entries.Where(e => !e.FullName.EndsWith('/') && GameCubeSystems.IsDiscFile(e.FullName)).ToList();
+                if (discs.Count != 1)
+                {
+                    return new ConvertResult(false, discs.Count == 0 ? "empty" : "several", 0, null, null);
+                }
+
+                size = discs[0].Length;
+                expectedCrc = discs[0].Crc32;
+                var entry = discs[0];
+                open = () => entry.Open();
+            }
+
+            uint crc = 0xFFFFFFFFu;
+            long written = 0;
+            // CreateNew: a partial that is already there is somebody else's and is not touched.
+            using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
+            {
+                using var from = open();
+                var buffer = new byte[1024 * 1024];
+                int n;
+                while ((n = from.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    output.Write(buffer, 0, n);
+                    crc = Crc32Util.Update(crc, buffer.AsSpan(0, n));
+                    written += n;
+                }
+
+                output.Flush(true);
+            }
+
+            crc = ~crc;
+            if (written != size || new FileInfo(partial).Length != size)
+            {
+                return new ConvertResult(false, "size", 0, null, partial);
+            }
+
+            // A zero CRC32 in the table of contents means "not given" (the same rule the library scan uses).
+            if (expectedCrc != 0 && crc != expectedCrc)
+            {
+                return new ConvertResult(false, "crc", 0, null, partial);
+            }
+
+            switch (NoOverwrite.Move(partial, finalPath))
+            {
+                case MoveResult.Moved:
+                    return new ConvertResult(true, null, written, Crc32Util.Hex(crc), null);
+                case MoveResult.TargetExists:
+                    return new ConvertResult(false, "exists", 0, null, partial);
+                default:
+                    return new ConvertResult(false, "failed", 0, null, partial);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return new ConvertResult(false, "failed", 0, null, File.Exists(partial) ? partial : null);
+        }
+    }
+
+    /// <summary>Is this disc file exactly what the one disc image inside the archive holds (size and CRC32 read back from disk)? For an interrupted run.</summary>
+    public static bool DiscMatchesArchive(string archivePath, string disc)
+    {
+        try
+        {
+            using var input = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            long size;
+            uint crc;
+            if (archivePath.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
+            {
+                using var seven = SevenZipArchive.Open(input);
+                var e = seven.Entries.Single(e => !e.IsDirectory && GameCubeSystems.IsDiscFile(e.Key ?? ""));
+                (size, crc) = (e.Size, (uint)e.Crc);
+            }
+            else
+            {
+                using var zip = new ZipArchive(input, ZipArchiveMode.Read);
+                var e = zip.Entries.Single(e => !e.FullName.EndsWith('/') && GameCubeSystems.IsDiscFile(e.FullName));
+                (size, crc) = (e.Length, e.Crc32);
+            }
+
+            return FileFingerprint(disc) is { } fp && fp.Size == size && (crc == 0 || string.Equals(fp.Crc, Crc32Util.Hex(crc), StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static string Normalize(string? key)
     {
         var name = (key ?? "").Replace('\\', '/');

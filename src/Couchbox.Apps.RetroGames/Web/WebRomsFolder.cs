@@ -143,6 +143,12 @@ public static class WebRomsFolder
                 return;
             }
 
+            // Import and Needs attention are made now; if the share says no, the save still stands and the next start tries again.
+            if (app.Services.GetService(typeof(StandardFolders)) is StandardFolders standard)
+            {
+                await standard.EnsureAsync(ctx.RequestAborted);
+            }
+
             host.Flash(ctx, RomsFolderService.SavedText);
             WebPartHost.SeeOther(ctx, "/games");
         });

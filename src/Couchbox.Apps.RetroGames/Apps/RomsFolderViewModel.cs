@@ -51,9 +51,12 @@ public sealed class RomsFolderViewModel : INavPage
     private readonly List<Level> _levels = [];
     private int _generation;
 
-    public RomsFolderViewModel(RomsFolderService service)
+    private readonly StandardFolders? _standard;
+
+    public RomsFolderViewModel(RomsFolderService service, StandardFolders? standard = null)
     {
         _service = service;
+        _standard = standard;
         Work = LoadCurrentAsync();
     }
 
@@ -351,6 +354,12 @@ public sealed class RomsFolderViewModel : INavPage
         Busy = null;
         if (saved)
         {
+            // Import and Needs attention are made now; if the share says no, the save still stands and the next start tries again.
+            if (_standard is not null)
+            {
+                await _standard.EnsureAsync();
+            }
+
             Current = await _service.CurrentAsync();
             Status = RomsFolderService.SavedText;
             BackToMain();

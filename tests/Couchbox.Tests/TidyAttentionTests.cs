@@ -92,7 +92,7 @@ public class TidyNeedsAttentionTests : TidyTestBase
         // The first is identified by content; only the second needs naming.
         var item = await OneAttentionAsync("another.nes");
         Assert.Contains(BoxBoy, GameTidyService.SearchGames("nes", "box boy"));
-        Assert.Equal(["nes", "snes"], GameTidyService.IdentifySystems.Select(s => s.Id));
+        Assert.Equal(["nes", "snes", "n64", "gc"], GameTidyService.IdentifySystems.Select(s => s.Id));
 
         var preview = await Svc.PreviewIdentifyAsync(item.Id, "nes", Memory);
         Assert.Equal("Needs attention/another.nes", preview!.From);
@@ -288,14 +288,14 @@ public class TidyImportTests : TidyTestBase
     {
         Put("Import/loose.nes", Rom("nes", BoxBoy));
         Zip("Import/snes/x.zip", ("x.sfc", Rom("snes", TriStar)));
-        Put("Import/gc/game.iso", [1, 2]);
-        Put("Import/gc/more/other.bin", [1, 2]);
+        Put("Import/wii/game.iso", [1, 2]);
+        Put("Import/wii/more/other.bin", [1, 2]);
         PutText("Import/readme.txt", "hi");
         var status = await Svc.GetStatusAsync();
         Assert.Equal(2, status.ImportCount);
-        var gc = Assert.Single(status.ImportUnsupported);
-        Assert.Equal("gc", gc.Name);
-        Assert.Equal(2, gc.Files);
+        var wii = Assert.Single(status.ImportUnsupported);
+        Assert.Equal("wii", wii.Name);
+        Assert.Equal(2, wii.Files);
     }
 
     [Fact]
@@ -305,12 +305,12 @@ public class TidyImportTests : TidyTestBase
         Zip("import/sfc/x.zip", ("x.sfc", Rom("snes", TriStar)));
         Put("import/nes/Samsara Naga.nes", new byte[20]);
         PutText("import/wii/disc.wbfs", "x");
-        PutText("import/n64/game.z64", "x");
+        PutText("import/psx/game.cue", "x");
         var p = await PreviewAsync(TidyPreviewKind.Import);
         Assert.Equal(TidyPreviewKind.Import, p.Kind);
         Assert.Equal(2, p.Moved);
         Assert.Equal(1, p.NeedsAttention);
-        Assert.Equal(["n64", "wii"], p.Unsupported.Select(u => u.Name).Order());
+        Assert.Equal(["psx", "wii"], p.Unsupported.Select(u => u.Name).Order());
         Assert.True(Has("import/loose.nes"));
 
         var r = await Svc.ApplyAsync(p.Id);
@@ -318,7 +318,7 @@ public class TidyImportTests : TidyTestBase
         Assert.True(Has($"SNES/{TriStar}.zip"));
         Assert.True(Has("Needs attention/Samsara Naga.nes"));
         Assert.True(Has("import/wii/disc.wbfs"));
-        Assert.True(Has("import/n64/game.z64"));
+        Assert.True(Has("import/psx/game.cue"));
         Assert.Contains("filed 2 games from Import", Svc.UndoList()[0].Summary);
         Assert.Equal("Matched by name only (Samsara Naga (Japan))", (await OneAttentionAsync("Samsara Naga.nes")).Reason);
 

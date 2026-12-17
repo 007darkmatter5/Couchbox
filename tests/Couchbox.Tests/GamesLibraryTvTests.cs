@@ -392,7 +392,7 @@ public class GamesLibraryTvTests : TidyTestBase
         Select(vm, vm.Items[0].Id);
         Select(vm, "act-identify");
         Assert.Equal(GlView.IdentifySystem, vm.View);
-        Assert.Equal(["NES", "SNES"], vm.Items.Select(i => i.Label).ToArray());
+        Assert.Equal(["NES", "SNES", "Nintendo 64", "GameCube"], vm.Items.Select(i => i.Label).ToArray());
         Select(vm, "s:nes");
         Assert.Equal(GlView.IdentifySearch, vm.View);
         Assert.NotNull(vm.Keyboard);
@@ -508,13 +508,13 @@ public class GamesLibraryTvTests : TidyTestBase
     {
         Put("Import/a.nes", Rom("nes", BoxBoy));
         Put("Import/b.nes", Rom("nes", Memory));
-        Put("Import/gc/game.iso", new byte[100]);
+        Put("Import/wii/game.iso", new byte[100]);
         var vm = await OpenAsync();
         Assert.Contains(vm.Items, i => i.Label == "Import (2 new)");
         await LookAsync(vm, "import");
         Assert.Contains("Import — Couchbox style", vm.Text);
         Assert.Contains("2 new games ready to file", vm.Text);
-        Assert.Contains(vm.Text, l => l.Contains("gc") && l.Contains("System not supported yet"));
+        Assert.Contains(vm.Text, l => l.Contains("wii") && l.Contains("System not supported yet"));
         Assert.Equal("File them", vm.Items.Single(i => i.Id == "go").Label);
         Select(vm, "go");
         Assert.Contains("File 2 new games?", vm.Text);
@@ -522,7 +522,7 @@ public class GamesLibraryTvTests : TidyTestBase
         await Until(() => vm.View == GlView.Done);
         Assert.Contains("Done. 2 new games filed.", vm.Text);
         Assert.True(Has("NES/" + BoxBoy + ".nes"));
-        Assert.True(Has("Import/gc/game.iso"));
+        Assert.True(Has("Import/wii/game.iso"));
     }
 
     // ---- an interrupted run ----

@@ -441,12 +441,14 @@ public class WebSplitMigrationTests : IDisposable
     }
 
     [Fact]
-    public void The_systems_tidy_up_knows_are_the_same_two_in_the_same_order()
+    public void The_systems_tidy_up_knows_are_NES_SNES_Nintendo_64_and_GameCube_in_that_order()
     {
-        Assert.Equal([("nes", "NES"), ("snes", "SNES")], GameTidyService.IdentifySystems);
+        Assert.Equal([("nes", "NES"), ("snes", "SNES"), ("n64", "Nintendo 64"), ("gc", "GameCube")], GameTidyService.IdentifySystems);
         Assert.NotNull(GameLists.For("nes"));
         Assert.NotNull(GameLists.For("snes"));
-        Assert.Null(GameLists.For("n64"));
+        Assert.NotNull(GameLists.For("n64"));
+        Assert.NotNull(GameLists.For("gc"));
+        Assert.Null(GameLists.For("genesis"));
         // 0.6.50: the arcade list moved into the Retro Games piece with the library scan that uses it.
         Assert.True(ArcadeLists.Arcade.Count > 1000);
         Assert.Contains("GameLists.arcade.txt.gz", typeof(RetroGamesApp).Assembly.GetManifestResourceNames());
@@ -515,7 +517,7 @@ public class WebSplitReleaseTests
     public void The_retro_games_piece_is_1_5_on_api_3_and_lists_its_web_addresses()
     {
         using var doc = JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/app.src.json"));
-        Assert.Equal("1.5", doc.RootElement.GetProperty("version").GetString());
+        Assert.Equal("1.6", doc.RootElement.GetProperty("version").GetString());
         Assert.Equal(3, doc.RootElement.GetProperty("compat").GetInt32());
         Assert.Equal(["/games", "/games-library"], doc.RootElement.GetProperty("webRoutes").EnumerateArray().Select(e => e.GetString()).ToArray());
         using var plex = JsonDocument.Parse(Repo("src/Couchbox.Apps.Plex/app.src.json"));

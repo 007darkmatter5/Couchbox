@@ -42,7 +42,38 @@ XML = '''<?xml version="1.0"?>
 '''
 
 
+N64_DAT = '''
+game (
+	name "Super Mario 64 (USA)"
+	rom ( name "Super Mario 64 (USA).z64" size 8388608 crc 3CE60709 md5 AA sha1 BB )
+)
+game (
+	name "Super Mario 64 (USA)"
+	rom ( name "Super Mario 64 (USA).v64" size 8388608 crc 2D1C6D9C md5 AA sha1 BB )
+)
+'''
+
+GC_DAT = '''
+game (
+	name "Legend of Zelda, The - The Wind Waker (USA, Canada)"
+	rom ( name "Legend of Zelda, The - The Wind Waker (USA, Canada).iso" size 1459978240 crc 0A1B2C3D md5 AA sha1 BB serial "DL-DOL-GZLE-USA" )
+)
+'''
+
+
 class GameLists(unittest.TestCase):
+    def test_n64_keeps_both_byte_orders_and_gc_keeps_the_disc(self):
+        n64 = gl.no_intro(N64_DAT)
+        self.assertIn("3CE60709\t8388608\tz\tSuper Mario 64 (USA)", n64)
+        self.assertIn("2D1C6D9C\t8388608\tv\tSuper Mario 64 (USA)", n64)
+        gc = gl.no_intro(GC_DAT)
+        self.assertEqual(gc, ["0A1B2C3D\t1459978240\tp\tLegend of Zelda, The - The Wind Waker (USA, Canada)"])
+
+    def test_packed_lists_are_deterministic(self):
+        a = gl.pack(gl.no_intro(N64_DAT))
+        self.assertEqual(a, gl.pack(gl.no_intro(N64_DAT)))
+        self.assertEqual(gzip.decompress(a)[:8], b"2D1C6D9C")
+
     def test_no_intro_keeps_both_nes_variants_and_names_without_extension(self):
         lines = gl.no_intro(DAT)
         self.assertIn("331BCC87\t24576\tu\tChase (World) (v1.2) (Aftermarket) (Unl)", lines)

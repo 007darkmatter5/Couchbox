@@ -89,9 +89,9 @@ public class N64ScannerTests : IDisposable
     }
 
     [Fact]
-    public async Task Tidy_up_is_not_given_Nintendo_64_games_because_it_has_no_list_for_them()
+    public async Task Tidy_up_is_given_Nintendo_64_games_by_content_from_the_No_Intro_list()
     {
-        Assert.Null(GameLists.For("n64"));
+        Assert.NotNull(GameLists.For("n64"));
         Assert.NotNull(GameLists.For("snes"));
         await Task.CompletedTask;
     }

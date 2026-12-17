@@ -30,6 +30,8 @@ public enum HintKind
     None,
     Nes,
     Snes,
+    N64,
+    GameCube,
     Arcade,
 
     /// <summary>A system Couchbox can't play yet: the folder is left where it is.</summary>
@@ -44,6 +46,9 @@ public enum IdentityKind
     /// <summary>A person named it (identified.json). Always wins.</summary>
     User,
 
+    /// <summary>A GameCube disc image: its header is a real disc (checked), and it is named by the list when the title is known, else by its own name. Never guessed, never Needs attention for its name.</summary>
+    Disc,
+
     /// <summary>The content doesn't match but the name matches exactly one game (likely).</summary>
     NameOnly,
 
@@ -56,7 +61,7 @@ public enum IdentityKind
 /// <summary>Which game a file is. Size and Crc are of the game data itself (inside the archive when compressed).</summary>
 public sealed record Identity(IdentityKind Kind, string? SystemId, string? Name, long Size, string? Crc)
 {
-    public bool Sure => Kind is IdentityKind.Content or IdentityKind.User;
+    public bool Sure => Kind is IdentityKind.Content or IdentityKind.User or IdentityKind.Disc;
 }
 
 /// <summary>One file tidy-up looked at. Paths stay in memory; nothing here is logged.</summary>
@@ -285,15 +290,17 @@ public static class Crc32Util
         return t;
     }
 
-    public static uint Of(ReadOnlySpan<byte> data)
+    public static uint Of(ReadOnlySpan<byte> data) => ~Update(0xFFFFFFFFu, data);
+
+    /// <summary>Takes more bytes into a running CRC32 (start at 0xFFFFFFFF, finish with ~): for files read in pieces.</summary>
+    public static uint Update(uint crc, ReadOnlySpan<byte> data)
     {
-        var crc = 0xFFFFFFFFu;
         foreach (var b in data)
         {
             crc = Table[(crc ^ b) & 0xFF] ^ (crc >> 8);
         }
 
-        return ~crc;
+        return crc;
     }
 
     public static string Hex(uint crc) => crc.ToString("X8");

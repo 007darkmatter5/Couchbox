@@ -1,6 +1,7 @@
 @page "/games/roms-folder"
 @inject LauncherNavigation Nav
 @inject RomsFolderService Roms
+@inject IServiceProvider Services
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -70,7 +71,7 @@
 
     protected override void OnInitialized()
     {
-        _vm = new RomsFolderViewModel(Roms);
+        _vm = new RomsFolderViewModel(Roms, Services.GetService(typeof(StandardFolders)) as StandardFolders);
         _vm.Changed += OnChanged;
         Nav.Page = _vm;
     }

@@ -868,7 +868,7 @@ public sealed class GameTidyService
         ActAsync(itemId, AttentionAction.Identify, systemId, gameName, ct);
 
     /// <summary>The systems a file can be named for, and the games of one system whose name has every word typed. For the Identify search.</summary>
-    public static IReadOnlyList<(string Id, string Name)> IdentifySystems { get; } = [("nes", "NES"), ("snes", "SNES")];
+    public static IReadOnlyList<(string Id, string Name)> IdentifySystems { get; } = [("nes", "NES"), ("snes", "SNES"), ("n64", "Nintendo 64"), ("gc", "GameCube")];
 
     public static IReadOnlyList<string> SearchGames(string systemId, string text, int max = 50) =>
         GameLists.For(systemId)?.Search(text, max) ?? [];
@@ -886,7 +886,7 @@ public sealed class GameTidyService
 
             var plan = _planner.BuildFile(hit.Root, hit.Rel, systemId, gameName, TidyRunKind.Identify, Settings);
             var step = plan?.Steps.Select(s => s.Line).FirstOrDefault(l => l.Kind is StepKinds.Game or StepKinds.Convert7z);
-            return step is null ? null : new AttentionPreview(step.From!, step.To!, plan!.Steps.Any(s => s.Line.Kind == StepKinds.Convert7z) ? "The .7z is kept in Needs attention" : null);
+            return step is null ? null : new AttentionPreview(step.From!, step.To!, plan!.Steps.FirstOrDefault(s => s.Line.Kind == StepKinds.Convert7z) is { } conv ? (TidyConverter.IsZipTarget(conv.Line.To!) ? "The .7z is kept in Needs attention" : "The archive is kept in Needs attention") : null);
         }, ct);
     }
 }

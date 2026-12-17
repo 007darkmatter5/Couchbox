@@ -4,6 +4,12 @@ public static class GameCubeSystems
 {
     public const string Id = "gc";
 
+    /// <summary>The disc image file types standalone Dolphin plays (and tidy-up extracts out of a .zip or .7z, which Dolphin cannot open).</summary>
+    public static readonly string[] DiscExtensions = [".iso", ".rvz", ".gcz", ".ciso"];
+
+    public static bool IsDiscFile(string fileName) =>
+        DiscExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase);
+
     public static bool IsGameCube(GameEntry? game) => game is not null && game.SystemId == Id;
 }
 
@@ -35,7 +41,7 @@ public sealed class GameCubePack : IGameSystemPack
 
     public IReadOnlyList<GameSystem> Systems { get; } =
     [
-        new(GameCubeSystems.Id, "GameCube", [".iso", ".rvz", ".gcz", ".ciso"], "dolphin", null, DolphinConfig.EngineId),
+        new(GameCubeSystems.Id, "GameCube", [.. GameCubeSystems.DiscExtensions], "dolphin", null, DolphinConfig.EngineId),
     ];
 
     /// <summary>The GameCube page of the Controller map (one shared picture and set of buttons: the engine writes Dolphin's profile from it).</summary>
