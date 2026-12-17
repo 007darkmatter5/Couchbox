@@ -89,8 +89,8 @@
         "compat": 3,
         "testedWith": "0.6.52",
         "url": "https://github.com/007darkmatter5/Couchbox/releases/download/retro-games-1.5/couchbox-app-games-1.5.tar.gz",
-        "size": 936034,
-        "sha256": "dbe2a1955f242ed759ee4d321f675b1af011e5011332a83351809b49db0a3c9e",
+        "size": 936037,
+        "sha256": "78a96cadcfdd08c7027bf925afc0a26e57f26a1645937a3794630130792d9c27",
         "notes": [
           "New: GameCube. Put your GameCube games in a Games folder and play them like the rest."
         ]
