@@ -41,6 +41,16 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             d[n] = HintKind.Snes;
         }
 
+        foreach (var n in new[] { "n64", "nintendo64", "nintendo 64" })
+        {
+            d[n] = HintKind.N64;
+        }
+
+        foreach (var n in new[] { "gc", "gamecube", "ngc", "nintendo gamecube" })
+        {
+            d[n] = HintKind.GameCube;
+        }
+
         foreach (var n in new[] { "mame", "arcade", "mame2010" })
         {
             d[n] = HintKind.Arcade;
@@ -48,7 +58,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
 
         foreach (var n in new[]
         {
-            "gc", "gamecube", "ngc", "wii", "n64", "psx", "ps1", "ps2", "psp", "gb", "gbc", "gba", "nds", "genesis", "megadrive", "md",
+            "wii", "psx", "ps1", "ps2", "psp", "gb", "gbc", "gba", "nds", "genesis", "megadrive", "md",
             "sms", "gamegear", "gg", "pce", "tg16", "segacd", "saturn", "dreamcast", "dc", "3do", "atari2600", "lynx", "neogeo", "fbneo",
             "fba", "mastersystem", "wiiu", "switch", "3ds", "ps3", "xbox", "atari7800", "jaguar", "pcengine", "colecovision", "vectrex",
         })
@@ -368,6 +378,10 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
                     break;
                 case StepKinds.FolderCase:
                     folders.Add(new PreviewRow(P(root, l.From!), P(root, l.To!)));
+                    break;
+                case StepKinds.Convert7z when !TidyConverter.IsZipTarget(l.To!):
+                    notes.Insert(0, "The disc is taken out of the archive, which is kept in Needs attention");
+                    moved.Add(new PreviewRow(P(root, shownFrom!), P(root, l.To!), null, notes));
                     break;
                 case StepKinds.Convert7z or StepKinds.Unconvert:
                     notes.Insert(0, "The .7z is kept in Needs attention");
@@ -859,7 +873,9 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
         private (int, int, int, int, string) Rank(Candidate c, string name)
         {
             var compressed = c.IsArchive;
-            var format = _s.PreferCompressed ? (compressed ? 0 : 1) : (compressed ? 1 : 0);
+            // Dolphin cannot open a .zip or .7z, so for GameCube the plain disc is always the copy that stays.
+            var format = c.Identity!.SystemId == GameCubeSystems.Id ? (compressed ? 1 : 0)
+                : _s.PreferCompressed ? (compressed ? 0 : 1) : (compressed ? 1 : 0);
             var inPlace = string.Equals(Eff(c.Rel), InPlaceTarget(c, name), StringComparison.Ordinal) ? 0 : 1;
             return (c.Identity!.Kind == IdentityKind.Content ? 0 : 1, format, c.IsSevenZip ? 1 : 0, inPlace, c.Rel);
         }
@@ -867,8 +883,14 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
         private string InPlaceTarget(Candidate c, string name)
         {
             var folder = TidyNames.SystemFolder(_s.Style, c.Identity!.SystemId!, c.System!.Name);
-            return TidyNames.Join(folder, TidyNames.FileBase(_s.Style, name) + (c.IsSevenZip ? ".zip" : c.Ext));
+            return TidyNames.Join(folder, TidyNames.FileBase(_s.Style, name) + TargetExt(c));
         }
+
+        // The extension a game gets: a .7z becomes .zip, a disc image taken out of a GameCube archive is itself, everything else keeps its own.
+        private static string TargetExt(Candidate c) =>
+            IsDiscArchive(c) ? Path.GetExtension(c.InnerName ?? ".iso") : c.IsSevenZip ? ".zip" : c.Ext;
+
+        private static bool IsDiscArchive(Candidate c) => c.IsArchive && c.Identity?.SystemId == GameCubeSystems.Id;
 
         private static string Kept(Candidate keeper, Candidate loser)
         {
@@ -892,7 +914,8 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
                 var keeper = members.OrderBy(m => Rank(m, name)).First();
                 foreach (var m in members.Where(m => m != keeper))
                 {
-                    var sameContent = m.Identity!.Kind == IdentityKind.Content || (m.Identity.Size == keeper.Identity!.Size && m.Identity.Crc == keeper.Identity.Crc);
+                    var sameContent = m.Identity!.Kind == IdentityKind.Content
+                        || (m.Identity.Crc is not null && m.Identity.Size == keeper.Identity!.Size && m.Identity.Crc == keeper.Identity.Crc);
                     var isTwin = twins.Contains(m);
                     if (sameContent)
                     {
@@ -962,10 +985,11 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
         private void PlanGame(Candidate c, bool keepRegion)
         {
             var id = c.Identity!;
-            var convert = c.IsSevenZip;
+            var extract = IsDiscArchive(c);
+            var convert = c.IsSevenZip && !extract;
             var folder = TidyNames.SystemFolder(_s.Style, id.SystemId!, c.System!.Name);
             var newBase = TidyNames.FileBase(_s.Style, id.Name!, keepRegion);
-            var target = TidyNames.Join(folder, newBase + (convert ? ".zip" : c.Ext));
+            var target = TidyNames.Join(folder, newBase + TargetExt(c));
             var cur = Eff(c.Rel);
             if (string.Equals(cur, target, StringComparison.Ordinal))
             {
@@ -999,7 +1023,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             EnsureDirs(folder);
             var step = Add(new JournalLine
             {
-                Type = "plan", Kind = convert ? StepKinds.Convert7z : StepKinds.Game, From = cur, To = target, System = id.SystemId, Name = id.Name,
+                Type = "plan", Kind = convert || extract ? StepKinds.Convert7z : StepKinds.Game, From = cur, To = target, System = id.SystemId, Name = id.Name,
                 Size = id.Size, Crc = id.Crc, Reason = id.Kind == IdentityKind.User ? "user" : "content", CaseOnly = same ? true : null,
             });
             FollowArt(c, step, folder, newBase);
@@ -1016,9 +1040,9 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
                 }
             }
 
-            if (convert)
+            if (convert || extract)
             {
-                AddNeeds(c, Reasons.Converted, Reasons.ConvertedText, null, null, target, step);
+                AddNeeds(c, Reasons.Converted, extract ? Reasons.ExtractedText : Reasons.ConvertedText, null, null, target, step);
             }
         }
 

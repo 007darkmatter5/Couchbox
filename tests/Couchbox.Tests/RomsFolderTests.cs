@@ -499,12 +499,12 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
     // ---- The page and its browser ----
 
     [Fact]
-    public void The_page_shows_not_chosen_yet_and_one_button()
+    public void The_page_shows_not_chosen_yet_and_the_two_buttons()
     {
         var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
         Assert.Contains("Pick the folder inside your Games folder that holds your games.", layout.Markup);
         Assert.Contains("Not chosen yet", layout.Markup);
-        Assert.Equal(["Choose ROMs folder"], Buttons(layout));
+        Assert.Equal(["Choose ROMs folder", "Set up library folders"], Buttons(layout));
         Assert.Equal("Choose ROMs folder", Focused(layout));
     }
 
@@ -546,7 +546,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         await Until(layout, () => layout.Markup.Contains("ROMs folder saved."));
         Assert.Contains("games / ROMs", layout.Markup);
         Assert.Equal(new RomsPick("games", "ROMs"), new RomsFolderStore(Games).Load());
-        Assert.Equal(["Choose ROMs folder"], Buttons(layout));
+        Assert.Equal(["Choose ROMs folder", "Set up library folders"], Buttons(layout));
     }
 
     [Fact]
@@ -556,7 +556,7 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         var layout = Render<SettingsRomsFolder>("/games/roms-folder", true, Folder("games"));
         await Open(layout, "games");
         await Key(layout, "Escape");
-        await Until(layout, () => Buttons(layout).SequenceEqual(["Choose ROMs folder"]));
+        await Until(layout, () => Buttons(layout).SequenceEqual(["Choose ROMs folder", "Set up library folders"]));
         await Key(layout, "Escape");
         Assert.Equal(LauncherScreen.GameSettings, _nav.Screen);
     }

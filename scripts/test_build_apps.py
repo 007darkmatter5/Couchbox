@@ -27,9 +27,9 @@ class BuildApps(unittest.TestCase):
         run("package", "--out", cls.one.name)
         run("package", "--out", cls.two.name)
 
-    def test_lists_retro_games_1_5_and_plex_1_0(self):
+    def test_lists_retro_games_1_6_and_plex_1_0(self):
         out = run("list", "--out", self.one.name).stdout.split("\n")
-        self.assertIn("games 1.5", out)
+        self.assertIn("games 1.6", out)
         self.assertIn("plex 1.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):

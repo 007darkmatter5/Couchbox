@@ -10,7 +10,7 @@ namespace Couchbox.Launcher.Web;
 /// library (tidy-up) pages and the "Leave a game" choice on the Controllers page. It travels with the Retro Games app piece, so a
 /// Retro Games update can change these pages without a Couchbox update. Couchbox shows it only while Retro Games is installed.
 /// </summary>
-public sealed class RetroGamesWebPart(RomsFolderService roms, Func<TidyJobs> tidy, LeaveGameStore leave) : IWebPart
+public sealed class RetroGamesWebPart(RomsFolderService roms, Func<TidyJobs> tidy, LeaveGameStore leave, Func<StandardFolders>? folders = null) : IWebPart
 {
     public string AppId => "games";
 
@@ -38,7 +38,7 @@ public sealed class RetroGamesWebPart(RomsFolderService roms, Func<TidyJobs> tid
     {
         WebGamesLibrary.Map(app, shared, tidy, host.Csrf, (ctx, title, active, body, status, head) => host.Show(ctx, title, active, body, status, head),
             (ctx, text, error) => host.Flash(ctx, text, error));
-        WebRomsFolder.Map(app, shared, host);
+        WebRomsFolder.Map(app, shared, host, folders);
 
         app.MapPost(LeavePath, async ctx =>
         {

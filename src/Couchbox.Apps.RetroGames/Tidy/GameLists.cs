@@ -19,9 +19,15 @@ public sealed class GameList
     private readonly Dictionary<string, string> _byFullName = new(StringComparer.OrdinalIgnoreCase);
     private readonly SortedSet<string> _names = new(StringComparer.Ordinal);
 
+    private readonly bool _loose;
+
+    /// <summary>Nintendo 64 and GameCube titles are matched loosely (see <see cref="LooseTitleKey"/>): their files are named in many ways.</summary>
+    public static bool IsLoose(string systemId) => systemId is "n64" or "gc";
+
     public GameList(string systemId, IEnumerable<string> lines)
     {
         SystemId = systemId;
+        _loose = IsLoose(systemId);
         foreach (var line in lines)
         {
             var parts = line.Split('\t', 4);
@@ -46,7 +52,7 @@ public sealed class GameList
             if (_names.Add(name))
             {
                 _byFullName[name] = name;
-                var title = TitleKey(name);
+                var title = _loose ? LooseTitleKey(name) : TitleKey(name);
                 if (title.Length > 0)
                 {
                     if (!_byTitle.TryGetValue(title, out var same))
@@ -77,7 +83,7 @@ public sealed class GameList
     /// <summary>The games whose name, without region and other tags and ignoring case, is this title.</summary>
     public IReadOnlyList<string> FindTitle(string baseName)
     {
-        var key = TitleKey(baseName);
+        var key = _loose ? LooseTitleKey(baseName) : TitleKey(baseName);
         return key.Length > 0 && _byTitle.TryGetValue(key, out var names) ? names : [];
     }
 
@@ -96,6 +102,35 @@ public sealed class GameList
         return Spaces.Replace(cleaned, " ").Trim().ToLowerInvariant();
     }
 
+    /// <summary>
+    /// For disc and big-cartridge names, which come as "Legend of Zelda, The - The Wind Waker (USA)", "Legend of Zelda, The_ The Wind Waker" or
+    /// "The Legend of Zelda - The Wind Waker": tags dropped, every mark (colon, dash, comma, underscore) a space, the word "the" left out.
+    /// All three meet at "legend of zelda wind waker".
+    /// </summary>
+    public static string LooseTitleKey(string baseName)
+    {
+        var words = new List<string>();
+        var sb = new StringBuilder();
+        foreach (var c in Tags.Replace(baseName, " ").ToLowerInvariant() + " ")
+        {
+            if (char.IsLetterOrDigit(c))
+            {
+                sb.Append(c);
+            }
+            else if (sb.Length > 0)
+            {
+                var word = sb.ToString();
+                sb.Clear();
+                if (word != "the")
+                {
+                    words.Add(word);
+                }
+            }
+        }
+
+        return string.Join(' ', words);
+    }
+
     /// <summary>The first (...) group of a No-Intro name, which is its region: "Super Mario World (USA)" gives "USA".</summary>
     public static string? Region(string name)
     {
@@ -104,13 +139,13 @@ public sealed class GameList
     }
 }
 
-/// <summary>The shipped cartridge lists (NES, SNES), each read from the Retro Games app's embedded resources once, when first asked for. The arcade list stays with Couchbox (<see cref="ArcadeLists"/>): the library scan needs it too.</summary>
+/// <summary>The shipped game lists (NES, SNES, Nintendo 64, GameCube), each read from the Retro Games app's embedded resources once, when first asked for. The arcade list stays with Couchbox (<see cref="ArcadeLists"/>): the library scan needs it too.</summary>
 public static class GameLists
 {
-    private static readonly Dictionary<string, Lazy<GameList?>> Lists = new[] { "nes", "snes" }
+    private static readonly Dictionary<string, Lazy<GameList?>> Lists = new[] { "nes", "snes", "n64", "gc" }
         .ToDictionary(id => id, id => new Lazy<GameList?>(() => LoadList(id), LazyThreadSafetyMode.ExecutionAndPublication));
 
-    /// <summary>The list for a system id ("nes", "snes"); null for a system with no list.</summary>
+    /// <summary>The list for a system id ("nes", "snes", "n64", "gc"); null for a system with no list.</summary>
     public static GameList? For(string systemId) =>
         Lists.TryGetValue(systemId.ToLowerInvariant(), out var list) ? list.Value : null;
 

@@ -68,13 +68,15 @@ public sealed class RetroGamesApp : ICouchboxApp
             sp.GetRequiredService<Couchbox.Launcher.Diagnostics.SoundPaths>()));
         services.AddSingleton<ITidyRootSource>(sp => new NetworkTidyRoots(
             sp.GetRequiredService<IFolderClient>(), FolderPaths.Default, sp.GetRequiredService<RomsFolderStore>(), sp.GetRequiredService<GamesPaths>()));
+        // Import and Needs attention are made only when the user presses "Create library folders" (TV or web).
+        services.AddSingleton(sp => new StandardFolders(sp.GetRequiredService<ITidyRootSource>()));
         services.AddSingleton(sp =>
         {
             var tidy = new GameTidyService(
                 sp.GetRequiredService<ITidyRootSource>(),
                 sp.GetRequiredService<GamesPaths>(),
                 sp.GetRequiredService<AppsPaths>(),
-                // Tidy-up knows NES, SNES and arcade by content; a Nintendo 64 game is left exactly where it is.
+                // Tidy-up knows the systems that have a game list: NES, SNES, Nintendo 64 and GameCube (arcade is handled by its own set list).
                 () => sp.GetRequiredService<RetroGamesSystems>().Systems.Where(s => GameLists.For(s.Id) is not null).ToList(),
                 sp.GetRequiredService<TidyGate>(),
                 () => sp.GetRequiredService<GamePlayer>().IsPlaying,
@@ -86,6 +88,6 @@ public sealed class RetroGamesApp : ICouchboxApp
         });
         services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyService>()));
         services.AddSingleton<IWebPart>(sp => new RetroGamesWebPart(
-            sp.GetRequiredService<RomsFolderService>(), () => sp.GetRequiredService<TidyJobs>(), sp.GetRequiredService<LeaveGameStore>()));
+            sp.GetRequiredService<RomsFolderService>(), () => sp.GetRequiredService<TidyJobs>(), sp.GetRequiredService<LeaveGameStore>(), () => sp.GetRequiredService<StandardFolders>()));
     }
 }

@@ -555,10 +555,10 @@ public sealed class WebGamesLibraryTests : TidyTestBase
     {
         var cookie = await Ready();
         Put("Import/a.nes", Rom("nes", BoxBoy));
-        Put("Import/gc/game.iso", new byte[50]);
+        Put("Import/wii/game.iso", new byte[50]);
         var main = (await Get("/games-library", cookie)).Body;
         Assert.Contains("Import (1 new)", main);
-        Assert.Contains("gc: 1 file — System not supported yet", Decoded(main));
+        Assert.Contains("wii: 1 file — System not supported yet", Decoded(main));
 
         await Post(cookie, "/games-library/import");
         var preview = await WaitFor(cookie, "/games-library", b => b.Contains("ready to file"));
@@ -572,7 +572,7 @@ public sealed class WebGamesLibraryTests : TidyTestBase
         var done = await WaitFor(cookie, "/games-library", b => b.Contains("Done."));
         Assert.Contains("Done. 1 new game filed.", done.Body);
         Assert.True(Has("NES/" + BoxBoy + ".nes"));
-        Assert.True(Has("Import/gc/game.iso"));
+        Assert.True(Has("Import/wii/game.iso"));
     }
 
     [Fact]

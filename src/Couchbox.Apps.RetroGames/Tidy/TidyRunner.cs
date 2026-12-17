@@ -144,7 +144,16 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
                     Track(item);
                     break;
                 case StepKinds.Convert7z:
-                    converted++;
+                    // A disc taken out of an archive is a game filed, not a conversion to .zip.
+                    if (TidyConverter.IsZipTarget(item.To ?? ""))
+                    {
+                        converted++;
+                    }
+                    else
+                    {
+                        moved++;
+                    }
+
                     Track(item);
                     break;
                 case StepKinds.NeedsAttention when item.Reason != Reasons.Converted:
@@ -340,7 +349,7 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
                             return new Step(false, "exists");
                         }
 
-                        var c = TidyConverter.Convert(from!, to!, ct);
+                        var c = TidyConverter.IsZipTarget(to!) ? TidyConverter.Convert(from!, to!, ct) : TidyConverter.ExtractDisc(from!, to!, ct);
                         return c.Ok
                             ? new Step(true, null, new JournalLine { Size = c.Size, Crc = c.Crc })
                             : new Step(false, c.Why == "exists" ? "exists" : "conversion", null, c);
@@ -541,7 +550,7 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
             {
                 StepKinds.FolderCreate => Has(to),
                 StepKinds.FolderRemove => !Has(from),
-                StepKinds.Convert7z => Has(to) && Has(from) && ZipMatchesSource(from!, to!),
+                StepKinds.Convert7z => Has(to) && Has(from) && (TidyConverter.IsZipTarget(to!) ? ZipMatchesSource(from!, to!) : TidyConverter.DiscMatchesArchive(from!, to!)),
                 _ => Has(to) && !Has(from),
             };
             if (happened)
@@ -691,7 +700,7 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
                             return "changed";
                         }
 
-                        var c = TidyConverter.Convert(to!, zip);
+                        var c = TidyConverter.IsZipTarget(zip) ? TidyConverter.Convert(to!, zip) : TidyConverter.ExtractDisc(to!, zip);
                         if (!c.Ok)
                         {
                             return "changed";

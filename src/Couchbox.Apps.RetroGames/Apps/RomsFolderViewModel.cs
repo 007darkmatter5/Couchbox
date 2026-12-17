@@ -7,6 +7,9 @@ public enum RomsView
 {
     Main,
     Browse,
+
+    /// <summary>Step 1 of "Set up library folders": what each starter folder will do, then Proceed or Cancel.</summary>
+    Preview,
 }
 
 public enum RomsRowKind
@@ -34,6 +37,9 @@ public sealed class RomsFolderViewModel : INavPage
 {
     public const string HelpText = "Pick the folder inside your Games folder that holds your games.";
     public const string ChooseText = "Choose ROMs folder";
+    public const string CreateFoldersText = StandardFolders.ButtonText;
+    public const string FoldersHelpText = "Shows what the Import and Needs attention folders in your ROMs folder need, then makes the missing ones when you press Proceed. Nothing is made until then.";
+    public const string PreviewTitle = "Set up library folders";
     public const string NotChosenText = "Not chosen yet";
     public const string UseText = "Use this folder";
     public const string CreateText = "Create ROMs folder";
@@ -51,9 +57,13 @@ public sealed class RomsFolderViewModel : INavPage
     private readonly List<Level> _levels = [];
     private int _generation;
 
-    public RomsFolderViewModel(RomsFolderService service)
+    private readonly StandardFolders? _standard;
+    private int _mainFocus;
+
+    public RomsFolderViewModel(RomsFolderService service, StandardFolders? standard = null)
     {
         _service = service;
+        _standard = standard;
         Work = LoadCurrentAsync();
     }
 
@@ -69,6 +79,24 @@ public sealed class RomsFolderViewModel : INavPage
 
     /// <summary>"ROMs folder saved." on the main view.</summary>
     public string? Status { get; private set; }
+
+    /// <summary>The look at the ROMs folder shown on the Preview view (nothing made yet).</summary>
+    public StandardFoldersPreview? Preview { get; private set; }
+
+    /// <summary>The buttons under the preview: Proceed and Cancel, or just Close when there is nothing to create.</summary>
+    public IReadOnlyList<string> PreviewButtons => Preview is { CanProceed: true } ? [StandardFolders.ProceedText, StandardFolders.CancelText] : [StandardFolders.CloseText];
+
+    /// <summary>The focused preview button (Proceed first).</summary>
+    public int PreviewFocus { get; private set; }
+
+    /// <summary>True while <see cref="Status"/> says the library folders could not be made.</summary>
+    public bool StatusIsProblem { get; private set; }
+
+    /// <summary>The focused button on the main view: 0 Choose ROMs folder, 1 Create library folders.</summary>
+    public int MainFocus => _mainFocus;
+
+    /// <summary>True while the library folders are being looked at or made.</summary>
+    public bool Making { get; private set; }
 
     /// <summary>An error line on the browser.</summary>
     public string? Error { get; private set; }
@@ -105,6 +133,12 @@ public sealed class RomsFolderViewModel : INavPage
                 Press();
                 break;
             case NavCommand.Back:
+                if (View == RomsView.Preview)
+                {
+                    CancelPreview();
+                    break;
+                }
+
                 if (View != RomsView.Browse)
                 {
                     return false;
@@ -122,11 +156,23 @@ public sealed class RomsFolderViewModel : INavPage
 
     public bool HandleText(string key) => false;
 
-    /// <summary>A mouse click on the main button.</summary>
-    public void ActivateMain()
+    /// <summary>A mouse click on a main button (0 Choose ROMs folder, 1 Create library folders).</summary>
+    public void ActivateMain(int index = 0)
     {
         if (View == RomsView.Main)
         {
+            _mainFocus = Math.Clamp(index, 0, 1);
+            Press();
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>A mouse click on a preview button.</summary>
+    public void ActivatePreview(int index)
+    {
+        if (View == RomsView.Preview && index >= 0 && index < PreviewButtons.Count)
+        {
+            PreviewFocus = index;
             Press();
             Changed?.Invoke();
         }
@@ -147,7 +193,15 @@ public sealed class RomsFolderViewModel : INavPage
 
     private void Move(int delta)
     {
-        if (View == RomsView.Browse && Busy is null && _levels.Count > 0 && Rows.Count > 0)
+        if (View == RomsView.Main)
+        {
+            _mainFocus = Math.Clamp(_mainFocus + delta, 0, 1);
+        }
+        else if (View == RomsView.Preview)
+        {
+            PreviewFocus = Math.Clamp(PreviewFocus + delta, 0, PreviewButtons.Count - 1);
+        }
+        else if (View == RomsView.Browse && Busy is null && _levels.Count > 0 && Rows.Count > 0)
         {
             var level = _levels[^1];
             level.Focus = Math.Clamp(level.Focus + delta, 0, level.Rows.Count - 1);
@@ -156,9 +210,34 @@ public sealed class RomsFolderViewModel : INavPage
 
     private void Press()
     {
+        if (View == RomsView.Main && _mainFocus == 1)
+        {
+            if (!Making)
+            {
+                Work = PreviewFoldersAsync();
+            }
+
+            return;
+        }
+
+        if (View == RomsView.Preview)
+        {
+            if (!Making && Preview is { CanProceed: true } && PreviewFocus == 0)
+            {
+                Work = ProceedAsync();
+            }
+            else if (!Making)
+            {
+                CancelPreview();
+            }
+
+            return;
+        }
+
         if (View == RomsView.Main)
         {
             Status = null;
+            StatusIsProblem = false;
             Error = null;
             View = RomsView.Browse;
             _levels.Clear();
@@ -224,8 +303,92 @@ public sealed class RomsFolderViewModel : INavPage
         }
     }
 
+    // Step 1: look only. Nothing is made until Proceed.
+    private async Task PreviewFoldersAsync()
+    {
+        if (_standard is null)
+        {
+            return;
+        }
+
+        var generation = ++_generation;
+        Making = true;
+        Status = LookingText;
+        StatusIsProblem = false;
+        Changed?.Invoke();
+        StandardFoldersPreview preview;
+        try
+        {
+            preview = await _standard.PreviewAsync();
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            preview = new StandardFoldersPreview(StandardFoldersOutcome.Unreachable, []);
+        }
+
+        if (generation != _generation)
+        {
+            return;
+        }
+
+        Making = false;
+        Status = null;
+        Preview = preview;
+        PreviewFocus = 0;
+        View = RomsView.Preview;
+        Changed?.Invoke();
+    }
+
+    // Step 2: make the missing folders, then back to the main view with what happened.
+    private async Task ProceedAsync()
+    {
+        if (_standard is null)
+        {
+            return;
+        }
+
+        var generation = ++_generation;
+        Making = true;
+        Changed?.Invoke();
+        StandardFoldersResult result;
+        try
+        {
+            result = await _standard.CreateAsync();
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            result = new StandardFoldersResult(StandardFoldersOutcome.Unreachable, []);
+        }
+
+        if (generation != _generation)
+        {
+            return;
+        }
+
+        Making = false;
+        Preview = null;
+        Status = result.Text;
+        StatusIsProblem = result.IsProblem;
+        View = RomsView.Main;
+        _mainFocus = 1;
+        Changed?.Invoke();
+    }
+
+    // Back/Esc or Cancel: nothing was made; a late answer is dropped.
+    private void CancelPreview()
+    {
+        _generation++;
+        Making = false;
+        Preview = null;
+        Status = null;
+        StatusIsProblem = false;
+        View = RomsView.Main;
+        _mainFocus = 1;
+    }
+
     private void BackToMain()
     {
+        _mainFocus = 0;
         View = RomsView.Main;
         _levels.Clear();
     }
@@ -353,6 +516,7 @@ public sealed class RomsFolderViewModel : INavPage
         {
             Current = await _service.CurrentAsync();
             Status = RomsFolderService.SavedText;
+            StatusIsProblem = false;
             BackToMain();
         }
         else

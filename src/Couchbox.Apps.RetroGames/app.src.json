@@ -1,7 +1,7 @@
 {
   "id": "games",
   "name": "Retro Games",
-  "version": "1.5",
+  "version": "1.6",
   "compat": 3,
   "assembly": "Couchbox.Apps.RetroGames.dll",
   "module": "Couchbox.Launcher.Apps.RetroGamesApp",

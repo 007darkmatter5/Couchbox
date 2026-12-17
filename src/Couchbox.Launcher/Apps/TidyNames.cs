@@ -21,13 +21,15 @@ public static class TidyNames
         "USA", "World", "Unknown",
     };
 
-    /// <summary>The folder a system's games go in: NES, SNES (Couchbox style, plain names) or nes, snes (ES-DE style).</summary>
+    /// <summary>The folder a system's games go in: NES, SNES, Nintendo 64, GameCube (Couchbox style, plain names) or nes, snes, n64, gc (ES-DE style).</summary>
     public static string SystemFolder(TidyStyle style, string systemId, string fallbackName)
     {
         var friendly = systemId.ToLowerInvariant() switch
         {
             "nes" => "NES",
             "snes" => "SNES",
+            "n64" => "Nintendo 64",
+            "gc" => "GameCube",
             _ => fallbackName,
         };
         return style == TidyStyle.EsDe ? systemId.ToLowerInvariant() : friendly;

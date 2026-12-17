@@ -1,12 +1,13 @@
 @page "/games/roms-folder"
 @inject LauncherNavigation Nav
 @inject RomsFolderService Roms
+@inject IServiceProvider Services
 @inject IJSRuntime JS
 @implements IDisposable
 
 <PageTitle>ROMs folder</PageTitle>
 
-<h1 class="settings-title">@(_vm.View == RomsView.Browse ? _vm.Title : "ROMs folder")</h1>
+<h1 class="settings-title">@(_vm.View == RomsView.Browse ? _vm.Title : _vm.View == RomsView.Preview ? RomsFolderViewModel.PreviewTitle : "ROMs folder")</h1>
 
 <div class="net-scroll">
     @if (_vm.View == RomsView.Main)
@@ -16,12 +17,39 @@
             <p class="settings-status" role="status" aria-live="polite">@_vm.CurrentText</p>
             @if (_vm.Status is { } status)
             {
-                <p class="settings-status" role="status" aria-live="polite">@status</p>
+                <p class="settings-status @(_vm.StatusIsProblem ? "net-message error" : null)" role="status" aria-live="polite">@status</p>
             }
 
             <div class="net-buttons">
-                <button type="button" class="setting-button focused" @onclick="_vm.ActivateMain">@RomsFolderViewModel.ChooseText</button>
+                <button type="button" class="setting-button @(_vm.MainFocus == 0 ? "focused" : null)" @onclick="() => _vm.ActivateMain(0)">@RomsFolderViewModel.ChooseText</button>
+                <button type="button" class="setting-button @(_vm.MainFocus == 1 ? "focused" : null)" @onclick="() => _vm.ActivateMain(1)">@RomsFolderViewModel.CreateFoldersText</button>
             </div>
+            <p class="net-help">@RomsFolderViewModel.FoldersHelpText</p>
+        </section>
+    }
+    else if (_vm.View == RomsView.Preview && _vm.Preview is { } preview)
+    {
+        <section class="net-card" aria-label="Set up library folders">
+            @if (_vm.Making)
+            {
+                <p class="settings-status" role="status" aria-live="polite">@RomsFolderViewModel.LookingText</p>
+            }
+            else
+            {
+                @foreach (var folder in preview.Folders)
+                {
+                    <p class="settings-status" role="status">@folder.Text</p>
+                }
+
+                <p class="settings-status @(preview.IsProblem ? "net-message error" : null)" role="status" aria-live="polite">@preview.Text</p>
+                <div class="net-buttons">
+                    @for (var i = 0; i < _vm.PreviewButtons.Count; i++)
+                    {
+                        var index = i;
+                        <button type="button" class="setting-button @(_vm.PreviewFocus == index ? "focused" : null)" @onclick="() => _vm.ActivatePreview(index)">@_vm.PreviewButtons[i]</button>
+                    }
+                </div>
+            }
         </section>
     }
     else
@@ -70,7 +98,7 @@
 
     protected override void OnInitialized()
     {
-        _vm = new RomsFolderViewModel(Roms);
+        _vm = new RomsFolderViewModel(Roms, Services.GetService(typeof(StandardFolders)) as StandardFolders);
         _vm.Changed += OnChanged;
         Nav.Page = _vm;
     }
@@ -80,7 +108,7 @@
     // Keep the focused row in view in a long list, like the other lists.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var marker = _vm.View + "/" + _vm.FocusIndex + "/" + _vm.Title + "/" + _vm.Busy;
+        var marker = _vm.View + "/" + _vm.MainFocus + "/" + _vm.PreviewFocus + "/" + _vm.FocusIndex + "/" + _vm.Title + "/" + _vm.Busy;
         if (marker == _revealed)
         {
             return;
