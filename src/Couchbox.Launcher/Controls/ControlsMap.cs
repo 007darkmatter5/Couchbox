@@ -8,6 +8,8 @@ public sealed class ControlsMap
 {
     private readonly Dictionary<MouseButton, ControlAction> _mouse = DefaultMouse();
     private readonly Dictionary<PadButton, ControlAction> _controller = DefaultController();
+    private readonly Dictionary<string, RemoteAction> _remote = RemoteKeys.Defaults();
+    private readonly List<string> _learned = [];
 
     public static Dictionary<MouseButton, ControlAction> DefaultMouse() => new()
     {
@@ -91,11 +93,100 @@ public sealed class ControlsMap
         }
     }
 
+    // ---- The TV remote (HDMI-CEC and Bluetooth remotes share one map) ----
+
+    /// <summary>The action for a remote key; Nothing for a key the map does not know.</summary>
+    public RemoteAction GetRemote(string? key) => key is not null && _remote.TryGetValue(key, out var a) ? a : RemoteAction.Nothing;
+
+    public bool HasRemoteKey(string? key) => key is not null && _remote.ContainsKey(key);
+
+    /// <summary>Every key in the map: the defaults first, then the buttons that were learned, in the order they were learned.</summary>
+    public IReadOnlyList<string> RemoteKeyList => [.. RemoteKeys.Known.SelectMany(b => b.Keys).Where(_remote.ContainsKey), .. _learned];
+
+    /// <summary>The keys the remote map covers (what the page must hand to the launcher).</summary>
+    public IReadOnlyCollection<string> RemoteKeySet => _remote.Keys;
+
+    /// <summary>The learned buttons (not one of the default five).</summary>
+    public IReadOnlyList<string> LearnedKeys => _learned;
+
+    /// <summary>
+    /// Adds a button the remote sent that the map does not know yet, set to Nothing. False (nothing added) when the key
+    /// cannot be used or too many were learned already; true when it was added or was already there.
+    /// </summary>
+    public bool LearnRemote(string key)
+    {
+        if (_remote.ContainsKey(key))
+        {
+            return true;
+        }
+
+        if (!RemoteKeys.IsLearnable(key) || _learned.Count >= RemoteKeys.MaxLearned)
+        {
+            return false;
+        }
+
+        _remote[key] = RemoteAction.Nothing;
+        _learned.Add(key);
+        return true;
+    }
+
+    /// <summary>Sets every key of one button. Returns false, changing nothing, if no Back or Home would be left (or the map has none of the keys).</summary>
+    public bool TrySetRemote(IEnumerable<string> keys, RemoteAction action)
+    {
+        var list = keys.Where(k => _remote.ContainsKey(k)).ToList();
+        if (list.Count == 0)
+        {
+            return false;
+        }
+
+        var old = list.ToDictionary(k => k, k => _remote[k]);
+        foreach (var k in list)
+        {
+            _remote[k] = action;
+        }
+
+        if (RemoteKeys.HasWayOut(_remote))
+        {
+            return true;
+        }
+
+        foreach (var (k, a) in old)
+        {
+            _remote[k] = a;
+        }
+
+        return false;
+    }
+
+    public void ResetRemote()
+    {
+        _remote.Clear();
+        _learned.Clear();
+        foreach (var (k, a) in RemoteKeys.Defaults())
+        {
+            _remote[k] = a;
+        }
+    }
+
+    /// <summary>Replaces the remote map (already checked by the caller with HasWayOut).</summary>
+    internal void ReplaceRemote(IReadOnlyDictionary<string, RemoteAction> remote, IEnumerable<string> learned)
+    {
+        _remote.Clear();
+        _learned.Clear();
+        foreach (var (k, a) in remote)
+        {
+            _remote[k] = a;
+        }
+
+        _learned.AddRange(learned.Where(_remote.ContainsKey));
+    }
+
     public ControlsMap Clone()
     {
         var copy = new ControlsMap();
         copy.Replace(_mouse);
         copy.Replace(_controller);
+        copy.ReplaceRemote(_remote, _learned);
         return copy;
     }
 }

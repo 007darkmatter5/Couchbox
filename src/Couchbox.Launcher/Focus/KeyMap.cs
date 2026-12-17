@@ -1,26 +1,37 @@
+using Couchbox.Launcher.Controls;
+
 namespace Couchbox.Launcher.Focus;
 
 /// <summary>
-/// Keyboard and remote mapping for the launcher. Arrows move, Enter selects, Esc and the remote's Back go back,
+/// Keyboard and remote mapping for the launcher. Arrows move and Enter selects, always. By default Esc and the remote's Back go back,
 /// the remote's Home goes to the tiles, Menu (ContextMenu) opens Settings, and PageUp/PageDown
 /// (the remote's ChannelUp/ChannelDown) turn the page of the Settings grid; every other screen ignores them.
+/// Settings > Controls > Remote buttons can change those (see <see cref="RemoteKeys"/>).
 /// </summary>
 public static class KeyMap
 {
-    public static NavCommand? FromKey(string? key) => key switch
+    /// <summary>The arrows and OK, which no map changes.</summary>
+    public static NavCommand? FromFixedKey(string? key) => key switch
     {
         "ArrowLeft" => NavCommand.Left,
         "ArrowRight" => NavCommand.Right,
         "ArrowUp" => NavCommand.Up,
         "ArrowDown" => NavCommand.Down,
         "Enter" or "NumpadEnter" => NavCommand.Select,
-        "Escape" or "BrowserBack" or "GoBack" => NavCommand.Back,
-        "BrowserHome" or "GoHome" => NavCommand.Home,
-        "ContextMenu" => NavCommand.OpenSettings,
-        "PageUp" or "ChannelUp" => NavCommand.PagePrevious,
-        "PageDown" or "ChannelDown" => NavCommand.PageNext,
         _ => null,
     };
+
+    private static readonly ControlsMap Defaults = new();
+
+    /// <summary>What a key does with the default remote map (the keys the launcher has always used).</summary>
+    public static NavCommand? FromKey(string? key) => FromKey(key, null);
+
+    /// <summary>
+    /// What a key does. The arrows and OK are fixed; every other key follows the saved remote map (the defaults when
+    /// there is none). A key the map does not know does nothing.
+    /// </summary>
+    public static NavCommand? FromKey(string? key, ControlsMap? map) =>
+        FromFixedKey(key) ?? (key is null ? null : (map ?? Defaults).GetRemote(key).ToNav());
 
     /// <summary>
     /// Keys the launcher neither acts on nor lets Chromium act on (Chromium would search, go forward or reload).

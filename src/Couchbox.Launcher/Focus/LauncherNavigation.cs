@@ -5,6 +5,15 @@ using Couchbox.Launcher.Share;
 namespace Couchbox.Launcher.Focus;
 
 /// <summary>
+/// A page that learns remote buttons (Settings > Controls > Remote buttons): it is told the name of every key that is
+/// not an arrow or OK, so it can show it and add it to the list.
+/// </summary>
+public interface IRemoteLearning
+{
+    void Pressed(string key);
+}
+
+/// <summary>
 /// A page that wants keys before the launcher's own navigation sees them (the Network page,
 /// which has sub-screens and an on-screen keyboard).
 /// </summary>
@@ -144,7 +153,7 @@ public sealed class LauncherNavigation
         && Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
+            or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
             or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
@@ -538,6 +547,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Controls => "/settings/controls",
         LauncherScreen.ControlsMouse => "/settings/controls/mouse",
         LauncherScreen.ControlsController => "/settings/controls/controller",
+        LauncherScreen.ControlsRemote => "/settings/controls/remote",
         LauncherScreen.BoxArt => "/games/box-art",
         LauncherScreen.Systems => "/games/systems",
         LauncherScreen.Background => "/settings/background",
@@ -589,6 +599,7 @@ public sealed class LauncherNavigation
             "/settings/controls" => LauncherScreen.Controls,
             "/settings/controls/mouse" => LauncherScreen.ControlsMouse,
             "/settings/controls/controller" => LauncherScreen.ControlsController,
+            "/settings/controls/remote" => LauncherScreen.ControlsRemote,
             "/games/box-art" => LauncherScreen.BoxArt,
             "/games/systems" => LauncherScreen.Systems,
             "/settings/background" => LauncherScreen.Background,
@@ -650,12 +661,12 @@ public sealed class LauncherNavigation
         {
             MenuIndex = BluetoothMenuIndex;
         }
-        else if (Screen is LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController)
+        else if (Screen is LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote)
         {
             MenuIndex = ControlsMenuIndex;
             if (Screen != LauncherScreen.Controls)
             {
-                ControlsIndex = Screen == LauncherScreen.ControlsMouse ? 0 : 1;
+                ControlsIndex = ControlsIndexOf(Screen);
             }
         }
         else if (Screen == LauncherScreen.Background)
@@ -773,10 +784,17 @@ public sealed class LauncherNavigation
         Changed?.Invoke();
     }
 
+    private static int ControlsIndexOf(LauncherScreen screen) => screen switch
+    {
+        LauncherScreen.ControlsMouse => 0,
+        LauncherScreen.ControlsController => 1,
+        _ => 2,
+    };
+
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
-        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.Background;
+        or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.Background;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
     // that keeps Back for itself (an install in progress, an open keyboard) keeps the person where they are.
@@ -1036,10 +1054,11 @@ public sealed class LauncherNavigation
                 break;
             case LauncherScreen.ControlsMouse:
             case LauncherScreen.ControlsController:
+            case LauncherScreen.ControlsRemote:
                 // The rows step their action; Back returns to Controls with this page's button highlighted.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
-                    ControlsIndex = Screen == LauncherScreen.ControlsMouse ? 0 : 1;
+                    ControlsIndex = ControlsIndexOf(Screen);
                     Screen = LauncherScreen.Controls;
                 }
 

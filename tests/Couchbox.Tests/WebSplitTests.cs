@@ -487,9 +487,8 @@ public class WebSplitReleaseTests
     }
 
     [Fact]
-    public void The_release_is_0_6_48_with_short_notes_that_say_only_what_changed_and_a_readme_section()
+    public void The_0_6_48_release_has_short_notes_that_say_only_what_changed_and_a_readme_section()
     {
-        Assert.Contains("ImageVersion=0.6.48", Repo("image/mkosi.conf"));
         var lines = Repo("whats-new/0.6.48.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.InRange(lines.Length, 1, 4);
         foreach (var line in lines)

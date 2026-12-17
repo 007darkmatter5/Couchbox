@@ -8,6 +8,7 @@ public enum ControlsPageKind
     Menu,
     Mouse,
     Controller,
+    Remote,
 }
 
 /// <summary>One line on a Controls page that the highlight can stop on.</summary>
@@ -18,12 +19,18 @@ public sealed record ControlsRow(string Label, string? Value, bool IsReset);
 /// button (Select steps its action forward, Left/Right step it back/forward) and a Reset to defaults button.
 /// Every change is saved at once. Back is left to the launcher.
 /// </summary>
-public sealed class ControlsPageModel : INavPage
+public sealed class ControlsPageModel : INavPage, IRemoteLearning
 {
     public const string RefusedText = "Keep at least one button for Back or Select.";
     public const string DpadText = "D-pad: Moves the highlight";
     public const string MouseTitle = "Mouse buttons";
     public const string ControllerTitle = "Controller buttons";
+    public const string RemoteTitle = "Remote buttons";
+    public const string RemoteRefusedText = "Keep at least one button for Back or Home.";
+    public const string RemotePrompt = "Press a button on the remote to find it in the list.";
+    public const string RemoteNote = "The arrows and OK always work. This is for the TV remote and Bluetooth remotes, in these menus only (not in a game).";
+    public const string RemoteUnsupportedText = "That button can't be used: the remote doesn't say which button it is.";
+    public const string RemoteFullText = "Too many extra buttons are saved. Use Reset to defaults to start again.";
 
     private static readonly ControlAction[] Cycle = [.. ControlCommands.Actions];
 
@@ -65,7 +72,7 @@ public sealed class ControlsPageModel : INavPage
         Focus = kind == ControlsPageKind.Menu ? Math.Clamp(nav.ControlsIndex, 0, MenuCount - 1) : 0;
     }
 
-    private static int MenuCount => 2;
+    private static int MenuCount => 3;
 
     public ControlsPageKind Kind { get; }
 
@@ -80,6 +87,7 @@ public sealed class ControlsPageModel : INavPage
     {
         ControlsPageKind.Mouse => MouseTitle,
         ControlsPageKind.Controller => ControllerTitle,
+        ControlsPageKind.Remote => RemoteTitle,
         _ => "Controls",
     };
 
@@ -95,10 +103,16 @@ public sealed class ControlsPageModel : INavPage
                 [
                     new(MouseTitle, null, false),
                     new(ControllerTitle, null, false),
+                    new(RemoteTitle, null, false),
                 ],
                 ControlsPageKind.Mouse =>
                 [
                     .. MouseRows.Select(r => new ControlsRow(r.Label, Name(map.Get(r.Button)), false)),
+                    new("Reset to defaults", null, true),
+                ],
+                ControlsPageKind.Remote =>
+                [
+                    .. RemoteButtons(map).Select(b => new ControlsRow(b.Label, map.GetRemote(b.Keys[0]).Name(), false)),
                     new("Reset to defaults", null, true),
                 ],
                 _ =>
@@ -114,10 +128,71 @@ public sealed class ControlsPageModel : INavPage
     /// The "What each choice does" list beside the rows (read-only, never a focus stop). The pad page adds Leave a game while
     /// the Games app is installed, since that combo is made of pad buttons; the mouse page has only the five actions.
     /// </summary>
-    public IReadOnlyList<ControlCommand> Commands => ControlCommands.All(includeLeave: Kind == ControlsPageKind.Controller && _gamesInstalled);
+    public IReadOnlyList<ControlCommand> Commands => Kind == ControlsPageKind.Remote
+        ? [.. RemoteActions.All.Select(a => new ControlCommand(a.Name(), a.Description()))]
+        : ControlCommands.All(includeLeave: Kind == ControlsPageKind.Controller && _gamesInstalled);
 
     /// <summary>The fixed things no row changes. Only the pad page has a D-pad.</summary>
-    public string? CommandsNote => Kind == ControlsPageKind.Controller ? ControlCommands.FixedText : null;
+    public string? CommandsNote => Kind switch
+    {
+        ControlsPageKind.Controller => ControlCommands.FixedText,
+        ControlsPageKind.Remote => RemoteNote,
+        _ => null,
+    };
+
+    /// <summary>The last remote button pressed on the Remote buttons page, by name ("Channel up"); null until one is.</summary>
+    public string? LastPressed { get; private set; }
+
+    /// <summary>The Remote buttons page lists the keys of each button; the first one decides what the row shows.</summary>
+    public static IReadOnlyList<RemoteButton> RemoteButtons(ControlsMap map) =>
+    [
+        .. RemoteKeys.Known.Select(b => new RemoteButton(b.Label, [.. b.Keys.Where(map.HasRemoteKey)])).Where(b => b.Keys.Length > 0),
+        .. map.LearnedKeys.Select(k => new RemoteButton(RemoteKeys.Label(k), [k])),
+    ];
+
+    /// <inheritdoc />
+    public void Pressed(string key)
+    {
+        Message = null;
+        if (Kind != ControlsPageKind.Remote || RemoteKeys.IsFixed(key))
+        {
+            return;
+        }
+
+        var map = _store.Current;
+        if (!map.HasRemoteKey(key))
+        {
+            if (!RemoteKeys.IsLearnable(key))
+            {
+                LastPressed = null;
+                Message = RemoteUnsupportedText;
+                Changed?.Invoke();
+                return;
+            }
+
+            var copy = map.Clone();
+            if (!copy.LearnRemote(key))
+            {
+                LastPressed = null;
+                Message = RemoteFullText;
+                Changed?.Invoke();
+                return;
+            }
+
+            _store.Save(copy);
+            map = copy;
+        }
+
+        LastPressed = RemoteKeys.Label(key);
+        var rows = RemoteButtons(map);
+        var index = rows.ToList().FindIndex(b => b.Keys.Contains(key));
+        if (index >= 0)
+        {
+            Focus = index;
+        }
+
+        Changed?.Invoke();
+    }
 
     public static string Name(ControlAction action) => action.ToString();
 
@@ -182,7 +257,12 @@ public sealed class ControlsPageModel : INavPage
         if (Kind == ControlsPageKind.Menu)
         {
             _nav.ControlsIndex = Focus;
-            _nav.Go(Focus == 0 ? LauncherScreen.ControlsMouse : LauncherScreen.ControlsController);
+            _nav.Go(Focus switch
+            {
+                0 => LauncherScreen.ControlsMouse,
+                1 => LauncherScreen.ControlsController,
+                _ => LauncherScreen.ControlsRemote,
+            });
             return;
         }
 
@@ -192,6 +272,12 @@ public sealed class ControlsPageModel : INavPage
             if (Kind == ControlsPageKind.Mouse)
             {
                 copy.ResetMouse();
+            }
+            else if (Kind == ControlsPageKind.Remote)
+            {
+                copy.ResetRemote();
+                LastPressed = null;
+                Focus = 0;
             }
             else
             {
@@ -213,6 +299,24 @@ public sealed class ControlsPageModel : INavPage
         {
             var button = MouseRows[Focus].Button;
             ok = copy.TrySet(button, Next(copy.Get(button), by));
+        }
+        else if (Kind == ControlsPageKind.Remote)
+        {
+            var buttons = RemoteButtons(copy);
+            if (Focus >= buttons.Count)
+            {
+                return;
+            }
+
+            var keys = buttons[Focus].Keys;
+            var all = RemoteActions.All;
+            var next = all[(all.ToList().IndexOf(copy.GetRemote(keys[0])) + by + all.Count) % all.Count];
+            ok = copy.TrySetRemote(keys, next);
+            if (!ok)
+            {
+                Message = RemoteRefusedText;
+                return;
+            }
         }
         else
         {

@@ -304,9 +304,15 @@ public class RemoteKeyTests
         var names = System.Text.RegularExpressions.Regex.Matches(swallowSet, "\"([A-Za-z]+)\"").Select(m => m.Groups[1].Value).ToArray();
         Assert.Equal(SwallowedKeys.OrderBy(x => x), names.OrderBy(x => x));
 
-        var keySet = js[js.IndexOf("const keys", StringComparison.Ordinal)..];
-        keySet = keySet[..keySet.IndexOf("]);", StringComparison.Ordinal)];
-        var keyNames = System.Text.RegularExpressions.Regex.Matches(keySet, "\"([A-Za-z]+)\"").Select(m => m.Groups[1].Value).ToArray();
+        // Since 0.6.49 the page has the fixed keys (arrows, OK) and the default remote keys, plus the saved map's keys pushed by .NET.
+        var keyNames = new List<string>();
+        foreach (var set in new[] { "const fixedKeys", "const defaultKeys" })
+        {
+            var keySet = js[js.IndexOf(set, StringComparison.Ordinal)..];
+            keySet = keySet[..keySet.IndexOf("]);", StringComparison.Ordinal)];
+            keyNames.AddRange(System.Text.RegularExpressions.Regex.Matches(keySet, "\"([A-Za-z]+)\"").Select(m => m.Groups[1].Value));
+        }
+
         Assert.Equal(MappedKeys.OrderBy(x => x), keyNames.OrderBy(x => x));
         Assert.All(keyNames, k => Assert.NotNull(KeyMap.FromKey(k)));
     }
