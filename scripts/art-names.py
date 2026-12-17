@@ -10,6 +10,8 @@ right art name without guessing. To regenerate the lists:
     | python3 scripts/art-names.py src/Couchbox.Apps.RetroGames/Engine/ArtNames/snes.txt.gz
   gh api 'repos/libretro-thumbnails/Nintendo_-_Nintendo_64/git/trees/HEAD?recursive=1' \\
     | python3 scripts/art-names.py src/Couchbox.Apps.RetroGames/Engine/ArtNames/n64.txt.gz
+  gh api 'repos/libretro-thumbnails/Nintendo_-_GameCube/git/trees/HEAD?recursive=1' \\
+    | python3 scripts/art-names.py src/Couchbox.Apps.RetroGames/Engine/ArtNames/gc.txt.gz
 
 Input (stdin): the JSON tree. Output: gzip of UTF-8 text, one Named_Boxarts name per line WITHOUT ".png",
 sorted, unique. Git symlinks are included (the launcher follows them). The gzip header has no time and no

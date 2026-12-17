@@ -1,7 +1,7 @@
 {
   "id": "games",
   "name": "Retro Games",
-  "version": "1.2",
+  "version": "1.3",
   "compat": 3,
   "assembly": "Couchbox.Apps.RetroGames.dll",
   "module": "Couchbox.Launcher.Apps.RetroGamesApp",
@@ -11,5 +11,17 @@
   "webRoutes": [
     "/games",
     "/games-library"
+  ],
+  "emulators": [
+    {
+      "id": "dolphin",
+      "kind": "flatpak",
+      "name": "Dolphin (GameCube)",
+      "ref": "app/org.DolphinEmu.dolphin-emu/x86_64/stable",
+      "appId": "org.DolphinEmu.dolphin-emu",
+      "remote": "flathub",
+      "commit": "d9d4e0994cd845e911622f1d5de8ecfda4658cfb9e3d49b166b1a74c169142a7",
+      "needBytes": 2000000000
+    }
   ]
 }
