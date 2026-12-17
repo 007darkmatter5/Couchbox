@@ -28,6 +28,8 @@ public sealed class WebRomsFolderTests : IDisposable
     private readonly string? _oldPort = Environment.GetEnvironmentVariable("COUCHBOX_WEB_PORT");
     private readonly int _port = FreePort();
     private readonly HttpClient _http;
+    private readonly FakeTidyRoots _roots = new();
+    private readonly string _library;
 
     public WebRomsFolderTests()
     {
@@ -46,6 +48,9 @@ public sealed class WebRomsFolderTests : IDisposable
         _apps = new AppsPaths { AppsDir = Path.Combine(_dir.FullName, "apps") };
         _games = new GamesPaths { ConfigDir = Path.Combine(_dir.FullName, "config") };
         Directory.CreateDirectory(_apps.AppsDir);
+        _library = Path.Combine(_dir.FullName, "library");
+        Directory.CreateDirectory(_library);
+        _roots.List.Add(new TidyRoot("games", "games", _library, true));
         var client = new MockFolderClient(
             Folder("games"),
             Folder("ro", access: FolderAccess.ReadOnly),
@@ -53,7 +58,7 @@ public sealed class WebRomsFolderTests : IDisposable
         var roms = new RomsFolderService(client, new FolderPaths { SharesDir = Path.Combine(_dir.FullName, "shares") }, new RomsFolderStore(_games), _apps);
         var look = new LookStore(new LookPaths { Directory = Path.Combine(_dir.FullName, "look") });
         var door = new WebDoor(new WebShared(pin, client, new UpdateService(paths, new NoChecker()),
-            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, Parts: WebKit.Parts(roms, _games)));
+            new FolderChangeNotifier(), new RemoteMode(new RemotePaths()), look, roms, Parts: WebKit.Parts(roms, _games, folders: new StandardFolders(_roots))));
         var webPaths = new WebSettingsPaths { Directory = Path.Combine(_dir.FullName, "web") };
         _web = new WebSettingsService(
             webPaths, pin, door, address: () => "192.168.1.50", hostName: new FixedHostName("couchbox8"),
@@ -375,6 +380,92 @@ public sealed class WebRomsFolderTests : IDisposable
         Assert.DoesNotContain("Use this folder", linked.Body);
         Assert.Equal(HttpStatusCode.BadRequest, (await Post("/games/roms/use", cookie, token, ("f", "games"), ("p", "Link"))).Status);
         Assert.Null(new RomsFolderStore(_games).Load());
+    }
+
+    // ---- Set up library folders: preview (a GET that makes nothing), then Proceed (a POST with the CSRF token) ----
+
+    private string[] Library() => [.. Directory.GetDirectories(_library).Select(Path.GetFileName).Select(n => n!).OrderBy(n => n, StringComparer.Ordinal)];
+
+    [Fact]
+    public async Task The_page_has_the_Set_up_library_folders_button_and_saving_a_ROMs_folder_makes_no_library_folders()
+    {
+        await _web.TurnOnAsync();
+        var (cookie, token) = await Ready();
+        var page = await Get("/games", cookie);
+        Assert.Contains("Set up library folders", page.Body);
+        Assert.Contains("href=\"/games/roms/folders\"", page.Body);
+        var reply = await Post("/games/roms/use", cookie, token, ("f", "games"), ("p", "ROMs/nes"));
+        Assert.Equal(HttpStatusCode.SeeOther, reply.Status);
+        Assert.Empty(Library());
+    }
+
+    [Fact]
+    public async Task The_preview_page_shows_each_folder_and_makes_nothing_until_Proceed()
+    {
+        await _web.TurnOnAsync();
+        var (cookie, _) = await Ready();
+        Directory.CreateDirectory(Path.Combine(_library, "import"));
+        var page = await Get("/games/roms/folders", cookie);
+        Assert.Equal(HttpStatusCode.OK, page.Status);
+        Assert.Contains("Import \u2014 already exists", page.Body);
+        Assert.Contains("Needs attention \u2014 missing, will create", page.Body);
+        Assert.Contains("action=\"/games/roms/folders/proceed\"", page.Body);
+        Assert.Contains("Proceed", page.Body);
+        Assert.Contains("Cancel", page.Body);
+        Assert.Equal(["import"], Library());
+    }
+
+    [Fact]
+    public async Task Proceed_makes_the_missing_folders_needs_the_token_and_says_what_was_made()
+    {
+        await _web.TurnOnAsync();
+        var (cookie, token) = await Ready();
+        var refused = await Post("/games/roms/folders/proceed", cookie, null);
+        Assert.Equal(HttpStatusCode.SeeOther, refused.Status);
+        Assert.Equal("/games?expired=1", refused.Location);
+        var wrong = await Post("/games/roms/folders/proceed", cookie, "wrong");
+        Assert.Equal("/games?expired=1", wrong.Location);
+        Assert.Empty(Library());
+
+        var reply = await Post("/games/roms/folders/proceed", cookie, token);
+        Assert.Equal(HttpStatusCode.SeeOther, reply.Status);
+        Assert.Equal("Created Import and Needs attention.", await Flash(cookie));
+        Assert.Equal(["Import", "Needs attention"], Library());
+
+        var again = await Get("/games/roms/folders", cookie);
+        Assert.Contains(StandardFolders.AllExistText, again.Body);
+        Assert.DoesNotContain("action=\"/games/roms/folders/proceed\"", again.Body);
+        var second = await Post("/games/roms/folders/proceed", cookie, token);
+        Assert.Equal(HttpStatusCode.SeeOther, second.Status);
+        Assert.Equal(["Import", "Needs attention"], Library());
+    }
+
+    [Fact]
+    public async Task The_preview_and_Proceed_say_when_there_is_no_ROMs_folder_or_it_is_read_only()
+    {
+        await _web.TurnOnAsync();
+        var (cookie, token) = await Ready();
+        _roots.List.Clear();
+        Assert.Contains(StandardFolders.NoRomsText, (await Get("/games/roms/folders", cookie)).Body);
+        await Post("/games/roms/folders/proceed", cookie, token);
+        Assert.Equal(StandardFolders.NoRomsText, await Flash(cookie));
+        _roots.List.Add(new TidyRoot("games", "games", _library, false));
+        var page = await Get("/games/roms/folders", cookie);
+        Assert.Contains(WebUtility.HtmlEncode(StandardFolders.ReadOnlyText), page.Body);
+        Assert.DoesNotContain("action=\"/games/roms/folders/proceed\"", page.Body);
+        await Post("/games/roms/folders/proceed", cookie, token);
+        Assert.Equal(StandardFolders.ReadOnlyText, await Flash(cookie));
+        Assert.Empty(Library());
+    }
+
+    [Fact]
+    public async Task The_library_folder_pages_need_signing_in_and_Retro_Games_installed()
+    {
+        await _web.TurnOnAsync();
+        var anon = await Get("/games/roms/folders");
+        Assert.NotEqual(HttpStatusCode.OK, anon.Status);
+        var cookie = await SignIn();
+        Assert.Equal(HttpStatusCode.NotFound, (await Get("/games/roms/folders", cookie)).Status);
     }
 
     [Fact]

@@ -68,9 +68,8 @@ public sealed class RetroGamesApp : ICouchboxApp
             sp.GetRequiredService<Couchbox.Launcher.Diagnostics.SoundPaths>()));
         services.AddSingleton<ITidyRootSource>(sp => new NetworkTidyRoots(
             sp.GetRequiredService<IFolderClient>(), FolderPaths.Default, sp.GetRequiredService<RomsFolderStore>(), sp.GetRequiredService<GamesPaths>()));
-        // Import and Needs attention are made inside the ROMs folder when it is saved and, for a setup from before, when Retro Games starts.
+        // Import and Needs attention are made only when the user presses "Create library folders" (TV or web).
         services.AddSingleton(sp => new StandardFolders(sp.GetRequiredService<ITidyRootSource>()));
-        services.AddSingleton<Microsoft.Extensions.Hosting.IHostedService>(sp => new StandardFoldersStartup(sp.GetRequiredService<StandardFolders>()));
         services.AddSingleton(sp =>
         {
             var tidy = new GameTidyService(
@@ -89,6 +88,6 @@ public sealed class RetroGamesApp : ICouchboxApp
         });
         services.AddSingleton(sp => new TidyJobs(sp.GetRequiredService<GameTidyService>()));
         services.AddSingleton<IWebPart>(sp => new RetroGamesWebPart(
-            sp.GetRequiredService<RomsFolderService>(), () => sp.GetRequiredService<TidyJobs>(), sp.GetRequiredService<LeaveGameStore>()));
+            sp.GetRequiredService<RomsFolderService>(), () => sp.GetRequiredService<TidyJobs>(), sp.GetRequiredService<LeaveGameStore>(), () => sp.GetRequiredService<StandardFolders>()));
     }
 }

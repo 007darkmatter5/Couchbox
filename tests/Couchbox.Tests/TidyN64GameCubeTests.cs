@@ -1,5 +1,7 @@
 using System.IO.Compression;
 using Couchbox.Launcher.Apps;
+using Couchbox.Launcher.Focus;
+using Couchbox.Launcher.Folders;
 using Xunit;
 
 namespace Couchbox.Tests;
@@ -605,62 +607,138 @@ public class TidyGameCubeTests : TidyTestBase
 
 public class StandardFoldersTests : TidyTestBase
 {
-    [Fact]
-    public async Task Import_and_Needs_attention_are_made_when_they_are_missing()
-    {
-        var outcome = await new StandardFolders(RootList).EnsureAsync();
-        Assert.Equal(StandardFoldersOutcome.Ready, outcome);
-        Assert.True(Directory.Exists(P("Import")));
-        Assert.True(Directory.Exists(P("Needs attention")));
-    }
+    private static readonly string[] Both = ["Import", "Needs attention"];
+
+    private string[] Made() => [.. Directory.GetDirectories(Roms).Select(Path.GetFileName).Select(n => n!).OrderBy(n => n, StringComparer.Ordinal)];
 
     [Fact]
-    public async Task Folders_that_exist_in_other_capitals_are_left_alone_and_not_doubled()
+    public async Task The_preview_creates_nothing_and_says_what_each_folder_will_do()
     {
-        Directory.CreateDirectory(P("import"));
-        Directory.CreateDirectory(P("NEEDS ATTENTION"));
-        File.WriteAllText(P("import/keep.txt"), "x");
-        await new StandardFolders(RootList).EnsureAsync();
-        Assert.Equal(["NEEDS ATTENTION", "import"], Directory.GetDirectories(Roms).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
-        Assert.True(File.Exists(P("import/keep.txt")));
-    }
-
-    [Fact]
-    public async Task Only_the_one_missing_folder_is_made()
-    {
-        Directory.CreateDirectory(P("Needs attention"));
-        await new StandardFolders(RootList).EnsureAsync();
-        Assert.Equal(["Import", "Needs attention"], Directory.GetDirectories(Roms).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public async Task The_boxs_own_games_folder_and_a_read_only_network_folder_are_never_written()
-    {
-        RootList.List.Clear();
-        RootList.List.Add(new TidyRoot(TidyRoot.BoxId, "This box", BoxDir, true));
-        RootList.List.Add(new TidyRoot("folder-1", "Media", Roms, false));
-        var outcome = await new StandardFolders(RootList).EnsureAsync();
-        Assert.Equal(StandardFoldersOutcome.NothingToDo, outcome);
-        Assert.Empty(Directory.GetFileSystemEntries(BoxDir));
+        var preview = await new StandardFolders(RootList).PreviewAsync();
+        Assert.Equal(StandardFoldersOutcome.Ready, preview.Outcome);
+        Assert.True(preview.CanProceed);
+        Assert.Equal(["Import \u2014 missing, will create", "Needs attention \u2014 missing, will create"], preview.Folders.Select(f => f.Text));
         Assert.Empty(Directory.GetFileSystemEntries(Roms));
     }
 
     [Fact]
-    public async Task A_share_that_is_not_there_is_not_an_error_and_is_tried_again_later()
+    public async Task The_preview_matches_folders_in_other_capitals_and_still_creates_nothing()
+    {
+        Directory.CreateDirectory(P("import"));
+        var preview = await new StandardFolders(RootList).PreviewAsync();
+        Assert.Equal(["Import \u2014 already exists", "Needs attention \u2014 missing, will create"], preview.Folders.Select(f => f.Text));
+        Assert.True(preview.CanProceed);
+        Assert.Equal(["import"], Made());
+        Directory.Delete(P("import"));
+        Directory.CreateDirectory(P("NEEDS ATTENTION"));
+        var other = await new StandardFolders(RootList).PreviewAsync();
+        Assert.Equal(["Import \u2014 missing, will create", "Needs attention \u2014 already exists"], other.Folders.Select(f => f.Text));
+        Assert.Equal(["NEEDS ATTENTION"], Made());
+    }
+
+    [Fact]
+    public async Task Proceed_makes_both_missing_folders()
+    {
+        var result = await new StandardFolders(RootList).CreateAsync();
+        Assert.Equal(StandardFoldersOutcome.Ready, result.Outcome);
+        Assert.Equal("Created Import and Needs attention.", result.Text);
+        Assert.Equal(Both, Made());
+    }
+
+    [Fact]
+    public async Task Proceed_makes_only_the_missing_one_and_never_touches_or_doubles_the_others()
+    {
+        Directory.CreateDirectory(P("import"));
+        File.WriteAllText(P("import/keep.txt"), "x");
+        var result = await new StandardFolders(RootList).CreateAsync();
+        Assert.Equal(["Needs attention"], result.Created);
+        Assert.Equal("Created Needs attention.", result.Text);
+        Assert.Equal(["Needs attention", "import"], Made());
+        Assert.Equal("x", File.ReadAllText(P("import/keep.txt")));
+        Assert.Equal(["keep.txt"], Directory.GetFileSystemEntries(P("import")).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task When_both_exist_there_is_nothing_to_create_and_Proceed_does_nothing()
+    {
+        Directory.CreateDirectory(P("Import"));
+        Directory.CreateDirectory(P("needs attention"));
+        var preview = await new StandardFolders(RootList).PreviewAsync();
+        Assert.Equal(StandardFoldersOutcome.NothingToCreate, preview.Outcome);
+        Assert.False(preview.CanProceed);
+        Assert.Equal(StandardFolders.AllExistText, preview.Text);
+        Assert.All(preview.Folders, f => Assert.True(f.Exists));
+        var result = await new StandardFolders(RootList).CreateAsync();
+        Assert.Equal(StandardFoldersOutcome.NothingToCreate, result.Outcome);
+        Assert.Empty(result.Created);
+        Assert.Equal(["Import", "needs attention"], Made());
+    }
+
+    [Fact]
+    public async Task No_ROMs_folder_is_said_in_plain_words_and_nothing_is_made()
+    {
+        RootList.List.Clear();
+        var preview = await new StandardFolders(RootList).PreviewAsync();
+        Assert.Equal(StandardFoldersOutcome.NoRomsFolder, preview.Outcome);
+        Assert.Equal(StandardFolders.NoRomsText, preview.Text);
+        Assert.Equal(StandardFoldersOutcome.NoRomsFolder, (await new StandardFolders(RootList).CreateAsync()).Outcome);
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
+    }
+
+    [Fact]
+    public async Task The_boxs_own_games_folder_is_never_a_target()
+    {
+        RootList.List.Clear();
+        RootList.List.Add(new TidyRoot(TidyRoot.BoxId, "This box", BoxDir, true));
+        Assert.Equal(StandardFoldersOutcome.NoRomsFolder, (await new StandardFolders(RootList).PreviewAsync()).Outcome);
+        Assert.Equal(StandardFoldersOutcome.NoRomsFolder, (await new StandardFolders(RootList).CreateAsync()).Outcome);
+        Assert.Empty(Directory.GetFileSystemEntries(BoxDir));
+    }
+
+    [Fact]
+    public async Task A_read_only_share_is_said_in_the_preview_and_Proceed_makes_nothing()
+    {
+        RootList.List.Clear();
+        RootList.List.Add(new TidyRoot("folder-1", "Media", Roms, false));
+        var preview = await new StandardFolders(RootList).PreviewAsync();
+        Assert.Equal(StandardFoldersOutcome.ReadOnly, preview.Outcome);
+        Assert.False(preview.CanProceed);
+        Assert.Equal(StandardFolders.ReadOnlyText, preview.Text);
+        Assert.Equal(2, preview.Folders.Count);
+        Assert.Equal(StandardFoldersOutcome.ReadOnly, (await new StandardFolders(RootList).CreateAsync()).Outcome);
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
+    }
+
+    [Fact]
+    public async Task A_read_only_share_that_already_has_both_folders_just_says_they_exist()
+    {
+        Directory.CreateDirectory(P("Import"));
+        Directory.CreateDirectory(P("Needs attention"));
+        RootList.List.Clear();
+        RootList.List.Add(new TidyRoot("folder-1", "Media", Roms, false));
+        Assert.Equal(StandardFoldersOutcome.NothingToCreate, (await new StandardFolders(RootList).PreviewAsync()).Outcome);
+    }
+
+    [Fact]
+    public async Task An_unreachable_share_is_said_in_plain_words_and_nothing_is_made()
     {
         RootList.List.Clear();
         RootList.List.Add(new TidyRoot("folder-1", "Media", Roms, false, Offline: true));
-        Assert.Equal(StandardFoldersOutcome.TryLater, await new StandardFolders(RootList).EnsureAsync());
+        Assert.Equal(StandardFolders.UnreachableText, (await new StandardFolders(RootList).PreviewAsync()).Text);
+        Assert.Equal(StandardFoldersOutcome.Unreachable, (await new StandardFolders(RootList).CreateAsync()).Outcome);
         RootList.List.Clear();
         RootList.List.Add(new TidyRoot("folder-1", "Media", Path.Combine(Tmp.FullName, "gone"), true));
-        Assert.Equal(StandardFoldersOutcome.TryLater, await new StandardFolders(RootList).EnsureAsync());
+        Assert.Equal(StandardFoldersOutcome.Unreachable, (await new StandardFolders(RootList).PreviewAsync()).Outcome);
+        Assert.Equal(StandardFoldersOutcome.Unreachable, (await new StandardFolders(RootList).CreateAsync()).Outcome);
         Assert.False(Directory.Exists(Path.Combine(Tmp.FullName, "gone")));
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
     }
 
     [Fact]
     public async Task A_source_that_throws_does_not_crash_anything()
     {
-        Assert.Equal(StandardFoldersOutcome.TryLater, await new StandardFolders(new ThrowingRoots()).EnsureAsync());
+        Assert.Equal(StandardFoldersOutcome.Unreachable, (await new StandardFolders(new ThrowingRoots()).PreviewAsync()).Outcome);
+        Assert.Equal(StandardFoldersOutcome.Unreachable, (await new StandardFolders(new ThrowingRoots()).CreateAsync()).Outcome);
     }
 
     private sealed class ThrowingRoots : ITidyRootSource
@@ -669,7 +747,7 @@ public class StandardFoldersTests : TidyTestBase
     }
 
     [Fact]
-    public async Task A_folder_that_refuses_writes_is_not_an_error()
+    public async Task A_folder_that_refuses_writes_is_said_in_plain_words_not_thrown()
     {
         if (!OperatingSystem.IsLinux() || Environment.UserName == "root")
         {
@@ -683,7 +761,7 @@ public class StandardFoldersTests : TidyTestBase
         {
             RootList.List.Clear();
             RootList.List.Add(new TidyRoot("folder-1", "Media", locked, true));
-            Assert.Equal(StandardFoldersOutcome.TryLater, await new StandardFolders(RootList).EnsureAsync());
+            Assert.Equal(StandardFoldersOutcome.ReadOnly, (await new StandardFolders(RootList).CreateAsync()).Outcome);
             Assert.Empty(Directory.GetFileSystemEntries(locked));
         }
         finally
@@ -693,23 +771,119 @@ public class StandardFoldersTests : TidyTestBase
     }
 
     [Fact]
-    public async Task The_start_up_task_tries_again_until_the_share_answers_then_stops()
+    public void Retro_Games_starts_with_nothing_that_makes_the_folders_by_itself()
     {
-        var roots = new FakeTidyRoots();
-        roots.List.Add(new TidyRoot("folder-1", "Media", Roms, false, Offline: true));
-        var startup = new StandardFoldersStartup(new StandardFolders(roots)) { FirstDelay = TimeSpan.Zero, RetryEvery = TimeSpan.FromMilliseconds(20), Tries = 50 };
-        await startup.StartAsync(CancellationToken.None);
-        await Task.Delay(100);
-        Assert.False(Directory.Exists(P("Import")));
-        roots.List.Clear();
-        roots.List.Add(new TidyRoot("folder-1", "Media", Roms, true));
-        for (var i = 0; i < 100 && !Directory.Exists(P("Needs attention")); i++)
-        {
-            await Task.Delay(50);
-        }
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        new RetroGamesApp().ConfigureServices(services);
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService));
+        Assert.Contains(services, d => d.ServiceType == typeof(StandardFolders));
+    }
+}
 
-        Assert.True(Directory.Exists(P("Import")));
-        Assert.True(Directory.Exists(P("Needs attention")));
-        await startup.StopAsync(CancellationToken.None);
+/// <summary>The TV screen: Set up library folders shows a preview, then Proceed makes the missing folders; Cancel and Back make nothing; saving a ROMs folder makes nothing.</summary>
+public class SetUpLibraryFoldersScreenTests : TidyTestBase
+{
+    private RomsFolderViewModel Screen(out RomsFolderService service, params FolderItem[] folders)
+    {
+        var folderPaths = new FolderPaths { SharesDir = Path.Combine(Tmp.FullName, "shares") };
+        service = new RomsFolderService(new MockFolderClient(folders), folderPaths, new RomsFolderStore(Games), Apps) { Timeout = TimeSpan.FromSeconds(5) };
+        return new RomsFolderViewModel(service, new StandardFolders(RootList));
+    }
+
+    private static FolderItem Games1() => new("games", "games", FolderTypes.Smb, FolderAccess.ReadWrite, "ROMs", FolderState.Online, null, true);
+
+    private static async Task Press(RomsFolderViewModel vm, NavCommand c)
+    {
+        vm.Handle(c);
+        await vm.Work;
+    }
+
+    [Fact]
+    public async Task Saving_a_ROMs_folder_makes_no_library_folders()
+    {
+        Directory.CreateDirectory(Path.Combine(Tmp.FullName, "shares/games/ROMs"));
+        InstalledStore.Write(Apps, [new InstalledApp("games", "1.0", "flatpak", "r", "c", [], DateTimeOffset.UtcNow)]);
+        var vm = Screen(out var service, Games1());
+        await vm.Work;
+        Assert.True(await service.UseAsync("games", "ROMs"));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(Tmp.FullName, "shares/games/ROMs")));
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
+    }
+
+    [Fact]
+    public async Task The_button_shows_a_preview_that_makes_nothing_and_Cancel_leaves_it_that_way()
+    {
+        var vm = Screen(out _, Games1());
+        await vm.Work;
+        await Press(vm, NavCommand.Down);
+        Assert.Equal(1, vm.MainFocus);
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(RomsView.Preview, vm.View);
+        Assert.Equal(["Import \u2014 missing, will create", "Needs attention \u2014 missing, will create"], vm.Preview!.Folders.Select(f => f.Text));
+        Assert.Equal(["Proceed", "Cancel"], vm.PreviewButtons);
+        Assert.Equal(0, vm.PreviewFocus);
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
+
+        await Press(vm, NavCommand.Right);
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(RomsView.Main, vm.View);
+        Assert.Null(vm.Status);
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
+    }
+
+    [Fact]
+    public async Task Back_from_the_preview_cancels_and_makes_nothing()
+    {
+        var vm = Screen(out _, Games1());
+        await vm.Work;
+        await Press(vm, NavCommand.Down);
+        await Press(vm, NavCommand.Select);
+        Assert.True(vm.Handle(NavCommand.Back));
+        Assert.Equal(RomsView.Main, vm.View);
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
+        Assert.False(vm.Handle(NavCommand.Back));
+    }
+
+    [Fact]
+    public async Task Proceed_makes_the_missing_folders_and_says_so_then_the_next_preview_says_they_exist()
+    {
+        Directory.CreateDirectory(P("import"));
+        var vm = Screen(out _, Games1());
+        await vm.Work;
+        await Press(vm, NavCommand.Down);
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(["Import \u2014 already exists", "Needs attention \u2014 missing, will create"], vm.Preview!.Folders.Select(f => f.Text));
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(RomsView.Main, vm.View);
+        Assert.Equal("Created Needs attention.", vm.Status);
+        Assert.False(vm.StatusIsProblem);
+        Assert.Equal(["Needs attention", "import"], Directory.GetDirectories(Roms).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal));
+
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(RomsView.Preview, vm.View);
+        Assert.Equal(StandardFolders.AllExistText, vm.Preview!.Text);
+        Assert.Equal(["Close"], vm.PreviewButtons);
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(RomsView.Main, vm.View);
+        Assert.Equal(2, Directory.GetDirectories(Roms).Length);
+    }
+
+    [Fact]
+    public async Task No_ROMs_folder_and_a_read_only_share_are_said_on_the_screen()
+    {
+        RootList.List.Clear();
+        var vm = Screen(out _, Games1());
+        await vm.Work;
+        await Press(vm, NavCommand.Down);
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(StandardFolders.NoRomsText, vm.Preview!.Text);
+        Assert.Equal(["Close"], vm.PreviewButtons);
+
+        vm.Handle(NavCommand.Back);
+        RootList.List.Add(new TidyRoot("folder-1", "Media", Roms, false));
+        await Press(vm, NavCommand.Select);
+        Assert.Equal(StandardFolders.ReadOnlyText, vm.Preview!.Text);
+        Assert.True(vm.Preview.IsProblem);
+        Assert.Empty(Directory.GetFileSystemEntries(Roms));
     }
 }
