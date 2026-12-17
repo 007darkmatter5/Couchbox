@@ -171,13 +171,15 @@ public class GameSystemPackTests : PlayerTestBase
     }
 
     [Fact]
-    public void The_systems_in_the_piece_are_NES_SNES_Nintendo_64_and_Arcade_and_no_pack_in_the_piece_adds_more()
+    public void The_systems_in_the_piece_are_NES_SNES_Nintendo_64_Arcade_and_GameCube_and_no_other_pack_adds_more()
     {
-        Assert.Equal(["retroarch"], GameSystemPacks.Discover(typeof(RetroGamesApp).Assembly).Select(p => p.Id));
+        Assert.Equal(["retroarch", "dolphin"], GameSystemPacks.Discover(typeof(RetroGamesApp).Assembly).Select(p => p.Id));
         var all = new RetroGamesSystems(GameSystemPacks.Discover(typeof(RetroGamesApp).Assembly));
-        Assert.Equal(["nes", "snes", "n64"], all.Systems.Select(s => s.Id));
+        Assert.Equal(["nes", "snes", "n64", "gc"], all.Systems.Select(s => s.Id));
         Assert.Equal("arcade", all.Arcade!.Id);
-        Assert.All(all.Systems.Append(all.Arcade), s => Assert.Null(s.Engine));
+        // NES, SNES, Nintendo 64 and Arcade have no engine of their own (RetroArch); GameCube is played by Dolphin.
+        Assert.All(all.Systems.Where(s => s.Id != "gc").Append(all.Arcade), s => Assert.Null(s.Engine));
+        Assert.Equal("dolphin", all.Systems.Single(s => s.Id == "gc").Engine);
     }
 
     [Fact]
@@ -187,6 +189,7 @@ public class GameSystemPackTests : PlayerTestBase
         Assert.Equal(["retroarch", "faketest"], packs.Select(p => p.Id));
         var systems = new RetroGamesSystems(packs);
         Assert.Equal(["nes", "snes", "n64", "fake"], systems.Systems.Select(s => s.Id));
+        // (GameCube is in the piece's own assembly, not in this test assembly's packs.)
         // Its hardware row is merged with the built-in ones by id.
         var merged = RetroGamesNeeds.Merge(packs.Select(p => p.NeedsJson))!;
         using var doc = JsonDocument.Parse(merged);
@@ -242,11 +245,11 @@ public class GameSystemPackTests : PlayerTestBase
     [Fact]
     public void The_hardware_rows_of_the_image_file_and_the_piece_make_the_same_tags_the_image_file_alone_made_before()
     {
-        // The image file keeps the rules and shared reasons and no system rows; the piece brings the four rows. Together they rate every system.
+        // The image file keeps the rules and shared reasons and no system rows; the piece brings the rows (the four of 1.2 and GameCube's). Together they rate every system.
         using var image = JsonDocument.Parse(File.ReadAllText(HwFx.NeedsPath));
         Assert.Empty(image.RootElement.GetProperty("systems").EnumerateObject());
         var needs = HwFx.Needs();
-        Assert.Equal(["arcade", "n64", "nes", "snes"], needs.Systems.Keys.Order());
+        Assert.Equal(["arcade", "gc", "n64", "nes", "snes"], needs.Systems.Keys.Order());
         Assert.Equal(2200, needs.Systems["n64"].Works!.MinScore);
         Assert.Equal(400, needs.Systems["nes"].Works!.MinScore);
         Assert.Equal(700, needs.Systems["snes"].Works!.MinScore);

@@ -35,7 +35,8 @@ public class ControllerMapModelTests : PlayerTestBase
             ControllerPads.Snes.Buttons.Select(b => b.Id + ":" + snes.PositionOf(b.Id)));
         var nes = new ControllerMap(ControllerPads.Nes);
         Assert.Equal(["select:back", "start:start", "b:bottom", "a:right"], ControllerPads.Nes.Buttons.Select(b => b.Id + ":" + nes.PositionOf(b.Id)));
-        Assert.Equal(["nes", "snes", "n64", "arcade"], ControllerPads.All.Select(p => p.SystemId));
+        // (GameCube's picture is added by the Retro Games app when it starts, so it may be in the list too.)
+        Assert.Equal(["nes", "snes", "n64", "arcade"], ControllerPads.All.Select(p => p.SystemId).Where(id => id != "gc"));
     }
 
     [Fact]
@@ -387,7 +388,8 @@ public class ControllerMapViewModelTests : PlayerTestBase
     [Fact]
     public void Arrows_reach_every_spot_the_chips_and_Reset_on_both_pads()
     {
-        foreach (var pad in ControllerPads.All)
+        // (The Retro Games app adds GameCube's page when it starts; this model opens the four classic systems' pages.)
+        foreach (var pad in ControllerPads.All.Where(p => p.SystemId != "gc"))
         {
             var vm = Open(pad.SystemId, arcade: true);
             Go(vm, NavCommand.Down);
@@ -1251,9 +1253,19 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
                 Assert.InRange(b.Y, v[1], v[1] + v[3]);
             }
 
-            var file = Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/wwwroot", pad.ArtUrl);
-            Assert.True(File.Exists(file), file);
-            var text = File.ReadAllText(file);
+            // A picture the Retro Games app brings itself (GameCube) is a data address, not a file of Couchbox's wwwroot.
+            string text;
+            if (pad.ArtUrl.StartsWith("data:image/svg+xml;base64,", StringComparison.Ordinal))
+            {
+                text = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(pad.ArtUrl["data:image/svg+xml;base64,".Length..]));
+            }
+            else
+            {
+                var file = Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/wwwroot", pad.ArtUrl);
+                Assert.True(File.Exists(file), file);
+                text = File.ReadAllText(file);
+            }
+
             Assert.DoesNotContain("nintendo", text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("<script", text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotMatch("(?i)(href|src)\\s*=\\s*[\"']https?:", text);

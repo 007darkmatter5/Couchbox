@@ -14,6 +14,8 @@
     <EmbeddedResource Include="Engine/GameLists/*.txt.gz" LogicalName="GameLists.%(Filename)%(Extension)" />
     <!-- The Systems page rows (hardware needs) of the systems this app plays: merged by Couchbox over the image's systems.json. -->
     <EmbeddedResource Include="Engine/systems-needs.json" LogicalName="systems-needs.json" />
+    <!-- GameCube's row (Retro Games 1.3), kept with its pack. -->
+    <EmbeddedResource Include="Engine/GameCube/systems-needs-gc.json" LogicalName="systems-needs-gc.json" />
     <!-- The libretro-thumbnails file names per system (see scripts/art-names.py). -->
     <EmbeddedResource Include="Engine/ArtNames/*.txt.gz" LogicalName="ArtNames.%(Filename)%(Extension)" />
   </ItemGroup>

@@ -512,10 +512,10 @@ public class WebSplitReleaseTests
     }
 
     [Fact]
-    public void The_retro_games_piece_is_1_2_on_api_3_and_lists_its_web_addresses()
+    public void The_retro_games_piece_is_1_3_on_api_3_and_lists_its_web_addresses()
     {
         using var doc = JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/app.src.json"));
-        Assert.Equal("1.2", doc.RootElement.GetProperty("version").GetString());
+        Assert.Equal("1.3", doc.RootElement.GetProperty("version").GetString());
         Assert.Equal(3, doc.RootElement.GetProperty("compat").GetInt32());
         Assert.Equal(["/games", "/games-library"], doc.RootElement.GetProperty("webRoutes").EnumerateArray().Select(e => e.GetString()).ToArray());
         using var plex = JsonDocument.Parse(Repo("src/Couchbox.Apps.Plex/app.src.json"));

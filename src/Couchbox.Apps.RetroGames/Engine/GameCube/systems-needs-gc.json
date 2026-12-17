@@ -1,0 +1,28 @@
+{
+  "_about": "The Systems page row of GameCube (Retro Games 1.3), merged over the image's systems.json by system id. Dolphin needs Vulkan. The graphics tier decides the picture size: 'good' graphics (a recent Intel Arc or Xe, Radeon) 2x, a discrete card 4x, plain built-in graphics 1x (Cautioned there). A processor below 2000 (a Raspberry Pi 4 or 5) cannot keep up: Won't work. Tags are information only; every system can still be tried. Estimates until tested on the real boxes.",
+  "systems": {
+    "gc": {
+      "needsVulkan": true,
+      "works": {
+        "minScore": 2800,
+        "minGraphics": "good"
+      },
+      "cautioned": {
+        "minScore": 2000,
+        "minGraphics": "basic"
+      },
+      "resolution": {
+        "none": "1x",
+        "basic": "1x",
+        "good": "2x",
+        "strong": "4x"
+      },
+      "reasons": {
+        "cautionedGraphics": "Built-in graphics only, so use 1x to 2x.",
+        "cautionedScore": "Some demanding games may slow down at higher resolutions.",
+        "wontScore": "Processor and graphics are too slow.",
+        "wontGraphics": "Processor and graphics are too slow."
+      }
+    }
+  }
+}
