@@ -379,8 +379,10 @@ public class DolphinEngineTests : PlayerTestBase
         using var player = Both();
         Assert.Equal(LaunchOutcome.Started, await player.LaunchAsync(Gc()));
         var (file, args, environment) = Assert.Single(Runner.Started);
-        Assert.Equal(GameLaunch.SetprivBinary, file);
-        var flat = args.ToList();
+        // A small supervisor runs the usual sandboxed command (setpriv, flatpak run ...) so that leaving really ends Dolphin.
+        Assert.Equal(DolphinEngine.SupervisorShell, file);
+        Assert.Equal(new[] { "-c", DolphinEngine.Supervisor, "dolphin-run", GameLaunch.SetprivBinary }, args.Take(4));
+        var flat = args.Skip(4).ToList();
         Assert.Equal(GamePlayer.FlatpakBinary, flat[2]);
         Assert.Contains("run", flat);
         Assert.Contains("--installation=couchbox", flat);
@@ -433,6 +435,14 @@ public class DolphinEngineTests : PlayerTestBase
         Assert.False(Input.Watching);
         var request = new GameLaunchRequest(Gc(), Games, Apps, null, false, false, false, null, new Dictionary<string, string>(), true, _ => { });
         Assert.Equal(DolphinConfig.AppId, new DolphinEngine(Apps).Prepare(request)!.KillFlatpakApp);
+    }
+
+    [Fact]
+    public void The_supervisor_ends_Dolphins_sandbox_itself_when_asked_to_stop_and_is_plain_shell()
+    {
+        Assert.Contains("trap 'flatpak kill org.DolphinEmu.dolphin-emu", DolphinEngine.Supervisor);
+        Assert.Contains("TERM INT HUP", DolphinEngine.Supervisor);
+        Assert.DoesNotContain("\n", DolphinEngine.Supervisor);
     }
 
     [Fact]

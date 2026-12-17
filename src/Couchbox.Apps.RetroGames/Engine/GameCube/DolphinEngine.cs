@@ -123,6 +123,11 @@ public static class DolphinFiles
 /// </summary>
 public sealed class DolphinEngine(AppsPaths apps, ControllerMapStore? padMaps = null, Func<int>? resolution = null, string x11SocketDir = "/tmp/.X11-unix") : IGameEngine
 {
+    public const string SupervisorShell = "/bin/sh";
+
+    /// <summary>Runs the command given as arguments; on TERM, INT or HUP it ends Dolphin's sandbox (flatpak kill) and the command, then leaves.</summary>
+    public const string Supervisor = "\"$@\" & pid=$!; trap 'flatpak kill " + DolphinConfig.AppId + " >/dev/null 2>&1; kill \"$pid\" 2>/dev/null' TERM INT HUP; wait \"$pid\"";
+
     public string Id => DolphinConfig.EngineId;
 
     public bool SupportsLoadingCard => false;
@@ -170,12 +175,15 @@ public sealed class DolphinEngine(AppsPaths apps, ControllerMapStore? padMaps = 
         var alsa = DolphinConfig.IsSafeAudioDevice(request.AudioDevice);
         var args = DolphinFiles.FlatpakArgs(request.Games, apps, request.Game, request.SoftwareGraphics, alsa);
         var (file, startArgs) = GameLaunch.Command(GamePlayer.FlatpakBinary, args, request.SetprivPresent);
+        // Dolphin does not leave when it is only asked to stop (and "flatpak run" itself goes first, so the session never gets to its flatpak kill): a small
+        // supervisor starts the command and, when the session asks it to stop, kills Dolphin's sandbox itself.
+        string[] supervised = ["-c", Supervisor, "dolphin-run", file, .. startArgs];
         var environment = new Dictionary<string, string>(request.Environment);
         if (DolphinFiles.XDisplay(x11SocketDir) is { } display)
         {
             environment["DISPLAY"] = display;
         }
 
-        return new GameCommand(file, startArgs, environment, DolphinConfig.AppId);
+        return new GameCommand(SupervisorShell, supervised, environment, DolphinConfig.AppId);
     }
 }
