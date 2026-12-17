@@ -18,7 +18,7 @@ Sources (not in the repo, they are big): the libretro-database No-Intro .dat fil
   python3 scripts/game-lists.py DATA_DIR OUT_DIR
 
 Then put nes.txt.gz and snes.txt.gz in src/Couchbox.Apps.RetroGames/GameLists/ (they ship with the Retro Games app, so a Retro Games update can change
-them) and arcade.txt.gz in src/Couchbox.Launcher/Apps/GameLists/ (the library scan needs it too).
+them) and arcade.txt.gz in src/Couchbox.Apps.RetroGames/Engine/GameLists/ (the library scan, now part of the Retro Games app, needs it).
 
 DATA_DIR holds "Nintendo - Nintendo Entertainment System.dat", "Nintendo - Super Nintendo Entertainment System.dat" and
 mame2010.xml. The gzip header has no time and no file name, so the same input always gives the same bytes.
