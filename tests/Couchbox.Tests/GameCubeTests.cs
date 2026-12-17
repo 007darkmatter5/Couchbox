@@ -521,8 +521,8 @@ public class GameCubePieceTests
     public void Retro_Games_1_3_and_later_ask_for_shared_app_API_3_so_they_fit_Couchbox_0_6_50_and_not_older_ones()
     {
         using var doc = JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/app.src.json"));
-        // 1.3 added GameCube; the piece is 1.4 since 0.6.52 (settings rows), still on API 3.
-        Assert.Equal("1.4", doc.RootElement.GetProperty("version").GetString());
+        // 1.3 added GameCube; the piece is 1.4 since 0.6.52 (settings rows) and 1.5 for the store list, still on API 3.
+        Assert.Equal("1.5", doc.RootElement.GetProperty("version").GetString());
         Assert.Equal(3, doc.RootElement.GetProperty("compat").GetInt32());
         Assert.Contains(3, AppApi.Supported);
         Assert.DoesNotContain(3, new[] { 1, 2 });
