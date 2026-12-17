@@ -333,7 +333,7 @@ public class RetroGamesPieceMoveTests
     [Fact]
     public void The_release_is_0_6_50_with_retro_games_1_2_on_api_3_and_short_plain_notes()
     {
-        Assert.Contains("ImageVersion=0.6.50", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.51", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
         var lines = File.ReadAllLines(Path.Combine(CollectorHarness.RepoRoot(), "whats-new/0.6.50.md")).Where(l => l.Trim().Length > 0).ToList();
         Assert.Equal(2, lines.Count);
         Assert.All(lines, l => { Assert.StartsWith("- ", l); Assert.True(l.Length < 200); });
@@ -410,6 +410,8 @@ internal sealed class EmuSystem : IAppsSystem
 
     public HashSet<string> FailInstall { get; } = [];
 
+    public List<string> Downloads { get; } = [];
+
     public long Free { get; set; } = 100L * 1024 * 1024 * 1024;
 
     public Task<CommandResult> RunAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
@@ -419,6 +421,14 @@ internal sealed class EmuSystem : IAppsSystem
         {
             var archive = args[args.ToList().IndexOf("-xf") + 1];
             var dir = args[args.ToList().IndexOf("-C") + 1];
+            if (File.ReadAllBytes(archive).AsSpan().SequenceEqual(TestCatalog.Archive))
+            {
+                // The test catalog's cores archive: unpacks to its two cores.
+                File.WriteAllBytes(Path.Combine(dir, "fceumm_libretro.so"), TestCatalog.Nes);
+                File.WriteAllBytes(Path.Combine(dir, "snes9x_libretro.so"), TestCatalog.Snes);
+                return Ok();
+            }
+
             using var gz = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress);
             TarFile.ExtractToDirectory(gz, dir, overwriteFiles: true);
             return Task.FromResult(new CommandResult(0, string.Empty, string.Empty));
@@ -464,6 +474,7 @@ internal sealed class EmuSystem : IAppsSystem
 
     public Task DownloadAsync(string url, string destination, long expectedSize, Action<long> progress, CancellationToken ct)
     {
+        Downloads.Add(url);
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         File.WriteAllBytes(destination, Files[url]);
         progress(Files[url].Length);
@@ -554,6 +565,7 @@ public class EmulatorInstallTests : SplitTestBase
     {
         var system = new EmuSystem();
         system.Files[PieceUrl] = piece;
+        system.Files["https://example.invalid/RetroArch_cores.7z"] = TestCatalog.Archive;
         foreach (var (url, data) in extra)
         {
             system.Files[url] = data;
@@ -670,6 +682,93 @@ public class EmulatorInstallTests : SplitTestBase
         Assert.False(Directory.Exists(Split.EmulatorDir("fake-emulator")));
         Assert.DoesNotContain("org.example.Emu", system.Flatpaks.Keys);
         Assert.Empty(InstalledStore.Read(Split));
+    }
+
+    // Install the 1.3 piece with its emulators, then remove the app from the Store: the piece folder stays, the emulators and RetroArch go.
+    private async Task<(AppsCore Core, EmuSystem System)> InstalledThenRemoved(byte[] piece, params (string Url, byte[] Data)[] extra)
+    {
+        var (core, system) = Setup(piece, extra);
+        await Run(core);
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.True(core.StartRemove("games").Ok);
+        await core.Work;
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.Empty(InstalledStore.Read(Split));
+        Assert.True(Directory.Exists(Path.Combine(Split.PackagesDir, "games", "1.3")));
+        Assert.DoesNotContain("org.example.Emu", system.Flatpaks.Keys);
+        Assert.False(Directory.Exists(Split.EmulatorDir("fake-emulator")));
+        return (core, system);
+    }
+
+    [Fact]
+    public async Task Reinstalling_the_app_after_removing_it_brings_back_every_emulator_the_installed_piece_lists()
+    {
+        var (core, system) = await InstalledThenRemoved(Piece("1.3", PayloadEmulator(), FlatpakEmulator()), (EmuUrl, EmuArchive()));
+        await Run(core);
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.Equal(FlatpakCommit, system.Flatpaks["org.example.Emu"]);
+        Assert.Equal(Script, File.ReadAllBytes(Path.Combine(Split.EmulatorDir("fake-emulator"), "run")));
+        var record = InstalledStore.Read(Split).Single(a => a.Id == "games");
+        Assert.Equal(["dolphin-like", "fake-emulator"], record.Emulators!.Select(e => e.Id).Order().ToArray());
+        Assert.Equal(TestCatalog.InstalledCores().Count, record.Cores.Count);
+        // The piece itself was not fetched again (it is the one already on the box).
+        Assert.Equal(1, system.Downloads.Count(u => u == PieceUrl));
+        // And removing it again takes them away again.
+        Assert.True(core.StartRemove("games").Ok);
+        await core.Work;
+        Assert.DoesNotContain("org.example.Emu", system.Flatpaks.Keys);
+        Assert.False(Directory.Exists(Split.EmulatorDir("fake-emulator")));
+    }
+
+    [Fact]
+    public async Task Reinstalling_leaves_an_emulator_that_is_already_there_alone_and_fetches_only_the_missing_one()
+    {
+        var (core, system) = await InstalledThenRemoved(Piece("1.3", PayloadEmulator(), FlatpakEmulator()), (EmuUrl, EmuArchive()));
+        // The flatpak emulator is on the box already (someone put it back); the payload is gone.
+        system.Flatpaks["org.example.Emu"] = FlatpakCommit;
+        var installsBefore = system.Calls.Count(c => c.StartsWith("flatpak install", StringComparison.Ordinal) && c.EndsWith("app/org.example.Emu/x86_64/stable", StringComparison.Ordinal));
+        await Run(core);
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.Equal(installsBefore, system.Calls.Count(c => c.StartsWith("flatpak install", StringComparison.Ordinal) && c.EndsWith("app/org.example.Emu/x86_64/stable", StringComparison.Ordinal)));
+        Assert.True(Directory.Exists(Split.EmulatorDir("fake-emulator")));
+        // Now everything is there: a second install (an update of the app) downloads no emulator again and keeps the record.
+        system.Downloads.Clear();
+        system.Files.Remove(EmuUrl);
+        await Run(core);
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.DoesNotContain(EmuUrl, system.Downloads);
+        Assert.Equal(2, InstalledStore.Read(Split).Single(a => a.Id == "games").Emulators!.Count);
+    }
+
+    [Fact]
+    public async Task A_failed_emulator_install_on_reinstall_undoes_what_it_added_and_says_so()
+    {
+        var (core, system) = await InstalledThenRemoved(Piece("1.3", PayloadEmulator(), FlatpakEmulator()), (EmuUrl, EmuArchive()));
+        system.FailInstall.Add("org.example.Emu");
+        await Run(core);
+        Assert.Equal(AppsJobStates.Failed, core.Status.State);
+        Assert.False(string.IsNullOrWhiteSpace(core.Status.Message));
+        Assert.False(Directory.Exists(Split.EmulatorDir("fake-emulator")));
+        Assert.Empty(system.Flatpaks);
+        Assert.Empty(InstalledStore.Read(Split));
+        // Trying again once the network is back works.
+        system.FailInstall.Clear();
+        await Run(core);
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.Equal(FlatpakCommit, system.Flatpaks["org.example.Emu"]);
+    }
+
+    [Fact]
+    public async Task Reinstalling_with_a_damaged_piece_on_the_box_falls_back_and_does_not_use_its_emulator_list()
+    {
+        var (core, system) = await InstalledThenRemoved(Piece("1.3", FlatpakEmulator()));
+        File.WriteAllBytes(Path.Combine(Split.PackagesDir, "games", "1.3", "App.dll"), [1, 2, 3]);
+        await Run(core);
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        // The image's own piece (1.2, no emulators) is what is left to use: RetroArch comes back, the damaged piece's emulator does not.
+        Assert.DoesNotContain("org.example.Emu", system.Flatpaks.Keys);
+        Assert.Contains("org.libretro.RetroArch", system.Flatpaks.Keys);
+        Assert.Null(InstalledStore.Read(Split).Single(a => a.Id == "games").Emulators);
     }
 
     [Fact]

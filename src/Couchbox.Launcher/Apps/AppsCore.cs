@@ -240,7 +240,15 @@ public sealed partial class AppsCore
         {
             if (!packageOnly)
             {
-                await (isFlatpak ? InstallAsync(app) : InstallSystemAsync(app));
+                // Retro Games with no newer piece to install: the piece already on the box still names emulators (Dolphin), and they come back too.
+                if (isGames && offer is null)
+                {
+                    await InstallWithPieceEmulatorsAsync(app);
+                }
+                else
+                {
+                    await (isFlatpak ? InstallAsync(app) : InstallSystemAsync(app));
+                }
             }
 
             if (offer is not null)
@@ -376,6 +384,7 @@ public sealed partial class AppsCore
                 return;
             }
 
+            var previous = InstalledStore.Read(_paths).FirstOrDefault(a => a.Id == app.Id);
             Directory.CreateDirectory(_paths.GamesDir);
             Chmod(_paths.GamesDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                 | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
@@ -412,7 +421,8 @@ public sealed partial class AppsCore
                 flatpak.Ref!,
                 flatpak.Commit!,
                 cores.Files!.Select(f => new InstalledCore(f.Name!, f.Sha256!)).ToList(),
-                _time.GetUtcNow()));
+                _time.GetUtcNow(),
+                Emulators: previous?.Emulators));
             InstalledStore.Write(_paths, apps);
         }
         catch
