@@ -554,6 +554,26 @@ public class GameCubePieceTests
     }
 
     [Fact]
+    public void The_prepared_feed_catalog_offers_Retro_Games_1_3_as_a_public_download_with_one_plain_line_of_news()
+    {
+        using var doc = JsonDocument.Parse(Repo("store/feed/retro-games-1.3.json"));
+        var games = doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "games").GetProperty("package");
+        Assert.Equal(("1.3", 3, "0.6.50"), (games.GetProperty("version").GetString(), games.GetProperty("compat").GetInt32(), games.GetProperty("testedWith").GetString()));
+        var url = games.GetProperty("url").GetString()!;
+        Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/retro-games-1.3/", url);
+        Assert.EndsWith("/couchbox-app-games-1.3.tar.gz", url);
+        Assert.InRange(games.GetProperty("size").GetInt64(), 1, 64L * 1024 * 1024);
+        Assert.Matches("^[0-9a-f]{64}$", games.GetProperty("sha256").GetString());
+        var note = Assert.Single(games.GetProperty("notes").EnumerateArray()).GetString()!;
+        Assert.Contains("GameCube", note);
+        Assert.True(note.Length <= 100, note);
+        // Only Retro Games changes: Plex Player and Tailscale are as in the plain catalog.
+        using var plain = JsonDocument.Parse(Repo("store/catalog.json"));
+        Assert.Equal(plain.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "plex").GetRawText(),
+            doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "plex").GetRawText());
+    }
+
+    [Fact]
     public void The_piece_sources_use_no_address_host_or_logo_and_Dolphin_runs_only_from_the_pinned_flatpak()
     {
         var folder = Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Apps.RetroGames/Engine/GameCube");
