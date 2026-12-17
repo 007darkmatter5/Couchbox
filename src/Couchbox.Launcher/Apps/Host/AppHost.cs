@@ -14,14 +14,21 @@ namespace Couchbox.Launcher.Apps.Host;
 public static class AppApi
 {
     /// <summary>The number this Couchbox builds apps for.</summary>
-    public const int Current = 2;
+    public const int Current = 3;
 
     /// <summary>
-    /// The numbers this Couchbox runs: the current one and the previous one (testing stays manageable).
+    /// The numbers this Couchbox runs: the current one, the previous one and 1 (Plex Player 1.0 is still built for it).
     /// Number 2 (0.6.48) adds the app's own pages on the computer web page (<c>IWebPart</c>), so an app can change them without a
     /// Couchbox update. An app built for 2 is not run by Couchbox 0.6.47, which says it needs a Couchbox update and keeps the app it has.
     /// </summary>
-    public static IReadOnlyList<int> Supported { get; } = [1, 2];
+    public static IReadOnlyList<int> Supported { get; } = [1, 2, 3];
+
+    /// <summary>
+    /// Number 3 (0.6.50) adds the game engines (<c>IGameEngine</c>), systems, endpoints and hardware rows an app brings (Retro Games' runner, library scan and
+    /// controller maps moved out of Couchbox). Retro Games 1.2 asks for 3, so Couchbox 0.6.49 and earlier (which run only 1 and 2) never load it: they keep
+    /// their built-in copy and say a Couchbox update is needed first. Plex Player needs nothing new and stays on 1. No Retro Games piece for 1 or 2 is
+    /// ever on the list again (1.1 only ever existed built into the image), and one would be older than the built-in 1.2 anyway.
+    /// </summary>
 }
 
 /// <summary>The one class an app assembly exports. Couchbox makes it once when the app is loaded.</summary>
@@ -47,7 +54,8 @@ public sealed record AppManifest(
     string Module,
     List<string>? Routes,
     List<AppFile>? Files,
-    List<string>? WebRoutes = null)
+    List<string>? WebRoutes = null,
+    List<AppEmulator>? Emulators = null)
 {
     public const int KnownFormat = 1;
     public const string FileName = "app.json";
@@ -61,6 +69,9 @@ public sealed record AppManifest(
 
     /// <summary>The addresses of the app's pages on the computer web page ("/games", "/games-library"); empty for an app without any.</summary>
     public IReadOnlyList<string> WebRouteList => WebRoutes ?? [];
+
+    /// <summary>The programs this piece needs installed besides itself (Retro Games: a standalone emulator); empty for most apps.</summary>
+    public IReadOnlyList<AppEmulator> EmulatorList => Emulators ?? [];
 
     public static Version? ParseVersion(string? text) =>
         text is { Length: > 0 and <= 20 } && Regex.IsMatch(text, @"^[0-9]+\.[0-9]+(\.[0-9]+)?$") && System.Version.TryParse(text, out var v) ? v : null;
@@ -96,6 +107,7 @@ public sealed record AppManifest(
         && TypePattern.IsMatch(Module ?? string.Empty)
         && RouteList.All(r => RoutePattern.IsMatch(r))
         && WebRouteList.All(r => RoutePattern.IsMatch(r))
+        && EmulatorList.Count <= AppEmulator.MaxPerPiece && EmulatorList.All(e => e is not null && e.IsValid(allowHttp: true)) && EmulatorList.Select(e => e.Id).Distinct().Count() == EmulatorList.Count
         && Files is { Count: > 0 } files
         && files.All(f => f.Name is { Length: > 0 } n && !n.Contains('/') && !n.Contains('\\') && n != ".." && f.Sha256 is { Length: 64 })
         && files.Any(f => f.Name == Assembly);

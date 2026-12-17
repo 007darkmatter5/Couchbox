@@ -26,68 +26,8 @@ public enum LibraryState
 /// <param name="ArcadeNeedsUpdate">Arcade games are in the folder but the arcade core isn't on this box (Retro Games was installed before arcade): they are not listed.</param>
 public sealed record LibraryResult(LibraryState State, List<GameEntry> Games, bool ArcadeNeedsUpdate = false);
 
-/// <summary>Where the Games folder of this box is. Tests point these at a temp directory.</summary>
-public sealed record GamesPaths
-{
-    /// <summary>The plain folder on the box itself: put game files here.</summary>
-    public string LocalGamesDir { get; init; } = "/var/lib/couchbox/games";
-
-    /// <summary>The launcher user's copy of the settings and the control file for the running game (RAM).</summary>
-    public string RunDir { get; init; } = "/run/couchbox/games";
-
-    /// <summary>Box art Couchbox saved on the box (when the share can't take it): art/SYSTEM/NAME.png. Never removed with the cores.</summary>
-    public string ArtDir { get; init; } = "/var/lib/couchbox/apps/games/art";
-
-    /// <summary>The Games app's own settings. Removed with the app (the saves and art stay).</summary>
-    public string ConfigDir { get; init; } = "/var/lib/couchbox/apps/games/config";
-
-    public string RomsFile => Path.Combine(ConfigDir, "roms.json");
-
-    /// <summary>Tidy-up's own settings (style, prefer compressed copies). Removed with the app, like roms.json.</summary>
-    public string TidyFile => Path.Combine(ConfigDir, "tidy.json");
-
-    /// <summary>The undo logs (runs/) and the games a person named (identified.json). Kept across updates, like saves and art.</summary>
-    public string TidyDir { get; init; } = "/var/lib/couchbox/apps/games/tidy";
-
-    public string RunsDir => Path.Combine(TidyDir, "runs");
-
-    public string IdentifiedFile => Path.Combine(TidyDir, "identified.json");
-
-    /// <summary>How a game is left with the pad alone (hold two buttons); see <see cref="LeaveGameStore"/>.</summary>
-    public string LeaveFile => Path.Combine(ConfigDir, "leave-game.json");
-
-    /// <summary>Tiles or list on the Games page; see <see cref="GamesViewStore"/>.</summary>
-    public string ViewFile => Path.Combine(ConfigDir, "games-view.json");
-
-    /// <summary>Which controller button each console button reads from (Retro Games, Controls); see <see cref="ControllerMapStore"/>.</summary>
-    public string ControllerMapFile => Path.Combine(ConfigDir, "controller-map.json");
-
-    /// <summary>Which systems the person switched on or off by hand (Retro Games, Systems); see <see cref="Couchbox.Launcher.Hardware.SystemSwitchStore"/>.</summary>
-    public string SystemsFile => Path.Combine(ConfigDir, "systems.json");
-
-    /// <summary>The Nintendo 64 games that use the Mupen64Plus-Next core (see <see cref="N64GameList"/>): the one in the image, and one in the config folder that adds to it.</summary>
-    public string N64ImageGamesFile { get; init; } = "/usr/share/couchbox/n64-games.json";
-
-    public string N64GamesFile => Path.Combine(ConfigDir, "n64-games.json");
-
-    public string ConfigFile =>Path.Combine(RunDir, "retroarch.cfg");
-
-    public string InputDir { get; init; } = "/dev/input";
-
-    /// <summary>The kernel's list of input devices (world-readable): where the Controller map finds the controllers.</summary>
-    public string ProcInputDevices { get; init; } = "/proc/bus/input/devices";
-
-    /// <summary>Where the Wayland socket is (/run/user/&lt;uid&gt;). Null means: ask the environment, then the user id.</summary>
-    public string? RuntimeDir { get; init; }
-
-    /// <summary>The graphics choice the kiosk wrote at boot ("renderer=software ...").</summary>
-    public string GraphicsFile { get; init; } = "/run/couchbox/graphics";
-
-    public static GamesPaths Default { get; } = new();
-}
-
 /// <summary>Finds the games: every network folder set up as a Games folder, plus the local folder.</summary>
-public sealed class GameLibrary
+public sealed class GameLibrary : IGameSystemSource
 {
     private readonly IFolderClient _folders;
     private readonly FolderPaths _folderPaths;
@@ -97,14 +37,16 @@ public sealed class GameLibrary
     private readonly Action<string> _log;
     private readonly Func<GameSystem?> _arcade;
     private readonly AppsPaths? _apps;
+    private readonly Func<GameSystem, bool>? _runnable;
 
     /// <summary>How long one look at a share may take (the probe, the folder list).</summary>
     public TimeSpan LookTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
     public RomsFolderStore Roms { get; }
 
-    public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null, Action<string>? log = null, Func<GameSystem?>? arcade = null, AppsPaths? apps = null)
+    public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null, Action<string>? log = null, Func<GameSystem?>? arcade = null, AppsPaths? apps = null, Func<GameSystem, bool>? runnable = null)
     {
+        _runnable = runnable;
         _arcade = arcade ?? (() => null);
         _apps = apps;
         Roms = new RomsFolderStore(paths);
@@ -146,8 +88,7 @@ public sealed class GameLibrary
     public IReadOnlyList<GameSystem> Systems => _systems().Where(CoreThere).ToList();
 
     private bool CoreThere(GameSystem system) =>
-        _apps is null || File.Exists(Path.Combine(_apps.CoresDir, system.Core))
-        || (system.FallbackCore is { } fallback && File.Exists(Path.Combine(_apps.CoresDir, fallback)));
+        _runnable is not null ? _runnable(system) : _apps is null || RetroArchEngine.CoreThere(_apps, system);
 
     /// <summary>The Arcade "system" when the list in use has one; null otherwise (then zips are looked at as they always were).</summary>
     public GameSystem? Arcade => _arcade();
@@ -162,9 +103,7 @@ public sealed class GameLibrary
     /// The Games shortcut in Network folders stores "ROMs" as what the folder is used for; "games" is
     /// accepted too, so a folder marked either way is found.
     /// </summary>
-    public static bool IsGamesFolder(FolderItem item) =>
-        string.Equals(item.UsedFor?.Trim(), "games", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(item.UsedFor?.Trim(), "roms", StringComparison.OrdinalIgnoreCase);
+    public static bool IsGamesFolder(FolderItem item) => GamesFolders.IsGamesFolder(item);
 
     /// <summary>The games of one folder scan; archives left out are only counted in the log (never named).</summary>
     private ArcadeScan? ArcadeScan() => Arcade is { } a ? new ArcadeScan(a) : null;
@@ -179,8 +118,7 @@ public sealed class GameLibrary
         return scan.Games;
     }
 
-    public static bool Reachable(FolderItem item) =>
-        item.State is not (FolderState.Offline or FolderState.WrongPassword or FolderState.AccessDenied);
+    public static bool Reachable(FolderItem item) => GamesFolders.Reachable(item);
 
     /// <summary>
     /// Scans the ROMs folder inside a Games network folder, and the plain folder on the box. Nothing else in the Games

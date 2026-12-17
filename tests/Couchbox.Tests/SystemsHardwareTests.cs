@@ -13,7 +13,8 @@ public static class HwFx
 
     public static string NeedsPath => Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.extra/usr/share/couchbox/systems.json");
 
-    public static SystemNeeds Needs() => SystemNeeds.Load(NeedsPath)!;
+    /// <summary>The Systems data as the launcher reads it: the image file with the rows the Retro Games piece brings merged in (0.6.50).</summary>
+    public static SystemNeeds Needs() => SystemNeeds.Load(NeedsPath, [new Couchbox.Launcher.Apps.RetroGamesNeeds(new Couchbox.Launcher.Apps.RetroGamesSystems(Couchbox.Launcher.Apps.GameSystemPacks.All)).NeedsJson])!;
 
     /// <summary>A copy of a fixture folder a test may change.</summary>
     public static string Copy(string name, string into)

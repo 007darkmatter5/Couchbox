@@ -505,9 +505,9 @@ public class N64LaunchTests : PlayerTestBase
     public void The_flatpak_command_names_the_core_the_plan_chose()
     {
         var game = N64Kit.Game();
-        var args = GameLaunch.FlatpakArgs(Games, Apps, game, false, coreFile: "mupen64plus_next_libretro.so");
+        var args = RetroArchLaunch.FlatpakArgs(Games, Apps, game, false, coreFile: "mupen64plus_next_libretro.so");
         Assert.Contains(Path.Combine(Apps.CoresDir, "mupen64plus_next_libretro.so"), args);
-        Assert.Contains(Path.Combine(Apps.CoresDir, "parallel_n64_libretro.so"), GameLaunch.FlatpakArgs(Games, Apps, game, false));
+        Assert.Contains(Path.Combine(Apps.CoresDir, "parallel_n64_libretro.so"), RetroArchLaunch.FlatpakArgs(Games, Apps, game, false));
     }
 
     [Fact]
@@ -518,7 +518,7 @@ public class N64LaunchTests : PlayerTestBase
         File.WriteAllBytes(rom, N64Kit.Z64("T", "NTGE"));
         var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true,
             leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") },
-            n64: _ => Plan(N64Core.Mupen, 4));
+            engines: EngineKit.RetroArch(Apps, n64: _ => Plan(N64Core.Mupen, 4)));
         var outcome = await player.LaunchAsync(new GameEntry("Test", "n64", "Nintendo 64", "parallel_n64_libretro.so", rom));
         Assert.Equal(LaunchOutcome.Started, outcome);
         Assert.Contains(Log, l => l.Contains("core Mupen64Plus-Next", StringComparison.Ordinal) && l.Contains("picture 4x", StringComparison.Ordinal));
@@ -613,7 +613,7 @@ public class N64ReleaseTests
     [Fact]
     public void The_version_the_note_and_the_readme_are_in_place_and_each_line_is_short_and_says_only_what_changed()
     {
-        Assert.Contains("ImageVersion=0.6.49", Repo("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.50", Repo("image/mkosi.conf"));
         var lines = Repo("whats-new/0.6.46.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(3, lines.Length);
         Assert.All(lines, l =>
@@ -644,7 +644,10 @@ public class N64ReleaseTests
     {
         var ci = Repo(".github/workflows/image.yml");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "n64-games.json").Count);
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "'arcade','n64'").Count);
+        // 0.6.50: the per-system rows (nes, snes, arcade, n64) are the Retro Games piece's; CI checks the image file has none and the piece's own file has all four.
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "d\\['systems'\\] == \\{\\}").Count);
+        using var rows = System.Text.Json.JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/Engine/systems-needs.json"));
+        Assert.Equal(["arcade", "n64", "nes", "snes"], rows.RootElement.GetProperty("systems").EnumerateObject().Select(p => p.Name).Order());
     }
 }
 

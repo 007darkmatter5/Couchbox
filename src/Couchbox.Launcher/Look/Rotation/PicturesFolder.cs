@@ -24,7 +24,7 @@ public sealed class PicturesFolderService(IFolderClient folders, FolderPaths fol
 
     /// <summary>The network folders that answer, in the order the folder list gives them.</summary>
     public async Task<IReadOnlyList<FolderItem>> OnlineFoldersAsync(CancellationToken ct = default) =>
-        [.. (await folders.ListAsync(ct) ?? []).Where(GameLibrary.Reachable)];
+        [.. (await folders.ListAsync(ct) ?? []).Where(GamesFolders.Reachable)];
 
     public async Task<FolderItem?> FindAsync(string? id, CancellationToken ct = default) =>
         (await OnlineFoldersAsync(ct)).FirstOrDefault(i => i.Id == id);

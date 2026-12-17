@@ -108,7 +108,7 @@ public static class ArcadeFolders
                 case CandidateKind.Cartridge:
                     var item = e.Class.Game!;
                     var system = e.Class.System!;
-                    games.Add(new GameEntry(GameTitles.Clean(System.IO.Path.GetFileName(e.Path)), system.Id, system.Name, system.Core, e.Path, item.Name, item.Size, item.Crc));
+                    games.Add(new GameEntry(GameTitles.Clean(System.IO.Path.GetFileName(e.Path)), system.Id, system.Name, system.Core, e.Path, item.Name, item.Size, item.Crc, Engine: system.Engine));
                     break;
                 case CandidateKind.SeveralGames:
                     several++;

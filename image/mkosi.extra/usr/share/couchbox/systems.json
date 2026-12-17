@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "_about": "What each Retro Games system needs. Retro Games, Systems reads this file and checks it against the detected hardware. One row per system id. To add a system (GameCube later), add a row under 'systems' with the same id the Retro Games catalog uses; nothing else needs to change.",
+  "_about": "What Retro Games systems need. Retro Games, Systems reads this file and checks it against the detected hardware. The per-system rows (nes, snes, arcade, n64 ...) are part of the Retro Games app piece since Couchbox 0.6.50 and are merged over this file by system id: a Retro Games update adds a system (GameCube later) by adding its row there. This file keeps what is about the box: the graphics tier rules, and the plain-English reasons every system shares.",
   "_score": "'minScore' is the single-thread speed score from the 5 second processor test: about 2600 on a virtual machine on a 12th generation Intel laptop core (measured), a recent desktop or mini PC core roughly 2700 to 3200, a Raspberry Pi 5 core about 800 and a Raspberry Pi 4 core about 450 (the last three are estimates, to be confirmed on real boxes).",
   "_graphics": "'minGraphics' is a graphics tier: none (no working Vulkan), basic, good or strong. The 'graphics' rules below sort this box's graphics into a tier; the first matching rule wins and anything else with working Vulkan is basic.",
   "_resolution": "'resolution' maps a graphics tier to the suggested resolution shown as 'Works, 4x' (and used when the game starts). Leave it out for systems it does not apply to (NES, SNES and Arcade draw at their own size). Nintendo 64: 'none' is a box without working Vulkan, which uses the older emulator.",
@@ -19,32 +19,5 @@
     "wontGraphics": "The graphics are too slow for this system.",
     "wontVulkan": "Needs Vulkan graphics, which this box doesn't have."
   },
-  "systems": {
-    "nes": {
-      "needsVulkan": false,
-      "works": { "minScore": 400 },
-      "cautioned": { "minScore": 200 }
-    },
-    "snes": {
-      "needsVulkan": false,
-      "works": { "minScore": 700 },
-      "cautioned": { "minScore": 300 }
-    },
-    "arcade": {
-      "needsVulkan": false,
-      "works": { "minScore": 1500 },
-      "cautioned": { "minScore": 400 }
-    },
-    "n64": {
-      "needsVulkan": false,
-      "works": { "minScore": 2200, "minGraphics": "basic" },
-      "cautioned": { "minScore": 400 },
-      "resolution": { "none": "1x", "basic": "2x", "good": "4x", "strong": "4x" },
-      "reasons": {
-        "cautionedScore": "Lighter games only: the processor is below the recommended speed.",
-        "cautionedGraphics": "Some games may slow down: Vulkan graphics aren't working here, so the older Nintendo 64 emulator is used.",
-        "wontScore": "The processor is too slow for this system."
-      }
-    }
-  }
+  "systems": {}
 }

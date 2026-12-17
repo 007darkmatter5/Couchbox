@@ -499,7 +499,7 @@ public class TidyGamePlayerGateTests : PlayerTestBase
     {
         var gate = new TidyGate();
         var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), _ => true,
-            new LeaveGameStore(Games), new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, gate);
+            new LeaveGameStore(Games), new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, gate, engines: EngineKit.RetroArch(Apps));
         Assert.True(gate.TryBegin(() => player.IsPlaying));
         Assert.Equal(LaunchOutcome.TidyBusy, await player.LaunchAsync(Rom));
         Assert.False(player.IsPlaying);

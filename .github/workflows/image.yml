@@ -106,7 +106,7 @@ jobs:
           import hashlib, json, sys
           d = sys.argv[1]
           m = json.load(open(d + "/app.json"))
-          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (2, "1.1"), "plex": (1, "1.0")}[m["id"]], m
+          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (3, "1.2"), "plex": (1, "1.0")}[m["id"]], m
           assert (m["id"] != "games") or m.get("webRoutes") == ["/games", "/games-library"], m
           for f in m["files"]:
               assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
@@ -139,7 +139,7 @@ jobs:
           done
           sudo test -s "$R/usr/share/couchbox/systems.json"
           sudo test -s "$R/usr/share/couchbox/n64-games.json"
-          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade','n64'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
+          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and d['graphics'] and d['reasons'] and d['systems'] == {}" "$R/usr/share/couchbox/systems.json"
           sudo grep -q '/var/lib/couchbox/hardware' "$R/etc/tmpfiles.d/couchbox.conf"
           # vkmark's headless window system is what the draw test uses; a Vulkan driver for this board must be there.
           sudo find "$R/usr/lib" -path '*vkmark/headless.so' | grep -q .
@@ -217,7 +217,7 @@ jobs:
           import hashlib, json, sys
           d = sys.argv[1]
           m = json.load(open(d + "/app.json"))
-          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (2, "1.1"), "plex": (1, "1.0")}[m["id"]], m
+          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (3, "1.2"), "plex": (1, "1.0")}[m["id"]], m
           assert (m["id"] != "games") or m.get("webRoutes") == ["/games", "/games-library"], m
           for f in m["files"]:
               assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
@@ -250,7 +250,7 @@ jobs:
           done
           sudo test -s "$R/usr/share/couchbox/systems.json"
           sudo test -s "$R/usr/share/couchbox/n64-games.json"
-          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and {'nes','snes','arcade','n64'} <= set(d['systems'])" "$R/usr/share/couchbox/systems.json"
+          sudo python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['version']==1 and d['graphics'] and d['reasons'] and d['systems'] == {}" "$R/usr/share/couchbox/systems.json"
           sudo grep -q '/var/lib/couchbox/hardware' "$R/etc/tmpfiles.d/couchbox.conf"
           # vkmark's headless window system is what the draw test uses; a Vulkan driver for this board must be there.
           sudo find "$R/usr/lib" -path '*vkmark/headless.so' | grep -q .

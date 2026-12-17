@@ -259,7 +259,7 @@ public class GameLaunchTests
     [Fact]
     public void The_command_takes_the_whole_box_away_then_gives_back_exactly_four_folders()
     {
-        var args = GameLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), Mario, softwareGraphics: false);
+        var args = RetroArchLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), Mario, softwareGraphics: false);
         Assert.Equal(
             [
                 "run",
@@ -285,7 +285,7 @@ public class GameLaunchTests
     [Fact]
     public void Only_the_expected_grants_are_given_and_the_games_folder_is_read_only()
     {
-        var args = GameLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), Mario, softwareGraphics: false);
+        var args = RetroArchLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), Mario, softwareGraphics: false);
         var grants = args.Where(a => a.StartsWith("--filesystem", StringComparison.Ordinal) || a.StartsWith("--nofilesystem", StringComparison.Ordinal)).ToList();
         Assert.Equal(5, grants.Count);
         Assert.Contains("--nofilesystem=host", grants);
@@ -298,7 +298,7 @@ public class GameLaunchTests
     [Fact]
     public void On_software_graphics_the_emulator_is_told_so()
     {
-        var args = GameLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), Mario, softwareGraphics: true);
+        var args = RetroArchLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), Mario, softwareGraphics: true);
         Assert.Contains("--env=LIBGL_ALWAYS_SOFTWARE=1", args);
         Assert.True(Array.IndexOf(args, "--env=LIBGL_ALWAYS_SOFTWARE=1") < Array.IndexOf(args, "org.libretro.RetroArch"));
     }
@@ -521,7 +521,7 @@ public abstract class PlayerTestBase : IDisposable
         File.WriteAllText(Path.Combine(Games.RuntimeDir!, "wayland-0"), string.Empty);
         Directory.CreateDirectory(Path.Combine(Tmp.FullName, "roms"));
         File.WriteAllText(Path.Combine(Tmp.FullName, "roms", "Secret Title (USA).nes"), "rom");
-        Player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") });
+        Player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, engines: EngineKit.RetroArch(Apps));
     }
 
     protected AppsPaths Apps { get; }
@@ -569,7 +569,7 @@ public class GamePlayerTests : PlayerTestBase
         Assert.Equal(LaunchOutcome.Started, await Player.LaunchAsync(Rom));
         var (file, args, env) = Assert.Single(Runner.Started);
         Assert.Equal("/usr/bin/setpriv", file);
-        Assert.Equal(["--ambient-caps=-all", "--inh-caps=-all", "/usr/bin/flatpak", .. GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false)], args);
+        Assert.Equal(["--ambient-caps=-all", "--inh-caps=-all", "/usr/bin/flatpak", .. RetroArchLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false)], args);
         Assert.Equal(Games.RuntimeDir, env["XDG_RUNTIME_DIR"]);
         Assert.Equal("wayland-0", env["WAYLAND_DISPLAY"]);
         Assert.True(Player.IsPlaying);
@@ -582,19 +582,19 @@ public class GamePlayerTests : PlayerTestBase
     [Fact]
     public async Task The_emulator_is_asked_for_its_log_only_if_Diagnostic_mode_is_on_when_the_game_starts()
     {
-        Assert.DoesNotContain("--verbose", GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false));
+        Assert.DoesNotContain("--verbose", RetroArchLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false));
         Assert.Equal(LaunchOutcome.Started, await Player.LaunchAsync(Rom));
         Assert.DoesNotContain("--verbose", Runner.Started[0].Args);
         await Player.EndAsync();
 
         var on = false;
-        using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, diagnosticsOn: () => on);
+        using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, diagnosticsOn: () => on, engines: EngineKit.RetroArch(Apps));
         on = true;
         Assert.Equal(LaunchOutcome.Started, await player.LaunchAsync(Rom));
         var args = Runner.Started[1].Args;
         Assert.Contains("--verbose", args);
         Assert.True(Array.IndexOf(args, "--verbose") > Array.IndexOf(args, "-f") && Array.IndexOf(args, "--verbose") < Array.IndexOf(args, "--config"));
-        Assert.Equal([.. GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false, verbose: true)], args.Skip(args.Length - GameLaunch.FlatpakArgs(Games, Apps, Rom, false, true).Length));
+        Assert.Equal([.. RetroArchLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false, verbose: true)], args.Skip(args.Length - RetroArchLaunch.FlatpakArgs(Games, Apps, Rom, false, true).Length));
 
         // Turning it off mid-game changes nothing until the next game.
         on = false;
@@ -608,11 +608,11 @@ public class GamePlayerTests : PlayerTestBase
     [Fact]
     public async Task Without_setpriv_the_game_starts_with_flatpak_directly()
     {
-        using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => false);
+        using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => false, engines: EngineKit.RetroArch(Apps));
         Assert.Equal(LaunchOutcome.Started, await player.LaunchAsync(Rom));
         var (file, args, _) = Assert.Single(Runner.Started);
         Assert.Equal("/usr/bin/flatpak", file);
-        Assert.Equal(GameLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false), args);
+        Assert.Equal(RetroArchLaunch.FlatpakArgs(Games, Apps, Rom, softwareGraphics: false), args);
     }
 
     [Fact]

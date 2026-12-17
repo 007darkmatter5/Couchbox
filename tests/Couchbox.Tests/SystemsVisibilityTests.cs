@@ -146,7 +146,7 @@ public class SystemsVisibilityTests : GamesScreenBase
         FourGames();
         var (switches, lib) = await Setup();
         var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true,
-            leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, systemOn: switches.IsOn);
+            leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, systemOn: switches.IsOn, engines: EngineKit.RetroArch(Apps));
         var snes = new GameEntry("Zelda", "snes", "SNES", "snes9x_libretro.so", Path.Combine(Tmp.FullName, "shares", "games", "ROMs", "Zelda.sfc"));
         Assert.Equal(LaunchOutcome.SystemOff, await player.LaunchAsync(snes));
         Assert.Empty(Runner.Started);
@@ -165,7 +165,7 @@ public class SystemsVisibilityTests : GamesScreenBase
         FourGames();
         var (switches, lib) = await Setup();
         var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true,
-            leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, systemOn: switches.IsOn);
+            leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, systemOn: switches.IsOn, engines: EngineKit.RetroArch(Apps));
         var vm = new GamesViewModel(lib, player, switches: switches);
         await vm.ScanAsync();
         // Every tile on the page is an NES game; selecting any of them starts only NES.

@@ -29,6 +29,13 @@ public interface IGameRunner
 {
     /// <summary>Null if it could not be started.</summary>
     IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment);
+
+    /// <summary>
+    /// The same, naming the flatpak app that is stopped with <c>flatpak kill</c> if the program does not leave when asked (null: none).
+    /// A runner that does not know it ignores it.
+    /// </summary>
+    IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment, string? killFlatpakApp) =>
+        Start(file, args, environment);
 }
 
 public enum LaunchOutcome
@@ -66,7 +73,6 @@ public sealed class GamePlayer : IDisposable
     private readonly LeaveGameStore? _leave;
     private readonly TidyGate? _tidy;
     private readonly Func<bool> _diagnosticsOn;
-    private readonly ControllerMapStore? _padMaps;
     private readonly LastPad? _lastPad;
     private readonly SoundPaths _sound;
     private readonly Func<GameEntry, string?>? _art;
@@ -79,7 +85,7 @@ public sealed class GamePlayer : IDisposable
     private bool _endRequested;
     private DateTimeOffset _ignoreUntil;
     private readonly Func<string, bool>? _systemOn;
-    private readonly Func<GameEntry, N64Plan?>? _n64;
+    private readonly Func<IReadOnlyList<IGameEngine>> _engines;
 
     public GamePlayer(
         IGameRunner runner,
@@ -94,19 +100,17 @@ public sealed class GamePlayer : IDisposable
         SoundPaths? sound = null,
         TidyGate? tidy = null,
         Func<bool>? diagnosticsOn = null,
-        ControllerMapStore? padMaps = null,
         Func<GameEntry, string?>? art = null,
         LastPad? lastPad = null,
         RunGate? gate = null,
         Func<string, bool>? systemOn = null,
-        Func<GameEntry, N64Plan?>? n64 = null)
+        Func<IReadOnlyList<IGameEngine>>? engines = null)
     {
         _systemOn = systemOn;
-        _n64 = n64;
+        _engines = engines ?? (() => []);
         _lastPad = lastPad;
         _gate = gate;
         _art = art;
-        _padMaps = padMaps;
         _diagnosticsOn = diagnosticsOn ?? (() => false);
         _tidy = tidy;
         _leave = leave;
@@ -211,20 +215,10 @@ public sealed class GamePlayer : IDisposable
                 return LaunchOutcome.Offline;
             }
 
-            // Nintendo 64 (0.6.46): the core is chosen per game (ParaLLEl, or Mupen64Plus-Next as the fallback); every other system has its one core.
-            N64Plan? n64 = null;
-            try
-            {
-                n64 = _n64?.Invoke(game);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                n64 = null;
-            }
-
-            var core = Path.Combine(_apps.CoresDir, n64?.CoreFile ?? game.Core);
+            // The engine that plays this game's system: Retro Games brings RetroArch, and an app can bring a runner of its own (shared app API 3).
+            var engine = _engines().FirstOrDefault(e => e.Handles(game));
             var runtime = GameEnvironment.RuntimeDir(_games);
-            if (!File.Exists(core) || !File.Exists(Path.Combine(runtime, GameEnvironment.WaylandDisplay)))
+            if (engine is null || !File.Exists(Path.Combine(runtime, GameEnvironment.WaylandDisplay)))
             {
                 Release();
                 return LaunchOutcome.Unavailable;
@@ -234,24 +228,25 @@ public sealed class GamePlayer : IDisposable
             var audio = AppSound.Device(AppsCore.GamesId, _sound);
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
             // The Loading card (a RetroArch overlay): any failure here just means no card, never a failed launch.
-            var loading = await PrepareLoadingCardAsync(game);
+            var loading = engine.SupportsLoadingCard && await PrepareLoadingCardAsync(game);
             // 0.6.40: the controller that started the game is player 1 (RetroArch otherwise gives port 1 to whichever pad the kernel lists first).
             var playerOne = _lastPad?.PlayerOne;
             _log(playerOne is null
                 ? (_lastPad?.Id is null ? "couchbox-games: no controller pressed yet; RetroArch picks player 1" : "couchbox-games: the last controller could not be identified; RetroArch picks player 1")
                 : $"couchbox-games: player 1 is the controller that started the game ({playerOne.Describe})");
-            if (n64 is not null)
+            var request = new GameLaunchRequest(
+                game, _games, _apps, audio, _diagnosticsOn(), IsSoftwareGraphics(), loading, playerOne,
+                GameEnvironment.For(runtime), _fileExists(GameLaunch.SetprivBinary), _log);
+            var command = engine.Prepare(request);
+            if (command is null)
             {
-                _log($"couchbox-games: Nintendo 64 game, core {(n64.Core == N64Core.ParaLLEl ? "ParaLLEl" : "Mupen64Plus-Next")} ({n64.Why}), picture {n64.Resolution}x");
+                CleanUpLoadingCard();
+                Release();
+                return LaunchOutcome.Unavailable;
             }
 
-            RetroArchConfig.Write(_games, _apps, audio, game, _padMaps, _diagnosticsOn(), loading, playerOne, n64);
-            var args = GameLaunch.FlatpakArgs(_games, _apps, game, IsSoftwareGraphics(), verbose: _diagnosticsOn(), coreFile: n64?.CoreFile);
-            var environment = GameEnvironment.For(runtime);
-
             var started = _time.GetUtcNow();
-            var (file, startArgs) = GameLaunch.Command(FlatpakBinary, args, _fileExists(GameLaunch.SetprivBinary));
-            var process = _runner.Start(file, startArgs, environment);
+            var process = _runner.Start(command.File, command.Args, command.Environment, command.KillFlatpakApp);
             if (process is null)
             {
                 CleanUpLoadingCard();
@@ -423,7 +418,10 @@ public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? l
     /// <summary>The most stderr kept (the sound test's one-line reason).</summary>
     public const int MaxErrorChars = 4096;
 
-    public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment)
+    public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment) =>
+        Start(file, args, environment, GameApps.RetroArch);
+
+    public IRunningGame? Start(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment, string? killFlatpakApp)
     {
         // Whatever the emulator prints names the game file; it only reaches the journal, filtered and with paths cut,
         // while Diagnostic mode is on. GamePlayer decides once per launch: it adds --verbose only then, and this runner
@@ -483,7 +481,7 @@ public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? l
             };
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
-            return new RunningProcess(process, errors, stdinCommands);
+            return new RunningProcess(process, errors, stdinCommands, killFlatpakApp);
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -497,6 +495,7 @@ public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? l
         private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private readonly System.Text.StringBuilder _errors;
+        private readonly string? _killApp;
 
         // Lines for the process's stdin. One dedicated thread writes them, so a full or closed pipe can only ever
         // block that thread, never the caller: TryWriteLine only queues (at most MaxQueued lines) and returns.
@@ -504,8 +503,9 @@ public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? l
         private readonly System.Collections.Concurrent.BlockingCollection<string>? _commands;
         private volatile bool _inputBroken;
 
-        public RunningProcess(Process process, System.Text.StringBuilder errors, bool stdinCommands = false)
+        public RunningProcess(Process process, System.Text.StringBuilder errors, bool stdinCommands = false, string? killApp = null)
         {
+            _killApp = killApp;
             _process = process;
             _errors = errors;
             if (stdinCommands)
@@ -615,13 +615,16 @@ public sealed class FlatpakGameRunner(bool keepErrors = false, Action<string>? l
                 return;
             }
 
-            try
+            if (_killApp is not null)
             {
-                using var killer = Process.Start(new ProcessStartInfo(GamePlayer.FlatpakBinary) { ArgumentList = { "kill", RetroArchConfig.AppId }, UseShellExecute = false });
-                killer?.WaitForExit(3000);
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
+                try
+                {
+                    using var killer = Process.Start(new ProcessStartInfo(GamePlayer.FlatpakBinary) { ArgumentList = { "kill", _killApp }, UseShellExecute = false });
+                    killer?.WaitForExit(3000);
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                }
             }
 
             if (await Task.WhenAny(_exited.Task, Task.Delay(TimeSpan.FromSeconds(1))) == _exited.Task)

@@ -558,7 +558,7 @@ public class GamesLibraryTvTests : TidyTestBase
         Directory.CreateDirectory(Path.Combine(Tmp.FullName, "xdg"));
         File.WriteAllText(Path.Combine(Tmp.FullName, "xdg", "wayland-0"), string.Empty);
         var player = new GamePlayer(new FakeGameRunner(), new FakeInput(), Games, Apps, new GameClock(), _ => { }, TimeSpan.FromHours(1), fileExists: _ => true,
-            leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, tidy: Gate);
+            leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, tidy: Gate, engines: EngineKit.RetroArch(Apps));
         Svc.PathsMoved += player.Remap;
         var library = new GameLibrary(new Couchbox.Launcher.Folders.MockFolderClient(), new Couchbox.Launcher.Folders.FolderPaths { SharesDir = Path.Combine(Tmp.FullName, "none") }, Games, () => Systems, log: _ => { });
         File.WriteAllBytes(Path.Combine(BoxDir, "a.nes"), Rom("nes", BoxBoy));

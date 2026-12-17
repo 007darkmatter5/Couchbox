@@ -24,7 +24,7 @@ public sealed record CatalogCores(string? Url, long Size, string? Sha256, string
 /// One system Retro Games plays. <paramref name="FallbackCore"/> (0.6.46, Nintendo 64) is the core used instead of <paramref name="Core"/> for a game
 /// on the known-problem list and wherever the main core can't run on this box (see <see cref="N64Cores"/>); null for a system with one core.
 /// </summary>
-public sealed record GameSystem(string Id, string Name, List<string> Extensions, string Core, string? FallbackCore = null);
+public sealed record GameSystem(string Id, string Name, List<string> Extensions, string Core, string? FallbackCore = null, string? Engine = null);
 
 /// <summary>
 /// The Games app's arcade core, kept apart from "systems" so a list that names it still reads on older versions (they

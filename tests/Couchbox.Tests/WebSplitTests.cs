@@ -348,11 +348,12 @@ public class WebPartFromPieceInUseTests : SplitTestBase
 public class WebSplitCompatibilityTests : SplitTestBase
 {
     [Fact]
-    public void Couchbox_0_6_48_runs_the_new_number_and_the_previous_one()
+    public void Couchbox_0_6_50_runs_the_new_number_and_the_previous_ones()
     {
-        Assert.Equal(2, AppApi.Current);
+        Assert.Equal(3, AppApi.Current);
         Assert.Contains(1, AppApi.Supported);
         Assert.Contains(2, AppApi.Supported);
+        Assert.Contains(3, AppApi.Supported);
     }
 
     [Fact]
@@ -446,10 +447,10 @@ public class WebSplitMigrationTests : IDisposable
         Assert.NotNull(GameLists.For("nes"));
         Assert.NotNull(GameLists.For("snes"));
         Assert.Null(GameLists.For("n64"));
-        // The arcade list stays with Couchbox: the library scan needs it too.
+        // 0.6.50: the arcade list moved into the Retro Games piece with the library scan that uses it.
         Assert.True(ArcadeLists.Arcade.Count > 1000);
-        Assert.Contains("GameLists.arcade.txt.gz", typeof(ArcadeLists).Assembly.GetManifestResourceNames());
-        Assert.DoesNotContain("GameLists.arcade.txt.gz", typeof(RetroGamesApp).Assembly.GetManifestResourceNames());
+        Assert.Contains("GameLists.arcade.txt.gz", typeof(RetroGamesApp).Assembly.GetManifestResourceNames());
+        Assert.DoesNotContain("GameLists.arcade.txt.gz", typeof(AppHost).Assembly.GetManifestResourceNames());
         Assert.Contains("GameLists.nes.txt.gz", typeof(RetroGamesApp).Assembly.GetManifestResourceNames());
         Assert.Contains("GameLists.snes.txt.gz", typeof(RetroGamesApp).Assembly.GetManifestResourceNames());
     }
@@ -465,10 +466,16 @@ public class WebSplitMigrationTests : IDisposable
             Assert.Null(couchbox.GetType(name));
         }
 
-        // What the game runner and the library scan share stays with Couchbox.
-        foreach (var name in new[] { "Couchbox.Launcher.Apps.TidyGate", "Couchbox.Launcher.Apps.TidyWalker", "Couchbox.Launcher.Apps.TidyNames", "Couchbox.Launcher.Apps.ArcadeSet" })
+        // What the shared game session needs stays with Couchbox; the scan helpers (walker, names, arcade set) moved with the library scan in 0.6.50.
+        foreach (var name in new[] { "Couchbox.Launcher.Apps.TidyGate", "Couchbox.Launcher.Apps.TidyNames" })
         {
             Assert.NotNull(couchbox.GetType(name));
+        }
+
+        foreach (var name in new[] { "Couchbox.Launcher.Apps.TidyWalker", "Couchbox.Launcher.Apps.ArcadeSet" })
+        {
+            Assert.NotNull(piece.GetType(name));
+            Assert.Null(couchbox.GetType(name));
         }
     }
 }
@@ -505,11 +512,11 @@ public class WebSplitReleaseTests
     }
 
     [Fact]
-    public void The_retro_games_piece_is_1_1_on_api_2_and_lists_its_web_addresses()
+    public void The_retro_games_piece_is_1_2_on_api_3_and_lists_its_web_addresses()
     {
         using var doc = JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/app.src.json"));
-        Assert.Equal("1.1", doc.RootElement.GetProperty("version").GetString());
-        Assert.Equal(2, doc.RootElement.GetProperty("compat").GetInt32());
+        Assert.Equal("1.2", doc.RootElement.GetProperty("version").GetString());
+        Assert.Equal(3, doc.RootElement.GetProperty("compat").GetInt32());
         Assert.Equal(["/games", "/games-library"], doc.RootElement.GetProperty("webRoutes").EnumerateArray().Select(e => e.GetString()).ToArray());
         using var plex = JsonDocument.Parse(Repo("src/Couchbox.Apps.Plex/app.src.json"));
         Assert.Equal("1.0", plex.RootElement.GetProperty("version").GetString());
