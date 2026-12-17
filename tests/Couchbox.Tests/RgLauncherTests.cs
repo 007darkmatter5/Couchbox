@@ -226,15 +226,17 @@ public class GameSystemPackTests : PlayerTestBase
     [Fact]
     public void A_pack_gives_its_controller_picture_to_the_map_without_replacing_the_built_in_ones()
     {
-        var before = ControllerPads.All.Select(p => p.SystemId).ToList();
-        ControllerPads.Register(new FakeSystemPack().Pads);
-        ControllerPads.Register(new FakeSystemPack().Pads);
-        Assert.Equal(before.Where(id => id != "fake").Append("fake").ToList(), ControllerPads.All.Select(p => p.SystemId).ToList());
-        Assert.Equal("Test System", ControllerPads.For("fake")!.Name);
+        // Pure: the real registry is process-wide and other tests read it, so only the merge rule is tried here.
+        var builtIn = ControllerPads.All;
+        var once = ControllerPads.WithExtra(builtIn, [], new FakeSystemPack().Pads);
+        var twice = ControllerPads.WithExtra(builtIn, once, new FakeSystemPack().Pads);
+        Assert.Equal(["fake"], twice.Select(p => p.SystemId));
+        Assert.Equal("Test System", twice[0].Name);
         // A pack can not replace a built-in picture.
         var evil = new SystemPad("nes", "Not NES", "0 0 1 1", string.Empty, string.Empty, []);
-        ControllerPads.Register([evil]);
+        Assert.Empty(ControllerPads.WithExtra(builtIn, once, [evil]).Where(p => p.SystemId == "nes"));
         Assert.Equal("NES", ControllerPads.For("nes")!.Name);
+        Assert.DoesNotContain(ControllerPads.All, p => p.SystemId == "fake");
     }
 
     [Fact]
