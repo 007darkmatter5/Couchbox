@@ -32,13 +32,10 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
     public const string AllId = "all";
     public const string ViewId = "view";
     public const string RomsId = "roms-folder";
-    public const string RomsLabel = "ROMs folder";
     public const string LibraryId = "games-library";
-    public const string LibraryLabel = "Games library";
     public const string SettingsId = "games-settings";
     public const string SettingsLabel = "Settings";
     public const string ControllerMapId = "controller-map";
-    public const string ControllerMapLabel = "Controls";
     public const string SearchLabel = "Search your games";
     public const string BackHintText = "Press Back to see all your games.";
     private const int Columns = 4;
@@ -88,14 +85,8 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
     /// <summary>Raised when the empty page's button is pressed: open Settings so a Games folder can be added.</summary>
     public event Action? AddFolderRequested;
 
-    /// <summary>Raised when the ROMs folder chip or the "Choose ROMs folder" / "ROMs folder" button is pressed: open the picker (it asks for the PIN like Settings).</summary>
+    /// <summary>Raised when the "Choose ROMs folder" prompt button is pressed: open the picker (it asks for the PIN like Settings).</summary>
     public event Action? ChooseRomsRequested;
-
-    /// <summary>Raised when the Controls (gear) chip is pressed: open the Controller map (no PIN).</summary>
-    public event Action? ControllerMapRequested;
-
-    /// <summary>Raised when the Games library chip or button is pressed: open the library (it asks for the PIN like Settings).</summary>
-    public event Action? OpenLibraryRequested;
 
     /// <summary>Raised when the Settings chip or button is pressed: open Retro Games settings (it asks for the PIN like Settings).</summary>
     public event Action? OpenSettingsRequested;
@@ -179,31 +170,26 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
     public string RomsPromptTitle => State == LibraryState.RomsFolderMissing ? RomsMissingTitle : ChooseRomsTitle;
 
     /// <summary>
-    /// A "ROMs folder" button for the page with no games where a Games folder answers (so the pick can be changed). Not for
-    /// "no folder" (the picker has nothing to browse; that page keeps "Add a Games folder") nor "offline" (nothing to look in).
+    /// A "Settings" button for the page with no games (and so no bar), where a Games folder answers or the ROMs folder still has to be
+    /// chosen: box art logins, the ROMs folder and the Games library (all in Retro Games settings) can still be reached before the first scan.
+    /// Not for "no folder" (that page keeps "Add a Games folder") nor "offline". With games the bar has the Settings chip.
     /// </summary>
-    public bool ShowRomsButton => !Scanning && _all.Count == 0 && State == LibraryState.Empty;
+    public bool ShowSettingsButton => !Scanning && _all.Count == 0 && (ShowRomsPrompt || State == LibraryState.Empty);
 
-    /// <summary>The button below the text: the prompt's, or the empty page's.</summary>
-    public bool ShowRomsAction => ShowRomsPrompt || ShowRomsButton;
+    /// <summary>The button area below the text: the "Choose ROMs folder" prompt's button and/or the Settings button.</summary>
+    public bool ShowRomsAction => ShowRomsPrompt || ShowSettingsButton;
 
-    /// <summary>
-    /// A "Games library" button below the ROMs folder button, for the pages with no games (and so no bar) that have the
-    /// ROMs folder button. With games the bar has the chip.
-    /// </summary>
-    public bool ShowLibraryButton => ShowRomsAction && _all.Count == 0;
-
-    /// <summary>
-    /// A "Settings" button below the "Games library" button, on the same pages: with no games (and so no bar), box art logins
-    /// can still be entered before the first scan. With games the bar has the chip.
-    /// </summary>
-    public bool ShowSettingsButton => ShowLibraryButton;
-
-    /// <summary>True while the highlight is on the prompt's button.</summary>
+    /// <summary>True while the highlight is in the button area.</summary>
     public bool InPrompt { get; private set; }
 
-    /// <summary>True while the highlight is on the "Settings" button (below the "Games library" button).</summary>
+    /// <summary>True while the highlight is on the "Settings" button (below the prompt's button, or alone).</summary>
     public bool InSettingsButton { get; private set; }
+
+    /// <summary>True when the "Choose ROMs folder" prompt's button has the highlight.</summary>
+    public bool PromptButtonFocused => InPrompt && ShowRomsPrompt && !InSettingsButton;
+
+    /// <summary>True when the Settings button has the highlight (it is the only button when there is no prompt).</summary>
+    public bool SettingsButtonFocused => InPrompt && ShowSettingsButton && (InSettingsButton || !ShowRomsPrompt);
 
     /// <summary>A mouse click on the "Settings" button.</summary>
     public void ActivateSettings()
@@ -214,22 +200,10 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
         }
     }
 
-    /// <summary>True while the highlight is on the "Games library" button (below the prompt's button).</summary>
-    public bool InLibraryButton { get; private set; }
-
-    /// <summary>A mouse click on the "Games library" button.</summary>
-    public void ActivateLibrary()
-    {
-        if (!Playing && ShowLibraryButton && Keyboard is null)
-        {
-            OpenLibraryRequested?.Invoke();
-        }
-    }
-
     /// <summary>A mouse click on the prompt's button.</summary>
     public void ActivateChooseRoms()
     {
-        if (!Playing && ShowRomsAction && Keyboard is null)
+        if (!Playing && ShowRomsPrompt && Keyboard is null)
         {
             ChooseRomsRequested?.Invoke();
         }
@@ -327,7 +301,6 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
         BarIndex = Math.Clamp(BarIndex, 0, Bar.Count - 1);
         Scanning = false;
         InPrompt = ShowRomsAction;
-        InLibraryButton = false;
         InSettingsButton = false;
         var last = _player.LastPath is { } p ? _all.ToList().FindIndex(g => g.Path == p) : -1;
         Refilter(last >= 0 ? _all[last].Path : null);
@@ -344,7 +317,6 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
             else
             {
                 InPrompt = ShowRomsAction;
-                InLibraryButton = entry == LibraryId && ShowLibraryButton;
                 InSettingsButton = entry == SettingsId && ShowSettingsButton;
             }
         }
@@ -369,7 +341,7 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
         State = _scanned.Count > 0 && _all.Count == 0 ? LibraryState.Empty : _scanState;
         var present = _all.Select(g => g.SystemId).ToHashSet();
         var systems = _library.ChipSystems.Where(s => present.Contains(s.Id)).ToList();
-        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ControllerMapId, ControllerMapLabel, false), new BarItem(ViewId, "View", false), new BarItem(RomsId, RomsLabel, false), new BarItem(LibraryId, LibraryLabel, false), new BarItem(SettingsId, SettingsLabel, false)];
+        Bar = [new BarItem(SearchId, "Search", true), new BarItem(AllId, "All", false), .. systems.Select(s => new BarItem(s.Id, s.Name, false)), new BarItem(ViewId, "View", false), new BarItem(SettingsId, SettingsLabel, false)];
         if (SystemFilter is not null && systems.All(s => s.Id != SystemFilter))
         {
             SystemFilter = null;
@@ -517,36 +489,22 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
         {
             if (command == NavCommand.Select)
             {
-                if (InSettingsButton)
+                if (SettingsButtonFocused)
                 {
                     OpenSettingsRequested?.Invoke();
-                }
-                else if (InLibraryButton)
-                {
-                    OpenLibraryRequested?.Invoke();
                 }
                 else
                 {
                     ChooseRomsRequested?.Invoke();
                 }
             }
-            else if (command == NavCommand.Down && ShowLibraryButton && !InLibraryButton && !InSettingsButton)
+            else if (command == NavCommand.Down && ShowRomsPrompt && ShowSettingsButton && !InSettingsButton)
             {
-                InLibraryButton = true;
-            }
-            else if (command == NavCommand.Down && ShowSettingsButton && InLibraryButton)
-            {
-                InLibraryButton = false;
                 InSettingsButton = true;
             }
-            else if (command == NavCommand.Up && InSettingsButton)
+            else if (command == NavCommand.Up && ShowRomsPrompt && InSettingsButton)
             {
                 InSettingsButton = false;
-                InLibraryButton = true;
-            }
-            else if (command == NavCommand.Up && InLibraryButton)
-            {
-                InLibraryButton = false;
             }
             else if (command == NavCommand.Down && ShowBar)
             {
@@ -628,27 +586,9 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
             return;
         }
 
-        if (item.Id == RomsId)
-        {
-            ChooseRomsRequested?.Invoke();
-            return;
-        }
-
-        if (item.Id == LibraryId)
-        {
-            OpenLibraryRequested?.Invoke();
-            return;
-        }
-
         if (item.Id == SettingsId)
         {
             OpenSettingsRequested?.Invoke();
-            return;
-        }
-
-        if (item.Id == ControllerMapId)
-        {
-            ControllerMapRequested?.Invoke();
             return;
         }
 

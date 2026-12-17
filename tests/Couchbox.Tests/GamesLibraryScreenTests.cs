@@ -137,7 +137,7 @@ public class GamesLibraryScreenTests : TidyTestBase
     }
 
     [Fact]
-    public void Back_and_Esc_on_the_pad_and_the_page_return_to_Games_with_the_library_entry_and_Home_goes_Home()
+    public void Back_on_the_page_returns_to_Retro_Games_settings_Esc_on_the_pad_returns_to_Retro_Games_and_Home_goes_Home()
     {
         var session = new PinSession();
         var nav = new LauncherNavigation(session);
@@ -145,13 +145,16 @@ public class GamesLibraryScreenTests : TidyTestBase
         nav.Apply(NavCommand.Back);
         Assert.Equal(LauncherScreen.Games, nav.Screen);
         Assert.Equal("/games", nav.Path);
-        Assert.Equal(GamesViewModel.LibraryId, nav.TakeGamesReturnEntry());
+        Assert.Equal(GamesViewModel.SettingsId, nav.TakeGamesReturnEntry());
 
         nav.Go(LauncherScreen.GamesLibrary);
         session.Unlock();
         nav.Apply(NavCommand.Back);
-        Assert.Equal(LauncherScreen.Games, nav.Screen);
-        Assert.Equal(GamesViewModel.LibraryId, nav.TakeGamesReturnEntry());
+        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
+        Assert.Equal("/games/settings", nav.Path);
+        Assert.Equal(GamesViewModel.LibraryId, nav.TakeGameSettingsReturnEntry());
+        Assert.Null(nav.TakeGamesReturnEntry());
+        Assert.True(session.IsUnlocked);
 
         nav.Go(LauncherScreen.GamesLibrary);
         session.Unlock();
@@ -167,10 +170,10 @@ public class GamesLibraryScreenTests : TidyTestBase
         var layout = Render<SettingsGamesLibrary>("/games/library", unlock: false);
         Assert.Empty(layout.FindAll(".net-card"));
         Assert.NotEmpty(layout.FindAll(".pin-pad"));
-        // Esc on the pad returns to Retro Games, not to Settings or Home.
+        // Esc on the pad returns to Retro Games (Settings chip), not to Couchbox Settings or Home.
         await Key(layout, "Escape");
         Assert.Equal(LauncherScreen.Games, _nav.Screen);
-        Assert.Equal(GamesViewModel.LibraryId, _nav.TakeGamesReturnEntry());
+        Assert.Equal(GamesViewModel.SettingsId, _nav.TakeGamesReturnEntry());
     }
 
     // ---- keys ----
@@ -202,11 +205,11 @@ public class GamesLibraryScreenTests : TidyTestBase
         Assert.Equal("Tidy up my library", layout.Find(".setting-button.focused").TextContent.Trim());
         Assert.True(Has("a.nes"));
 
-        // Esc from the main screen leaves to Retro Games with the Games library entry to be highlighted.
+        // Esc from the main screen leaves to Retro Games settings with the Games library row to be highlighted.
         await Key(layout, "Escape");
-        Assert.Equal(LauncherScreen.Games, _nav.Screen);
-        Assert.Equal("/games", _nav.Path);
-        Assert.Equal(GamesViewModel.LibraryId, _nav.TakeGamesReturnEntry());
+        Assert.Equal(LauncherScreen.GameSettings, _nav.Screen);
+        Assert.Equal("/games/settings", _nav.Path);
+        Assert.Equal(GamesViewModel.LibraryId, _nav.TakeGameSettingsReturnEntry());
     }
 
     [Fact]
@@ -226,7 +229,7 @@ public class GamesLibraryScreenTests : TidyTestBase
         Assert.Empty(layout.FindAll(".gl-list"));
         await Pad(layout, 1);
         await Pad(layout, 1);
-        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+        Assert.Equal(LauncherScreen.GameSettings, _nav.Screen);
     }
 
     [Fact]

@@ -57,7 +57,7 @@ public class GamesSettingsPageTests : SoundComboBase
         var page = Render();
         Assert.Equal("Retro Games settings", page.Find("h1").TextContent.Trim());
         Assert.Equal(
-            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Systems: 3 of 3 on", "Updates: Up to date"],
+            ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Systems: 3 of 3 on", "Controls", "ROMs folder", "Games library", "Updates: Up to date"],
             page.FindAll(".controls-row").Select(r => r.TextContent.Trim()));
         Assert.Contains("How to leave a game", page.Markup);
         Assert.Contains("The Xbox/Guide button, Home, Back and Esc still work too.", page.Markup);
@@ -100,6 +100,86 @@ public class GamesSettingsPageTests : SoundComboBase
         Assert.Equal(GameSettingsPageModel.BoxArtRow, model.Focus);
         model.Handle(NavCommand.Select);
         Assert.Equal(1, opened);
+    }
+
+    [Theory]
+    [InlineData("Controls", LauncherScreen.ControllerMap, "/games/controller-map", GameSettingsPageModel.ControlsRow, false)]
+    [InlineData("ROMs folder", LauncherScreen.RomsFolder, "/games/roms-folder", GameSettingsPageModel.RomsFolderRow, true)]
+    [InlineData("Games library", LauncherScreen.GamesLibrary, "/games/library", GameSettingsPageModel.LibraryRow, true)]
+    public void Pressing_Controls_ROMs_folder_or_Games_library_opens_its_page_and_Back_returns_with_that_row_highlighted(string label, LauncherScreen screen, string path, int row, bool pinPage)
+    {
+        var session = new Couchbox.Launcher.Pin.PinSession();
+        var nav = new LauncherNavigation(session);
+        nav.Go(LauncherScreen.GameSettings);
+        session.Unlock();
+        Assert.True(nav.NeedsPin);
+        var page = Render(nav);
+        page.FindAll(".controls-row").First(r => r.TextContent.Trim() == label).Click();
+        Assert.Equal(screen, nav.Screen);
+        Assert.EndsWith(path, _ctx.Services.GetRequiredService<FakeNavigationManager>().Uri);
+
+        // The PIN is already in: no pad. ROMs folder and Games library ask for it as before (NeedsPin); Controls never did.
+        Assert.Equal(pinPage, nav.NeedsPin);
+
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
+        Assert.Equal("/games/settings", nav.Path);
+        Assert.True(nav.NeedsPin);
+        Assert.True(session.IsUnlocked);
+        _ctx.DisposeComponents();
+        var back = Render(nav);
+        Assert.Equal(label, back.Find(".controls-row.focused").TextContent.Trim());
+
+        // Back again goes to Retro Games with the Settings chip to be highlighted; taken once.
+        nav.Apply(NavCommand.Back);
+        Assert.Equal(LauncherScreen.Games, nav.Screen);
+        Assert.Equal(GamesEntryIds.SettingsId, nav.TakeGamesReturnEntry());
+        Assert.Null(nav.TakeGameSettingsReturnEntry());
+
+        // The model's keys: Down to the row, Select raises the request.
+        var model = new GameSettingsPageModel(new LeaveGameStore(Games), new EvdevGameInput(Path.Combine(Tmp.FullName, "input3")), new GameSoundTest(new NoRunner(), Games, Apps, () => false, Sound, _ => true, null, null, _ => { }));
+        var asked = 0;
+        model.ControlsRequested += () => asked += row == GameSettingsPageModel.ControlsRow ? 1 : 0;
+        model.RomsFolderRequested += () => asked += row == GameSettingsPageModel.RomsFolderRow ? 1 : 0;
+        model.LibraryRequested += () => asked += row == GameSettingsPageModel.LibraryRow ? 1 : 0;
+        for (var i = 0; i < row; i++)
+        {
+            model.Handle(NavCommand.Down);
+        }
+
+        model.Handle(NavCommand.Select);
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
+    public void Home_from_the_Controller_map_the_ROMs_folder_and_the_Games_library_goes_Home_and_forgets_the_row()
+    {
+        foreach (var screen in new[] { LauncherScreen.ControllerMap, LauncherScreen.RomsFolder, LauncherScreen.GamesLibrary })
+        {
+            var session = new Couchbox.Launcher.Pin.PinSession();
+            var nav = new LauncherNavigation(session);
+            nav.Go(screen);
+            session.Unlock();
+            nav.Apply(NavCommand.Home);
+            Assert.Equal(LauncherScreen.Home, nav.Screen);
+            Assert.False(session.IsUnlocked);
+            Assert.Null(nav.TakeGameSettingsReturnEntry());
+            Assert.Null(nav.TakeGamesReturnEntry());
+        }
+    }
+
+    [Fact]
+    public void The_PIN_pad_in_front_of_the_ROMs_folder_and_the_Games_library_still_shows_and_Esc_on_it_returns_to_Retro_Games()
+    {
+        foreach (var screen in new[] { LauncherScreen.RomsFolder, LauncherScreen.GamesLibrary })
+        {
+            var nav = new LauncherNavigation(new Couchbox.Launcher.Pin.PinSession());
+            nav.Go(screen);
+            Assert.True(nav.NeedsPin);
+            nav.Apply(NavCommand.Back);
+            Assert.Equal(LauncherScreen.Games, nav.Screen);
+            Assert.Equal(GamesEntryIds.SettingsId, nav.TakeGamesReturnEntry());
+        }
     }
 
     [Fact]

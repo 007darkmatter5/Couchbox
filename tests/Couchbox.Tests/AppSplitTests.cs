@@ -273,8 +273,8 @@ public class AppHostSelectionTests : SplitTestBase
             seen[doc.RootElement.GetProperty("id").GetString()!] = (doc.RootElement.GetProperty("version").GetString()!, compat);
         }
 
-        // Retro Games 1.2 brought its own game runner, library scan and controller maps (number 3); 1.3 adds GameCube on the same number. Plex Player has none and stays at 1.0 on number 1.
-        Assert.Equal(("1.3", 3), seen["games"]);
+        // Retro Games 1.2 brought its own game runner, library scan and controller maps (number 3); 1.3 added GameCube and 1.4 moves Controls, ROMs folder and Games library into Retro Games settings, on the same number. Plex Player has none and stays at 1.0 on number 1.
+        Assert.Equal(("1.4", 3), seen["games"]);
         Assert.Equal(("1.0", 1), seen["plex"]);
     }
 

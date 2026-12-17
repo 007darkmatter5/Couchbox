@@ -63,6 +63,9 @@
         _model.BoxArtRequested += OnBoxArt;
         _model.UpdatesRequested += OnUpdates;
         _model.SystemsRequested += OnSystems;
+        _model.ControlsRequested += OnControls;
+        _model.RomsFolderRequested += OnRomsFolder;
+        _model.LibraryRequested += OnLibrary;
         Nav.Page = _model;
         // Back from Box art: the highlight returns to the Box art row.
         if (Nav.TakeGameSettingsReturn())
@@ -74,6 +77,20 @@
         if (Nav.TakeGameSettingsSystemsReturn())
         {
             _model.FocusRow(GameSettingsPageModel.SystemsRow);
+        }
+
+        // Back from Controls, the ROMs folder picker or the Games library: the highlight returns to that row.
+        switch (Nav.TakeGameSettingsReturnEntry())
+        {
+            case GamesEntryIds.ControllerMapId:
+                _model.FocusRow(GameSettingsPageModel.ControlsRow);
+                break;
+            case GamesEntryIds.RomsId:
+                _model.FocusRow(GameSettingsPageModel.RomsFolderRow);
+                break;
+            case GamesEntryIds.LibraryId:
+                _model.FocusRow(GameSettingsPageModel.LibraryRow);
+                break;
         }
 
         // Back from the Retro Games updates screen: the highlight returns to the Updates row.
@@ -97,6 +114,27 @@
     private void OnSystems() => _ = InvokeAsync(() =>
     {
         Nav.Go(LauncherScreen.Systems);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The Controls row: the Controller map (no PIN of its own, and the PIN is already in; Back returns here with the row highlighted).
+    private void OnControls() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.ControllerMap);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The ROMs folder row: the picker (the PIN is already in; Back returns here with the row highlighted).
+    private void OnRomsFolder() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.RomsFolder);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The Games library row: the library (the PIN is already in; Back returns here with the row highlighted).
+    private void OnLibrary() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.GamesLibrary);
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -132,6 +170,9 @@
         _model.BoxArtRequested -= OnBoxArt;
         _model.UpdatesRequested -= OnUpdates;
         _model.SystemsRequested -= OnSystems;
+        _model.ControlsRequested -= OnControls;
+        _model.RomsFolderRequested -= OnRomsFolder;
+        _model.LibraryRequested -= OnLibrary;
         if (ReferenceEquals(Nav.Page, _model))
         {
             Nav.Page = null;

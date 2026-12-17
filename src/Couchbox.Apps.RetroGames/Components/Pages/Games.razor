@@ -42,33 +42,19 @@ else
         <p class="net-help" role="status">@arcadeLine</p>
     }
 
-    @if (_vm.ShowRomsButton)
-    {
-        <div class="net-buttons">
-            <button type="button" class="setting-button @(_vm.InPrompt && !_vm.InLibraryButton && !_vm.InSettingsButton && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateChooseRoms">@GamesViewModel.RomsLabel</button>
-        </div>
-    }
-
     @if (_vm.ShowRomsPrompt)
     {
         <p class="net-empty">@_vm.RomsPromptTitle</p>
         <p class="net-help">@GamesViewModel.ChooseRomsLine</p>
         <div class="net-buttons">
-            <button type="button" class="setting-button @(_vm.InPrompt && !_vm.InLibraryButton && !_vm.InSettingsButton && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateChooseRoms">@GamesViewModel.ChooseRomsButton</button>
-        </div>
-    }
-
-    @if (_vm.ShowLibraryButton)
-    {
-        <div class="net-buttons">
-            <button type="button" class="setting-button @(_vm.InLibraryButton && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateLibrary">@GamesViewModel.LibraryLabel</button>
+            <button type="button" class="setting-button @(_vm.PromptButtonFocused && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateChooseRoms">@GamesViewModel.ChooseRomsButton</button>
         </div>
     }
 
     @if (_vm.ShowSettingsButton)
     {
         <div class="net-buttons">
-            <button type="button" class="setting-button @(_vm.InSettingsButton && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateSettings">@GamesViewModel.SettingsLabel</button>
+            <button type="button" class="setting-button @(_vm.SettingsButtonFocused && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateSettings">@GamesViewModel.SettingsLabel</button>
         </div>
     }
 
@@ -80,18 +66,12 @@ else
                 {
                     var bar = b;
                     var item = _vm.Bar[b];
-                    var plain = item.IsSearch || item.Id == GamesViewModel.ViewId || item.Id == GamesViewModel.RomsId || item.Id == GamesViewModel.LibraryId || item.Id == GamesViewModel.SettingsId || item.Id == GamesViewModel.ControllerMapId;
-                    var gear = item.Id == GamesViewModel.ControllerMapId;
+                    var plain = item.IsSearch || item.Id == GamesViewModel.ViewId || item.Id == GamesViewModel.SettingsId;
                     var selected = !plain && (item.Id == GamesViewModel.AllId ? _vm.SystemFilter is null : _vm.SystemFilter == item.Id);
                     <button type="button" @key="item.Id"
                             class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && !_vm.InPrompt && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
                             aria-pressed="@(plain ? null : selected.ToString().ToLowerInvariant())"
-                            aria-label="@(gear ? "Controller map" : null)"
                             @onclick="() => _vm.ActivateBar(bar)">
-                        @if (gear)
-                        {
-                            <svg class="games-gear" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.6" fill="none" stroke="currentColor" stroke-width="3.4" stroke-dasharray="2.25 2.25" /><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="2.4" /><circle cx="12" cy="12" r="2.4" fill="currentColor" /></svg>
-                        }
                         @(item.IsSearch ? _vm.SearchTileText : item.Id == GamesViewModel.ViewId ? _vm.ViewChipText : item.Label)
                     </button>
                 }
@@ -207,10 +187,8 @@ else
         _vm.AddFolderRequested += OnAddFolder;
         _vm.ChooseRomsRequested += OnChooseRoms;
         Nav.Page = _vm;
-        _vm.OpenLibraryRequested += OnOpenLibrary;
         _vm.OpenSettingsRequested += OnOpenSettings;
-        _vm.ControllerMapRequested += OnOpenControllerMap;
-        // Back from the ROMs folder picker or the Games library: the highlight returns to that chip (or button).
+        // Back from Retro Games settings: the highlight returns to the Settings chip (or button).
         if (Nav.TakeGamesReturnEntry() is { } entry)
         {
             _vm.FocusEntry(entry);
@@ -229,17 +207,10 @@ else
         Navigation.NavigateTo(Nav.Path);
     });
 
-    // The ROMs folder chip and the prompt's button: open the ROMs folder picker (it asks for the PIN like Settings; Back returns here).
+    // The "Choose ROMs folder" prompt's button: open the ROMs folder picker (it asks for the PIN like Settings; Back returns to Retro Games settings).
     private void OnChooseRoms() => _ = InvokeAsync(() =>
     {
         Nav.Go(LauncherScreen.RomsFolder);
-        Navigation.NavigateTo(Nav.Path);
-    });
-
-    // The Games library chip and button: open the library (PIN like Settings; Back returns here).
-    private void OnOpenLibrary() => _ = InvokeAsync(() =>
-    {
-        Nav.Go(LauncherScreen.GamesLibrary);
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -247,14 +218,6 @@ else
     private void OnOpenSettings() => _ = InvokeAsync(() =>
     {
         Nav.Go(LauncherScreen.GameSettings);
-        Navigation.NavigateTo(Nav.Path);
-    });
-
-    // The Controls (gear) chip: open the Controller map (no PIN; Back returns here with the gear highlighted). It starts on the system filtered now.
-    private void OnOpenControllerMap() => _ = InvokeAsync(() =>
-    {
-        Nav.ControllerMapSystem = _vm.SystemFilter;
-        Nav.Go(LauncherScreen.ControllerMap);
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -297,9 +260,7 @@ else
         _vm.Changed -= OnChanged;
         _vm.AddFolderRequested -= OnAddFolder;
         _vm.ChooseRomsRequested -= OnChooseRoms;
-        _vm.OpenLibraryRequested -= OnOpenLibrary;
         _vm.OpenSettingsRequested -= OnOpenSettings;
-        _vm.ControllerMapRequested -= OnOpenControllerMap;
         _vm.Forget();
     }
 }

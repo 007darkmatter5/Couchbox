@@ -1009,91 +1009,37 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
 
     private static IElement SystemChip(IRenderedComponent<MainLayout> layout, int index) => layout.FindAll("[aria-label=Systems] .games-chip")[index];
 
-    // ---- the gear in the bar ----
+    // ---- Controls is no longer in the Retro Games bar: it is a row in Retro Games settings ----
 
     [Fact]
-    public async Task The_gear_chip_sits_right_after_the_system_chips_and_before_View()
+    public async Task The_bar_has_no_Controls_gear_any_more_and_a_system_filter_is_not_affected()
     {
         var (layout, vm) = await GamesPage();
-        Assert.Equal("Search|All|NES|SNES|Controls|View: Tiles|ROMs folder|Games library|Settings", string.Join("|", layout.FindAll(".games-chip").Select(c => c.TextContent.Trim())));
-        Assert.Equal(["search", "all", "nes", "snes", "controller-map", "view", "roms-folder", "games-library", "games-settings"], vm.Bar.Select(b => b.Id));
-        var gear = layout.FindAll(".games-chip")[4];
-        Assert.Equal("Controller map", gear.GetAttribute("aria-label"));
-        Assert.NotEmpty(gear.QuerySelectorAll("svg"));
-        Assert.Equal("Controls", gear.TextContent.Trim());
-        Assert.Null(gear.GetAttribute("aria-pressed"));
-    }
-
-    [Fact]
-    public async Task The_keys_reach_the_gear_and_Enter_opens_the_map_with_no_pin()
-    {
-        var (layout, _) = await GamesPage();
-        Assert.False(_session.IsUnlocked);
-        await Key(layout, "ArrowUp");
-        for (var i = 0; i < 4; i++)
-        {
-            await Key(layout, "ArrowRight");
-        }
-
-        Assert.Equal("Controls", layout.Find(".games-chip.focused").TextContent.Trim());
-        await Key(layout, "Enter");
-        Assert.EndsWith("/games/controller-map", _fake.Uri);
-        Assert.Equal(LauncherScreen.ControllerMap, _nav.Screen);
-        Assert.False(_nav.NeedsPin);
-        Assert.Empty(layout.FindAll(".pin-pad"));
-    }
-
-    [Fact]
-    public async Task The_pad_reaches_the_gear_with_the_dpad_and_A()
-    {
-        var (layout, _) = await GamesPage();
-        await Pad(layout, 12);
-        for (var i = 0; i < 4; i++)
-        {
-            await Pad(layout, 15);
-        }
-
-        Assert.Equal("Controls", layout.Find(".games-chip.focused").TextContent.Trim());
-        await Pad(layout, 0);
-        Assert.Equal(LauncherScreen.ControllerMap, _nav.Screen);
-        Assert.False(_nav.NeedsPin);
-    }
-
-    [Fact]
-    public async Task The_mouse_opens_the_map_and_it_starts_on_the_filtered_system()
-    {
-        var (layout, vm) = await GamesPage();
+        Assert.Equal("Search|All|NES|SNES|View: Tiles|Settings", string.Join("|", layout.FindAll(".games-chip").Select(c => c.TextContent.Trim())));
+        Assert.Equal(["search", "all", "nes", "snes", "view", "games-settings"], vm.Bar.Select(b => b.Id));
+        Assert.Empty(layout.FindAll(".games-gear"));
+        Assert.DoesNotContain("Controls", layout.Markup);
         await layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "SNES").ClickAsync(new MouseEventArgs());
         Assert.Equal("snes", vm.SystemFilter);
-        await layout.FindAll(".games-chip").First(c => c.TextContent.Trim() == "Controls").ClickAsync(new MouseEventArgs());
-        Assert.Equal(LauncherScreen.ControllerMap, _nav.Screen);
-        Assert.False(_nav.NeedsPin);
-        Assert.Equal("snes", _nav.TakeControllerMapSystem());
-        Assert.Null(_nav.TakeControllerMapSystem());
+        Assert.Equal(LauncherScreen.Games, _nav.Screen);
     }
 
     [Fact]
-    public async Task The_gear_is_not_a_filter()
+    public void The_Controller_map_opened_from_Retro_Games_settings_needs_no_pin_of_its_own_and_starts_on_All()
     {
-        var (_, vm) = await GamesPage();
-        vm.Handle(NavCommand.Up);
-        for (var i = 0; i < 4; i++)
-        {
-            vm.Handle(NavCommand.Right);
-        }
-
-        var asked = 0;
-        vm.ControllerMapRequested += () => asked++;
-        vm.Handle(NavCommand.Select);
-        Assert.Equal(1, asked);
-        Assert.Null(vm.SystemFilter);
-        Assert.False(vm.Filtered);
+        var nav = new LauncherNavigation(new PinSession());
+        nav.Go(LauncherScreen.ControllerMap);
+        Assert.False(nav.NeedsPin);
+        Assert.Null(nav.TakeControllerMapSystem());
+        // The Settings page it is reached from is behind the PIN.
+        nav.Go(LauncherScreen.GameSettings);
+        Assert.True(nav.NeedsPin);
     }
 
     // ---- leaving ----
 
     [Fact]
-    public void Back_and_Esc_return_to_Retro_Games_with_the_gear_focused_and_Home_goes_Home_even_locked()
+    public void Back_and_Esc_return_to_Retro_Games_settings_with_the_Controls_row_focused_and_Home_goes_Home_even_locked()
     {
         var session = new PinSession();
         var nav = new LauncherNavigation(session);
@@ -1101,14 +1047,16 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         Assert.Equal("/games/controller-map", nav.Path);
         Assert.False(nav.NeedsPin);
         nav.Apply(NavCommand.Back);
-        Assert.Equal(LauncherScreen.Games, nav.Screen);
-        Assert.Equal("/games", nav.Path);
-        Assert.Equal(GamesViewModel.ControllerMapId, nav.TakeGamesReturnEntry());
+        Assert.Equal(LauncherScreen.GameSettings, nav.Screen);
+        Assert.Equal("/games/settings", nav.Path);
+        Assert.Equal(GamesViewModel.ControllerMapId, nav.TakeGameSettingsReturnEntry());
+        Assert.Null(nav.TakeGamesReturnEntry());
 
         nav.Go(LauncherScreen.ControllerMap);
         nav.Apply(NavCommand.Home);
         Assert.Equal(LauncherScreen.Home, nav.Screen);
         Assert.Null(nav.TakeGamesReturnEntry());
+        Assert.Null(nav.TakeGameSettingsReturnEntry());
 
         nav.SyncFromPath("/games/controller-map");
         Assert.Equal(LauncherScreen.ControllerMap, nav.Screen);
@@ -1116,20 +1064,14 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
     }
 
     [Fact]
-    public async Task Back_from_the_page_by_Esc_lands_on_Retro_Games_and_the_gear_is_highlighted()
+    public async Task Back_from_the_page_by_Esc_lands_on_Retro_Games_settings_and_the_Controls_row_is_to_be_highlighted()
     {
         LocalGames();
         var layout = Render<GamesControllerMap>("/games/controller-map");
         await Key(layout, "Escape");
-        Assert.Equal(LauncherScreen.Games, _nav.Screen);
-        Assert.Equal("/games", _nav.Path);
-
-        // The Games page that opens next takes the entry and the scan puts the highlight on it.
-        var vm = new GamesViewModel(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }), Player);
-        vm.FocusEntry(_nav.TakeGamesReturnEntry()!);
-        await vm.ScanAsync();
-        Assert.True(vm.InBar);
-        Assert.Equal(GamesViewModel.ControllerMapId, vm.Bar[vm.BarIndex].Id);
+        Assert.Equal(LauncherScreen.GameSettings, _nav.Screen);
+        Assert.Equal("/games/settings", _nav.Path);
+        Assert.Equal(GamesEntryIds.ControllerMapId, _nav.TakeGameSettingsReturnEntry());
     }
 
     // ---- the page ----
@@ -1374,7 +1316,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         Assert.False(vm.Capturing);
         Assert.Equal("Cancelled.", layout.Find(".settings-status").TextContent.Trim());
         await Key(layout, "BrowserBack");
-        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+        Assert.Equal(LauncherScreen.GameSettings, _nav.Screen);
     }
 
     [Fact]
@@ -1422,7 +1364,7 @@ public class ControllerMapScreenTests : PlayerTestBase, IDisposable
         await Key(layout, "Enter");
         Assert.False(vm.Capturing);
         await Key(layout, "BrowserBack");
-        Assert.Equal(LauncherScreen.Games, _nav.Screen);
+        Assert.Equal(LauncherScreen.GameSettings, _nav.Screen);
     }
 
     [Fact]
