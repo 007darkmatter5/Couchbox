@@ -1,0 +1,53 @@
+{
+  "_about": "The per-system hardware rating rows of Retro Games (moved out of the image in Couchbox 0.6.50, Retro Games 1.2). Retro Games gives them to Couchbox, which merges them over /usr/share/couchbox/systems.json by system id; a Retro Games update that adds a system (GameCube later) adds its row here. See that file for what each key means.",
+  "systems": {
+    "nes": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "snes": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 700
+      },
+      "cautioned": {
+        "minScore": 300
+      }
+    },
+    "arcade": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 1500
+      },
+      "cautioned": {
+        "minScore": 400
+      }
+    },
+    "n64": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 2200,
+        "minGraphics": "basic"
+      },
+      "cautioned": {
+        "minScore": 400
+      },
+      "resolution": {
+        "none": "1x",
+        "basic": "2x",
+        "good": "4x",
+        "strong": "4x"
+      },
+      "reasons": {
+        "cautionedScore": "Lighter games only: the processor is below the recommended speed.",
+        "cautionedGraphics": "Some games may slow down: Vulkan graphics aren't working here, so the older Nintendo 64 emulator is used.",
+        "wontScore": "The processor is too slow for this system."
+      }
+    }
+  }
+}

@@ -39,7 +39,7 @@ public sealed class RomsFolderService(IFolderClient folders, FolderPaths folderP
 
     /// <summary>The Games network folders that answer, in the order the folder list gives them.</summary>
     public async Task<IReadOnlyList<FolderItem>> GamesFoldersAsync(CancellationToken ct = default) =>
-        [.. (await folders.ListAsync(ct) ?? []).Where(i => GameLibrary.IsGamesFolder(i) && GameLibrary.Reachable(i))];
+        [.. (await folders.ListAsync(ct) ?? []).Where(i => GamesFolders.IsGamesFolder(i) && GamesFolders.Reachable(i))];
 
     /// <summary>One online Games folder by id, or null (never a folder that is not a Games folder).</summary>
     public async Task<FolderItem?> FindAsync(string? id, CancellationToken ct = default) =>
@@ -54,7 +54,7 @@ public sealed class RomsFolderService(IFolderClient folders, FolderPaths folderP
             return null;
         }
 
-        var item = (await folders.ListAsync(ct) ?? []).FirstOrDefault(i => i.Id == pick.FolderId && GameLibrary.IsGamesFolder(i));
+        var item = (await folders.ListAsync(ct) ?? []).FirstOrDefault(i => i.Id == pick.FolderId && GamesFolders.IsGamesFolder(i));
         return item is null ? null : item.Name + " / " + pick.Path.Replace("/", " / ");
     }
 

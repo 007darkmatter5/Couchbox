@@ -690,7 +690,7 @@ public class ControllerAutoconfigTests : PlayerTestBase
         Connect(TestPads.XboxBlock(5));
         var store = SaveMap(TestPads.Xbox, "nes", ("a", "bottom"));
         var diagnostics = false;
-        var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, padMaps: store, diagnosticsOn: () => diagnostics);
+        var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, engines: EngineKit.RetroArch(Apps, store), diagnosticsOn: () => diagnostics);
         Assert.Equal(LaunchOutcome.Started, await player.LaunchAsync(Rom));
         Assert.True(File.Exists(Path.Combine(Udev("nes"), "couchbox-1.cfg")));
         Assert.Contains("joypad_autoconfig_dir = \"" + Path.Combine(Games.RunDir, "autoconfig", "nes") + "\"\n", File.ReadAllText(Games.ConfigFile));
@@ -699,7 +699,7 @@ public class ControllerAutoconfigTests : PlayerTestBase
         player.Dispose();
 
         diagnostics = true;
-        var again = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, padMaps: store, diagnosticsOn: () => diagnostics);
+        var again = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, engines: EngineKit.RetroArch(Apps, store), diagnosticsOn: () => diagnostics);
         Assert.Equal(LaunchOutcome.Started, await again.LaunchAsync(Rom));
         Assert.Contains("notification_show_autoconfig = \"true\"\n", File.ReadAllText(Games.ConfigFile));
         Assert.Contains("--verbose", Runner.Started.Last().Args);

@@ -265,7 +265,7 @@ public class PlayerOnePortTests : PlayerTestBase, IDisposable
         File.WriteAllText(Path.Combine(Apps.CoresDir, "mame2010_libretro.so"), "core");
         TestPads.WriteStock(Apps, TestPads.StandardStock);
         _store = new ControllerMapStore(Games);
-        _player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, padMaps: _store, lastPad: _last);
+        _player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true, engines: EngineKit.RetroArch(Apps, _store), lastPad: _last);
     }
 
     private GameEntry Game(string system) => system switch

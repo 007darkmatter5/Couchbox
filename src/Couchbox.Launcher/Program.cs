@@ -198,23 +198,11 @@ else
     builder.Services.AddSingleton<ITailscaleClient>(socketApps);
 }
 
-builder.Services.AddSingleton(sp => new GameLibrary(
-    sp.GetRequiredService<IFolderClient>(),
-    FolderPaths.Default,
-    sp.GetRequiredService<GamesPaths>(),
-    () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? [],
-    arcade: () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.ArcadeSystem,
-    apps: sp.GetRequiredService<AppsPaths>()));
-builder.Services.AddSingleton(sp => sp.GetRequiredService<GameLibrary>().Roms);
+// The game library, box art, the game runners, controller maps and the systems list belong to the Retro Games app piece (0.6.50, shared app API 3) and are registered by it.
+builder.Services.AddSingleton(sp => new RomsFolderStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new RomsFolderService(
     sp.GetRequiredService<IFolderClient>(), FolderPaths.Default, sp.GetRequiredService<RomsFolderStore>(), sp.GetRequiredService<AppsPaths>()));
 builder.Services.AddSingleton(new ScreenScraperLoginStore());
-builder.Services.AddSingleton(sp =>
-{
-    var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-    http.DefaultRequestHeaders.UserAgent.ParseAdd("Couchbox/" + sp.GetRequiredService<UpdateService>().CurrentVersion);
-    return new GameArtResolver(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<ScreenScraperLoginStore>(), http);
-});
 // Hardware detection (0.6.45): what this box is made of (hardware.json), and the Retro Games Systems matrix built on it.
 builder.Services.AddSingleton(HardwarePaths.Default);
 builder.Services.AddSingleton(sp => new HardwareStore(sp.GetRequiredService<HardwarePaths>()));
@@ -225,30 +213,23 @@ builder.Services.AddSingleton<IHardwareSource>(sp =>
         ? new FixtureHardwareSource(dir)
         : new SystemHardwareSource(paths, () => sp.GetRequiredService<UpdatePaths>().DetectTarget());
 });
+builder.Services.AddSingleton(sp => new SystemNeedsLoader(sp.GetRequiredService<HardwarePaths>(), sp.GetServices<ISystemNeedsSource>()));
 builder.Services.AddSingleton(sp => new HardwareService(sp.GetRequiredService<HardwareStore>(), sp.GetRequiredService<IHardwareSource>()));
 builder.Services.AddSingleton(sp =>
 {
     SystemNeeds? needs = null;
-    var path = sp.GetRequiredService<HardwarePaths>().NeedsFile;
+    var loader = sp.GetRequiredService<SystemNeedsLoader>();
     return new SystemSwitches(
-        () => sp.GetRequiredService<GameLibrary>().ChipSystems,
+        // The systems come from the apps that bring games (Retro Games), none when no such app is installed.
+        () => sp.GetServices<IGameSystemSource>().SelectMany(s => s.ChipSystems).ToList(),
         sp.GetRequiredService<HardwareService>(),
-        () => needs ??= SystemNeeds.Load(path),
+        () => needs ??= loader.Load(),
         new SystemSwitchStore(sp.GetRequiredService<GamesPaths>()));
 });
 builder.Services.AddHostedService(sp => new HardwareBootCheck(
     sp.GetRequiredService<HardwareService>(),
     () => sp.GetRequiredService<GamePlayer>().IsPlaying || sp.GetRequiredService<PlexPlayer>().IsRunning));
-builder.Services.AddSingleton(sp => new N64PlanSource(
-    sp.GetRequiredService<GamesPaths>(),
-    sp.GetRequiredService<AppsPaths>(),
-    sp.GetRequiredService<HardwareService>(),
-    () => SystemNeeds.Load(sp.GetRequiredService<HardwarePaths>().NeedsFile),
-    () => sp.GetRequiredService<ICatalogSource>().Catalog.Find(AppsCore.GamesId)?.GameSystems ?? []));
 builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
-builder.Services.AddSingleton(sp => new GamesViewStore(sp.GetRequiredService<GamesPaths>()));
-builder.Services.AddSingleton(sp => new ControllerMapStore(sp.GetRequiredService<GamesPaths>()));
-builder.Services.AddSingleton<IControllerSource>(sp => new ControllerSource(sp.GetRequiredService<GamesPaths>(), sp.GetRequiredService<AppsPaths>()));
 builder.Services.AddSingleton(sp => new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir));
 builder.Services.AddSingleton<TidyGate>();
 // Tidy-up (the Games library: GameTidyService and TidyJobs) is part of the Retro Games app piece and registered by it (0.6.48).
@@ -265,10 +246,9 @@ builder.Services.AddSingleton(sp => new GamePlayer(
     leave: sp.GetRequiredService<LeaveGameStore>(),
     sound: sp.GetRequiredService<SoundPaths>(),
     tidy: sp.GetRequiredService<TidyGate>(),
-    padMaps: sp.GetRequiredService<ControllerMapStore>(),
     lastPad: sp.GetRequiredService<LastPad>(),
     // The Loading card shows the same picture as the Games page tile; a file that is already on the box, never fetched here.
-    art: game => sp.GetRequiredService<GameArtResolver>().LocalFile(game),
+    art: game => sp.GetServices<IGameLoadingArt>().Select(a => a.LocalArtFile(game)).FirstOrDefault(f => f is not null),
     diagnosticsOn: () =>
     {
         var remote = sp.GetRequiredService<RemoteMode>();
@@ -277,8 +257,8 @@ builder.Services.AddSingleton(sp => new GamePlayer(
     gate: sp.GetRequiredService<RunGate>(),
     // A system that is switched off in Retro Games, Systems never starts.
     systemOn: id => sp.GetRequiredService<SystemSwitches>().IsOn(id),
-    // Nintendo 64: ParaLLEl, or Mupen64Plus-Next as the fallback, chosen per game.
-    n64: game => sp.GetRequiredService<N64PlanSource>().Plan(game)));
+    // The runners apps bring (0.6.50, shared app API 3): Retro Games brings RetroArch; another system's emulator is one more engine.
+    engines: () => sp.GetServices<IGameEngine>().ToList()));
 // Plex (Plex HTPC from the Store, pc only): run as this user like a game, leaves by typing Plex's own exit key into it.
 builder.Services.AddSingleton(sp => new PlexPlayer(
     new FlatpakGameRunner(),
@@ -317,12 +297,6 @@ builder.Services.AddHostedService(sp => new AutoAppUpdater(
         return remote.ReadStatus().IsActive(remote.Now);
     },
     afterUpdates: () => sp.GetRequiredService<UpdateService>().RestartLauncherIfStaleAsync()));
-builder.Services.AddSingleton(sp => new GameSoundTest(
-    new FlatpakGameRunner(keepErrors: true),
-    sp.GetRequiredService<GamesPaths>(),
-    sp.GetRequiredService<AppsPaths>(),
-    () => sp.GetRequiredService<GamePlayer>().IsPlaying,
-    sp.GetRequiredService<SoundPaths>()));
 
 // Web settings: a second, LAN-only web host that reuses the singletons above. Off until turned on from the TV.
 builder.Services.AddSingleton<FolderChangeNotifier>();
@@ -369,7 +343,11 @@ app.Use(async (context, next) =>
 app.UseAntiforgery();
 app.UseStaticFiles();
 app.MapStaticAssets();
-GameArtEndpoint.Map(app);
+// Endpoints the apps bring (Retro Games: the box art) are mapped here (shared app API 3).
+foreach (var part in app.Services.GetServices<IAppEndpoints>())
+{
+    part.Map(app);
+}
 Couchbox.Launcher.Look.LookEndpoint.Map(app);
 app.MapGet("/health", () => Results.Json(new { status = "ok" }));
 app.MapRazorComponents<App>()

@@ -262,8 +262,8 @@ public class AppHostSelectionTests : SplitTestBase
     [Fact]
     public void This_couchbox_runs_api_two_and_one_and_the_shipped_apps_ask_for_a_number_it_runs()
     {
-        Assert.Equal(2, AppApi.Current);
-        Assert.Equal([1, 2], AppApi.Supported);
+        Assert.Equal(3, AppApi.Current);
+        Assert.Equal([1, 2, 3], AppApi.Supported);
         var seen = new Dictionary<string, (string Version, int Compat)>();
         foreach (var src in Directory.EnumerateFiles(RepoRoot("src"), "app.src.json", SearchOption.AllDirectories).Where(f => !f.Contains("/bin/") && !f.Contains("/obj/")))
         {
@@ -273,8 +273,8 @@ public class AppHostSelectionTests : SplitTestBase
             seen[doc.RootElement.GetProperty("id").GetString()!] = (doc.RootElement.GetProperty("version").GetString()!, compat);
         }
 
-        // Retro Games 1.1 brings its computer web pages with it, so it needs number 2; Plex Player has none and stays at 1.0 on number 1.
-        Assert.Equal(("1.1", 2), seen["games"]);
+        // Retro Games 1.2 brings its own game runner, library scan and controller maps, so it needs number 3; Plex Player has none and stays at 1.0 on number 1.
+        Assert.Equal(("1.2", 3), seen["games"]);
         Assert.Equal(("1.0", 1), seen["plex"]);
     }
 
@@ -837,8 +837,8 @@ public class AppSplitMigrationTests : SplitTestBase
         var builtin = File.ReadAllText(Path.Combine(root!.FullName, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json"));
         Assert.Equal(builtin, File.ReadAllText(Path.Combine(root.FullName, "store/catalog.json")));
         var catalog = Catalog.Parse(builtin);
-        // Retro Games 1.1 (0.6.48) carries its computer web pages, so it asks for shared app API 2; Plex Player 1.0 has none and stays on 1.
-        foreach (var (id, version, compat) in new[] { ("games", "1.1", 2), ("plex", "1.0", 1) })
+        // Retro Games 1.2 (0.6.50) brings its own game runner, library scan and controller maps, so it asks for shared app API 3; Plex Player 1.0 stays on 1.
+        foreach (var (id, version, compat) in new[] { ("games", "1.2", 3), ("plex", "1.0", 1) })
         {
             var piece = catalog.Find(id)!.Package!;
             Assert.Equal(version, piece.Version);

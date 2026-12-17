@@ -87,6 +87,9 @@ def stage_one(proj, out, tested_with):
     }
     if src.get("webRoutes"):
         manifest["webRoutes"] = src["webRoutes"]
+    # Programs the piece needs installed besides itself (a standalone emulator): the helper installs them with the piece (see AppEmulator).
+    if src.get("emulators"):
+        manifest["emulators"] = src["emulators"]
     (dest / "app.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest, dest
 

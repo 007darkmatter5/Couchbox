@@ -143,7 +143,7 @@ public sealed class GameSoundTest
                 return new GameSoundResult(false, FailedText);
             }
 
-            var args = GameLaunch.SoundTestArgs(_games, output.Device);
+            var args = RetroArchLaunch.SoundTestArgs(_games, output.Device);
             var (file, startArgs) = GameLaunch.Command(GamePlayer.FlatpakBinary, args, _fileExists(GameLaunch.SetprivBinary));
             var process = _runner.Start(file, startArgs, GameEnvironment.For(GameEnvironment.RuntimeDir(_games)));
             if (process is null)

@@ -79,8 +79,12 @@ public sealed class SystemNeeds
     [JsonPropertyName("systems")]
     public Dictionary<string, SystemNeed> Systems { get; init; } = [];
 
-    /// <summary>The data file at this path, or null when it is missing, too big or not valid.</summary>
-    public static SystemNeeds? Load(string path)
+    /// <summary>
+    /// The data file at this path, or null when it is missing, too big or not valid. <paramref name="appRows"/> are the per-system rows apps bring
+    /// (<see cref="ISystemNeedsSource"/>: {"systems":{...}}); they are merged in by system id, an app's row winning over the file's.
+    /// A row set that is not valid is skipped, never the whole file.
+    /// </summary>
+    public static SystemNeeds? Load(string path, IEnumerable<string?>? appRows = null)
     {
         try
         {
@@ -91,7 +95,29 @@ public sealed class SystemNeeds
             }
 
             var needs = JsonSerializer.Deserialize<SystemNeeds>(File.ReadAllBytes(path), Json);
-            return needs is { Version: 1 } ? needs : null;
+            if (needs is not { Version: 1 })
+            {
+                return null;
+            }
+
+            foreach (var json in appRows ?? [])
+            {
+                try
+                {
+                    if (json is { Length: > 0 and <= MaxBytes } && JsonSerializer.Deserialize<SystemNeeds>(json, Json) is { } extra)
+                    {
+                        foreach (var (id, row) in extra.Systems)
+                        {
+                            needs.Systems[id] = row;
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                }
+            }
+
+            return needs;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {

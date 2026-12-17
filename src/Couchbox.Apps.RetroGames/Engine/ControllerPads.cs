@@ -177,7 +177,27 @@ public static class ControllerPads
     };
 
     /// <summary>Every system that has a picture. A system the Games app plays but is not here has no controller map.</summary>
-    public static readonly IReadOnlyList<SystemPad> All = [Nes, Snes, N64, Arcade];
+    public static IReadOnlyList<SystemPad> All => _extra.Count == 0 ? BuiltIn : [.. BuiltIn, .. _extra];
+
+    private static readonly IReadOnlyList<SystemPad> BuiltIn = [Nes, Snes, N64, Arcade];
+
+    private static IReadOnlyList<SystemPad> _extra = [];
+
+    /// <summary>
+    /// The pictures of the systems the Retro Games app brings on top of the built-in ones (0.6.50): a system pack gives its pad here when
+    /// the app starts, so a Retro Games update adds a system's controller map without a Couchbox update. Same id again replaces.
+    /// </summary>
+    public static void Register(IEnumerable<SystemPad> pads) => _extra = WithExtra(BuiltIn, _extra, pads);
+
+    /// <summary>
+    /// The pictures after a pack gives <paramref name="add"/>: the built-in ones are never replaced, a picture with the id of an earlier extra replaces it.
+    /// Returns the extras only (what <see cref="All"/> appends to the built-in ones).
+    /// </summary>
+    public static IReadOnlyList<SystemPad> WithExtra(IReadOnlyList<SystemPad> builtIn, IReadOnlyList<SystemPad> extra, IEnumerable<SystemPad> add)
+    {
+        var fresh = add.Where(p => builtIn.All(b => b.SystemId != p.SystemId)).GroupBy(p => p.SystemId).Select(g => g.Last()).ToList();
+        return [.. extra.Where(e => fresh.All(a => a.SystemId != e.SystemId)), .. fresh];
+    }
 
     public static SystemPad? For(string? systemId) => All.FirstOrDefault(p => p.SystemId == systemId);
 }

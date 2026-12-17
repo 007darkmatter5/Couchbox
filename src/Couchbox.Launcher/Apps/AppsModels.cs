@@ -59,7 +59,7 @@ public sealed record AppsPaths
     public string FlatpakDir => Path.Combine(AppsDir, "flatpak");
 
     /// <summary>RetroArch's own joypad profiles (udev), as the flatpak installed them. "current" is the architecture's folder.</summary>
-    public string StockAutoconfigDir => Path.Combine(FlatpakDir, "app", RetroArchConfig.AppId, "current", "active", "files", "share", "libretro", "autoconfig", "udev");
+    public string StockAutoconfigDir => Path.Combine(FlatpakDir, "app", GameApps.RetroArch, "current", "active", "files", "share", "libretro", "autoconfig", "udev");
 
     /// <summary>System apps: SYSTEMDIR/ID/app (the payload) and SYSTEMDIR/ID/state (kept across updates).</summary>
     public string SystemDir => Path.Combine(AppsDir, "system");
@@ -96,6 +96,14 @@ public sealed record AppsPaths
     public string CoresDir => Path.Combine(GamesDir, "cores");
 
     public string SavesDir => Path.Combine(GamesDir, "saves");
+
+    /// <summary>Programs a Retro Games piece brought (see <see cref="AppEmulator"/>): EMULATORS/ID/. Root writes (the helper), anyone reads and runs.</summary>
+    public string EmulatorsDir => Path.Combine(GamesDir, "emulators");
+
+    public string EmulatorDir(string id) => Path.Combine(EmulatorsDir, id);
+
+    /// <summary>True when the flatpak app is installed in the Couchbox installation (its folder is there).</summary>
+    public bool FlatpakAppInstalled(string appId) => Directory.Exists(Path.Combine(FlatpakDir, "app", appId));
 
     /// <summary>The Games app's own settings (roms.json). Deleted with the cores when Games is removed.</summary>
     public string ConfigDir => Path.Combine(GamesDir, "config");
@@ -235,7 +243,8 @@ public sealed record InstalledApp(
     string? Name = null,
     string? Exec = null,
     List<string>? Args = null,
-    List<InstalledExtension>? Extensions = null);
+    List<InstalledExtension>? Extensions = null,
+    List<InstalledEmulator>? Emulators = null);
 
 /// <summary>/var/lib/couchbox/apps/installed.json. Written whole and renamed into place; root writes, anyone reads.</summary>
 public static class InstalledStore

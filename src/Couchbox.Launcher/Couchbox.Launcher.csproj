@@ -8,10 +8,6 @@
     <AssemblyName>Couchbox.Launcher</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The libretro-thumbnails file names per system (see scripts/art-names.py). -->
-    <EmbeddedResource Include="Apps/ArtNames/*.txt.gz" LogicalName="ArtNames.%(Filename)%(Extension)" />
-    <!-- The arcade set list (see scripts/game-lists.py): the library scan tells arcade games by it. The NES and SNES lists belong to the Retro Games app. -->
-    <EmbeddedResource Include="Apps/GameLists/*.txt.gz" LogicalName="GameLists.%(Filename)%(Extension)" />
     <!-- The Loading card's text: a glyph atlas and its metrics (Liberation Sans Bold, SIL OFL; see scripts/gen-loading-font.py). -->
     <EmbeddedResource Include="Apps/LoadingCard/font.png" LogicalName="LoadingCard.font.png" />
     <EmbeddedResource Include="Apps/LoadingCard/font.txt" LogicalName="LoadingCard.font.txt" />

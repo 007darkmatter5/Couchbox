@@ -259,7 +259,7 @@ public sealed class LoadingCardPlayerTests : PlayerTestBase, IDisposable
 
     private GamePlayer Make(CardClock clock, Func<GameEntry, string?>? art = null)
     {
-        var player = new GamePlayer(Runner, Input, Games, Apps, clock, line => { lock (Log) { Log.Add(line); } }, TimeSpan.FromHours(1), fileExists: _ => true, sound: new SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, art: art);
+        var player = new GamePlayer(Runner, Input, Games, Apps, clock, line => { lock (Log) { Log.Add(line); } }, TimeSpan.FromHours(1), fileExists: _ => true, sound: new SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") }, art: art, engines: EngineKit.RetroArch(Apps));
         _players.Add(player);
         return player;
     }
@@ -593,7 +593,7 @@ public sealed class LoadingCardWiringTests : IDisposable
         var games = new GamesPaths { RunDir = Path.Combine(_tmp.FullName, "run") };
         var apps = new AppsPaths { AppsDir = Path.Combine(_tmp.FullName, "apps") };
         var resolver = new GameArtResolver(games, new ScreenScraperLoginStore(Path.Combine(_tmp.FullName, "ss", "login.json")), new HttpClient(new NoNetwork()));
-        using var player = new GamePlayer(new FlatpakGameRunner(log: _ => { }, stdinCommands: true), new FakeInput(), games, apps, art: resolver.LocalFile);
+        using var player = new GamePlayer(new FlatpakGameRunner(log: _ => { }, stdinCommands: true), new FakeInput(), games, apps, art: resolver.LocalFile, engines: EngineKit.RetroArch(apps));
         Assert.False(player.IsPlaying);
         Assert.Null(resolver.LocalFile(new GameEntry("X", "nes", "NES", "core", "/nowhere/X.nes")));
         resolver.Dispose();

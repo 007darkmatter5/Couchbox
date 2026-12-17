@@ -654,6 +654,7 @@ public sealed partial class AppsCore
             .Where(r => Catalog.IsExtensionRef(r) && !others.Any(o => o.Extensions?.Any(e => e.Ref == r) == true))
             .Distinct()
             .ToList();
+        var emulators = apps.FirstOrDefault(a => a.Id == app.Id)?.Emulators ?? [];
         if (apps.Any(a => a.Id == app.Id))
         {
             InstalledStore.Write(_paths, others);
@@ -672,6 +673,20 @@ public sealed partial class AppsCore
             if ((await Flatpak(FlatpakCommands.Info(reference!), "info extension", TimeSpan.FromMinutes(5))).Ok)
             {
                 Require(await Flatpak(FlatpakCommands.Uninstall(reference!), "uninstall extension", TimeSpan.FromMinutes(20)));
+            }
+        }
+
+        // The emulators a Retro Games piece brought go with it (the saves stay).
+        foreach (var emulator in emulators)
+        {
+            if (emulator.Kind == AppEmulator.FlatpakKind && emulator.Ref is { } emulatorRef && AppEmulatorRef(emulatorRef) is { } emulatorApp
+                && (await Flatpak(FlatpakCommands.Info(emulatorApp), "info emulator", TimeSpan.FromMinutes(5))).Ok)
+            {
+                Require(await Flatpak(FlatpakCommands.Uninstall(emulatorApp), "uninstall emulator", TimeSpan.FromMinutes(20)));
+            }
+            else if (emulator.Kind == AppEmulator.PayloadKind && Path.GetFullPath(_paths.EmulatorDir(emulator.Id)).StartsWith(Path.GetFullPath(_paths.EmulatorsDir) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                TryDelete(_paths.EmulatorDir(emulator.Id));
             }
         }
 
@@ -706,6 +721,13 @@ public sealed partial class AppsCore
                 }
             }
         }
+    }
+
+    // The app id inside an "app/ID/ARCH/BRANCH" ref, or null.
+    private static string? AppEmulatorRef(string reference)
+    {
+        var parts = reference.Split('/');
+        return parts.Length == 4 && parts[0] == "app" && parts[1].Length > 0 ? parts[1] : null;
     }
 
     // ---- shared -------------------------------------------------------------------------

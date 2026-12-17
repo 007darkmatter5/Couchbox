@@ -250,7 +250,7 @@ public class GameArchiveTests : IDisposable
     public void An_archived_game_is_launched_by_the_archive_path_with_the_archive_folder_read_only()
     {
         var game = new GameEntry("Mario", "snes", "SNES", "snes9x_libretro.so", "/var/lib/couchbox/shares/games/snes/Mario.7z", "inner/Mario (USA).sfc", 512, "00000000");
-        var args = GameLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), game, softwareGraphics: false);
+        var args = RetroArchLaunch.FlatpakArgs(new GamesPaths(), new AppsPaths(), game, softwareGraphics: false);
         Assert.Equal("/var/lib/couchbox/shares/games/snes/Mario.7z", args[^1]);
         Assert.Contains("--filesystem=/var/lib/couchbox/shares/games/snes:ro", args);
         Assert.Equal(5, args.Count(a => a.StartsWith("--filesystem", StringComparison.Ordinal) || a.StartsWith("--nofilesystem", StringComparison.Ordinal)));

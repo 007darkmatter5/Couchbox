@@ -84,7 +84,7 @@ public class PointerAndSoundReleaseTests
     {
         Assert.Equal(["--env=XCURSOR_THEME=couchbox-blank", "--env=XCURSOR_PATH=/run/host/share/icons"], Couchbox.Launcher.Apps.GameEnvironment.PointerArgs);
         var apps = new Couchbox.Launcher.Apps.AppsPaths { AppsDir = "/tmp/x-apps" };
-        Assert.Contains("args.AddRange(GameEnvironment.PointerArgs);", File.ReadAllText(RepoFile("src/Couchbox.Launcher/Apps/GameLaunch.cs")));
+        Assert.Contains("args.AddRange(GameEnvironment.PointerArgs);", File.ReadAllText(RepoFile("src/Couchbox.Apps.RetroGames/Engine/RetroArchLaunch.cs")));
         Assert.Subset(Couchbox.Launcher.Apps.PlexApp.FlatpakArgs(false, apps).ToHashSet(), Couchbox.Launcher.Apps.GameEnvironment.PointerArgs.ToHashSet());
     }
 }

@@ -76,45 +76,263 @@ public sealed partial class AppsCore
             throw new InvalidDataException("app piece files do not match their checksums");
         }
 
-        Report(AppsPhases.Installing, from + (int)((to - from) * 0.9));
+        // Programs the piece names (a standalone emulator) go in first: if one cannot be installed the piece is not, and the old version stays.
         var idDir = Path.Combine(_paths.PackagesDir, id);
-        var final = Path.Combine(idDir, manifest.Version);
-        Directory.CreateDirectory(idDir);
-        foreach (var path in Directory.EnumerateFiles(unpacked))
+        var undo = new List<Func<Task>>();
+        var commit = new List<Action>();
+        List<InstalledEmulator> emulators;
+        try
         {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-        }
-
-        File.SetUnixFileMode(unpacked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-        if (Directory.Exists(final))
-        {
-            // The same version again (it was damaged or set aside): the old folder goes first, the new one takes its place in one rename.
-            var aside = final + ".old";
-            if (Directory.Exists(aside))
+            emulators = await InstallEmulatorsAsync(manifest, package.Url!.StartsWith("http://", StringComparison.OrdinalIgnoreCase), undo, commit, from, to);
+            Report(AppsPhases.Installing, from + (int)((to - from) * 0.9));
+            var final = Path.Combine(idDir, manifest.Version);
+            Directory.CreateDirectory(idDir);
+            foreach (var path in Directory.EnumerateFiles(unpacked))
             {
-                Directory.Delete(aside, recursive: true);
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
             }
 
-            Directory.Move(final, aside);
-            try
+            File.SetUnixFileMode(unpacked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            if (Directory.Exists(final))
+            {
+                // The same version again (it was damaged or set aside): the old folder goes first, the new one takes its place in one rename.
+                var aside = final + ".old";
+                if (Directory.Exists(aside))
+                {
+                    Directory.Delete(aside, recursive: true);
+                }
+
+                Directory.Move(final, aside);
+                try
+                {
+                    Directory.Move(unpacked, final);
+                }
+                catch
+                {
+                    Directory.Move(aside, final);
+                    throw;
+                }
+
+                Directory.Delete(aside, recursive: true);
+            }
+            else
             {
                 Directory.Move(unpacked, final);
             }
-            catch
+
+            RecordEmulators(id, emulators);
+        }
+        catch
+        {
+            for (var i = undo.Count - 1; i >= 0; i--)
             {
-                Directory.Move(aside, final);
-                throw;
+                try
+                {
+                    await undo[i]();
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    _log($"couchbox-apps: could not undo an emulator step: {e.GetType().Name}");
+                }
             }
 
-            Directory.Delete(aside, recursive: true);
+            throw;
         }
-        else
+
+        foreach (var done in commit)
         {
-            Directory.Move(unpacked, final);
+            done();
         }
 
         PrunePackages(idDir, manifest.Version);
         _log($"couchbox-apps: app piece {id} {manifest.Version} installed");
+    }
+
+    private static readonly UnixFileMode EmulatorDirMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+        | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+
+    /// <summary>
+    /// Installs the emulators a piece names for this box's architecture (the piece's app.json, checked against its files before this runs).
+    /// Each step that changes the box adds its way back to <paramref name="undo"/>; what only cleans up afterwards goes to <paramref name="commit"/>.
+    /// An emulator that is already there at the same commit or checksum is left alone (nothing is downloaded again).
+    /// </summary>
+    private async Task<List<InstalledEmulator>> InstallEmulatorsAsync(AppManifest manifest, bool allowHttp, List<Func<Task>> undo, List<Action> commit, int from, int to)
+    {
+        var done = new List<InstalledEmulator>();
+        var wanted = manifest.EmulatorList.Where(e => e.SupportsArch(_system.Arch)).ToList();
+        if (wanted.Count == 0)
+        {
+            return done;
+        }
+
+        if (manifest.EmulatorList.Any(e => !e.IsValid(allowHttp)))
+        {
+            throw new InvalidDataException("an emulator in the app piece is not allowed");
+        }
+
+        var (free, total) = _system.DiskSpace(_paths.DataDir);
+        if (!AppsSpace.EnoughRoom(free, total, wanted.Sum(e => e.NeedBytes)))
+        {
+            throw new IOException("not enough room for the emulator");
+        }
+
+        var known = InstalledStore.Read(_paths).FirstOrDefault(a => a.Id == manifest.Id)?.Emulators ?? [];
+        var number = 0;
+        foreach (var emulator in wanted)
+        {
+            number++;
+            var step = from + (int)((to - from) * 0.5 * number / wanted.Count);
+            _log($"couchbox-apps: step emulator {emulator.Id}");
+            if (emulator.IsFlatpak)
+            {
+                done.Add(await InstallFlatpakEmulatorAsync(emulator, undo, step));
+            }
+            else
+            {
+                done.Add(await InstallPayloadEmulatorAsync(emulator, known, undo, commit, step));
+            }
+        }
+
+        return done;
+    }
+
+    private async Task<InstalledEmulator> InstallFlatpakEmulatorAsync(AppEmulator emulator, List<Func<Task>> undo, int percent)
+    {
+        var appId = emulator.AppId!;
+        Report(AppsPhases.Installing, percent);
+        Require(await Flatpak(FlatpakCommands.RemoteAdd(_paths.RepoFile), "remote-add", TimeSpan.FromMinutes(20)));
+        var there = (await Flatpak(FlatpakCommands.Info(appId), "info emulator", TimeSpan.FromMinutes(5))).Ok;
+        if (!there)
+        {
+            undo.Add(async () =>
+            {
+                var gone = await _system.RunAsync(FlatpakCommands.Binary, FlatpakCommands.Uninstall(appId), TimeSpan.FromMinutes(10), CancellationToken.None);
+                _log($"couchbox-apps: step undo emulator exit={gone.ExitCode}");
+            });
+            var first = await Flatpak(FlatpakCommands.Install(emulator.Remote!, emulator.Ref!), "install emulator", _timings.FlatpakTimeout);
+            if (!first.Ok)
+            {
+                Require(await Flatpak(FlatpakCommands.Install(emulator.Remote!, emulator.Ref!, noStaticDeltas: true), "install emulator retry without deltas", _timings.FlatpakTimeout));
+            }
+        }
+
+        var update = await Flatpak(FlatpakCommands.UpdateToCommit(emulator.Commit!, appId), "update emulator to the tested version", _timings.FlatpakTimeout);
+        if (!update.Ok)
+        {
+            update = await Flatpak(FlatpakCommands.UpdateToCommit(emulator.Commit!, appId, noStaticDeltas: true), "update emulator retry without deltas", _timings.FlatpakTimeout);
+        }
+
+        Require(update);
+        var info = await Flatpak(FlatpakCommands.InfoCommit(appId), "info emulator", TimeSpan.FromMinutes(5));
+        if (!info.Ok || !Same(info.Output.Trim(), emulator.Commit!))
+        {
+            throw new InvalidDataException("installed emulator is not the tested one");
+        }
+
+        return new InstalledEmulator(emulator.Id!, AppEmulator.FlatpakKind, emulator.Ref, emulator.Commit);
+    }
+
+    private async Task<InstalledEmulator> InstallPayloadEmulatorAsync(AppEmulator emulator, List<InstalledEmulator> known, List<Func<Task>> undo, List<Action> commit, int percent)
+    {
+        var payload = emulator.PayloadFor(_system.Arch)!;
+        var final = _paths.EmulatorDir(emulator.Id!);
+        // Already there from this very file: nothing to fetch again.
+        var marker = Path.Combine(final, ".payload-sha256");
+        if (Directory.Exists(final) && File.Exists(marker) && Same(File.ReadAllText(marker).Trim(), payload.Sha256!))
+        {
+            _log("couchbox-apps: emulator already there");
+            return new InstalledEmulator(emulator.Id!, AppEmulator.PayloadKind, null, payload.Sha256);
+        }
+
+        var work = Path.Combine(_paths.StagingDir, "emulator-" + emulator.Id);
+        if (Directory.Exists(work))
+        {
+            Directory.Delete(work, recursive: true);
+        }
+
+        Directory.CreateDirectory(work);
+        var archive = Path.Combine(work, "payload.tgz");
+        Report(AppsPhases.Downloading, percent);
+        await _system.DownloadAsync(payload.Url!, archive, payload.Size, _ => { }, Cancel);
+        if (new FileInfo(archive).Length != payload.Size || !Same(await _system.Sha256Async(archive, Cancel), payload.Sha256!))
+        {
+            throw new InvalidDataException("the emulator download did not match");
+        }
+
+        var staged = Path.Combine(work, "files");
+        Directory.CreateDirectory(staged);
+        Chmod(staged, EmulatorDirMode);
+        SystemArchive.Extract(archive, payload.Prefix, payload.Files!, staged, emulator.NeedBytes > 0 ? emulator.NeedBytes : 2L * 1024 * 1024 * 1024);
+        foreach (var file in payload.Files!)
+        {
+            var path = Path.Combine(staged, file.Name!);
+            if (!Same(await _system.Sha256Async(path, Cancel), file.Sha256!))
+            {
+                throw new InvalidDataException("an emulator file did not match");
+            }
+
+            Chmod(path, file.Executable ? EmulatorDirMode : UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+        }
+
+        foreach (var dir in Directory.EnumerateDirectories(staged, "*", SearchOption.AllDirectories))
+        {
+            Chmod(dir, EmulatorDirMode);
+        }
+
+        File.WriteAllText(Path.Combine(staged, ".payload-sha256"), payload.Sha256 + "\n");
+        Report(AppsPhases.Installing, percent + 1);
+        Directory.CreateDirectory(_paths.EmulatorsDir);
+        Chmod(_paths.EmulatorsDir, EmulatorDirMode);
+        var aside = final + ".old";
+        if (Directory.Exists(aside))
+        {
+            Directory.Delete(aside, recursive: true);
+        }
+
+        var hadOld = Directory.Exists(final);
+        if (hadOld)
+        {
+            Directory.Move(final, aside);
+        }
+
+        undo.Add(() =>
+        {
+            if (Directory.Exists(final))
+            {
+                Directory.Delete(final, recursive: true);
+            }
+
+            if (hadOld && Directory.Exists(aside))
+            {
+                Directory.Move(aside, final);
+            }
+
+            return Task.CompletedTask;
+        });
+        Directory.Move(staged, final);
+        commit.Add(() => TryDelete(aside));
+        commit.Add(() => TryDelete(work));
+        return new InstalledEmulator(emulator.Id!, AppEmulator.PayloadKind, null, payload.Sha256);
+    }
+
+    // The record of what the helper installed for the app, so removing the app takes it away. A piece that names none changes nothing.
+    private void RecordEmulators(string id, List<InstalledEmulator> installed)
+    {
+        if (installed.Count == 0)
+        {
+            return;
+        }
+
+        var apps = InstalledStore.Read(_paths);
+        var at = apps.FindIndex(a => a.Id == id);
+        if (at < 0)
+        {
+            return;
+        }
+
+        var merged = (apps[at].Emulators ?? []).Where(e => installed.All(n => n.Id != e.Id)).Concat(installed).ToList();
+        apps[at] = apps[at] with { Emulators = merged };
+        InstalledStore.Write(_paths, apps);
     }
 
     // Keeps the newest few versions; never the one just installed, never anything newer than it.
