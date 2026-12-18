@@ -563,8 +563,8 @@ public class GameCubePieceTests
     public void Retro_Games_1_3_and_later_ask_for_shared_app_API_3_so_they_fit_Couchbox_0_6_50_and_not_older_ones()
     {
         using var doc = JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/app.src.json"));
-        // 1.3 added GameCube; the piece is 1.4 since 0.6.52 (settings rows) , 1.5 for the store list, 1.6 for N64 and GameCube tidy-up and 1.7 for the Dolphin NKit and sound fixes, still on API 3.
-        Assert.Equal("1.7", doc.RootElement.GetProperty("version").GetString());
+        // 1.3 added GameCube; the piece is 1.4 since 0.6.52 (settings rows) , 1.5 for the store list, 1.6 for N64 and GameCube tidy-up 1.7 for the Dolphin NKit and sound fixes and 1.8 for the mount wait, SNES startup audio and SNES header removal, still on API 3.
+        Assert.Equal("1.8", doc.RootElement.GetProperty("version").GetString());
         Assert.Equal(3, doc.RootElement.GetProperty("compat").GetInt32());
         Assert.Contains(3, AppApi.Supported);
         Assert.DoesNotContain(3, new[] { 1, 2 });
