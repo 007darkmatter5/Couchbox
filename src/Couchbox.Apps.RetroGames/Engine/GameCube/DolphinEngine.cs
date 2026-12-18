@@ -4,6 +4,7 @@ namespace Couchbox.Launcher.Apps;
 public static class DolphinFiles
 {
     public const string AlsaFileName = "dolphin-alsa.conf";
+    public const string AlsaDefaultFileName = "dolphin-alsa-default.conf";
 
     /// <summary>Dolphin's user folder: its memory cards, saves and shader cache stay (with the other saves); its Config folder is written fresh before every game.</summary>
     public static string UserDir(AppsPaths apps) => Path.Combine(apps.SavesDir, "dolphin");
@@ -11,6 +12,8 @@ public static class DolphinFiles
     public static string ConfigDir(AppsPaths apps) => Path.Combine(UserDir(apps), "Config");
 
     public static string AlsaFile(GamesPaths games) => Path.Combine(games.RunDir, AlsaFileName);
+
+    public static string AlsaDefaultFile(GamesPaths games) => Path.Combine(games.RunDir, AlsaDefaultFileName);
 
     /// <summary>Dolphin's program inside its flatpak, as the Store installed it: the sign that the emulator is on the box.</summary>
     public static string Program(AppsPaths apps) =>
@@ -34,7 +37,7 @@ public static class DolphinFiles
 
             Directory.CreateDirectory(config);
             var alsa = DolphinConfig.IsSafeAudioDevice(audioDevice);
-            File.WriteAllText(Path.Combine(config, "Dolphin.ini"), DolphinConfig.DolphinIni(pads.Count, alsa));
+            File.WriteAllText(Path.Combine(config, "Dolphin.ini"), DolphinConfig.DolphinIni(pads.Count));
             File.WriteAllText(Path.Combine(config, "GFX.ini"), DolphinConfig.GfxIni(resolution));
             File.WriteAllText(Path.Combine(config, "GCPadNew.ini"), DolphinConfig.GcPadIni(pads));
             File.WriteAllText(Path.Combine(config, "Hotkeys.ini"), DolphinConfig.HotkeysIni());
@@ -43,11 +46,18 @@ public static class DolphinFiles
             Directory.CreateDirectory(games.RunDir);
             if (alsa)
             {
-                File.WriteAllText(AlsaFile(games), DolphinConfig.AlsaConf(audioDevice!));
+                File.WriteAllText(AlsaDefaultFile(games), DolphinConfig.AlsaDefaultConf(audioDevice!));
+                File.WriteAllText(AlsaFile(games), DolphinConfig.AlsaConf(AlsaDefaultFile(games)));
             }
-            else if (File.Exists(AlsaFile(games)))
+            else
             {
-                File.Delete(AlsaFile(games));
+                foreach (var old in new[] { AlsaFile(games), AlsaDefaultFile(games) })
+                {
+                    if (File.Exists(old))
+                    {
+                        File.Delete(old);
+                    }
+                }
             }
         }
         catch (Exception e) when (e is UnauthorizedAccessException or PlatformNotSupportedException)

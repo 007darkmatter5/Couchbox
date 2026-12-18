@@ -235,14 +235,16 @@ public class DolphinConfigTests
     [Fact]
     public void Dolphin_never_asks_a_question_shows_nothing_and_plays_full_screen_on_Vulkan()
     {
-        var ini = DolphinConfig.DolphinIni(1, alsa: true);
+        var ini = DolphinConfig.DolphinIni(1);
         Assert.Contains("[Analytics]\nEnabled = False\nPermissionAsked = True\n", ini);
         Assert.Contains("ConfirmStop = False", ini);
         Assert.Contains("UsePanicHandlers = False", ini);
         Assert.Contains("OnScreenDisplayMessages = False", ini);
         Assert.Contains("Fullscreen = True", ini);
         Assert.Contains("GFXBackend = Vulkan", ini);
-        Assert.Contains("Backend = ALSA", ini);
+        // The pinned Dolphin has no backend named "ALSA" (it falls back to Cubeb with a warning): the file says Cubeb, which plays through ALSA's default.
+        Assert.Contains("[DSP]\nBackend = Cubeb\n", ini);
+        Assert.DoesNotContain("ALSA", ini);
         Assert.Contains("EnableCheats = False", ini);
         Assert.Contains("ShowFPS = False", DolphinConfig.GfxIni(2));
         Assert.Contains("VSync = False", DolphinConfig.GfxIni(2));
@@ -251,7 +253,7 @@ public class DolphinConfigTests
     [Fact]
     public void Controllers_are_plugged_in_to_the_ports_that_have_a_pad_and_port_one_always()
     {
-        string Si(int pads) => string.Concat(DolphinConfig.DolphinIni(pads, false).Split('\n').Where(l => l.StartsWith("SIDevice", StringComparison.Ordinal)).Select(l => l[^1]));
+        string Si(int pads) => string.Concat(DolphinConfig.DolphinIni(pads).Split('\n').Where(l => l.StartsWith("SIDevice", StringComparison.Ordinal)).Select(l => l[^1]));
         Assert.Equal("6000", Si(0));
         Assert.Equal("6000", Si(1));
         Assert.Equal("6600", Si(2));
@@ -345,11 +347,29 @@ public class DolphinConfigTests
     }
 
     [Fact]
-    public void The_sound_configuration_makes_the_box_sound_device_the_default()
+    public void Dolphins_NKit_disc_warning_is_switched_off_in_Dolphin_ini_under_Interface()
     {
-        var conf = DolphinConfig.AlsaConf("hdmi:CARD=PCH,DEV=3");
-        Assert.Contains("pcm.!default", conf);
-        Assert.Contains("slave.pcm \"hdmi:CARD=PCH,DEV=3\"", conf);
+        // Dolphin 2609b: Config::MAIN_SKIP_NKIT_WARNING = {Main, "Interface", "SkipNKitWarning"}; NKitWarningDialog::ShowUnlessDisabled() returns at once when it is true.
+        var ini = DolphinConfig.DolphinIni(1);
+        var interfaceSection = ini[ini.IndexOf("[Interface]\n", StringComparison.Ordinal)..];
+        interfaceSection = interfaceSection[..interfaceSection.IndexOf("\n[", 1, StringComparison.Ordinal)];
+        Assert.Contains("SkipNKitWarning = True", interfaceSection.Split('\n'));
+        Assert.Contains("ConfirmStop = False", interfaceSection.Split('\n'));
+    }
+
+    [Fact]
+    public void The_sound_configuration_loads_the_stock_alsa_conf_and_then_a_separate_file_that_makes_the_box_sound_device_the_default()
+    {
+        var conf = DolphinConfig.AlsaConf("/run/couchbox/games/dolphin-alsa-default.conf");
+        var stock = conf.IndexOf("/usr/share/alsa/alsa.conf", StringComparison.Ordinal);
+        var ours = conf.IndexOf("/run/couchbox/games/dolphin-alsa-default.conf", StringComparison.Ordinal);
+        Assert.True(stock >= 0 && ours > stock, "the override file loads after alsa.conf");
+        // Two load entries, and no pcm definition in this file: a pcm.!default here is read before alsa.conf's own pcm.default and ALSA throws the whole configuration away.
+        Assert.Equal(2, conf.Split("func load", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("pcm.", conf.Replace("pcm.default", string.Empty, StringComparison.Ordinal));
+        var over = DolphinConfig.AlsaDefaultConf("hdmi:CARD=PCH,DEV=3");
+        Assert.Contains("pcm.!default", over);
+        Assert.Contains("slave.pcm \"hdmi:CARD=PCH,DEV=3\"", over);
     }
 }
 
@@ -469,19 +489,41 @@ public class DolphinEngineTests : PlayerTestBase
     }
 
     [Fact]
-    public async Task Sound_goes_to_the_box_sound_device_through_an_ALSA_default_inside_the_sandbox()
+    public async Task Sound_goes_to_the_box_sound_device_through_Cubeb_and_an_ALSA_default_inside_the_sandbox()
     {
         GcKit.InstallDolphin(Apps);
         var request = new GameLaunchRequest(Gc(), Games, Apps, "hdmi:CARD=PCH,DEV=3", false, false, false, null, new Dictionary<string, string>(), true, _ => { });
         var command = new DolphinEngine(Apps).Prepare(request)!;
         Assert.Contains("--env=ALSA_CONFIG_PATH=" + DolphinFiles.AlsaFile(Games), command.Args);
-        Assert.Contains("slave.pcm \"hdmi:CARD=PCH,DEV=3\"", File.ReadAllText(DolphinFiles.AlsaFile(Games)));
-        Assert.Contains("Backend = ALSA", File.ReadAllText(Path.Combine(DolphinFiles.ConfigDir(Apps), "Dolphin.ini")));
-        // No sound device: the box default is left alone and an old file is removed.
+        // Both files sit in the run folder the sandbox is given read-only; the main one names the second by its full path.
+        Assert.Contains("--filesystem=" + Games.RunDir + ":ro", command.Args);
+        Assert.Equal(Games.RunDir, Path.GetDirectoryName(DolphinFiles.AlsaDefaultFile(Games)));
+        Assert.Contains(DolphinFiles.AlsaDefaultFile(Games), File.ReadAllText(DolphinFiles.AlsaFile(Games)));
+        Assert.Contains("slave.pcm \"hdmi:CARD=PCH,DEV=3\"", File.ReadAllText(DolphinFiles.AlsaDefaultFile(Games)));
+        var dolphinIni = File.ReadAllText(Path.Combine(DolphinFiles.ConfigDir(Apps), "Dolphin.ini"));
+        Assert.Contains("Backend = Cubeb", dolphinIni);
+        Assert.DoesNotContain("Backend = ALSA", dolphinIni);
+        Assert.Contains("SkipNKitWarning = True", dolphinIni);
+        // No sound device: the box default is left alone, the backend is still Cubeb, and old files are removed.
         var none = new DolphinEngine(Apps).Prepare(request with { AudioDevice = null })!;
         Assert.DoesNotContain(none.Args, a => a.StartsWith("--env=ALSA_CONFIG_PATH", StringComparison.Ordinal));
         Assert.False(File.Exists(DolphinFiles.AlsaFile(Games)));
+        Assert.False(File.Exists(DolphinFiles.AlsaDefaultFile(Games)));
+        Assert.Contains("Backend = Cubeb", File.ReadAllText(Path.Combine(DolphinFiles.ConfigDir(Apps), "Dolphin.ini")));
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void The_flatpak_arguments_show_the_sandbox_only_what_Dolphin_needs_for_sound_and_picture()
+    {
+        var args = DolphinFiles.FlatpakArgs(Games, Apps, Gc(), softwareGraphics: false, alsa: true);
+        // Sound: the app's own permissions already give it /dev/snd (devices=all); nothing here adds a sound server, and the ALSA file comes by env.
+        Assert.Contains("--socket=x11", args);
+        Assert.Contains("--nofilesystem=host", args);
+        Assert.Contains("--env=ALSA_CONFIG_PATH=" + DolphinFiles.AlsaFile(Games), args);
+        Assert.DoesNotContain(args, a => a.Contains("pulseaudio", StringComparison.Ordinal));
+        Assert.True(Array.IndexOf(args, "--env=ALSA_CONFIG_PATH=" + DolphinFiles.AlsaFile(Games)) < Array.IndexOf(args, DolphinConfig.AppId), "flatpak options come before the app id");
+        Assert.DoesNotContain(DolphinFiles.FlatpakArgs(Games, Apps, Gc(), false, alsa: false), a => a.StartsWith("--env=ALSA_CONFIG_PATH", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -521,8 +563,8 @@ public class GameCubePieceTests
     public void Retro_Games_1_3_and_later_ask_for_shared_app_API_3_so_they_fit_Couchbox_0_6_50_and_not_older_ones()
     {
         using var doc = JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/app.src.json"));
-        // 1.3 added GameCube; the piece is 1.4 since 0.6.52 (settings rows) , 1.5 for the store list and 1.6 for N64 and GameCube tidy-up, still on API 3.
-        Assert.Equal("1.6", doc.RootElement.GetProperty("version").GetString());
+        // 1.3 added GameCube; the piece is 1.4 since 0.6.52 (settings rows) , 1.5 for the store list, 1.6 for N64 and GameCube tidy-up and 1.7 for the Dolphin NKit and sound fixes, still on API 3.
+        Assert.Equal("1.7", doc.RootElement.GetProperty("version").GetString());
         Assert.Equal(3, doc.RootElement.GetProperty("compat").GetInt32());
         Assert.Contains(3, AppApi.Supported);
         Assert.DoesNotContain(3, new[] { 1, 2 });

@@ -27,14 +27,17 @@ public static class DolphinConfig
     public const int Ports = 4;
 
     /// <summary>
-    /// Dolphin.ini. Never asks to send usage data (that question is a dialog), never asks to confirm stopping, shows no on-screen messages, and
-    /// plays full screen on Vulkan. <paramref name="pads"/> is how many ports have a controller (port 1 always has one: a keyboard or a TV remote when no pad is there).
+    /// Dolphin.ini. Never asks to send usage data (that question is a dialog), never asks to confirm stopping, never shows the NKit disc warning
+    /// ([Interface] SkipNKitWarning, read by Dolphin's NKitWarningDialog), shows no on-screen messages, and plays full screen on Vulkan.
+    /// <paramref name="pads"/> is how many ports have a controller (port 1 always has one: a keyboard or a TV remote when no pad is there).
+    /// Sound is always the "Cubeb" backend: the pinned Dolphin has no backend called "ALSA" (it would say "Unknown backend ALSA" and pick Cubeb anyway),
+    /// and Cubeb plays through ALSA's default device, which <see cref="AlsaConf"/> points at the box's sound device.
     /// </summary>
-    public static string DolphinIni(int pads, bool alsa)
+    public static string DolphinIni(int pads)
     {
         var text = new StringBuilder();
         text.Append("[Analytics]\nEnabled = False\nPermissionAsked = True\n");
-        text.Append("[Interface]\nConfirmStop = False\nUsePanicHandlers = False\nOnScreenDisplayMessages = False\nShowActiveTitle = False\nPauseOnFocusLost = False\n");
+        text.Append("[Interface]\nConfirmStop = False\nSkipNKitWarning = True\nUsePanicHandlers = False\nOnScreenDisplayMessages = False\nShowActiveTitle = False\nPauseOnFocusLost = False\n");
         text.Append("[Display]\nFullscreen = True\nKeepWindowOnTop = False\n");
         text.Append("[General]\nUsePanicHandlers = False\n");
         text.Append("[Core]\nGFXBackend = Vulkan\nCPUCore = 1\nSlotA = 1\nSlotB = 255\nEnableCheats = False\nWiiSDCardAllowWrites = False\n");
@@ -44,7 +47,7 @@ public static class DolphinConfig
                 .Append((port == 0 || port < pads ? SiStandard : SiNone).ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
 
-        text.Append("[DSP]\nBackend = ").Append(alsa ? "ALSA" : "Cubeb").Append("\nVolume = 100\n");
+        text.Append("[DSP]\nBackend = Cubeb\nVolume = 100\n");
         return text.ToString();
     }
 
@@ -65,10 +68,18 @@ public static class DolphinConfig
     /// <summary>The unused controller files Dolphin would otherwise fill with its own defaults (and keep dialogs about).</summary>
     public static string EmptyProfile(string section) => "[" + section + "]\nDevice = SDL/9/Couchbox none\n";
 
-    /// <summary>A sound configuration that makes ALSA's default device the box's game sound device (the same one RetroArch is given).</summary>
-    public static string AlsaConf(string device) =>
-        "@hooks [ { func load files [ \"/usr/share/alsa/alsa.conf\" ] errors false } ]\n"
-        + "pcm.!default { type plug\n  slave.pcm \"" + device + "\" }\n";
+    /// <summary>
+    /// The sound configuration ALSA is started with (ALSA_CONFIG_PATH): the sandbox's stock alsa.conf, then <paramref name="defaultFile"/>, which makes the box's
+    /// game sound device ALSA's default (<see cref="AlsaDefaultConf"/>). Two separate load entries on purpose: ALSA runs a file's hooks after reading the file, so a
+    /// "pcm.!default" written in this same file is read first and the stock "pcm.default" in alsa.conf then fails with "default is not a string", which
+    /// throws the whole configuration away and leaves Dolphin without any sound device. Loaded as its own entry the override comes last and wins.
+    /// </summary>
+    public static string AlsaConf(string defaultFile) =>
+        "@hooks [\n  { func load files [ \"/usr/share/alsa/alsa.conf\" ] errors false }\n  { func load files [ \"" + defaultFile + "\" ] errors false }\n]\n";
+
+    /// <summary>The second file: ALSA's default device is the box's game sound device (the same one RetroArch is given), with rate and format converted.</summary>
+    public static string AlsaDefaultConf(string device) =>
+        "pcm.!default { type plug\n  slave.pcm \"" + device + "\" }\n";
 
     // Only what GameAudio makes: the value goes between quotes in an ALSA configuration.
     private static readonly System.Text.RegularExpressions.Regex SafeDevice = new("^[A-Za-z0-9_:=,.-]{1,80}$");

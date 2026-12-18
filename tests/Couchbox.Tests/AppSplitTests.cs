@@ -133,7 +133,7 @@ public class AppHostSelectionTests : SplitTestBase
     public void A_copy_that_needs_a_newer_api_than_this_couchbox_runs_is_passed_over_for_the_built_in_one()
     {
         SplitKit.Builtin(Split, "games", "Retro Games", "1.0");
-        SplitKit.Installed(Split, "games", "Retro Games", "1.6", compat: 2);
+        SplitKit.Installed(Split, "games", "Retro Games", "1.7", compat: 2);
         var one = Assert.Single(Select());
         Assert.Equal("1.0", one.Version);
         Assert.Equal(AppProblem.None, one.Problem);
@@ -142,7 +142,7 @@ public class AppHostSelectionTests : SplitTestBase
     [Fact]
     public void When_no_copy_fits_the_app_needs_a_couchbox_update_and_keeps_its_name_and_routes()
     {
-        SplitKit.Installed(Split, "games", "Retro Games", "1.6", compat: 2);
+        SplitKit.Installed(Split, "games", "Retro Games", "1.7", compat: 2);
         var one = Assert.Single(Select());
         Assert.Null(one.Chosen);
         Assert.Equal(AppProblem.NeedsCouchbox, one.Problem);
@@ -274,7 +274,7 @@ public class AppHostSelectionTests : SplitTestBase
         }
 
         // Retro Games 1.2 brought its own game runner, library scan and controller maps (number 3); 1.3 added GameCube and 1.4 moved Controls, ROMs folder and Games library into Retro Games settings and 1.5 is the same code offered through the store list, all on the same number. Plex Player has none and stays at 1.0 on number 1.
-        Assert.Equal(("1.6", 3), seen["games"]);
+        Assert.Equal(("1.7", 3), seen["games"]);
         Assert.Equal(("1.0", 1), seen["plex"]);
     }
 
