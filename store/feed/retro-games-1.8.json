@@ -89,8 +89,8 @@
         "compat": 3,
         "testedWith": "0.6.53",
         "url": "https://github.com/007darkmatter5/Couchbox/releases/download/retro-games-1.8/couchbox-app-games-1.8.tar.gz",
-        "size": 1024176,
-        "sha256": "5b6660812e576c4eb3ea320231317a4db3a17af238d5575cb75f0650cee8640e",
+        "size": 1024406,
+        "sha256": "00884a206c83e7f03847183d370c4afa5c477afff83c2df9eb731205fc87163e",
         "notes": [
           "Fixed: after a restart, Retro Games now waits for your Games folder to connect instead of saying it is offline.",
           "Fixed: SNES games no longer stutter at the start of play.",
