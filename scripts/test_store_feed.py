@@ -119,7 +119,7 @@ class ToolTests(unittest.TestCase):
         source = json.load(open(SOURCE))
         builtin = json.load(open(os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")))
         self.assertEqual(source, builtin)
-        self.assertEqual(6, source["serial"])
+        self.assertEqual(12, source["serial"])
         plex = [a for a in source["apps"] if a["id"] == "plex"][0]
         self.assertEqual(
             [{"ref": "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/23.08",

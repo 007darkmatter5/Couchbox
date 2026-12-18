@@ -11,6 +11,10 @@
             {
                 <p class="page-title" role="alert">@AppRegistry.Unavailable(owner)</p>
             }
+            else if (AppRegistry.GettingReady(Navigation.ToBaseRelativePath(Navigation.Uri)) is { } ready)
+            {
+                <p class="page-title" role="alert">@ready</p>
+            }
             else
             {
                 <p class="page-title">Not found</p>

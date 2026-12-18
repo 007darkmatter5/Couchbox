@@ -826,7 +826,7 @@ public class AppSplitMigrationTests : SplitTestBase
     }
 
     [Fact]
-    public void The_shipped_catalogs_carry_the_built_in_pieces_without_a_download()
+    public void The_shipped_catalogs_link_to_each_apps_pieces_for_download()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "store")))
@@ -837,13 +837,14 @@ public class AppSplitMigrationTests : SplitTestBase
         var builtin = File.ReadAllText(Path.Combine(root!.FullName, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json"));
         Assert.Equal(builtin, File.ReadAllText(Path.Combine(root.FullName, "store/catalog.json")));
         var catalog = Catalog.Parse(builtin);
-        // Retro Games 1.2 (0.6.50) brings its own game runner, library scan and controller maps, so it asks for shared app API 3; Plex Player 1.0 stays on 1.
-        foreach (var (id, version, compat) in new[] { ("games", "1.2", 3), ("plex", "1.0", 1) })
+        // 0.6.54: the image carries no app copy, so the list in the image links to each app's screens (Retro Games 1.8 on shared app API 3; Plex Player 1.0 on 1).
+        foreach (var (id, version, compat) in new[] { ("games", "1.8", 3), ("plex", "1.0", 1) })
         {
             var piece = catalog.Find(id)!.Package!;
             Assert.Equal(version, piece.Version);
             Assert.Equal(compat, piece.Compat);
-            Assert.False(piece.Downloadable);
+            Assert.True(piece.Downloadable);
+            Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/", piece.Url);
         }
 
         Assert.Null(catalog.Find("tailscale")!.Package);

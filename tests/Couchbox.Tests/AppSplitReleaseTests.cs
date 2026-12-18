@@ -33,14 +33,17 @@ public class AppSplitReleaseTests
     }
 
     [Fact]
-    public void The_image_makes_the_app_folders_and_the_build_puts_the_pieces_in_the_image()
+    public void The_image_makes_the_app_folders_and_the_build_puts_no_pieces_in_the_image()
     {
         var tmpfiles = Repo("image/mkosi.extra/etc/tmpfiles.d/couchbox.conf");
         Assert.Contains("d /var/lib/couchbox/app-pkgs 0755 root root -", tmpfiles);
         Assert.Contains("d /var/lib/couchbox/app-state 0755 couch couch -", tmpfiles);
         var build = Repo("build.sh");
-        Assert.Contains("stage_apps", build);
-        Assert.Contains("scripts/build-apps.py", build);
+        // 0.6.54: the image carries no app copies; the pieces are only built as Store downloads ("./build.sh apps").
+        Assert.DoesNotContain("stage_apps", build);
+        Assert.DoesNotContain("build-apps.py stage", build);
+        Assert.Contains("drop_app_copies", build);
+        Assert.Contains("scripts/build-apps.py package", build);
         Assert.Contains("apps)", build);
     }
 

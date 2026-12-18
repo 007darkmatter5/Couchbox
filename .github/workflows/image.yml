@@ -97,22 +97,11 @@ jobs:
           sudo python3 image/audio-firmware/audio-firmware.py verify --root out/mkosi-x86-64/rootfs --profiles image/audio-firmware/profiles.json
           sudo ls -lL out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
           sudo sha256sum out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ipc4/arl/sof-arl.ri out/mkosi-x86-64/rootfs/usr/lib/firmware/intel/sof-ace-tplg/sof-hda-generic.tplg
-      - name: App pieces check
+      - name: No app copies in the image
         run: |
-          for app in games plex; do
-            D=out/publish/linux-x64/apps/$app
-            test -s "$D/app.json" || { echo "missing $D/app.json" >&2; exit 1; }
-            python3 - "$D" <<'PY'
-          import hashlib, json, sys
-          d = sys.argv[1]
-          m = json.load(open(d + "/app.json"))
-          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (3, "1.8"), "plex": (1, "1.0")}[m["id"]], m
-          assert (m["id"] != "games") or m.get("webRoutes") == ["/games", "/games-library"], m
-          for f in m["files"]:
-              assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
-          print("ok:", m["id"], m["version"], "compat", m["compat"], "tested with", m["testedWith"])
-          PY
-          done
+          # The image carries only the basics and the Store: Plex Player and Retro Games come from the Store when installed.
+          if [ -e out/publish/linux-x64/apps ]; then echo "the publish folder has an apps/ folder" >&2; exit 1; fi
+          echo "no app copies in the image"
       - name: Sound output check
         run: |
           R=out/mkosi-x86-64/rootfs
@@ -208,22 +197,11 @@ jobs:
             exit 1
           fi
           echo "no Intel video driver in the Pi image"
-      - name: App pieces check
+      - name: No app copies in the image
         run: |
-          for app in games plex; do
-            D=out/publish/linux-arm64/apps/$app
-            test -s "$D/app.json" || { echo "missing $D/app.json" >&2; exit 1; }
-            python3 - "$D" <<'PY'
-          import hashlib, json, sys
-          d = sys.argv[1]
-          m = json.load(open(d + "/app.json"))
-          assert m["format"] == 1 and (m["compat"], m["version"]) == {"games": (3, "1.8"), "plex": (1, "1.0")}[m["id"]], m
-          assert (m["id"] != "games") or m.get("webRoutes") == ["/games", "/games-library"], m
-          for f in m["files"]:
-              assert hashlib.sha256(open(d + "/" + f["name"], "rb").read()).hexdigest() == f["sha256"], f
-          print("ok:", m["id"], m["version"], "compat", m["compat"], "tested with", m["testedWith"])
-          PY
-          done
+          # The image carries only the basics and the Store: Plex Player and Retro Games come from the Store when installed.
+          if [ -e out/publish/linux-arm64/apps ]; then echo "the publish folder has an apps/ folder" >&2; exit 1; fi
+          echo "no app copies in the image"
       - name: Sound output check
         run: |
           R=out/mkosi-arm64/rootfs

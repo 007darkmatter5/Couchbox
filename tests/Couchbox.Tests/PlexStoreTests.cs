@@ -74,10 +74,10 @@ public class PlexCatalogTests
     }
 
     [Fact]
-    public void Both_copies_are_byte_identical_and_the_serial_is_six()
+    public void Both_copies_are_byte_identical_and_the_serial_is_twelve()
     {
         Assert.Equal(Repo("store/catalog.json"), Repo("image/mkosi.extra/usr/lib/couchbox/store/catalog.json"));
-        Assert.Equal(6, Catalog.Parse(Repo("store/catalog.json")).Serial);
+        Assert.Equal(12, Catalog.Parse(Repo("store/catalog.json")).Serial);
     }
 
     [Fact]

@@ -34,11 +34,12 @@ public static class AppJobRunner
         TimeSpan poll,
         TimeSpan limit,
         Action<int>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool screensOnly = false)
     {
         try
         {
-            var result = await client.InstallAsync(id, ct);
+            var result = screensOnly ? await client.InstallScreensAsync(id, ct) : await client.InstallAsync(id, ct);
             if (!result.Ok)
             {
                 return AppJobOutcome.Refused(result.Code);

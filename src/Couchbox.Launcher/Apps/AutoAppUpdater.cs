@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Apps.Host;
 using Microsoft.Extensions.Hosting;
 
 namespace Couchbox.Launcher.Apps;
@@ -100,8 +101,16 @@ public sealed class AutoAppUpdater : BackgroundService
     /// <summary>The apps updated by the last cycle that finished one (names), for a notice. Empty otherwise.</summary>
     public IReadOnlyList<string> LastUpdated { get; private set; } = [];
 
+    /// <summary>Soon after the launcher starts: the screens of an installed app that has none on the box are downloaded (see <see cref="RestoreMissingScreensAsync"/>).</summary>
+    public static readonly TimeSpan RestoreStartDelay = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long to wait before trying again when the screens could not be downloaded (offline, busy), growing to the last one.</summary>
+    public static readonly TimeSpan[] RestoreRetries = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Runs beside the normal updates and ignores Diagnostic mode: it only keeps an installed app working (no new version of anything).
+        _ = RestoreMissingScreensAsync(stoppingToken);
         try
         {
             await Task.Delay(StartDelay, _time, stoppingToken);
@@ -144,6 +153,105 @@ public sealed class AutoAppUpdater : BackgroundService
             // Never into the launcher: automatic app updates just stop until the next start.
             SafeLog($"couchbox-apps: auto update stopped: {e.GetType().Name}");
         }
+    }
+
+    /// <summary>The installed apps whose own screens are not on the box (the image no longer carries a copy) and that the Store list can download now.</summary>
+    public IReadOnlyList<CatalogApp> AppsMissingScreens()
+    {
+        if (_context() is not { } context)
+        {
+            return [];
+        }
+
+        var installed = InstalledStore.Read(_paths);
+        return _catalog.Catalog.Apps
+            .Where(app => !app.IsSystem && app.Id is not null && app.SupportsArch(_arch) && installed.Any(a => a.Id == app.Id)
+                && AppPackages.BestOnDisk(context.Paths, app.Id, context.Supported) is null
+                && AppPackages.Evaluate(app, context.Paths, context.Supported, context.Couchbox, context.State) is { Status: PackageStatus.Update })
+            .ToList();
+    }
+
+    /// <summary>
+    /// Boxes that used the app screens built into an older image: the first start after the update sees the app is installed but its screens are
+    /// missing and downloads just those, right away. It runs even while Diagnostic mode is on and does not wait for a quiet TV (nothing about the
+    /// app changes, it only starts working again), but it never starts under a game, an OS update or another apps job. Until it succeeds the tile stays
+    /// and says the app is getting ready; it tries again after a growing wait (offline, busy) until nothing is missing. Never throws.
+    /// </summary>
+    public async Task RestoreMissingScreensAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (AppsMissingScreens().Count == 0)
+            {
+                return;
+            }
+
+            await Task.Delay(RestoreStartDelay, _time, ct);
+            var attempt = 0;
+            while (!ct.IsCancellationRequested)
+            {
+                var missing = AppsMissingScreens();
+                if (missing.Count == 0)
+                {
+                    return;
+                }
+
+                var worked = await RestoreOnceAsync(missing, ct);
+                if (worked)
+                {
+                    continue;
+                }
+
+                await Task.Delay(RestoreRetries[Math.Min(attempt++, RestoreRetries.Length - 1)], _time, ct);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+            SafeLog($"couchbox-apps: restoring app screens stopped: {e.GetType().Name}");
+        }
+    }
+
+    // One pass over the apps that miss their screens. True when every one was downloaded (the launcher then restarts to open them).
+    private async Task<bool> RestoreOnceAsync(IReadOnlyList<CatalogApp> missing, CancellationToken ct)
+    {
+        string? busy = Safe(_gameRunning) ? "game" : Safe(_osUpdateBusy) ? "update" : await AppJobRunner.JobRunningAsync(_client, ct) ? "apps" : null;
+        if (busy is not null)
+        {
+            SafeLog($"couchbox-apps: app screens for {missing[0].Id} wait (busy: {busy})");
+            return false;
+        }
+
+        var all = true;
+        foreach (var app in missing)
+        {
+            SafeLog($"couchbox-apps: app screens for {app.Id} downloading");
+            var outcome = await AppJobRunner.UpdateAsync(_client, app.Id!, _time, _poll, _jobLimit, null, ct, screensOnly: true);
+            if (!outcome.Done)
+            {
+                SafeLog($"couchbox-apps: app screens for {app.Id} not yet: {(outcome.Busy ? "busy" : outcome.Kind)}");
+                all = false;
+                continue;
+            }
+
+            SafeLog($"couchbox-apps: app screens for {app.Id} done");
+        }
+
+        if (_afterUpdates is not null)
+        {
+            try
+            {
+                await _afterUpdates();
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                SafeLog($"couchbox-apps: after restoring screens failed: {e.GetType().Name}");
+            }
+        }
+
+        return all;
     }
 
     private string FormatLocal(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, _zone).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);

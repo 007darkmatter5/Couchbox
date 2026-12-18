@@ -27,7 +27,7 @@ class BuildApps(unittest.TestCase):
         run("package", "--out", cls.one.name)
         run("package", "--out", cls.two.name)
 
-    def test_lists_retro_games_1_6_and_plex_1_0(self):
+    def test_lists_retro_games_1_8_and_plex_1_0(self):
         out = run("list", "--out", self.one.name).stdout.split("\n")
         self.assertIn("games 1.8", out)
         self.assertIn("plex 1.0", out)
@@ -60,7 +60,7 @@ class BuildApps(unittest.TestCase):
             self.assertEqual(manifest["compat"], {"games": 3, "plex": 1}[manifest["id"]])
             self.assertEqual(manifest.get("webRoutes"), ["/games", "/games-library"] if manifest["id"] == "games" else None)
 
-    def test_stage_writes_the_folder_the_image_carries(self):
+    def test_stage_writes_the_app_folders(self):
         with tempfile.TemporaryDirectory() as out:
             run("stage", "--out", out)
             for app in ("games", "plex"):

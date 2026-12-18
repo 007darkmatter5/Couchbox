@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the Couchbox app pieces (Retro Games, Plex Player) and their signed-list entries. Python 3 standard library + dotnet.
 
-  stage   --out DIR                 build each app and write DIR/ID/ (the app's .dll and app.json): what the image carries
+  stage   --out DIR                 build each app and write DIR/ID/ (the app's .dll and app.json); the image no longer carries these
   package --out DIR                 the same, then DIR/couchbox-app-ID-VERSION.tar.gz for each app and DIR/apps.json
                                     (id, version, compat, testedWith, size, sha256 of each package), for the Store list
   list    --out DIR                 print what would be built (id, version) without building

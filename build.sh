@@ -5,7 +5,7 @@
 #   ./build.sh pi     # Pi 4 and Pi 5 from one arm64 rootfs
 #   ./build.sh pi4
 #   ./build.sh pi5
-#   ./build.sh apps   # only the app pieces (Retro Games, Plex Player), as .tar.gz files for the online list
+#   ./build.sh apps   # only the app pieces (Retro Games, Plex Player), as .tar.gz files for the Store (the image carries none)
 #
 # The version comes from ImageVersion in image/mkosi.conf. For each target
 # this writes, in out/:
@@ -43,21 +43,21 @@ publish() {
   local rid=$1
   if [[ -x out/publish/${rid}/Couchbox.Launcher && ${REBUILD:-} != 1 ]]; then
     log "reusing out/publish/${rid}"
-    stage_apps "$rid"
+    drop_app_copies "$rid"
     return
   fi
   dotnet publish src/Couchbox.Launcher/Couchbox.Launcher.csproj \
     -c Release -r "$rid" --self-contained true \
     -p:DebugType=none -p:DebugSymbols=false \
     -o "out/publish/${rid}"
-  stage_apps "$rid"
+  drop_app_copies "$rid"
 }
 
-# The app pieces (Retro Games, Plex Player) go into the launcher folder of the image, in apps/ID/. They run on every target (plain .NET code).
-stage_apps() {
+# The image carries no copy of the app pieces (Retro Games, Plex Player): a box gets them from the Store when the app is installed.
+# They are still built, as downloadable files, by "./build.sh apps". A leftover apps/ folder from an older publish is removed so none slips in.
+drop_app_copies() {
   local rid=$1
   rm -rf "out/publish/${rid}/apps"
-  python3 scripts/build-apps.py stage --out "out/publish/${rid}/apps"
 }
 
 rootfs_ready() {
