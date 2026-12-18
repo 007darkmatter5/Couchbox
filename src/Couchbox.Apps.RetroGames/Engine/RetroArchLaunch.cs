@@ -47,6 +47,9 @@ public static class RetroArchConfig
             ("audio_enable", "true"),
             ("audio_mute_enable", "false"),
             ("audio_sync", "true"),
+            // WHY: with vsync off there is no display refresh to follow, so dynamic rate control only bends the audio rate
+            // around a clock it cannot match, which is heard as wobble in the first seconds. The audio clock paces the game instead.
+            ("audio_rate_control", "false"),
             // WHY: 64 ms (RetroArch's default) still underran every 20-30 s on a 4K software-rendered TV; 96 ms didn't in 30 s runs.
             ("audio_latency", "96"),
             ("input_driver", "wayland"),

@@ -79,7 +79,7 @@ public static class LoadingPicture
 /// <summary>
 /// Decides when the Loading card goes away. RetroArch draws the card as an overlay from its first frame. This asks RetroArch for a
 /// screenshot (the line "SCREENSHOT" on its stdin; with video_gpu_screenshot off the PNG is the core's own frame, without the overlay)
-/// and looks at it: the first request 400 ms after the game started, then every 300 ms, each answer waited for up to 250 ms. At the first
+/// and looks at it: the first request 1000 ms after the game started, then every 500 ms (each request stalls RetroArch's main thread while it writes the PNG, which starves the ALSA buffer while the game's first music plays, so they are kept few), each answer waited for up to 250 ms. At the first
 /// real picture it writes "OVERLAY_NEXT" once, which switches to the blank overlay. It stops without sending anything when the game
 /// ends or it is stopped; after 90 seconds it sends it anyway. It never throws and ends with the game.
 /// </summary>
@@ -88,8 +88,8 @@ public sealed class LoadingCardWatcher(IRunningGame game, string shotsDir, TimeP
     public const string ScreenshotCommand = "SCREENSHOT";
     public const string HideCommand = "OVERLAY_NEXT";
 
-    public static readonly TimeSpan FirstRequest = TimeSpan.FromMilliseconds(400);
-    public static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(300);
+    public static readonly TimeSpan FirstRequest = TimeSpan.FromMilliseconds(1000);
+    public static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan FileWait = TimeSpan.FromMilliseconds(250);
     public static readonly TimeSpan FilePoll = TimeSpan.FromMilliseconds(25);
     public static readonly TimeSpan SafetyTimeout = TimeSpan.FromSeconds(90);

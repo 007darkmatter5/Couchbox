@@ -117,6 +117,7 @@ public class RetroArchAudioConfigTests
         var cfg = RetroArchConfig.Build(new AppsPaths());
         Assert.Contains("video_vsync = \"false\"\n", cfg);
         Assert.Contains("audio_latency = \"96\"\n", cfg);
+        Assert.Contains("audio_rate_control = \"false\"\n", cfg);
         Assert.Equal(cfg, RetroArchConfig.Build(new AppsPaths(), "plughw:CARD=Intel,DEV=0").Replace("audio_device = \"plughw:CARD=Intel,DEV=0\"\n", string.Empty));
     }
 
