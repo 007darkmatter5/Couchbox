@@ -8,7 +8,7 @@ After=couchbox-appsd.socket var-lib-couchbox.mount
 
 [Service]
 Type=simple
-# Root, because it installs. It answers status, install, remove, refresh and catalog, and installs only an id in
+# Root, because it installs. It answers status, install, remove, refresh, catalog and reboot (a clean restart of the box, refused while an update or install runs), and installs only an id in
 # the Store list in use (the signed list in the image or a newer signed one from the online feed), from group couch on
 # /run/couchbox-apps/apps.sock. It is the only thing that fetches the feed. Everything it installs lives under /var/lib/couchbox/apps.
 ExecStart=/usr/lib/couchbox/launcher/Couchbox.Launcher --appsd serve
