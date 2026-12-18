@@ -318,7 +318,8 @@ public class RomsFolderScreenTests : PlayerTestBase, IDisposable
         _ctx.Services.AddSingleton<IFolderClient>(_client);
         _ctx.Services.AddSingleton(_service);
         _ctx.Services.AddSingleton(Player);
-        _ctx.Services.AddSingleton(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }));
+        // No boot-time waiting here: these tests look at the settled answer (the retries have their own tests).
+        _ctx.Services.AddSingleton(new GameLibrary(_client, _folderPaths, Games, () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { }) { RetryDelays = [] });
         _nav = _ctx.Services.GetRequiredService<LauncherNavigation>();
         _fake = _ctx.Services.GetRequiredService<FakeNavigationManager>();
         _fake.NavigateTo(path);

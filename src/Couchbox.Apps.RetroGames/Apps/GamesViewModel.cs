@@ -23,6 +23,7 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
     public const string ArcadeUpdateText = "Arcade games need an update: open Store, Retro Games, then Update.";
     public const string AllOffText = "All your game systems are switched off. Turn some on in Retro Games settings, Systems.";
     public const string ScanningText = "Looking for your games…";
+    public const string ConnectingText = "Connecting to your Games folder…";
     public const string ChooseRomsTitle = "Choose your ROMs folder";
     public const string ChooseRomsLine = "Pick the folder inside your Games folder that holds your games.";
     public const string RomsMissingTitle = "Couldn't find your ROMs folder.";
@@ -92,6 +93,19 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
     public event Action? OpenSettingsRequested;
 
     public bool Scanning { get; private set; } = true;
+
+    /// <summary>True while a Games folder that wasn't answering yet (just after the box started) is tried again: the page says "Connecting" instead of "offline".</summary>
+    public bool Connecting { get; private set; }
+
+    /// <summary>What the page says while <see cref="Scanning"/>.</summary>
+    public string ScanningLine => Connecting ? ConnectingText : ScanningText;
+
+    /// <summary>The page is closing (Back, Home): stop looking and waiting at once. Nothing is shown from a look that was still running.</summary>
+    public void CancelScan()
+    {
+        _scan?.Cancel();
+        Connecting = false;
+    }
 
     /// <summary>True when arcade games were found but the arcade core is not on this box yet; they are not shown.</summary>
     public bool ArcadeNeedsUpdate { get; private set; }
@@ -262,6 +276,7 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
         _scan = new CancellationTokenSource();
         var token = _scan.Token;
         Scanning = true;
+        Connecting = false;
         Changed?.Invoke();
         return Work = RunScanAsync(token);
     }
@@ -278,7 +293,14 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
         {
             try
             {
-                result = await _library.ScanAsync(token);
+                result = await _library.ScanWhenReadyAsync(() =>
+                {
+                    if (!token.IsCancellationRequested)
+                    {
+                        Connecting = true;
+                        Changed?.Invoke();
+                    }
+                }, token);
             }
             catch (OperationCanceledException)
             {
@@ -300,6 +322,7 @@ public sealed class GamesViewModel : INavPage, IReadyToLeavePage
         ApplyVisibility();
         BarIndex = Math.Clamp(BarIndex, 0, Bar.Count - 1);
         Scanning = false;
+        Connecting = false;
         InPrompt = ShowRomsAction;
         InSettingsButton = false;
         var last = _player.LastPath is { } p ? _all.ToList().FindIndex(g => g.Path == p) : -1;

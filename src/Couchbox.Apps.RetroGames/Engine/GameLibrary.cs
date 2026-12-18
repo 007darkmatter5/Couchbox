@@ -42,6 +42,18 @@ public sealed class GameLibrary : IGameSystemSource
     /// <summary>How long one look at a share may take (the probe, the folder list).</summary>
     public TimeSpan LookTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// Right after a boot the network may not be up yet, and the helper's first look at the Games folder (taken then) says Offline until its
+    /// next one. The waits between the looks <see cref="ScanWhenReadyAsync"/> takes again: about 14 seconds in all.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> RetryDelays { get; init; } = [.. new[] { 1, 2, 2, 3, 3, 3 }.Select(s => TimeSpan.FromSeconds(s))];
+
+    /// <summary>No new look is started after this long (a share that answers slowly can't stretch the wait).</summary>
+    public TimeSpan RetryWindow { get; init; } = TimeSpan.FromSeconds(16);
+
+    /// <summary>How the retries wait. Tests swap it so they take no real time.</summary>
+    public Func<TimeSpan, CancellationToken, Task> Wait { get; init; } = (delay, ct) => Task.Delay(delay, ct);
+
     public RomsFolderStore Roms { get; }
 
     public GameLibrary(IFolderClient folders, FolderPaths folderPaths, GamesPaths paths, Func<IReadOnlyList<GameSystem>> systems, ScanLimits? limits = null, Action<string>? log = null, Func<GameSystem?>? arcade = null, AppsPaths? apps = null, Func<GameSystem, bool>? runnable = null)
@@ -119,6 +131,42 @@ public sealed class GameLibrary : IGameSystemSource
     }
 
     public static bool Reachable(FolderItem item) => GamesFolders.Reachable(item);
+
+    /// <summary>
+    /// <see cref="ScanAsync"/>, but a Games folder that is offline is looked at again a few times first (see <see cref="RetryDelays"/>), asking
+    /// the helper for a fresh look each time, before "offline" is the answer. <paramref name="connecting"/> is called once, when the first
+    /// look found it offline and the waiting starts. Cancelling ends the wait at once (OperationCanceledException).
+    /// </summary>
+    public async Task<LibraryResult> ScanWhenReadyAsync(Action? connecting = null, CancellationToken ct = default)
+    {
+        var result = await ScanAsync(ct);
+        if (result.State != LibraryState.Offline)
+        {
+            return result;
+        }
+
+        connecting?.Invoke();
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        foreach (var delay in RetryDelays)
+        {
+            ct.ThrowIfCancellationRequested();
+            await _folders.RefreshAsync(ct);
+            await Wait(delay, ct);
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started) > RetryWindow)
+            {
+                break;
+            }
+
+            result = await ScanAsync(ct);
+            if (result.State != LibraryState.Offline)
+            {
+                _log("couchbox-games: Games folder came online after waiting");
+                return result;
+            }
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// Scans the ROMs folder inside a Games network folder, and the plain folder on the box. Nothing else in the Games
