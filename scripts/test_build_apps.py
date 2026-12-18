@@ -27,10 +27,11 @@ class BuildApps(unittest.TestCase):
         run("package", "--out", cls.one.name)
         run("package", "--out", cls.two.name)
 
-    def test_lists_retro_games_1_8_and_plex_1_0(self):
+    def test_lists_retro_games_1_8_plex_1_0_and_recomps_1_0(self):
         out = run("list", "--out", self.one.name).stdout.split("\n")
         self.assertIn("games 1.8", out)
         self.assertIn("plex 1.0", out)
+        self.assertIn("recomps 1.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
@@ -57,13 +58,20 @@ class BuildApps(unittest.TestCase):
                     self.assertEqual((member.mtime, member.uid, member.gid), (0, 0, 0))
             self.assertEqual(manifest["id"], piece["id"])
             self.assertEqual(manifest["version"], piece["version"])
-            self.assertEqual(manifest["compat"], {"games": 3, "plex": 1}[manifest["id"]])
+            self.assertEqual(manifest["compat"], {"games": 3, "plex": 1, "recomps": 3}[manifest["id"]])
             self.assertEqual(manifest.get("webRoutes"), ["/games", "/games-library"] if manifest["id"] == "games" else None)
+            # Recomps names the RecompLauncher program (a payload for PCs) that Couchbox's helper installs with the piece.
+            if manifest["id"] == "recomps":
+                (emulator,) = manifest["emulators"]
+                self.assertEqual((emulator["id"], emulator["kind"]), ("recomp-launcher", "payload"))
+                self.assertEqual([p["arch"] for p in emulator["payloads"]], ["x86_64"])
+            else:
+                self.assertNotIn("recomps", manifest["id"])
 
     def test_stage_writes_the_app_folders(self):
         with tempfile.TemporaryDirectory() as out:
             run("stage", "--out", out)
-            for app in ("games", "plex"):
+            for app in ("games", "plex", "recomps"):
                 manifest = json.loads((Path(out) / app / "app.json").read_text())
                 self.assertTrue((Path(out) / app / manifest["assembly"]).is_file())
 

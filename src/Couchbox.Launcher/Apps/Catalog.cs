@@ -181,6 +181,9 @@ public sealed record CatalogApp(
 {
     public bool IsSystem => Kind == Catalog.SystemKind;
 
+    /// <summary>An app that is only its piece plus a program the piece names (see <see cref="Catalog.PieceKind"/>).</summary>
+    public bool IsPiece => Kind == Catalog.PieceKind;
+
     /// <summary>The arcade "system" for the Games page (Arcade chip, tiles), or null when the list has none or it is not valid.</summary>
     public GameSystem? ArcadeSystem =>
         Arcade is { Id: Catalog.ArcadeId, Name: { Length: > 0 } name, Core: { Length: > 0 } core } ? new GameSystem(Catalog.ArcadeId, name, [], core) : null;
@@ -204,6 +207,12 @@ public sealed class Catalog
     public const int KnownVersion = 1;
     public const string FlatpakKind = "flatpak";
     public const string SystemKind = "system";
+
+    /// <summary>
+    /// An app that is only its piece (0.6.55): no flatpak of its own. What it needs on the box (a program, as a payload) is named by the piece's
+    /// app.json "emulators", and the helper installs that with the piece. Recomps is the first. x86_64 only for now.
+    /// </summary>
+    public const string PieceKind = "piece";
     public const string ArcadeId = "arcade";
 
     /// <summary>The one flatpak app that needs a "cores" block (Retro Games). Same as <see cref="AppsCore.GamesId"/>.</summary>
@@ -304,7 +313,7 @@ public sealed class Catalog
     public static CatalogPackage? CleanPackage(CatalogApp app, bool allowHttp)
     {
         var p = app.Package;
-        if (p is null || app.Kind != FlatpakKind || p.Version is null || !AppVersion.IsMatch(p.Version) || p.Compat < 1
+        if (p is null || app.Kind is not (FlatpakKind or PieceKind) || p.Version is null || !AppVersion.IsMatch(p.Version) || p.Compat < 1
             || (p.TestedWith is not null && !CouchboxVersion.IsMatch(p.TestedWith))
             || (p.NeedsCouchbox is not null && !CouchboxVersion.IsMatch(p.NeedsCouchbox)))
         {
@@ -329,15 +338,29 @@ public sealed class Catalog
 
     private static bool Usable(CatalogApp a, bool allowHttp)
     {
-        if (a.Kind is not (FlatpakKind or SystemKind) || a.Id is null || !Id.IsMatch(a.Id)
+        if (a.Kind is not (FlatpakKind or SystemKind or PieceKind) || a.Id is null || !Id.IsMatch(a.Id)
             || string.IsNullOrWhiteSpace(a.Name) || string.IsNullOrWhiteSpace(a.Short)
             || a.Architectures is not { Count: > 0 } || a.NeedBytes < 0)
         {
             return false;
         }
 
-        return a.Kind == SystemKind ? UsableSystem(a, allowHttp) : UsableFlatpak(a);
+        return a.Kind switch
+        {
+            SystemKind => UsableSystem(a, allowHttp),
+            PieceKind => UsablePiece(a),
+            _ => UsableFlatpak(a),
+        };
     }
+
+    /// <summary>
+    /// A piece app has nothing but its piece: no flatpak, cores, systems or system block, a size to show, and the piece itself
+    /// (a version and a place to get it). The piece block is checked in full by <see cref="CleanPackage"/> after this.
+    /// </summary>
+    private static bool UsablePiece(CatalogApp a) =>
+        a.Flatpak is null && a.Cores is null && a.System is null && a.GameSystems.Count == 0 && a.Arcade is null
+        && !string.IsNullOrWhiteSpace(a.Size) && !string.IsNullOrWhiteSpace(a.Download)
+        && a.Package is { Version: not null, Url: not null };
 
     private static bool UsableFlatpak(CatalogApp a)
     {

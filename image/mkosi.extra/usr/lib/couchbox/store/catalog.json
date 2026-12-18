@@ -133,6 +133,23 @@
       }
     },
     {
+      "id": "recomps",
+      "name": "Recomps",
+      "short": "Play native PC recomps from your own Recomps folder",
+      "kind": "piece",
+      "architectures": [
+        "x86_64"
+      ],
+      "size": "320 MB",
+      "download": "120 MB",
+      "needBytes": 1000000000,
+      "note": "It asks for a Recomps folder inside your Games folder, separate from your ROMs. Most recomps need your own copy of the original game.",
+      "tile": {
+        "accent": "#6a73b0",
+        "icon": "bolt"
+      }
+    },
+    {
       "id": "tailscale",
       "name": "Tailscale",
       "short": "Reach this box from your own devices, away from home",

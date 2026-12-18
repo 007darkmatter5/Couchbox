@@ -1,0 +1,171 @@
+@page "/recomps"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject RecompsLibrary Library
+@inject GamePlayer Player
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Recomps</PageTitle>
+
+@if (_vm.Playing)
+{
+    <p class="app-playing" role="status" aria-live="polite">@(_vm.Closing ? "Closing Recomps…" : "Playing " + _vm.PlayingTitle)</p>
+}
+else
+{
+    <h1 class="settings-title">Recomps</h1>
+
+    @if (_vm.Notice is { } notice)
+    {
+        <p class="settings-status net-message error" role="alert">@notice</p>
+    }
+
+    @if (_vm.Scanning)
+    {
+        <p class="settings-status" role="status" aria-live="polite">@RecompsViewModel.ScanningText</p>
+    }
+    else if (_vm.ShowFolderPrompt)
+    {
+        <p class="net-empty">@_vm.PromptTitle</p>
+        <p class="net-help">@RecompsViewModel.ChooseFolderLine</p>
+    }
+    else if (_vm.EmptyMessage is { } empty)
+    {
+        <p class="net-empty">@empty</p>
+    }
+
+    @if (_vm.ShowFolderButton)
+    {
+        <div class="net-buttons">
+            <button type="button" class="setting-button @(_vm.InPrompt && _vm.Keyboard is null ? "focused" : null)" @onclick="_vm.ActivateFolderButton">@_vm.FolderButtonText</button>
+        </div>
+    }
+
+    <div class="net-scroll">
+        @if (_vm.ShowBar)
+        {
+            <div class="games-bar" role="toolbar" aria-label="Search, console and folder">
+                @for (var b = 0; b < _vm.Bar.Count; b++)
+                {
+                    var bar = b;
+                    var item = _vm.Bar[b];
+                    var plain = item.IsSearch || item.Id == RecompsViewModel.FolderChipId;
+                    var selected = !plain && (item.Id == RecompsViewModel.AllId ? _vm.GroupFilter is null : _vm.GroupFilter == item.Id);
+                    <button type="button" @key="item.Id"
+                            class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && !_vm.InPrompt && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
+                            aria-pressed="@(plain ? null : selected.ToString().ToLowerInvariant())"
+                            @onclick="() => _vm.ActivateBar(bar)">
+                        @(item.IsSearch ? _vm.SearchTileText : item.Label)
+                    </button>
+                }
+            </div>
+
+            @if (_vm.FilterLine is { } line)
+            {
+                <p class="games-line" role="status" aria-live="polite">@line</p>
+            }
+            else if (_vm.NoMatchLine is { } none)
+            {
+                <p class="games-line" role="status" aria-live="polite">@none</p>
+                <p class="games-line games-hint">@RecompsViewModel.BackHintText</p>
+            }
+        }
+
+        <div class="app-grid" style="--cols:4" role="list">
+            @for (var i = 0; i < _vm.Games.Count; i++)
+            {
+                var index = i;
+                var game = _vm.Games[i];
+                var art = _vm.ArtUrl(game);
+                <button type="button" @key="game.Id"
+                        class="app-tile games-tile @(!_vm.InBar && !_vm.InPrompt && _vm.Keyboard is null && _vm.Index == index ? "focused" : null)"
+                        @onclick="() => _vm.Activate(index)">
+                    <span class="games-frame">
+                        @if (art is not null)
+                        {
+                            <img class="games-art" src="@art" alt="" />
+                        }
+                        else
+                        {
+                            <span class="games-card">
+                                <span class="games-card-title">@game.Title</span>
+                            </span>
+                        }
+                    </span>
+                    <span class="app-tile-name games-title">@game.Title</span>
+                    <span class="app-tile-line">@RecompsViewModel.GroupName(game.Group)</span>
+                </button>
+            }
+        </div>
+    </div>
+}
+
+<OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKeyClick" />
+
+@code {
+    private RecompsViewModel _vm = null!;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new RecompsViewModel(Library, Player);
+        _vm.Changed += OnChanged;
+        _vm.OpenFolderRequested += OnOpenFolder;
+        Nav.Page = _vm;
+        // Back from the folder picker: the highlight returns to the Folder chip (or button).
+        if (Nav.TakeRecompsFolderReturn())
+        {
+            _vm.FocusFolder();
+        }
+
+        // Looks again every time the page opens (so a new pick shows its recomps). It runs apart from the page.
+        _ = _vm.ScanAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The Folder chip and the prompt's button: open the recomps folder picker (it asks for the PIN like Settings; Back returns here).
+    private void OnOpenFolder() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.RecompsFolder);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.Keyboard is not null ? "keyboard" : _vm.InPrompt ? "prompt" : _vm.InBar ? "bar" + _vm.BarIndex : "tile" + _vm.Index;
+        if (_revealed == marker)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private Task OnKeyClick((int Row, int Column) key)
+    {
+        _vm.ClickKey(key.Row, key.Column);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _vm.CancelScan();
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.OpenFolderRequested -= OnOpenFolder;
+        _vm.Forget();
+    }
+}

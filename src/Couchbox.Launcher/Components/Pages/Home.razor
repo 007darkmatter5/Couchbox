@@ -55,6 +55,8 @@
         Nav.SetGamesInstalled(installed);
         // Plex has a tile only once installed.json lists it (it is never listed on a Pi).
         Nav.SetPlexInstalled(Services.GetService(typeof(AppsPaths)) is AppsPaths plexPaths && InstalledStore.IsInstalled(plexPaths, AppsCore.PlexId));
+        // Recomps has a tile only once installed.json lists it (it is never listed on a Pi).
+        Nav.SetRecompsInstalled(Services.GetService(typeof(AppsPaths)) is AppsPaths recompsPaths && InstalledStore.IsInstalled(recompsPaths, AppsCore.RecompsId));
         // A page that opened while Plex runs (a reload) goes back behind it instead of showing Home.
         if (Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true })
         {
@@ -72,6 +74,7 @@
         LauncherNavigation.StoreId => "Store",
         LauncherNavigation.PlexId => "Plex",
         LauncherNavigation.GamesId => "Retro Games",
+        LauncherNavigation.RecompsId => "Recomps",
         _ => id,
     };
 

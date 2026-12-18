@@ -90,12 +90,14 @@ public sealed class LauncherNavigation
     public const string StoreId = "store";
     public const string GamesId = "games";
     public const string PlexId = "plex";
+    public const string RecompsId = "recomps";
 
     /// <summary>The Home tile that is always first. Plex and Retro Games follow it once installed; Settings is always last.</summary>
     public static readonly string[] BaseTiles = [StoreId, SettingsId];
 
     private bool _gamesInstalled;
     private bool _plexInstalled;
+    private bool _recompsInstalled;
 
     public const string StatusMenuId = "status";
     public const string UpdatesMenuId = "updates";
@@ -158,7 +160,7 @@ public sealed class LauncherNavigation
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Restart or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
-            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings;
+            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings or LauncherScreen.RecompsFolder;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -185,7 +187,7 @@ public sealed class LauncherNavigation
     private void LockPinIfHome()
     {
         if (Screen is LauncherScreen.Home
-            or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Games)
+            or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Games or LauncherScreen.Recomps)
         {
             _pin?.Lock();
         }
@@ -231,6 +233,9 @@ public sealed class LauncherNavigation
     /// <summary>Answers whether the Plex app is installed (set by the page layout). The Plex addresses are not usable without it: they go to Home. Null means no check.</summary>
     public Func<bool>? PlexInstalledCheck { get; set; }
 
+    /// <summary>Answers whether the Recomps app is installed (set by the page layout). The Recomps addresses are not usable without it: they go to Home. Null means no check.</summary>
+    public Func<bool>? RecompsInstalledCheck { get; set; }
+
     /// <summary>True when the last <see cref="SyncFromPath"/> sent a Retro Games or Plex only address to Home (the layout then moves the browser there).</summary>
     public bool GamesPathBlocked { get; private set; }
 
@@ -263,6 +268,11 @@ public sealed class LauncherNavigation
             if (_gamesInstalled)
             {
                 tiles.Add(GamesId);
+            }
+
+            if (_recompsInstalled)
+            {
+                tiles.Add(RecompsId);
             }
 
             tiles.Add(SettingsId);
@@ -323,6 +333,30 @@ public sealed class LauncherNavigation
         PlexSettingsReturns = true;
         StoreAppId = PlexId;
         Screen = LauncherScreen.StoreApp;
+    }
+
+    /// <summary>Set every time Home opens, from what is installed.</summary>
+    public void SetRecompsInstalled(bool installed)
+    {
+        _recompsInstalled = installed;
+        Index = Math.Clamp(Index, 0, Tiles.Count - 1);
+    }
+
+    /// <summary>The Recomps folder picker was left (Back from its main view, or Esc on the PIN pad in front of it): back to the Recomps grid.</summary>
+    public bool RecompsFolderReturns { get; private set; }
+
+    /// <summary>True once after coming back from the Recomps folder picker: the grid puts its highlight on the Folder button again.</summary>
+    public bool TakeRecompsFolderReturn()
+    {
+        var was = RecompsFolderReturns;
+        RecompsFolderReturns = false;
+        return was;
+    }
+
+    private void ReturnToRecomps()
+    {
+        RecompsFolderReturns = true;
+        Screen = LauncherScreen.Recomps;
     }
 
     /// <summary>Set every time Home opens, from what is installed.</summary>
@@ -583,6 +617,8 @@ public sealed class LauncherNavigation
         LauncherScreen.Games => "/games",
         LauncherScreen.Plex => "/plex",
         LauncherScreen.PlexSettings => "/plex/settings",
+        LauncherScreen.Recomps => "/recomps",
+        LauncherScreen.RecompsFolder => "/recomps/folder",
         _ => "/",
     };
 
@@ -634,6 +670,8 @@ public sealed class LauncherNavigation
             "/games" => LauncherScreen.Games,
             "/plex" => LauncherScreen.Plex,
             "/plex/settings" => LauncherScreen.PlexSettings,
+            "/recomps" => LauncherScreen.Recomps,
+            "/recomps/folder" => LauncherScreen.RecompsFolder,
             _ when AppUpdatesIdOf(path) is not null => LauncherScreen.AppUpdates,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
             _ => LauncherScreen.Home,
@@ -658,6 +696,13 @@ public sealed class LauncherNavigation
 
         // Plex and Plex settings belong to the Plex app: without it (a Pi, or removed) they are not there.
         if ((Screen is LauncherScreen.Plex or LauncherScreen.PlexSettings || Screen == LauncherScreen.AppUpdates && AppUpdatesId == PlexId) && PlexInstalledCheck is { } plexThere && !plexThere())
+        {
+            Screen = LauncherScreen.Home;
+            GamesPathBlocked = true;
+        }
+
+        // Recomps and its folder picker belong to the Recomps app: without it (a Pi, or removed) they are not there.
+        if (Screen is LauncherScreen.Recomps or LauncherScreen.RecompsFolder && RecompsInstalledCheck is { } recompsThere && !recompsThere())
         {
             Screen = LauncherScreen.Home;
             GamesPathBlocked = true;
@@ -745,7 +790,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.Recomps or LauncherScreen.RecompsFolder or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -753,6 +798,25 @@ public sealed class LauncherNavigation
         {
             case NavCommand.Home:
                 Notice = null;
+                if (Screen == LauncherScreen.Recomps && Page is IReadyToLeavePage { ReadyToLeave: true })
+                {
+                    // Home always goes Home, even with the search keyboard open or a search on (Back would only clear those).
+                    Screen = LauncherScreen.Home;
+                    Page = null;
+                    LockPinIfHome();
+                    break;
+                }
+
+                if (Screen == LauncherScreen.RecompsFolder)
+                {
+                    // Home always goes Home from the Recomps folder picker (Back would go up a folder first).
+                    Screen = LauncherScreen.Home;
+                    RecompsFolderReturns = false;
+                    Page = null;
+                    LockPinIfHome();
+                    break;
+                }
+
                 if (Screen == LauncherScreen.Games && Page is IReadyToLeavePage { ReadyToLeave: true })
                 {
                     // Home always goes Home, even with the search keyboard open or a search on (Back would only clear those).
@@ -898,6 +962,11 @@ public sealed class LauncherNavigation
                     // Entered from Retro Games: Esc on the pad goes back there, with that entry highlighted.
                     ReturnToGames();
                 }
+                else if (Screen == LauncherScreen.RecompsFolder)
+                {
+                    // Entered from Recomps: Esc on the pad goes back to its grid.
+                    ReturnToRecomps();
+                }
                 else if (Screen == LauncherScreen.PlexSettings)
                 {
                     // Entered from Plex's Store page: Esc on the pad goes back there, with Settings highlighted.
@@ -1030,6 +1099,22 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     ReturnToGames();
+                }
+
+                break;
+            case LauncherScreen.Recomps:
+                // Back from the grid goes Home with Recomps highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.RecompsFolder:
+                // The page owns its folder browser (Back goes up one folder at a time); Back from its main view returns to the Recomps grid.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    ReturnToRecomps();
                 }
 
                 break;
@@ -1213,6 +1298,7 @@ public sealed class LauncherNavigation
                         StoreId => LauncherScreen.Store,
                         PlexId => LauncherScreen.Plex,
                         GamesId => LauncherScreen.Games,
+                        RecompsId => LauncherScreen.Recomps,
                         _ => LauncherScreen.Home,
                     };
                     MenuIndex = 0;

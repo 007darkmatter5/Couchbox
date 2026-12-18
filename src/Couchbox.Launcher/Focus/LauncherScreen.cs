@@ -100,4 +100,10 @@ public enum LauncherScreen
 
     /// <summary>Plex settings (Sign out of Plex), behind the PIN. Reached from the Settings button of Plex's Store page. Only while Plex is installed.</summary>
     PlexSettings,
+
+    /// <summary>The Recomps grid (only once Recomps is installed). Same shape as the Retro Games grid.</summary>
+    Recomps,
+
+    /// <summary>Recomps, Recomps folder (which folder of the Games network folder holds the recomps), behind the PIN. The only setting. Only while Recomps is installed.</summary>
+    RecompsFolder,
 }
