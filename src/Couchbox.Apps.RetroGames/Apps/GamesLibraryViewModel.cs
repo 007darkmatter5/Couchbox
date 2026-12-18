@@ -344,7 +344,7 @@ public sealed class GamesLibraryViewModel : INavPage, ILeaveForHomePage, IDispos
         var lines = new List<string> { (IsImport ? "Import" : TidyText) + " — " + StyleName(p.Style) };
         if (IsImport)
         {
-            var n = p.Moved + p.Converted;
+            var n = p.Moved + p.Converted + p.Stripped;
             lines.Add(n == 0 ? "No new games to file" : $"{n} new {(n == 1 ? "game" : "games")} ready to file");
         }
         else
@@ -352,6 +352,11 @@ public sealed class GamesLibraryViewModel : INavPage, ILeaveForHomePage, IDispos
             if (p.Moved > 0)
             {
                 lines.Add($"{p.Moved} {(p.Moved == 1 ? "game" : "games")} will be moved or renamed");
+            }
+
+            if (p.Stripped > 0)
+            {
+                lines.Add(StripPreviewLine(p.Stripped));
             }
 
             if (p.Converted > 0)
@@ -431,7 +436,7 @@ public sealed class GamesLibraryViewModel : INavPage, ILeaveForHomePage, IDispos
                 items.Add(new GlItem(FinishId, FinishItText));
             }
 
-            if (r.DoneSteps > 0 || r.Moved + r.Converted + r.NeedsAttention > 0)
+            if (r.DoneSteps > 0 || r.Moved + r.Converted + r.Stripped + r.NeedsAttention > 0)
             {
                 items.Add(new GlItem(UndoRunId, UndoThisRunText));
             }

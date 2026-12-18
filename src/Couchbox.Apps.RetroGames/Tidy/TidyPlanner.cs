@@ -408,7 +408,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             new("folders", "Folders renamed to the usual capitals", folders.Count, folders),
         };
         return new TidyPreview(plan.PreviewId, plan.RunKind == TidyRunKind.Import ? TidyPreviewKind.Import : TidyPreviewKind.Tidy, plan.Settings.Style,
-            moved.Count + stripped.Count, converted.Count, plan.AlreadyTidy, needs.Count, groups, plan.Notes, true, null, plan.Unsupported);
+            moved.Count, converted.Count, plan.AlreadyTidy, needs.Count, groups, plan.Notes, true, null, plan.Unsupported, stripped.Count);
     }
 
     // ---- one root --------------------------------------------------------------------------------
@@ -1019,13 +1019,6 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
                 return;
             }
 
-            // Only the capitals of the name change, and the file has a header to take off too: the clean file is made under the new name next to the old one, which is not possible here.
-            if (strip && same)
-            {
-                AddNeeds(c, Reasons.TargetTaken, Reasons.TargetTakenText);
-                return;
-            }
-
             var pairs = SavePairs(c.FileBase, newBase);
             if (SaveTargetTaken(pairs))
             {
@@ -1042,12 +1035,25 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
 
             HadWork = true;
             EnsureDirs(folder);
+            // Only the capitals change and the header goes too: the original steps aside first (the clean file cannot sit next to it under a name that differs only by capitals).
+            PlanStep? away = null;
+            if (strip && same)
+            {
+                var needsTo = NeedsTarget(c.Name);
+                EnsureDirs(TidyNames.Parent(needsTo));
+                away = Add(new JournalLine
+                {
+                    Type = "plan", Kind = StepKinds.NeedsAttention, From = cur, To = needsTo, Reason = Reasons.Converted, Text = Reasons.StrippedText,
+                    System = id.SystemId, Keeper = target, Size = id.Size, Crc = id.Crc,
+                });
+            }
+
             var step = Add(new JournalLine
             {
-                Type = "plan", Kind = convert || extract || strip ? StepKinds.Convert7z : StepKinds.Game, From = cur, To = target, System = id.SystemId, Name = id.Name,
-                Size = strip ? id.Size - SnesHeader.CopierSize : id.Size, Crc = strip ? id.CleanCrc : id.Crc, Reason = id.Kind == IdentityKind.User ? "user" : "content", CaseOnly = same ? true : null,
-                Strip = strip ? true : null,
-            });
+                Type = "plan", Kind = convert || extract || strip ? StepKinds.Convert7z : StepKinds.Game, To = target, System = id.SystemId, Name = id.Name,
+                Size = strip ? id.Size - SnesHeader.CopierSize : id.Size, Crc = strip ? id.CleanCrc : id.Crc, Reason = id.Kind == IdentityKind.User ? "user" : "content", CaseOnly = same && !strip ? true : null,
+                Strip = strip ? true : null, Keeper = strip && same ? cur : null, From = strip && same ? away!.Line.To : cur,
+            }, away);
             FollowArt(c, step, folder, newBase);
             FollowBoxArt(c, step, newBase);
             // The note is shown once per game, however many save files it has.
@@ -1062,7 +1068,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
                 }
             }
 
-            if (convert || extract || strip)
+            if (convert || extract || (strip && !same))
             {
                 AddNeeds(c, Reasons.Converted, extract ? Reasons.ExtractedText : strip ? Reasons.StrippedText : Reasons.ConvertedText, null, null, target, step);
             }

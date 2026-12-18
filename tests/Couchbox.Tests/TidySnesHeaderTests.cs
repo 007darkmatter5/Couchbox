@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using Couchbox.Launcher.Apps;
+using Couchbox.Launcher.Web;
 using Xunit;
 
 namespace Couchbox.Tests;
@@ -116,7 +117,7 @@ public class TidySnesHeaderTests : TidyTestBase
         var clean = Clean(LoGame, false);
         Put("Import/mario.smc", WithCopierHeader(clean));
         var r = await TidyAsync(TidyPreviewKind.Import);
-        Assert.Equal(1, r.Moved);
+        Assert.Equal(1, r.Moved + r.Stripped);
         var name = OnlyFile("SNES");
         Assert.EndsWith(".sfc", name);
         var stored = File.ReadAllBytes(P("SNES/" + name));
@@ -221,7 +222,7 @@ public class TidySnesHeaderTests : TidyTestBase
         var save = Save(Path.GetFileNameWithoutExtension(zipName) + ".srm");
 
         var preview = await PreviewAsync();
-        Assert.Equal(1, preview.Moved);
+        Assert.Equal(1, preview.Stripped);
         Assert.Contains(preview.Groups.Single(g => g.Id == "stripped").Rows, r => r.From == "SNES/" + zipName && r.To == "SNES/" + zipName);
 
         var r = await Svc.ApplyAsync(preview.Id);
@@ -265,7 +266,7 @@ public class TidySnesHeaderTests : TidyTestBase
         _ = r;
         Assert.Equal(headered, File.ReadAllBytes(path));
         Assert.Empty(Directory.GetFiles(P("Needs attention"), "*", SearchOption.AllDirectories));
-        Assert.Equal(1, p.Moved);
+        Assert.Equal(1, p.Stripped);
     }
 
     // ---- identification ----
@@ -287,5 +288,152 @@ public class TidySnesHeaderTests : TidyTestBase
         Assert.True(identity.StripHeader);
         Assert.Equal(clean.Length + 512, identity.Size);
         Assert.Equal(Crc32Util.Hex(Crc32Util.Of(clean)), identity.CleanCrc);
+    }
+
+    // ---- follow-up: capitals, wording, a whole library, interruptions ----
+
+    /// <summary>Files a clean copy once to learn the name the library gives the game, then removes it. Returns the file base name (no extension).</summary>
+    private async Task<string> LibraryBase(string game, bool hi)
+    {
+        Put("SNES/ph.sfc", Clean(game, hi));
+        var before = Directory.GetFiles(P("SNES")).Select(Path.GetFileName).ToHashSet();
+        await TidyAsync();
+        var made = Directory.GetFiles(P("SNES")).Select(Path.GetFileName).Single(n => n != "ph.sfc" && !before.Contains(n) || (n != "ph.sfc" && n!.EndsWith(".sfc")));
+        File.Delete(P("SNES/" + made));
+        return Path.GetFileNameWithoutExtension(made)!;
+    }
+
+    [Fact]
+    public async Task A_headered_game_whose_name_differs_only_by_capitals_is_cleaned_under_the_right_capitals_and_undone()
+    {
+        var clean = Clean(LoGame, false);
+        var tidy = await LibraryBase(LoGame, false);
+        var wrong = tidy.ToLowerInvariant();
+        Assert.NotEqual(tidy, wrong);
+        Zip("SNES/" + wrong + ".zip", ("Whatever.smc", WithCopierHeader(clean)));
+        var headered = File.ReadAllBytes(P("SNES/" + wrong + ".zip"));
+        PutText("SNES/" + wrong + ".png", "art");
+        var save = Save(wrong + ".srm");
+
+        var preview = await PreviewAsync();
+        Assert.Equal(1, preview.Stripped);
+        Assert.Empty(preview.Groups.Single(g => g.Id == "needs").Rows);
+        var r = await Svc.ApplyAsync(preview.Id);
+        Assert.Equal(0, r.Failed);
+        Assert.Equal([tidy + ".png", tidy + ".zip"], Directory.GetFiles(P("SNES")).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray());
+        Assert.Equal(clean, Inner(P("SNES/" + tidy + ".zip"), out var inner));
+        Assert.Equal("Whatever.sfc", inner);
+        Assert.True(HasSave(tidy + ".srm"));
+        Assert.Equal(headered, File.ReadAllBytes(Assert.Single(Directory.GetFiles(P("Needs attention"), "*", SearchOption.AllDirectories))));
+
+        var undo = await Svc.UndoAsync(r.RunId!);
+        Assert.True(undo.Ok, undo.Message);
+        Assert.Equal(0, undo.Skipped);
+        Assert.Equal(headered, File.ReadAllBytes(P("SNES/" + wrong + ".zip")));
+        Assert.True(File.Exists(P("SNES/" + wrong + ".png")));
+        Assert.True(HasSave(wrong + ".srm"));
+        Assert.False(File.Exists(P("SNES/" + tidy + ".zip")) && !File.Exists(P("SNES/" + wrong + ".zip")));
+    }
+
+    [Fact]
+    public void The_words_mention_the_copier_header_only_when_there_is_header_work()
+    {
+        TidyPreview Pv(int moved, int stripped, TidyPreviewKind kind = TidyPreviewKind.Tidy) =>
+            new("x", kind, TidyStyle.Couchbox, moved, 0, 0, 0, [], [], true, null, [], stripped);
+
+        Assert.Equal("Remove the copier header from 1 SNES game?", GamesLibraryText.ConfirmSentence(Pv(0, 1)));
+        Assert.Equal("Move 2 games and remove the copier header from 3 SNES games?", GamesLibraryText.ConfirmSentence(Pv(2, 3)));
+        Assert.Equal("Move 2 games?", GamesLibraryText.ConfirmSentence(Pv(2, 0)));
+        Assert.DoesNotContain("header", GamesLibraryText.ConfirmSentence(Pv(2, 0)));
+        Assert.Equal("File 3 new games?", GamesLibraryText.ConfirmSentence(Pv(2, 1, TidyPreviewKind.Import)));
+        Assert.Equal("1 SNES game will have the copier header removed", GamesLibraryText.StripPreviewLine(1));
+        Assert.Equal("the copier header was removed from 2 SNES games", GamesLibraryText.StrippedDone(2));
+
+        var web = WebGamesLibrary.PreviewHtml(Pv(0, 1), "", "", "t");
+        Assert.Contains("1 SNES game will have the copier header removed", web);
+        Assert.DoesNotContain("will be moved or renamed", web);
+        Assert.DoesNotContain("header", WebGamesLibrary.PreviewHtml(Pv(2, 0), "", "", "t"));
+    }
+
+    [Fact]
+    public async Task The_preview_and_the_done_words_of_a_real_run_mention_the_header()
+    {
+        var clean = Clean(LoGame, false);
+        var b = await LibraryBase(LoGame, false);
+        Zip("SNES/" + b + ".zip", ("x.smc", WithCopierHeader(clean)));
+        var preview = await PreviewAsync();
+        Assert.Equal("Remove the copier header from 1 SNES game?", GamesLibraryText.ConfirmSentence(preview));
+        var r = await Svc.ApplyAsync(preview.Id);
+        Assert.Contains("the copier header was removed from 1 SNES game", r.Message);
+        Assert.DoesNotContain("0 games tidied", r.Message);
+        Assert.Contains("the copier header was removed from 1 SNES game", (await Svc.GetStatusAsync(includeImport: false)).Runs[0].Summary);
+    }
+
+    [Fact]
+    public async Task Tidy_up_cleans_every_headered_SNES_game_in_the_library_at_once()
+    {
+        const string A = "WildSnake (USA)";
+        const string B = "Dirt Racer (Europe) (En,Fr,De)";
+        const string C = "Family Feud (USA)";
+        const string D = "Dezaemon (Japan)";
+        var cleanA = Clean(A, false);
+        var cleanB = Clean(B, false, 2);
+        var cleanC = Clean(C, false, 3);
+        var cleanD = Clean(D, false, 4);
+        var cleanE = Clean(HiGame, true);
+        var baseA = await LibraryBase(A, false);
+        var baseB = await LibraryBase(B, false);
+        var baseC = await LibraryBase(C, false);
+        var baseE = await LibraryBase(HiGame, true);
+
+        Zip("SNES/" + baseA + ".zip", ("a.smc", WithCopierHeader(cleanA)));          // headered zip, in place
+        Put("SNES/" + baseB + ".smc", WithCopierHeader(cleanB));                       // headered raw .smc: becomes .sfc
+        Put("SNES/" + baseC + ".sfc", cleanC);                                         // clean
+        Zip("Other stuff/some odd name.zip", ("e.smc", WithCopierHeader(cleanE)));     // headered, and needs moving and renaming
+        SevenZip("SNES/Dezaemon old.7z", "d.smc", WithCopierHeader(cleanD));           // headered 7z
+        var zipA = File.ReadAllBytes(P("SNES/" + baseA + ".zip"));
+
+        var preview = await PreviewAsync();
+        Assert.Equal(4, preview.Stripped);
+        var r = await Svc.ApplyAsync(preview.Id);
+        Assert.Equal(0, r.Failed);
+
+        Assert.Equal(cleanA, Inner(P("SNES/" + baseA + ".zip"), out var inA));
+        Assert.Equal("a.sfc", inA);
+        Assert.Equal(cleanB, File.ReadAllBytes(P("SNES/" + baseB + ".sfc")));
+        Assert.False(File.Exists(P("SNES/" + baseB + ".smc")));
+        Assert.Equal(cleanC, File.ReadAllBytes(P("SNES/" + baseC + ".sfc")));
+        var rest = Directory.GetFiles(P("SNES"), "*.zip").Select(Path.GetFileName).Where(n => n != baseA + ".zip").OrderBy(n => n).ToList();
+        Assert.Equal(2, rest.Count);
+        var seen = rest.Select(n => Inner(P("SNES/" + n), out _)).ToList();
+        Assert.Contains(seen, x => x.SequenceEqual(cleanD));
+        Assert.Contains(seen, x => x.SequenceEqual(cleanE));
+        Assert.Equal(4, Directory.GetFiles(P("Needs attention"), "*", SearchOption.AllDirectories).Length);
+        Assert.True((await PreviewAsync()).NothingToDo);
+
+        var undo = await Svc.UndoAsync(r.RunId!);
+        Assert.True(undo.Ok, undo.Message);
+        Assert.Equal(zipA, File.ReadAllBytes(P("SNES/" + baseA + ".zip")));
+        Assert.Equal(WithCopierHeader(cleanB), File.ReadAllBytes(P("SNES/" + baseB + ".smc")));
+        Assert.True(File.Exists(P("Other stuff/some odd name.zip")));
+    }
+
+    [Fact]
+    public async Task A_fix_cut_off_before_the_clean_file_was_made_gets_the_original_back_by_itself()
+    {
+        var clean = Clean(LoGame, false);
+        var b = await LibraryBase(LoGame, false);
+        Zip("SNES/" + b + ".zip", ("x.smc", WithCopierHeader(clean)));
+        var headered = File.ReadAllBytes(P("SNES/" + b + ".zip"));
+        Make(new TidyOptions { Crash = (n, phase) => { if (n == 3 && phase == "start") { throw new SimulatedCrash(); } } });
+        var p = await PreviewAsync();
+        await Assert.ThrowsAsync<SimulatedCrash>(() => Svc.ApplyAsync(p.Id));
+        Assert.False(File.Exists(P("SNES/" + b + ".zip")));
+
+        Make();
+        var status = await Svc.GetStatusAsync(includeImport: false);
+        Assert.NotNull(status.Interrupted);
+        Assert.Equal(headered, File.ReadAllBytes(P("SNES/" + b + ".zip")));
+        Assert.Empty(Directory.GetFiles(P("Needs attention"), "*", SearchOption.AllDirectories));
     }
 }

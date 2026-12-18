@@ -29,13 +29,20 @@ public static class GamesLibraryText
             _ => "Couchbox style",
         };
 
+        /// <summary>"remove the copier header from 1 SNES game" (the old-style extra 512 bytes some SNES files carry).</summary>
+        public static string StripPlan(int n) => $"remove the copier header from {n} SNES {(n == 1 ? "game" : "games")}";
+
+        public static string StripPreviewLine(int n) => $"{n} SNES {(n == 1 ? "game" : "games")} will have the copier header removed";
+
+        public static string StrippedDone(int n) => $"the copier header was removed from {n} SNES {(n == 1 ? "game" : "games")}";
+
         public static string ConfirmSentence(TidyPreview p)
         {
             var parts = new List<string>();
             var n = p.Moved;
             if (p.Kind == TidyPreviewKind.Import)
             {
-                n += p.Converted;
+                n += p.Converted + p.Stripped;
                 parts.Add($"file {n} new {(n == 1 ? "game" : "games")}");
             }
             else
@@ -43,6 +50,11 @@ public static class GamesLibraryText
                 if (p.Moved > 0)
                 {
                     parts.Add($"move {p.Moved} {(p.Moved == 1 ? "game" : "games")}");
+                }
+
+                if (p.Stripped > 0)
+                {
+                    parts.Add(StripPlan(p.Stripped));
                 }
 
                 if (p.Converted > 0)
@@ -75,7 +87,8 @@ public static class GamesLibraryText
 
         public static string ImportSentence(TidyResult r)
         {
-            var parts = new List<string> { $"{r.Moved + r.Converted} new {(r.Moved + r.Converted == 1 ? "game" : "games")} filed" };
+            var filed = r.Moved + r.Converted + r.Stripped;
+            var parts = new List<string> { $"{filed} new {(filed == 1 ? "game" : "games")} filed" };
             if (r.NeedsAttention > 0)
             {
                 parts.Add($"{r.NeedsAttention} {(r.NeedsAttention == 1 ? "file" : "files")} in Needs attention");

@@ -176,14 +176,15 @@ public static class TidyJournal
         static string Files(int n) => n == 1 ? "1 file" : $"{n} files";
         static string Games(int n) => n == 1 ? "1 game" : $"{n} games";
         var moved = log.Count(StepKinds.Game);
-        var converted = log.Count(StepKinds.Convert7z);
+        var stripped = log.DoneSteps().Count(s => s.Kind == StepKinds.Convert7z && s.Strip == true);
+        var converted = log.Count(StepKinds.Convert7z) - stripped;
         var needs = log.DoneSteps().Count(s => s.Kind == StepKinds.NeedsAttention && s.Reason != Reasons.Converted);
         var removed = log.Count(StepKinds.FolderRemove);
         var sb = new StringBuilder();
         switch (log.Kind)
         {
             case TidyRunKind.Import:
-                sb.Append($"filed {Games(moved + converted)} from Import");
+                sb.Append($"filed {Games(moved + converted + stripped)} from Import");
                 break;
             case TidyRunKind.PutBack:
                 sb.Append($"put {Files(Math.Max(1, moved + log.Count(StepKinds.Unconvert)))} back");
@@ -198,7 +199,12 @@ public static class TidyJournal
                 sb.Append("kept a different copy of a game");
                 break;
             default:
-                sb.Append($"tidied {Games(moved)}");
+                sb.Append(moved > 0 || stripped == 0 ? $"tidied {Games(moved)}" : GamesLibraryText.StrippedDone(stripped));
+                if (stripped > 0 && moved > 0)
+                {
+                    sb.Append($", {GamesLibraryText.StrippedDone(stripped)}");
+                }
+
                 if (converted > 0)
                 {
                     sb.Append($", converted {converted} .7z");

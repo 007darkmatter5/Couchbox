@@ -136,9 +136,10 @@ public sealed record TidyPreview(
     IReadOnlyList<string> Notes,
     bool CanApply,
     string? Blocked,
-    IReadOnlyList<UnsupportedFolder> Unsupported)
+    IReadOnlyList<UnsupportedFolder> Unsupported,
+    int Stripped = 0)
 {
-    public bool NothingToDo => Moved + Converted + NeedsAttention == 0;
+    public bool NothingToDo => Moved + Converted + Stripped + NeedsAttention == 0;
 }
 
 /// <summary>A folder in Import named for a system Couchbox can't play yet. It is left where it is.</summary>
@@ -172,7 +173,8 @@ public sealed record TidyResult(
     int DoneSteps,
     int TotalSteps,
     EmptyFolderOffer? EmptyFolders,
-    string Message);
+    string Message,
+    int Stripped = 0);
 
 /// <summary>Folders that are completely empty after a run. <see cref="Id"/> is given back to confirm the removal.</summary>
 public sealed record EmptyFolderOffer(string Id, int Count, IReadOnlyList<string> Folders);

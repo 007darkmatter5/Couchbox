@@ -282,7 +282,7 @@ public sealed class GameTidyService
 
             _log($"couchbox-tidy: run {(outcome.Stopped ? "stopped" : "finished")}, moved {outcome.Moved}, converted {outcome.Converted}, needs attention {outcome.NeedsAttention}, failed {outcome.Failed}");
             return new TidyResult(outcome.Stopped ? TidyOutcome.Stopped : TidyOutcome.Done, outcome.RunId, outcome.Moved, outcome.Converted, outcome.NeedsAttention,
-                outcome.Failed, outcome.DoneSteps, outcome.TotalSteps, offer, Sentence(outcome));
+                outcome.Failed, outcome.DoneSteps, outcome.TotalSteps, offer, Sentence(outcome), outcome.Stripped);
         }
         finally
         {
@@ -299,7 +299,17 @@ public sealed class GameTidyService
             return $"Tidy-up stopped because the Games folder went offline. {o.DoneSteps} of {o.TotalSteps} done.";
         }
 
-        var parts = new List<string> { $"{o.Moved} {(o.Moved == 1 ? "game" : "games")} tidied" };
+        var parts = new List<string>();
+        if (o.Moved > 0 || o.Stripped == 0)
+        {
+            parts.Add($"{o.Moved} {(o.Moved == 1 ? "game" : "games")} tidied");
+        }
+
+        if (o.Stripped > 0)
+        {
+            parts.Add(GamesLibraryText.StrippedDone(o.Stripped));
+        }
+
         if (o.Converted > 0)
         {
             parts.Add($"{o.Converted} converted to .zip");
@@ -456,7 +466,7 @@ public sealed class GameTidyService
             }
 
             return new TidyResult(outcome.Stopped ? TidyOutcome.Stopped : TidyOutcome.Done, runId, outcome.Moved, outcome.Converted, outcome.NeedsAttention,
-                outcome.Failed, outcome.DoneSteps, outcome.TotalSteps, null, Sentence(outcome));
+                outcome.Failed, outcome.DoneSteps, outcome.TotalSteps, null, Sentence(outcome), outcome.Stripped);
         }
         finally
         {
@@ -739,7 +749,7 @@ public sealed class GameTidyService
             _runner.Discard(empty, roots);
         }
 
-        if (result.Failed > 0 && result.Moved + result.Converted == 0 && action != AttentionAction.KeepThisCopy)
+        if (result.Failed > 0 && result.Moved + result.Converted + result.Stripped == 0 && action != AttentionAction.KeepThisCopy)
         {
             return new AttentionResult(false, "That file couldn't be moved. Something else is in its way.", result.RunId);
         }
