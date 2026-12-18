@@ -44,6 +44,19 @@ public sealed class AppRegistry(IReadOnlyList<AppSelection> selections, IReadOnl
         return false;
     }
 
+    /// <summary>
+    /// The Home tile of an installed Store app stays even while the app's own screens are not on the box yet (a box updated from an image that
+    /// carried them: they download on first start). The app's address then belongs to no loaded app, and this says so plainly. Null for any other address.
+    /// </summary>
+    public static string? GettingReady(string path)
+    {
+        var clean = "/" + path.Split('?', '#')[0].Trim('/');
+        string? name = clean == "/plex" || clean.StartsWith("/plex/", StringComparison.Ordinal) ? "Plex Player"
+            : clean == "/games" || clean.StartsWith("/games/", StringComparison.Ordinal) ? "Retro Games"
+            : null;
+        return name is null ? null : $"{name} is getting ready. Couchbox is downloading it and will try again soon. Press Back and check again in a minute.";
+    }
+
     /// <summary>The plain sentence for an app with no screens (the tile stays; opening it says this).</summary>
     public static string Unavailable(AppSelection app) => app.Problem == AppProblem.NeedsCouchbox
         ? $"{app.Name} needs a Couchbox update."

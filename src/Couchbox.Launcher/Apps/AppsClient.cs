@@ -12,6 +12,12 @@ public interface IAppsClient
 
     Task<AppsResult> InstallAsync(string id, CancellationToken ct = default);
 
+    /// <summary>
+    /// Downloads only the app's own screens for an app that is already installed (no emulator, program or version change).
+    /// Used to bring back the screens of an app whose built-in copy is no longer in the image.
+    /// </summary>
+    Task<AppsResult> InstallScreensAsync(string id, CancellationToken ct = default) => InstallAsync(id, ct);
+
     Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default);
 
     /// <summary>Asks the helper to look for a newer Store list. Returns at once; the helper does it in the background.</summary>
@@ -56,6 +62,9 @@ public sealed class SocketAppsClient : IAppsClient, ITailscaleClient, IRebootCli
 
     public async Task<AppsResult> InstallAsync(string id, CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("install", id), TimeSpan.FromSeconds(40), ct) ?? Unavailable();
+
+    public async Task<AppsResult> InstallScreensAsync(string id, CancellationToken ct = default) =>
+        await CallAsync(new AppsRequest("install", id, ScreensOnly: true), TimeSpan.FromSeconds(40), ct) ?? Unavailable();
 
     public async Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("remove", id), TimeSpan.FromSeconds(20), ct) ?? Unavailable();

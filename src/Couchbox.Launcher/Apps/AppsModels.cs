@@ -201,7 +201,7 @@ public sealed record AppsJobStatus(
 }
 
 /// <summary>One request line. Unknown fields are ignored; only "op" and "id" are ever read.</summary>
-public sealed record AppsRequest(string Op = "", string? Id = null);
+public sealed record AppsRequest(string Op = "", string? Id = null, bool ScreensOnly = false);
 
 /// <summary>Which Store list is in use: its serial, where it came from (builtin or feed) and how the last refresh went.</summary>
 public sealed record AppsFeedInfo(int Serial, string Source, string? LastResult);

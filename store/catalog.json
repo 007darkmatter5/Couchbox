@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "serial": 6,
+  "serial": 12,
   "apps": [
     {
       "id": "games",
@@ -85,9 +85,17 @@
         }
       ],
       "package": {
-        "version": "1.2",
+        "version": "1.8",
         "compat": 3,
-        "testedWith": "0.6.50"
+        "testedWith": "0.6.53",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/retro-games-1.8/couchbox-app-games-1.8.tar.gz",
+        "size": 1024406,
+        "sha256": "00884a206c83e7f03847183d370c4afa5c477afff83c2df9eb731205fc87163e",
+        "notes": [
+          "Fixed: after a restart, Retro Games now waits for your Games folder to connect instead of saying it is offline.",
+          "Fixed: SNES games no longer stutter at the start of play.",
+          "New: Import and Games library tidy-up now remove the extra 512-byte header some SNES game files have."
+        ]
       }
     },
     {
@@ -118,7 +126,10 @@
       "package": {
         "version": "1.0",
         "compat": 1,
-        "testedWith": "0.6.48"
+        "testedWith": "0.6.54",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/plex-player-1.0/couchbox-app-plex-1.0.tar.gz",
+        "size": 10420,
+        "sha256": "12cae2f1f63956bab4b7b362acc0aa03d8653eb0977d6ab8cfc8a47f328f7a08"
       }
     },
     {

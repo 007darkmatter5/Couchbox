@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Apps.Host;
 namespace Couchbox.Launcher.Apps;
 
 /// <summary>How much room an install needs: after it, at least 2 GiB or a tenth of the partition must still be free.</summary>
@@ -171,7 +172,7 @@ public sealed partial class AppsCore
 
     // ---- install ------------------------------------------------------------------------
 
-    public async Task<AppsResult> StartInstallAsync(string? id, CancellationToken ct = default)
+    public async Task<AppsResult> StartInstallAsync(string? id, CancellationToken ct = default, bool screensOnly = false)
     {
         var app = Resolve(id);
         if (app is null)
@@ -191,12 +192,26 @@ public sealed partial class AppsCore
         // The app's own piece (its screens), when the list has a newer one that fits this Couchbox (0.6.47). On a box whose app parts are
         // already current, that is all this job does: no emulator or flatpak step runs.
         var offer = isFlatpak ? PackageToInstall(app) : null;
-        var packageOnly = offer is not null && updating && AppUpdates.For(app, InstalledStore.Read(_paths), _system.Arch) is null;
+        // Only the app's screens (an installed app whose screens are not on the box): never a new version of its programs.
+        var packageOnly = offer is not null && updating && (screensOnly || AppUpdates.For(app, InstalledStore.Read(_paths), _system.Arch) is null);
+        if (screensOnly && (offer is null || !updating))
+        {
+            return Refuse(AppsCodes.Invalid, "Unknown request.");
+        }
+
         try
         {
             if (!app.SupportsArch(_system.Arch))
             {
                 return Refuse(AppsCodes.Arch, isGames ? AppsSentences.PcsOnly : AppsSentences.NotForThisBox(app.Name!));
+            }
+
+            // A new install brings the app's screens (the image carries no copy). When the list names them but they cannot be had now
+            // (they need a newer Couchbox, or that version was set aside), the app is not installed at all rather than left without screens.
+            if (isFlatpak && !updating && offer is null && app.Package is not null && AppPackages.BestOnDisk(_paths, app.Id!, AppApi.Supported) is null)
+            {
+                _log($"couchbox-apps: install {app.Id} refused: no app screens to download");
+                return Refuse(AppsCodes.Failed, isGames ? AppsSentences.CouldNotInstall : AppsSentences.CouldNotInstallApp(app.Name!));
             }
 
             var (free, total) = _system.DiskSpace(_paths.DataDir);
@@ -236,6 +251,9 @@ public sealed partial class AppsCore
         }
 
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
+        var packagesDirExisted = Directory.Exists(Path.Combine(_paths.PackagesDir, app.Id!));
+        // A new app's screens are on disk only after the launcher restarts (it opens its apps at start), so it restarts once the job has ended.
+        var restartAfter = !updating && isFlatpak && offer is not null;
         Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, async () =>
         {
             if (!packageOnly)
@@ -253,9 +271,18 @@ public sealed partial class AppsCore
 
             if (offer is not null)
             {
-                await InstallPackageAsync(app, offer, packageOnly ? 0 : 98, packageOnly ? 99 : 99);
+                try
+                {
+                    await InstallPackageAsync(app, offer, packageOnly ? 0 : 98, packageOnly ? 99 : 99);
+                }
+                catch when (!updating)
+                {
+                    // A new install whose screens did not download is undone: an app is never left half installed.
+                    await UndoNewInstallAsync(app, packagesDirExisted);
+                    throw;
+                }
             }
-        }, updating));
+        }, updating, restartAfter));
         return AppsResult.Success(Status);
     }
 
@@ -744,13 +771,15 @@ public sealed partial class AppsCore
 
     private CancellationToken Cancel => CancellationToken.None;
 
-    private async Task RunJobAsync(string kind, CatalogApp app, Func<Task> job, bool updating = false)
+    private async Task RunJobAsync(string kind, CatalogApp app, Func<Task> job, bool updating = false, bool restartLauncherAfter = false)
     {
         using var keepAlive = new CancellationTokenSource();
         var heartbeat = KeepAliveAsync(keepAlive.Token);
+        var done = false;
         try
         {
             await job();
+            done = true;
             _log($"couchbox-apps: {kind} done");
             SetStatus(new AppsJobStatus(AppsJobStates.Done, kind, app.Id, null, 100, null, _time.GetUtcNow()));
         }
@@ -779,6 +808,31 @@ public sealed partial class AppsCore
             }
 
             End();
+            if (done && restartLauncherAfter)
+            {
+                RestartLauncher();
+            }
+        }
+    }
+
+    // Takes a new install back out after its screens would not download: the app, its programs and its record go (sign-ins and saves stay, as for Remove), and the screens folder if this job made it.
+    private async Task UndoNewInstallAsync(CatalogApp app, bool packagesDirExisted)
+    {
+        try
+        {
+            await RemoveAsync(app);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-apps: could not fully undo the install: {e.GetType().Name}");
+            // The record goes whatever else happened: the tile must not stay for an app that is not usable.
+            var left = InstalledStore.Read(_paths).Where(a => a.Id != app.Id).ToList();
+            InstalledStore.Write(_paths, left);
+        }
+
+        if (!packagesDirExisted)
+        {
+            TryDelete(Path.Combine(_paths.PackagesDir, app.Id!));
         }
     }
 

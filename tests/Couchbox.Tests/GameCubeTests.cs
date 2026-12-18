@@ -610,10 +610,10 @@ public class GameCubePieceTests
         var note = Assert.Single(games.GetProperty("notes").EnumerateArray()).GetString()!;
         Assert.Contains("GameCube", note);
         Assert.True(note.Length <= 100, note);
-        // Only Retro Games changes: Plex Player and Tailscale are as in the plain catalog.
+        // Only Retro Games changes: Tailscale is as in the plain catalog (0.6.54: Plex Player has its own download there now).
         using var plain = JsonDocument.Parse(Repo("store/catalog.json"));
-        Assert.Equal(plain.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "plex").GetRawText(),
-            doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "plex").GetRawText());
+        Assert.Equal(plain.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "tailscale").GetRawText(),
+            doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "tailscale").GetRawText());
     }
 
     [Fact]
