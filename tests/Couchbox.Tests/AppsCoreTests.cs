@@ -286,6 +286,8 @@ public abstract class AppsTestBase : IDisposable
             DataDir = Tmp.FullName,
             AppsDir = Path.Combine(Tmp.FullName, "apps"),
             RunDir = Path.Combine(Tmp.FullName, "run"),
+            UpdateLockFile = Path.Combine(Tmp.FullName, "update", "lock"),
+            UpdateRequestFile = Path.Combine(Tmp.FullName, "update", "update-request"),
             SystemRunRoot = Path.Combine(Tmp.FullName, "runroot"),
             TunDevice = Path.Combine(Tmp.FullName, "tun"),
             TailnetFirewallScript = "/test/couchbox-tailnet-firewall",

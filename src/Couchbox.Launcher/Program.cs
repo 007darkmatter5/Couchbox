@@ -188,7 +188,9 @@ builder.Services.AddSingleton<ICatalogSource>(sp => Environment.GetEnvironmentVa
     : new CatalogProvider(sp.GetRequiredService<AppsPaths>()));
 if (Environment.GetEnvironmentVariable("COUCHBOX_APPS_MOCK") is { Length: > 0 } appsMock && appsMock != "0")
 {
-    builder.Services.AddSingleton<IAppsClient>(new MockAppsClient());
+    var mockApps = new MockAppsClient();
+    builder.Services.AddSingleton<IAppsClient>(mockApps);
+    builder.Services.AddSingleton<IRebootClient>(mockApps);
     builder.Services.AddSingleton<ITailscaleClient>(new MockTailscaleClient());
 }
 else
@@ -196,6 +198,7 @@ else
     var socketApps = new SocketAppsClient();
     builder.Services.AddSingleton<IAppsClient>(socketApps);
     builder.Services.AddSingleton<ITailscaleClient>(socketApps);
+    builder.Services.AddSingleton<IRebootClient>(socketApps);
 }
 
 // The game library, box art, the game runners, controller maps and the systems list belong to the Retro Games app piece (0.6.50, shared app API 3) and are registered by it.
@@ -316,7 +319,8 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         sp.GetRequiredService<Couchbox.Launcher.Look.RotationControl>(),
         // The computer web pages of each app come from the app piece in use (0.6.48): its tiles and pages show only while it is installed.
         sp.GetServices<IWebPart>().ToList(),
-        WebParts.Absent(sp.GetRequiredService<AppRegistry>(), sp.GetServices<IWebPart>()))),
+        WebParts.Absent(sp.GetRequiredService<AppRegistry>(), sp.GetServices<IWebPart>()),
+        sp.GetService<IRebootClient>())),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));

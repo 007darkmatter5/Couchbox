@@ -447,6 +447,79 @@ public sealed partial class AppsCore
     }
 
     /// <summary>
+    /// Restarts the whole box (a clean <c>systemctl reboot</c>, so the shutdown hooks run, including the SATA quiesce).
+    /// Refused while any job runs: an app install or removal here, or an OS update or Install to this PC (their lock file is held,
+    /// or an update was just requested). The answer goes out first, then the restart. After a successful reboot request the box
+    /// stays "busy" so nothing else starts while it goes down.
+    /// </summary>
+    public AppsResult RebootBox()
+    {
+        if (!TryBegin())
+        {
+            return AppsResult.Fail(AppsCodes.Busy, AppsSentences.RestartBusy);
+        }
+
+        if (OsUpdateRunning())
+        {
+            End();
+            return AppsResult.Fail(AppsCodes.Busy, AppsSentences.RestartBusy);
+        }
+
+        Work = Task.Run(async () =>
+        {
+            var ok = false;
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1.5));
+                var result = await _system.RunAsync("/usr/bin/systemctl", ["reboot", "--no-block"], TimeSpan.FromSeconds(30), CancellationToken.None);
+                _log($"couchbox-apps: reboot exit={result.ExitCode}");
+                ok = result.ExitCode == 0;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _log($"couchbox-apps: reboot failed: {e.GetType().Name}");
+            }
+            finally
+            {
+                if (!ok)
+                {
+                    End();
+                }
+            }
+        });
+        return AppsResult.Success(Status);
+    }
+
+    // True while the root updater (or Install to this PC) holds the update lock, or an update has been asked for and not yet started.
+    private bool OsUpdateRunning()
+    {
+        try
+        {
+            if (File.Exists(_paths.UpdateRequestFile))
+            {
+                return true;
+            }
+
+            if (!File.Exists(_paths.UpdateLockFile))
+            {
+                return false;
+            }
+
+            using var probe = new FileStream(_paths.UpdateLockFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return false;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Can't tell: refuse rather than risk cutting an update short.
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Restarts the launcher (a few seconds; the box does not restart) so it opens the app pieces now on disk. Refused while a job runs.
     /// The answer goes out first, then the restart.
     /// </summary>

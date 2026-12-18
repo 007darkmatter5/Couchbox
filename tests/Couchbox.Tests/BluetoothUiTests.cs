@@ -641,7 +641,7 @@ public class BluetoothUiTests : TestContext
         Assert.Equal(LauncherNavigation.BluetoothMenuIndex, nav.MenuIndex);
         Assert.Equal(LauncherNavigation.BluetoothMenuId, nav.MenuFocusId);
         Assert.Equal("/settings/bluetooth", nav.Path);
-        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "restart"], LauncherNavigation.MenuEntries);
         Assert.Equal(4, LauncherNavigation.BluetoothMenuIndex);
 
         // Right and Enter open it from the menu, like the others.

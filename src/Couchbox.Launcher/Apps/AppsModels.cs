@@ -51,6 +51,12 @@ public sealed record AppsPaths
 
     public string LockFile => Path.Combine(RunDir, "job.lock");
 
+    /// <summary>Held by the root updater (and Install to this PC) for as long as an update runs. A restart must never cut one short.</summary>
+    public string UpdateLockFile { get; init; } = Couchbox.Launcher.Updates.UpdatePaths.Default.LockFile;
+
+    /// <summary>Written when "Update now" is pressed, taken by the updater a moment later: also an update about to start.</summary>
+    public string UpdateRequestFile { get; init; } = Couchbox.Launcher.Updates.UpdatePaths.Default.RequestFile;
+
     public string StagingDir => Path.Combine(AppsDir, ".staging");
 
     public string InstalledFile => Path.Combine(AppsDir, "installed.json");
@@ -131,6 +137,8 @@ public static class AppsSentences
     public const string NoNetwork = "Can't install right now. This needs a network connection.";
     public const string PcsOnly = "Retro Games works on PCs for now.";
     public const string Busy = "Something else is being installed. Try again in a little while.";
+    public const string RestartBusy = "Can't restart while an update or install is running. Try again once it finishes.";
+    public const string CouldNotRestart = "Couldn't restart Couchbox. Try again.";
     public const string CouldNotInstall = "Couldn't finish installing Retro Games. Nothing on your box changed. Try again.";
     public const string CouldNotRemove = "Couldn't finish removing Retro Games. Try again.";
 

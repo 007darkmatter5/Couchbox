@@ -49,6 +49,7 @@ public sealed class AppsDispatcher
                 "install" => Serialize(await _core.StartInstallAsync(request.Id, ct)),
                 "remove" => Serialize(_core.StartRemove(request.Id)),
                 "restart-launcher" => Serialize(_core.RestartLauncher()),
+                "reboot" => Serialize(_core.RebootBox()),
                 "ts-status" => Serialize(AppsResult.WithTailscale(await _core.Tailscale.StatusAsync())),
                 "ts-signin" => Serialize(await _core.Tailscale.SignInAsync()),
                 "ts-cancel" => Serialize(await _core.Tailscale.CancelSignInAsync()),

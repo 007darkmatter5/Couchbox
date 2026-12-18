@@ -960,7 +960,7 @@ public class GameSettingsNavigationTests
 
         Assert.DoesNotContain("game-settings", LauncherNavigation.MenuEntries);
         Assert.DoesNotContain("boxart", LauncherNavigation.MenuEntries);
-        Assert.Equal(12, LauncherNavigation.MenuEntries.Length);
+        Assert.Equal(13, LauncherNavigation.MenuEntries.Length);
     }
 
     [Fact]

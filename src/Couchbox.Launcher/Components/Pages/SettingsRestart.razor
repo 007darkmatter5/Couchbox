@@ -1,0 +1,75 @@
+@page "/settings/restart"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject IServiceProvider Services
+@implements IDisposable
+
+<PageTitle>Restart Couchbox</PageTitle>
+
+<h1 class="settings-title consent-title">Settings</h1>
+
+<section class="settings-panel consent-panel" aria-label="Restart Couchbox">
+    <h2 class="settings-heading">@(_model.Screen == RestartScreen.Confirm ? RestartPageModel.Question : "Restart Couchbox")</h2>
+
+    @switch (_model.Screen)
+    {
+        case RestartScreen.Confirm:
+            <p class="consent-text">@RestartPageModel.Explanation</p>
+            break;
+        case RestartScreen.Restarting:
+            <p class="settings-status" role="status" aria-live="polite">@RestartPageModel.RestartingText</p>
+            break;
+        case RestartScreen.Refused:
+            <p class="settings-status" role="status" aria-live="polite">@_model.Message</p>
+            break;
+    }
+
+    <div class="settings-buttons">
+        @for (var i = 0; i < _model.Buttons.Count; i++)
+        {
+            var index = i;
+            <button type="button" @key="KeyOf(index)"
+                    class="setting-button @(_model.Focus == index ? "focused" : null)"
+                    @onclick="() => Click(index)">
+                @_model.Buttons[index]
+            </button>
+        }
+    </div>
+</section>
+
+@code {
+    private RestartPageModel _model = null!;
+
+    protected override void OnInitialized()
+    {
+        _model = new RestartPageModel(Services.GetService(typeof(IRebootClient)) as IRebootClient);
+        _model.Changed += OnChanged;
+        Nav.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private string KeyOf(int index) => _model.Screen + "-" + index;
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void Click(int index)
+    {
+        _model.Press(index);
+        if (_model.LeaveRequested)
+        {
+            // Same road as Esc: Settings, with Restart still highlighted.
+            Nav.Apply(NavCommand.Back);
+            Navigation.NavigateTo(Nav.Path);
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Nav.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

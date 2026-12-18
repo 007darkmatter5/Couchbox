@@ -21,6 +21,13 @@ public interface IAppsClient
     Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default);
 }
 
+/// <summary>What the Settings Restart screens (TV and web) talk to: the root helper's clean reboot of the whole box.</summary>
+public interface IRebootClient
+{
+    /// <summary>Asks the helper to restart the box. Success means it has agreed and will restart in a moment; Busy means an update or install is running.</summary>
+    Task<AppsResult> RebootAsync(CancellationToken ct = default);
+}
+
 /// <summary>What the Tailscale page talks to: the root helper over the same socket, or a fake. Every call has its own time limit.</summary>
 public interface ITailscaleClient
 {
@@ -38,7 +45,7 @@ public interface ITailscaleClient
     Task<AppsResult> SetWebDoorAsync(bool on, CancellationToken ct = default);
 }
 
-public sealed class SocketAppsClient : IAppsClient, ITailscaleClient
+public sealed class SocketAppsClient : IAppsClient, ITailscaleClient, IRebootClient
 {
     private readonly string _socketPath;
 
@@ -58,6 +65,9 @@ public sealed class SocketAppsClient : IAppsClient, ITailscaleClient
 
     public async Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("restart-launcher"), TimeSpan.FromSeconds(10), ct) ?? Unavailable();
+
+    public async Task<AppsResult> RebootAsync(CancellationToken ct = default) =>
+        await CallAsync(new AppsRequest("reboot"), TimeSpan.FromSeconds(10), ct) ?? AppsResult.Fail(AppsCodes.Failed, AppsSentences.CouldNotRestart);
 
     async Task<TailscaleStatus?> ITailscaleClient.StatusAsync(CancellationToken ct) =>
         (await CallAsync(new AppsRequest("ts-status"), TimeSpan.FromSeconds(15), ct))?.Tailscale;
@@ -107,7 +117,7 @@ public sealed class SocketAppsClient : IAppsClient, ITailscaleClient
 /// An in-process stand-in for the helper, for tests and screenshots without a box (COUCHBOX_APPS_MOCK=1).
 /// A job moves through the four phases by itself, one step per <see cref="Step"/>.
 /// </summary>
-public sealed class MockAppsClient : IAppsClient
+public sealed class MockAppsClient : IAppsClient, IRebootClient
 {
     private readonly object _gate = new();
     private AppsJobStatus _status = AppsJobStatus.Idle;
@@ -124,6 +134,27 @@ public sealed class MockAppsClient : IAppsClient
     public int Refreshes { get; private set; }
 
     public int Restarts { get; private set; }
+
+    public int Reboots { get; private set; }
+
+    public Task<AppsResult> RebootAsync(CancellationToken ct = default)
+    {
+        lock (_gate)
+        {
+            if (Unreachable)
+            {
+                return Task.FromResult(AppsResult.Fail(AppsCodes.Failed, AppsSentences.CouldNotRestart));
+            }
+
+            if (_status.State == AppsJobStates.Running)
+            {
+                return Task.FromResult(AppsResult.Fail(AppsCodes.Busy, AppsSentences.RestartBusy));
+            }
+
+            Reboots++;
+            return Task.FromResult(AppsResult.Success(_status));
+        }
+    }
 
     public Task<AppsResult> RestartLauncherAsync(CancellationToken ct = default)
     {
