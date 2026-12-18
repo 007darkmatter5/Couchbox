@@ -6,7 +6,7 @@ namespace Couchbox.Tests;
 /// <summary>When the Loading card goes away: the screenshot checks and the one OVERLAY_NEXT.</summary>
 public sealed class LoadingCardWatcherTests : IDisposable
 {
-    private static readonly TimeSpan Ms400 = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan FirstAt = TimeSpan.FromMilliseconds(1000);
 
     private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-watch-");
     private readonly CardClock _clock = new();
@@ -95,8 +95,8 @@ public sealed class LoadingCardWatcherTests : IDisposable
         var run = Start();
         Assert.Equal(LoadingEnd.Picture, await Finish(run));
         Assert.Equal(["SCREENSHOT", "OVERLAY_NEXT"], Written());
-        Assert.Equal(Ms400, Assert.Single(Requests()));
-        Assert.Contains("hidden after 400 ms (picture)", Assert.Single(Log()));
+        Assert.Equal(FirstAt, Assert.Single(Requests()));
+        Assert.Contains("hidden after 1000 ms (picture)", Assert.Single(Log()));
     }
 
     [Fact]
@@ -123,8 +123,8 @@ public sealed class LoadingCardWatcherTests : IDisposable
         Assert.Equal(LoadingEnd.Picture, await Finish(run));
         var times = Requests();
         Assert.Equal(2, times.Length);
-        Assert.Equal(Ms400, times[0]);
-        Assert.Equal(Ms400 + LoadingCardWatcher.Interval, times[1]);
+        Assert.Equal(FirstAt, times[0]);
+        Assert.Equal(FirstAt + LoadingCardWatcher.Interval, times[1]);
     }
 
     [Fact]
@@ -140,19 +140,19 @@ public sealed class LoadingCardWatcherTests : IDisposable
     }
 
     [Fact]
-    public async Task The_first_request_is_not_before_400_ms_and_then_one_comes_every_300_ms()
+    public async Task The_first_request_is_not_before_1000_ms_and_then_one_comes_every_500_ms()
     {
         _repeat = CardKit.Black();
         var run = Start();
         await WaitForTimer();
-        _clock.Advance(TimeSpan.FromMilliseconds(399));
+        _clock.Advance(TimeSpan.FromMilliseconds(999));
         await Task.Delay(30);
         Assert.Empty(Written());
         _clock.Advance(TimeSpan.FromMilliseconds(1));
         await WaitForRequest(1);
-        Assert.Equal(Ms400, Requests()[0]);
+        Assert.Equal(FirstAt, Requests()[0]);
 
-        await _clock.RunAsync(TimeSpan.FromMilliseconds(2000), () => Requests().Length >= 6);
+        await _clock.RunAsync(TimeSpan.FromMilliseconds(4000), () => Requests().Length >= 6);
         var times = Requests();
         Assert.True(times.Length >= 6);
         for (var i = 1; i < times.Length; i++)
