@@ -163,12 +163,13 @@ public abstract class TidyTestBase : IDisposable
     }
 
     /// <summary>Bytes of this length whose CRC32 is the one asked for (the last four bytes are worked out).</summary>
-    protected static byte[] Forge(long size, string crcHex, int seed = 1, byte[]? head = null)
+    protected static byte[] Forge(long size, string crcHex, int seed = 1, byte[]? head = null, Action<byte[]>? patch = null)
     {
         var data = new byte[size];
         var rnd = new Random(seed);
         rnd.NextBytes(data);
         head?.CopyTo(data, 0);
+        patch?.Invoke(data);
         var target = Convert.ToUInt32(crcHex, 16);
         var table = new uint[256];
         for (uint n = 0; n < 256; n++)

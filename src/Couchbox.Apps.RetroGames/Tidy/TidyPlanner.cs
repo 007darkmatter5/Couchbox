@@ -325,7 +325,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
         }
 
         var raw = identifier.Identify(c);
-        c.Identity = new Identity(IdentityKind.User, systemId, name, raw.Size, raw.Crc);
+        c.Identity = TidyIdentifier.WithStrip(c, raw with { Kind = IdentityKind.User, SystemId = systemId, Name = name, StripHeader = false, CleanCrc = null });
         var plan = new TidyPlan { PreviewId = Guid.NewGuid().ToString("N")[..12], RunKind = kind, Settings = settings };
         var rp = new RootPlanner(this, plan, root, settings, sys);
         rp.RunSingle(c, evictRel, evictKeptText);
@@ -346,11 +346,11 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
     }
 
     /// <summary>Puts a converted .7z back and removes the zip Couchbox made from it (only if unchanged; checked when it is done).</summary>
-    public TidyPlan BuildUnconvert(TidyRoot root, string sevenZipInNeeds, string sevenZipOriginal, string zipRel, long zipSize, string zipCrc, TidySettings settings)
+    public TidyPlan BuildUnconvert(TidyRoot root, string sevenZipInNeeds, string sevenZipOriginal, string zipRel, long zipSize, string zipCrc, TidySettings settings, bool strip = false)
     {
         var plan = new TidyPlan { PreviewId = Guid.NewGuid().ToString("N")[..12], RunKind = TidyRunKind.PutBack, Settings = settings };
         var rp = new RootPlanner(this, plan, root, settings, systems());
-        rp.RunUnconvert(sevenZipInNeeds, sevenZipOriginal, zipRel, zipSize, zipCrc);
+        rp.RunUnconvert(sevenZipInNeeds, sevenZipOriginal, zipRel, zipSize, zipCrc, strip);
         plan.Roots.Add(root);
         plan.Number();
         return plan;
@@ -364,6 +364,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
         var moved = new List<PreviewRow>();
         var folders = new List<PreviewRow>();
         var converted = new List<PreviewRow>();
+        var stripped = new List<PreviewRow>();
         var needs = new List<PreviewRow>();
         foreach (var s in plan.Steps)
         {
@@ -378,6 +379,11 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
                     break;
                 case StepKinds.FolderCase:
                     folders.Add(new PreviewRow(P(root, l.From!), P(root, l.To!)));
+                    break;
+                case StepKinds.Convert7z when l.Strip == true:
+                    // A file already in its place is shown where it is (its step reads the copy in Needs attention).
+                    notes.Insert(0, "The 512-byte copier header is removed; the original is kept in Needs attention");
+                    stripped.Add(new PreviewRow(P(root, l.Keeper ?? shownFrom!), P(root, l.To!), null, notes));
                     break;
                 case StepKinds.Convert7z when !TidyConverter.IsZipTarget(l.To!):
                     notes.Insert(0, "The disc is taken out of the archive, which is kept in Needs attention");
@@ -396,12 +402,13 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
         var groups = new List<PreviewGroup>
         {
             new("moved", "Will be moved or renamed", moved.Count, moved),
+            new("stripped", "Will have the copier header removed", stripped.Count, stripped),
             new("converted", "Will be converted to .zip", converted.Count, converted),
             new("needs", "Going to Needs attention", needs.Count, needs),
             new("folders", "Folders renamed to the usual capitals", folders.Count, folders),
         };
         return new TidyPreview(plan.PreviewId, plan.RunKind == TidyRunKind.Import ? TidyPreviewKind.Import : TidyPreviewKind.Tidy, plan.Settings.Style,
-            moved.Count, converted.Count, plan.AlreadyTidy, needs.Count, groups, plan.Notes, true, null, plan.Unsupported);
+            moved.Count, converted.Count, plan.AlreadyTidy, needs.Count, groups, plan.Notes, true, null, plan.Unsupported, stripped.Count);
     }
 
     // ---- one root --------------------------------------------------------------------------------
@@ -888,7 +895,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
 
         // The extension a game gets: a .7z becomes .zip, a disc image taken out of a GameCube archive is itself, everything else keeps its own.
         private static string TargetExt(Candidate c) =>
-            IsDiscArchive(c) ? Path.GetExtension(c.InnerName ?? ".iso") : c.IsSevenZip ? ".zip" : c.Ext;
+            IsDiscArchive(c) ? Path.GetExtension(c.InnerName ?? ".iso") : c.IsSevenZip ? ".zip" : c.Identity?.StripHeader == true && !c.IsArchive ? ".sfc" : c.Ext;
 
         private static bool IsDiscArchive(Candidate c) => c.IsArchive && c.Identity?.SystemId == GameCubeSystems.Id;
 
@@ -987,12 +994,19 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             var id = c.Identity!;
             var extract = IsDiscArchive(c);
             var convert = c.IsSevenZip && !extract;
+            var strip = id.StripHeader;
             var folder = TidyNames.SystemFolder(_s.Style, id.SystemId!, c.System!.Name);
             var newBase = TidyNames.FileBase(_s.Style, id.Name!, keepRegion);
             var target = TidyNames.Join(folder, newBase + TargetExt(c));
             var cur = Eff(c.Rel);
             if (string.Equals(cur, target, StringComparison.Ordinal))
             {
+                if (strip)
+                {
+                    PlanStripInPlace(c, id, cur);
+                    return;
+                }
+
                 _plan.AlreadyTidy++;
                 _plannedTargets.Add(target);
                 return;
@@ -1021,11 +1035,25 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
 
             HadWork = true;
             EnsureDirs(folder);
+            // Only the capitals change and the header goes too: the original steps aside first (the clean file cannot sit next to it under a name that differs only by capitals).
+            PlanStep? away = null;
+            if (strip && same)
+            {
+                var needsTo = NeedsTarget(c.Name);
+                EnsureDirs(TidyNames.Parent(needsTo));
+                away = Add(new JournalLine
+                {
+                    Type = "plan", Kind = StepKinds.NeedsAttention, From = cur, To = needsTo, Reason = Reasons.Converted, Text = Reasons.StrippedText,
+                    System = id.SystemId, Keeper = target, Size = id.Size, Crc = id.Crc,
+                });
+            }
+
             var step = Add(new JournalLine
             {
-                Type = "plan", Kind = convert || extract ? StepKinds.Convert7z : StepKinds.Game, From = cur, To = target, System = id.SystemId, Name = id.Name,
-                Size = id.Size, Crc = id.Crc, Reason = id.Kind == IdentityKind.User ? "user" : "content", CaseOnly = same ? true : null,
-            });
+                Type = "plan", Kind = convert || extract || strip ? StepKinds.Convert7z : StepKinds.Game, To = target, System = id.SystemId, Name = id.Name,
+                Size = strip ? id.Size - SnesHeader.CopierSize : id.Size, Crc = strip ? id.CleanCrc : id.Crc, Reason = id.Kind == IdentityKind.User ? "user" : "content", CaseOnly = same && !strip ? true : null,
+                Strip = strip ? true : null, Keeper = strip && same ? cur : null, From = strip && same ? away!.Line.To : cur,
+            }, away);
             FollowArt(c, step, folder, newBase);
             FollowBoxArt(c, step, newBase);
             // The note is shown once per game, however many save files it has.
@@ -1040,10 +1068,33 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
                 }
             }
 
-            if (convert || extract)
+            if (convert || extract || (strip && !same))
             {
-                AddNeeds(c, Reasons.Converted, extract ? Reasons.ExtractedText : Reasons.ConvertedText, null, null, target, step);
+                AddNeeds(c, Reasons.Converted, extract ? Reasons.ExtractedText : strip ? Reasons.StrippedText : Reasons.ConvertedText, null, null, target, step);
             }
+        }
+
+        /// <summary>
+        /// A game already in its place whose ROM has a copier header. The clean file takes the same place, so the original goes to Needs attention first (a step of
+        /// its own, as for any converted file) and the clean file is made from it there. Same name, so saves and pictures stay with it. If making it fails the
+        /// run puts the original straight back (see the runner).
+        /// </summary>
+        private void PlanStripInPlace(Candidate c, Identity id, string cur)
+        {
+            _plannedTargets.Add(cur);
+            HadWork = true;
+            var to = NeedsTarget(c.Name);
+            EnsureDirs(TidyNames.Parent(to));
+            var away = Add(new JournalLine
+            {
+                Type = "plan", Kind = StepKinds.NeedsAttention, From = cur, To = to, Reason = Reasons.Converted, Text = Reasons.StrippedText,
+                System = id.SystemId, Keeper = cur, Size = id.Size, Crc = id.Crc,
+            });
+            Add(new JournalLine
+            {
+                Type = "plan", Kind = StepKinds.Convert7z, From = to, To = cur, Keeper = cur, System = id.SystemId, Name = id.Name,
+                Size = id.Size - SnesHeader.CopierSize, Crc = id.CleanCrc, Reason = id.Kind == IdentityKind.User ? "user" : "content", Strip = true,
+            }, away);
         }
 
         // ---- one-file plans ----
@@ -1084,7 +1135,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             Finish();
         }
 
-        public void RunUnconvert(string sevenZipInNeeds, string original, string zipRel, long zipSize, string zipCrc)
+        public void RunUnconvert(string sevenZipInNeeds, string original, string zipRel, long zipSize, string zipCrc, bool strip)
         {
             EnsureDirs(TidyNames.Parent(original));
             HadWork = true;
@@ -1093,7 +1144,7 @@ public sealed class TidyPlanner(GamesPaths games, AppsPaths apps, TidyIdentifier
             var oldBase = Path.GetFileNameWithoutExtension(original);
             var step = Add(new JournalLine
             {
-                Type = "plan", Kind = StepKinds.Unconvert, From = sevenZipInNeeds, To = original, Keeper = zipRel, Size = zipSize, Crc = zipCrc, Reason = "put-back",
+                Type = "plan", Kind = StepKinds.Unconvert, From = sevenZipInNeeds, To = original, Keeper = zipRel, Size = zipSize, Crc = zipCrc, Reason = "put-back", Strip = strip ? true : null,
             });
             // Saves go back to the .7z's name; pictures stay with the zip's name (the zip is going).
             foreach (var (from, to) in SavePairs(zipBase, oldBase))

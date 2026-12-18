@@ -30,7 +30,8 @@ public sealed record ApplyOutcome(
     int Failed,
     int DoneSteps,
     int TotalSteps,
-    Dictionary<string, string> Moves);
+    Dictionary<string, string> Moves,
+    int Stripped = 0);
 
 /// <summary>
 /// Does a plan (journal first), undoes a run, and finishes or settles one that was cut short (design sections 6 and 7.4).
@@ -123,6 +124,7 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
         var moves = new Dictionary<string, string>();
         var moved = 0;
         var converted = 0;
+        var stripped = 0;
         var needs = 0;
         var failCount = 0;
         var stopped = false;
@@ -144,8 +146,12 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
                     Track(item);
                     break;
                 case StepKinds.Convert7z:
-                    // A disc taken out of an archive is a game filed, not a conversion to .zip.
-                    if (TidyConverter.IsZipTarget(item.To ?? ""))
+                    // A disc taken out of an archive, or a ROM made without its copier header, is a game filed, not a conversion of a .7z to .zip.
+                    if (item.Strip == true)
+                    {
+                        stripped++;
+                    }
+                    else if (TidyConverter.IsZipTarget(item.To ?? ""))
                     {
                         converted++;
                     }
@@ -203,7 +209,26 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
             var r = Do(item, log.Id, roots, ct);
             _o.Crash?.Invoke(item.N, "work");
 
-            if (r.Why is "exists" && item.Kind is StepKinds.Game or StepKinds.Convert7z && item.Reason != "put-back")
+            if (!r.Ok && item.Kind == StepKinds.Convert7z && item.Keeper is { } home && r.Why != "missing")
+            {
+                // A game already in its place was moved to Needs attention to make its clean copy there, and that did not work: it goes straight back.
+                var back = new JournalLine { Type = "plan", N = next++, Kind = StepKinds.Game, Root = item.Root, From = item.From, To = home, Reason = "put-back" };
+                log.Steps[back.N] = back;
+                w.Write(back);
+                w.Write(new JournalLine { Type = "start", N = back.N });
+                var br = Do(back, log.Id, roots, ct);
+                if (br.Ok)
+                {
+                    w.Write(new JournalLine { Type = "done", N = back.N });
+                    done.Add(back.N);
+                }
+                else
+                {
+                    Fail(back, br.Why ?? "failed");
+                }
+            }
+
+            if (r.Why is "exists" && item.Kind is StepKinds.Game or StepKinds.Convert7z && item.Reason != "put-back" && item.Keeper is null)
             {
                 Fail(item, "exists");
                 failCount--; // Counted below only if the fallback fails too.
@@ -291,7 +316,7 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
             w.Write(new JournalLine { Type = "finished", Moved = moved, Converted = converted, NeedsAttention = needs, Failed = failCount });
         }
 
-        return new ApplyOutcome(log.Id, stopped, moved, converted, needs, failCount, doneSteps, total, moves);
+        return new ApplyOutcome(log.Id, stopped, moved, converted, needs, failCount, doneSteps, total, moves, stripped);
     }
 
     private string NeedsTargetNow(Dictionary<string, TidyRoot> roots, string rootId, string name)
@@ -349,7 +374,8 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
                             return new Step(false, "exists");
                         }
 
-                        var c = TidyConverter.IsZipTarget(to!) ? TidyConverter.Convert(from!, to!, ct) : TidyConverter.ExtractDisc(from!, to!, ct);
+                        var c = item.Strip == true ? TidyConverter.Strip(from!, to!, ct)
+                            : TidyConverter.IsZipTarget(to!) ? TidyConverter.Convert(from!, to!, ct) : TidyConverter.ExtractDisc(from!, to!, ct);
                         return c.Ok
                             ? new Step(true, null, new JournalLine { Size = c.Size, Crc = c.Crc })
                             : new Step(false, c.Why == "exists" ? "exists" : "conversion", null, c);
@@ -399,6 +425,26 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        if (string.Equals(zip, to, StringComparison.OrdinalIgnoreCase))
+        {
+            // The file Couchbox made stands where the original goes (a game fixed in its place): it steps aside, the original returns, then it is removed.
+            var aside = Path.Combine(Path.GetDirectoryName(zip)!, "." + Path.GetFileName(zip) + ".couchbox-undo");
+            if (NoOverwrite.Move(zip, aside) != MoveResult.Moved)
+            {
+                return new Step(false, "failed");
+            }
+
+            var back = NoOverwrite.Move(from, to);
+            if (back != MoveResult.Moved)
+            {
+                NoOverwrite.Move(aside, zip);
+                return FromMove(back);
+            }
+
+            File.Delete(aside);
+            return new Step(true, null);
+        }
+
         var moved = NoOverwrite.Move(from, to);
         if (moved != MoveResult.Moved)
         {
@@ -550,6 +596,7 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
             {
                 StepKinds.FolderCreate => Has(to),
                 StepKinds.FolderRemove => !Has(from),
+                StepKinds.Convert7z when s.Strip == true => Has(to) && Has(from) && TidyConverter.StripMatches(from!, to!),
                 StepKinds.Convert7z => Has(to) && Has(from) && (TidyConverter.IsZipTarget(to!) ? ZipMatchesSource(from!, to!) : TidyConverter.DiscMatchesArchive(from!, to!)),
                 _ => Has(to) && !Has(from),
             };
@@ -565,6 +612,22 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
                 w.Write(new JournalLine { Type = "failed", N = s.N, Why = "interrupted" });
                 log.Progress[s.N] = "failed";
                 log.FailedWhy[s.N] = "interrupted";
+
+                // A game fixed in its place whose clean file was never made: the original goes straight back (it was only moved aside), recorded like any put-back.
+                if (s is { Kind: StepKinds.Convert7z, Strip: true, Keeper: { } home } && !Has(to) && Has(from)
+                    && Abs(roots, s.Root ?? "", home) is { } homeAbs && !Has(homeAbs))
+                {
+                    var back = new JournalLine { Type = "plan", N = log.Steps.Keys.Max() + 1, Kind = StepKinds.Game, Root = s.Root, From = s.From, To = home, Reason = "put-back" };
+                    if (NoOverwrite.Move(from!, homeAbs) == MoveResult.Moved)
+                    {
+                        log.Steps[back.N] = back;
+                        w.Write(back);
+                        w.Write(new JournalLine { Type = "start", N = back.N });
+                        w.Write(new JournalLine { Type = "done", N = back.N });
+                        log.Progress[back.N] = "done";
+                        log.DoneLines[back.N] = new JournalLine { Type = "done", N = back.N };
+                    }
+                }
             }
 
             settled++;
@@ -695,12 +758,36 @@ public sealed class TidyRunner(GamesPaths games, AppsPaths apps, TidyOptions? op
                     {
                         // Undoing a put-back of a converted .7z: make the zip again and put the .7z back in Needs attention.
                         var zip = Abs(roots, rootId, s.Keeper)!;
+                        if (string.Equals(zip, to, StringComparison.OrdinalIgnoreCase))
+                        {
+                            // A game fixed in its place: the original goes back to Needs attention and the clean copy is made again where it was.
+                            if (!File.Exists(to!) || Has(from))
+                            {
+                                return "changed";
+                            }
+
+                            Directory.CreateDirectory(Path.GetDirectoryName(from!)!);
+                            if (NoOverwrite.Move(to!, from!) != MoveResult.Moved)
+                            {
+                                return "changed";
+                            }
+
+                            if (TidyConverter.Strip(from!, zip).Ok)
+                            {
+                                return "ok";
+                            }
+
+                            NoOverwrite.Move(from!, to!);
+                            return "changed";
+                        }
+
                         if (!File.Exists(to!) || Has(zip) || Has(from))
                         {
                             return "changed";
                         }
 
-                        var c = TidyConverter.IsZipTarget(zip) ? TidyConverter.Convert(to!, zip) : TidyConverter.ExtractDisc(to!, zip);
+                        var c = s.Strip == true ? TidyConverter.Strip(to!, zip)
+                            : TidyConverter.IsZipTarget(zip) ? TidyConverter.Convert(to!, zip) : TidyConverter.ExtractDisc(to!, zip);
                         if (!c.Ok)
                         {
                             return "changed";

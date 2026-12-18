@@ -58,8 +58,12 @@ public enum IdentityKind
     None,
 }
 
-/// <summary>Which game a file is. Size and Crc are of the game data itself (inside the archive when compressed).</summary>
-public sealed record Identity(IdentityKind Kind, string? SystemId, string? Name, long Size, string? Crc)
+/// <summary>
+/// Which game a file is. Size and Crc are of the game data itself (inside the archive when compressed), as it is now.
+/// For a SNES dump with a 512-byte copier header, <see cref="StripHeader"/> is true and <see cref="CleanCrc"/> is the CRC32 of the data once the header
+/// is gone (its size is <c>Size - 512</c>): that is what the stored file will hold.
+/// </summary>
+public sealed record Identity(IdentityKind Kind, string? SystemId, string? Name, long Size, string? Crc, bool StripHeader = false, string? CleanCrc = null)
 {
     public bool Sure => Kind is IdentityKind.Content or IdentityKind.User or IdentityKind.Disc;
 }

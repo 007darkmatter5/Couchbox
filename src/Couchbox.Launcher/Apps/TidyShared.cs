@@ -51,6 +51,7 @@ public static class Reasons
     public const string SeveralGamesText = "More than one game inside";
     public const string ConvertedText = "Converted to .zip, original kept";
     public const string ExtractedText = "Disc taken out, original kept";
+    public const string StrippedText = "512-byte copier header removed, original kept";
     public const string ConversionFailedText = "Conversion didn't check out";
     public const string NotPlayableText = "Not a game Couchbox can play";
 

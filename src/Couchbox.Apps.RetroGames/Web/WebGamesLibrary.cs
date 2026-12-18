@@ -427,12 +427,17 @@ public static class WebGamesLibrary
         var html = new StringBuilder("<section><h2>").Append(import ? "Import" : GamesLibraryText.TidyText).Append(" — ").Append(Enc(GamesLibraryText.StyleName(preview.Style))).Append("</h2><ul>");
         if (import)
         {
-            var n = preview.Moved + preview.Converted;
+            var n = preview.Moved + preview.Converted + preview.Stripped;
             html.Append("<li>").Append(n == 0 ? "No new games to file" : $"{n} new {(n == 1 ? "game" : "games")} ready to file").Append("</li>");
         }
         else
         {
             AddCount(html, preview.Moved, "game", "games", "will be moved or renamed");
+            if (preview.Stripped > 0)
+            {
+                html.Append("<li>").Append(Enc(GamesLibraryText.StripPreviewLine(preview.Stripped))).Append("</li>");
+            }
+
             if (preview.Converted > 0)
             {
                 html.Append("<li>").Append(preview.Converted).Append(" .7z ").Append(preview.Converted == 1 ? "game" : "games").Append(" will be converted to .zip</li>");
