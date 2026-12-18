@@ -24,7 +24,7 @@ else
 
     @if (_vm.Scanning)
     {
-        <p class="settings-status" role="status" aria-live="polite">@GamesViewModel.ScanningText</p>
+        <p class="settings-status" role="status" aria-live="polite">@_vm.ScanningLine</p>
     }
     else if (_vm.EmptyMessage is { } empty)
     {
@@ -247,6 +247,8 @@ else
 
     public void Dispose()
     {
+        // Back or Home while a Games folder is still being waited for: stop at once.
+        _vm.CancelScan();
         if (ReferenceEquals(Nav.Page, _vm))
         {
             Nav.Page = null;

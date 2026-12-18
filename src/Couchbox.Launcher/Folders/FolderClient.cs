@@ -37,6 +37,9 @@ public interface IFolderClient
 
     /// <summary>Make a saved folder read only or able to change files. Its saved sign-in is kept.</summary>
     Task<FolderResult> SetAccessAsync(string id, string access, CancellationToken ct = default);
+
+    /// <summary>Ask the helper to look at every folder again now. Best effort; answers at once. Stand-ins have nothing to look at.</summary>
+    Task<FolderResult> RefreshAsync(CancellationToken ct = default) => Task.FromResult(FolderResult.Success());
 }
 
 /// <summary>The answers to the add questions. The password is held in memory only until it is sent.</summary>
