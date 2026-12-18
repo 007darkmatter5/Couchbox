@@ -150,7 +150,7 @@ public sealed class GameLibrary : IGameSystemSource
         foreach (var delay in RetryDelays)
         {
             ct.ThrowIfCancellationRequested();
-            await _folders.RefreshAsync(ct);
+            await AskHelperToLookAgainAsync(ct);
             await Wait(delay, ct);
             if (System.Diagnostics.Stopwatch.GetElapsedTime(started) > RetryWindow)
             {
@@ -167,6 +167,28 @@ public sealed class GameLibrary : IGameSystemSource
 
         return result;
     }
+
+    /// <summary>
+    /// Asks the folder helper for a fresh look. This piece also runs on a Couchbox whose <see cref="IFolderClient"/> has no RefreshAsync
+    /// (0.6.53 and older: only its socket client has it, and older ones may have neither): each way of asking is its own method, so a missing
+    /// one is a <see cref="MissingMethodException"/> caught here and not a scan that never ends. The waits still go on without it.
+    /// </summary>
+    private async Task AskHelperToLookAgainAsync(CancellationToken ct)
+    {
+        try
+        {
+            await (_folders is SocketFolderClient socket ? AskSocketAsync(socket, ct) : AskInterfaceAsync(_folders, ct));
+        }
+        catch (MissingMethodException)
+        {
+        }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task AskSocketAsync(SocketFolderClient socket, CancellationToken ct) => socket.RefreshAsync(ct);
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static Task AskInterfaceAsync(IFolderClient folders, CancellationToken ct) => folders.RefreshAsync(ct);
 
     /// <summary>
     /// Scans the ROMs folder inside a Games network folder, and the plain folder on the box. Nothing else in the Games

@@ -206,6 +206,22 @@ public class GamesBootMountRaceTests : GamesScreenBase
         Assert.Equal(Quick.Length, refreshes);
     }
 
+    [Fact]
+    public async Task A_Couchbox_whose_folder_client_has_no_refresh_still_gets_the_waits_and_the_answer()
+    {
+        FourGames();
+        var inner = new MockFolderClient(WithState(FolderState.Offline));
+        var client = new CountingClient(inner, () => throw new MissingMethodException("IFolderClient.RefreshAsync"));
+        var library = new GameLibrary(client, new FolderPaths { SharesDir = Path.Combine(Tmp.FullName, "shares") }, Games,
+            () => TestCatalog.Build().Find("games")!.GameSystems, log: _ => { })
+        {
+            RetryDelays = Quick,
+            Wait = (_, _) => Task.CompletedTask,
+        };
+        var result = await library.ScanWhenReadyAsync();
+        Assert.Equal(LibraryState.Offline, result.State);
+    }
+
     private sealed class CountingClient(MockFolderClient inner, Action onRefresh) : IFolderClient
     {
         public Task<FolderResult> RefreshAsync(CancellationToken ct = default)
