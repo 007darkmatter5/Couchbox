@@ -1339,7 +1339,7 @@ public class TailscaleNavigationTests
             (LauncherNavigation.BackgroundMenuId, LauncherScreen.Background),
             (LauncherNavigation.HelpMenuId, LauncherScreen.Help),
             (LauncherNavigation.PinMenuId, LauncherScreen.Pin), (LauncherNavigation.DiagnosticMenuId, LauncherScreen.Diagnostic),
-            (LauncherNavigation.WebMenuId, LauncherScreen.WebSettings), (LauncherNavigation.TailscaleMenuId, LauncherScreen.Tailscale),
+            (LauncherNavigation.WebMenuId, LauncherScreen.WebSettings), (LauncherNavigation.RestartMenuId, LauncherScreen.Restart), (LauncherNavigation.TailscaleMenuId, LauncherScreen.Tailscale),
             (LauncherNavigation.InstallMenuId, LauncherScreen.Install),
         };
         for (var i = 0; i < expected.Length; i++)
@@ -1354,7 +1354,8 @@ public class TailscaleNavigationTests
 
         Assert.Equal(LauncherNavigation.WebMenuIndex, nav.MenuIndexOf("web"));
         Assert.Equal(LauncherNavigation.TailscaleMenuIndex, nav.MenuIndexOf("tailscale"));
-        Assert.Equal(13, nav.MenuIndexOf("install"));
+        Assert.Equal(LauncherNavigation.RestartMenuIndex, nav.MenuIndexOf("restart"));
+        Assert.Equal(14, nav.MenuIndexOf("install"));
     }
 
     [Fact]
@@ -2351,7 +2352,7 @@ public class TailnetImageTests
     [Fact]
     public void The_version_is_bumped_and_the_readme_uses_tailscale_as_the_worked_example()
     {
-        Assert.Contains("ImageVersion=0.6.52", TsRepo.Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.53", TsRepo.Read("image/mkosi.conf"));
         var readme = TsRepo.Read("README.md");
         Assert.Contains("Worked example: Tailscale (0.6.11)", readme);
         Assert.Contains("## Tailscale (0.6.11)", readme);

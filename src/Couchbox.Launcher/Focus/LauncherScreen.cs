@@ -68,6 +68,9 @@ public enum LauncherScreen
     /// <summary>Settings, Install to this PC (only offered when running from a USB disk).</summary>
     Install,
 
+    /// <summary>Settings, Restart (restart the whole box, after a Cancel / Restart question).</summary>
+    Restart,
+
     /// <summary>Settings, Parental PIN (change the PIN).</summary>
     Pin,
 

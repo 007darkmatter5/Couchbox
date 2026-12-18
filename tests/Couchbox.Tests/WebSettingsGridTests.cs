@@ -158,15 +158,15 @@ public sealed class WebSettingsGridTests : IDisposable
         await _web.TurnOnAsync();
         var cookie = await SignIn();
 
-        // Controllers is always there here; Retro Games only once installed: 7 tiles = 6 + 1.
+        // Controllers is always there here; Retro Games only once installed: 8 tiles = 6 + 2.
         var one = await Get("/settings", cookie);
         Assert.Equal(["status", "folders", "updates", "background", "controllers", "pin"], TileIds(one.Body));
-        Assert.Equal(["diagnostic"], TileIds((await Get("/settings?page=2", cookie)).Body));
+        Assert.Equal(["diagnostic", "restart"], TileIds((await Get("/settings?page=2", cookie)).Body));
 
         InstallGames();
         var first = await Get("/settings", cookie);
         Assert.Equal(["status", "folders", "updates", "games", "background", "games-library"], TileIds(first.Body));
-        Assert.Equal(["controllers", "pin", "diagnostic"], TileIds((await Get("/settings?page=2", cookie)).Body));
+        Assert.Equal(["controllers", "pin", "diagnostic", "restart"], TileIds((await Get("/settings?page=2", cookie)).Body));
         Assert.Contains("Check for and install a new version", first.Body);
         Assert.Contains("Retro Games", first.Body);
     }
@@ -218,12 +218,12 @@ public sealed class WebSettingsGridTests : IDisposable
         var cookie = await SignIn();
         InstallGames();
 
-        // 9 tiles: status, folders, updates, games, background, games-library | controllers, pin, diagnostic.
+        // 9 tiles: status, folders, updates, games, background, games-library | controllers, pin, diagnostic, restart.
         foreach (var (path, id, page) in new[]
         {
             ("/status", "status", 1), ("/folders", "folders", 1), ("/folders/add", "folders", 1), ("/updates", "updates", 1),
             ("/updates/update", "updates", 1), ("/games", "games", 1), ("/background", "background", 1), ("/controllers", "controllers", 2),
-            ("/pin", "pin", 2), ("/diagnostic", "diagnostic", 2),
+            ("/pin", "pin", 2), ("/diagnostic", "diagnostic", 2), ("/restart", "restart", 2),
         })
         {
             var body = (await Get(path, cookie)).Body;

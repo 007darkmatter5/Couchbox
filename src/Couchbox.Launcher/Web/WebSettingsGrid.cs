@@ -36,6 +36,7 @@ public static class WebSettingsGrid
 
         tiles.Add(new("pin", "/pin", "Parental PIN", "Change the 4-digit PIN for Settings"));
         tiles.Add(new("diagnostic", "/diagnostic", "Diagnostic mode", "Let a helper look at this box for a while"));
+        tiles.Add(new("restart", "/restart", "Restart Couchbox", "Restart this box"));
         return WebParts.WithPartTiles(tiles, parts);
     }
 
@@ -73,6 +74,7 @@ public static class WebSettingsGrid
             "controllers" => "<path d=\"M6.5 8h11a4.5 4.5 0 0 1 4.4 5.4l-.7 3.2a2.4 2.4 0 0 1-4 1.2L15 16H9l-2.2 1.8a2.4 2.4 0 0 1-4-1.2l-.7-3.2A4.5 4.5 0 0 1 6.5 8zM8 10.5v3M6.5 12h3\"/>",
             "pin" => "<rect x=\"5.5\" y=\"11\" width=\"13\" height=\"9\" rx=\"1.8\"/><path d=\"M8.5 11V8a3.5 3.5 0 0 1 7 0v3\"/>",
             "diagnostic" => "<path d=\"M2.5 12h4l2.2-6 4.6 12 2.2-6h6\"/>",
+            "restart" => "<path d=\"M12 3.5v8\"/><path d=\"M7.2 6.6a7.5 7.5 0 1 0 9.6 0\"/>",
             _ => "<circle cx=\"12\" cy=\"12\" r=\"8\"/>",
         };
         return "<svg class=\"tile-icon\" width=\"40\" height=\"40\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\">" + paths + "</svg>";

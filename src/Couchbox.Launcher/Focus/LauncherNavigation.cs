@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Apps;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Install;
 using Couchbox.Launcher.Share;
@@ -110,10 +111,11 @@ public sealed class LauncherNavigation
     public const string DiagnosticMenuId = "diagnostic";
     public const string WebMenuId = "web";
     public const string InstallMenuId = "install";
+    public const string RestartMenuId = "restart";
     public const string TailscaleMenuId = "tailscale";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [StatusMenuId, UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, SoundMenuId, ControlsMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId];
+    public static readonly string[] MenuEntries = [StatusMenuId, UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, SoundMenuId, ControlsMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, RestartMenuId];
 
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
@@ -129,10 +131,12 @@ public sealed class LauncherNavigation
     public const int PinMenuIndex = 9;
     public const int DiagnosticMenuIndex = 10;
     public const int WebMenuIndex = 11;
-    public const int InstallMenuIndex = 12;
+    public const int RestartMenuIndex = 12;
 
-    /// <summary>Tailscale, when it is installed, follows Web settings; Install to this PC (index 13 then) follows it.</summary>
-    public const int TailscaleMenuIndex = 12;
+    /// <summary>Tailscale, when it is installed, follows Restart; Install to this PC (index 14 then) follows it.</summary>
+    public const int TailscaleMenuIndex = 13;
+
+    public const int InstallMenuIndex = 13;
 
     private bool _installOffered;
     private bool _tailscaleInstalled;
@@ -151,7 +155,7 @@ public sealed class LauncherNavigation
     /// <summary>True on every Settings screen when a PIN session exists: they show only once the PIN is entered.</summary>
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
-            or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
+            or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Restart or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
             or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings;
@@ -556,6 +560,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Sound => "/settings/sound",
         LauncherScreen.Help => "/settings/help",
         LauncherScreen.Install => "/settings/install",
+        LauncherScreen.Restart => "/settings/restart",
         LauncherScreen.Pin => "/settings/pin",
         LauncherScreen.Diagnostic => "/settings/diagnostic",
         LauncherScreen.WebSettings => "/settings/web",
@@ -608,6 +613,7 @@ public sealed class LauncherNavigation
             "/settings/sound" => LauncherScreen.Sound,
             "/settings/help" => LauncherScreen.Help,
             "/settings/install" => LauncherScreen.Install,
+            "/settings/restart" => LauncherScreen.Restart,
             "/settings/pin" => LauncherScreen.Pin,
             "/settings/diagnostic" => LauncherScreen.Diagnostic,
             "/settings/web" => LauncherScreen.WebSettings,
@@ -703,6 +709,10 @@ public sealed class LauncherNavigation
             // The entry is only ever offered as the last one.
             _installOffered = true;
             MenuIndex = MenuIndexOf(InstallMenuId);
+        }
+        else if (Screen == LauncherScreen.Restart)
+        {
+            MenuIndex = MenuIndexOf(RestartMenuId);
         }
         else if (Screen == LauncherScreen.Tailscale)
         {
@@ -812,7 +822,7 @@ public sealed class LauncherNavigation
     };
 
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
-        or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Pin
+        or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Restart or LauncherScreen.Pin
         or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
         or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.Background;
 
@@ -1091,6 +1101,18 @@ public sealed class LauncherNavigation
                 }
 
                 break;
+            case LauncherScreen.Restart:
+                // The page moves between Cancel and Restart and presses them; Back (Esc, B) is Cancel: back to the list.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+                else if (Page is RestartPageModel { LeaveRequested: true })
+                {
+                    Screen = LauncherScreen.Settings;
+                }
+
+                break;
             case LauncherScreen.Install:
                 // Every key belongs to the page: it cancels (back to the menu) or, mid-install, ignores them.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
@@ -1324,6 +1346,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == InstallMenuId)
                 {
                     Screen = LauncherScreen.Install;
+                }
+                else if (MenuFocusId == RestartMenuId)
+                {
+                    Screen = LauncherScreen.Restart;
                 }
 
                 break;

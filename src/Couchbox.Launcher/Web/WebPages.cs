@@ -43,6 +43,7 @@ public static class WebPages
         "/controllers/leave" or "/controllers/controller" or "/controllers/mouse" => "/controllers",
         "/pin" => "/pin",
         "/diagnostic/on" or "/diagnostic/off" => "/diagnostic",
+        "/restart" => "/restart",
         _ => parts?.Select(p => p.PageForPost(path)).FirstOrDefault(page => page is not null),
     };
 
@@ -1507,6 +1508,53 @@ public static class WebPages
             body.Append("</section>");
             await Show(ctx, "Diagnostic mode", "diagnostic", body.ToString());
         }
+
+        // ---- restart: ask first (a plain GET changes nothing), then one CSRF-checked POST asks the helper to restart the box ----
+
+        async Task RestartPage(HttpContext ctx, string? message = null, bool restarting = false)
+        {
+            var body = new StringBuilder();
+            if (restarting)
+            {
+                body.Append("<p class=\"note\" role=\"status\">").Append(Enc(RestartPageModel.RestartingText)).Append("</p>")
+                    .Append("<p>The box is restarting. This page stops answering for a minute or so; open Settings again once the TV is back on the home screen.</p>");
+            }
+            else
+            {
+                if (message is not null)
+                {
+                    body.Append("<p class=\"note bad\" role=\"status\">").Append(Enc(message)).Append("</p>");
+                }
+
+                body.Append("<section><h2>").Append(Enc(RestartPageModel.Question)).Append("</h2><p>").Append(Enc(RestartPageModel.Explanation)).Append("</p>")
+                    .Append("<form method=\"post\" action=\"/restart\">").Append(Csrf(ctx))
+                    .Append("<button type=\"submit\" class=\"danger\">Restart</button> <a class=\"button plain\" href=\"/settings\">Cancel</a></form></section>");
+            }
+
+            await Show(ctx, "Restart Couchbox", "restart", body.ToString());
+        }
+
+        app.MapGet("/restart", ctx => RestartPage(ctx));
+
+        app.MapPost("/restart", async ctx =>
+        {
+            AppsResult? result = null;
+            try
+            {
+                result = shared.Reboot is { } reboot ? await reboot.RebootAsync(ctx.RequestAborted) : null;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+            }
+
+            if (result is { Ok: true })
+            {
+                await RestartPage(ctx, restarting: true);
+                return;
+            }
+
+            await RestartPage(ctx, result is { Code: AppsCodes.Busy } ? AppsSentences.RestartBusy : AppsSentences.CouldNotRestart);
+        });
 
         app.MapGet("/diagnostic", ctx => DiagnosticPage(ctx));
 
