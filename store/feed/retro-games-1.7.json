@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "serial": 10,
+  "apps": [
+    {
+      "id": "games",
+      "name": "Retro Games",
+      "short": "Play your NES, SNES, Nintendo 64 and arcade games",
+      "kind": "flatpak",
+      "architectures": [
+        "x86_64"
+      ],
+      "size": "3 GB",
+      "download": "1 GB",
+      "needBytes": 3000000000,
+      "note": "It will use your Games folder (Settings, Network folders).",
+      "flatpak": {
+        "ref": "app/org.libretro.RetroArch/x86_64/stable",
+        "appId": "org.libretro.RetroArch",
+        "remote": "flathub",
+        "commit": "bb2d820347e177f8354caa39b1273c3c44c0f63f82c4e115c770bb44e85d26b2",
+        "version": "1.22.2"
+      },
+      "cores": {
+        "url": "https://buildbot.libretro.com/stable/1.22.2/linux/x86_64/RetroArch_cores.7z",
+        "size": 274237400,
+        "sha256": "4b7ed8dc97d4bf035fce182c64b5658c7662e2e9e5d42129538afbd4b6096307",
+        "prefix": "RetroArch-Linux-x86_64/RetroArch-Linux-x86_64.AppImage.home/.config/retroarch/cores/",
+        "files": [
+          {
+            "name": "fceumm_libretro.so",
+            "sha256": "e7a17d1a5dacaeb7e02067f73aafab168f6a249a5dc0059ff16a5df44784d65c"
+          },
+          {
+            "name": "snes9x_libretro.so",
+            "sha256": "f7eb400380a18e94b996acfae5a22fa4261c8ff90fa24c213336548925036442"
+          },
+          {
+            "name": "mame2010_libretro.so",
+            "sha256": "36f248ec49b8c58559bb7a5cf11cfcb89320b0f08c657cf9f733a0636727269f"
+          },
+          {
+            "name": "parallel_n64_libretro.so",
+            "sha256": "26f61c0ed65e23302b6f53d21a638e9952ea1f4cb31b8d55f61b2b15593f5335"
+          },
+          {
+            "name": "mupen64plus_next_libretro.so",
+            "sha256": "9d4a083bb6bed904e4d8732be628181064bae7aac20299327e416a0298d627b9"
+          }
+        ]
+      },
+      "arcade": {
+        "id": "arcade",
+        "name": "Arcade",
+        "core": "mame2010_libretro.so"
+      },
+      "systems": [
+        {
+          "id": "nes",
+          "name": "NES",
+          "extensions": [
+            ".nes"
+          ],
+          "core": "fceumm_libretro.so"
+        },
+        {
+          "id": "snes",
+          "name": "SNES",
+          "extensions": [
+            ".sfc",
+            ".smc"
+          ],
+          "core": "snes9x_libretro.so"
+        },
+        {
+          "id": "n64",
+          "name": "Nintendo 64",
+          "extensions": [
+            ".z64",
+            ".n64",
+            ".v64"
+          ],
+          "core": "parallel_n64_libretro.so",
+          "fallbackCore": "mupen64plus_next_libretro.so"
+        }
+      ],
+      "package": {
+        "version": "1.7",
+        "compat": 3,
+        "testedWith": "0.6.52",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/retro-games-1.7/couchbox-app-games-1.7.tar.gz",
+        "size": 1017513,
+        "sha256": "ece0f3e021112c8f8ff2487974d91a1a77ccd90ed727918dfb54966a530c636e",
+        "notes": [
+          "Fixed: GameCube games now play sound, and NKit discs no longer show a Dolphin warning when they start."
+        ]
+      }
+    },
+    {
+      "id": "plex",
+      "name": "Plex",
+      "short": "Watch movies and shows from your Plex server",
+      "kind": "flatpak",
+      "architectures": [
+        "x86_64"
+      ],
+      "size": "1.5 GB",
+      "download": "770 MB",
+      "needBytes": 2000000000,
+      "note": "Sign in once with the code Plex shows on the TV.",
+      "flatpak": {
+        "ref": "app/tv.plex.PlexHTPC/x86_64/stable",
+        "appId": "tv.plex.PlexHTPC",
+        "remote": "flathub",
+        "commit": "fe71a2cc809547a884e8489ebe321ae4536bfad56b1a54221a881af975b52f79",
+        "version": "1.70.1",
+        "extensions": [
+          {
+            "ref": "runtime/org.freedesktop.Platform.VAAPI.Intel/x86_64/23.08",
+            "commit": "7eeba1b5e659586dca8b285eec6d8bc561b71cfe9ff814810da7ca25cab84b79"
+          }
+        ]
+      },
+      "package": {
+        "version": "1.0",
+        "compat": 1,
+        "testedWith": "0.6.48"
+      }
+    },
+    {
+      "id": "tailscale",
+      "name": "Tailscale",
+      "short": "Reach this box from your own devices, away from home",
+      "kind": "system",
+      "architectures": [
+        "x86_64",
+        "aarch64"
+      ],
+      "size": "80 MB",
+      "download": "40 MB",
+      "needBytes": 250000000,
+      "note": "Off until you sign in on the TV. Only you choose what it opens.",
+      "system": {
+        "version": "1.106.4",
+        "payloads": [
+          {
+            "arch": "x86_64",
+            "url": "https://pkgs.tailscale.com/stable/tailscale_1.106.4_amd64.tgz",
+            "size": 41759804,
+            "sha256": "b2ed0c7b6109669d690ceef57e9112a0fc24f45c5cafacdc2ae999a91d1050f1",
+            "prefix": "tailscale_1.106.4_amd64/",
+            "files": [
+              {
+                "name": "tailscale",
+                "sha256": "b96607410afcb8e8d24d03ae98ab34202879955e5b6742f08db590d73d0a6f88",
+                "executable": true
+              },
+              {
+                "name": "tailscaled",
+                "sha256": "cd3b87de81ef21bc312c0ea16339264593e1f6671df45ddd0e31b82d6c54d6b0",
+                "executable": true
+              }
+            ]
+          },
+          {
+            "arch": "aarch64",
+            "url": "https://pkgs.tailscale.com/stable/tailscale_1.106.4_arm64.tgz",
+            "size": 38399642,
+            "sha256": "60f9338104b1fef6cb1a9bfc2343ada46af245f31ec725851df267b8fa4d987d",
+            "prefix": "tailscale_1.106.4_arm64/",
+            "files": [
+              {
+                "name": "tailscale",
+                "sha256": "701dfbd9be1a5170423bd5b01a6e8d21d27cfc692915b5bc28d0557dc8320629",
+                "executable": true
+              },
+              {
+                "name": "tailscaled",
+                "sha256": "809ee38942ec903502357dc664d34c62258c5589456cbb939aa715b0a08203c3",
+                "executable": true
+              }
+            ]
+          }
+        ],
+        "service": {
+          "exec": "tailscaled",
+          "args": [
+            "--state={state}/tailscaled.state",
+            "--statedir={state}",
+            "--socket={run}/tailscaled.sock",
+            "--tun=tailscale0",
+            "--port=41641"
+          ]
+        }
+      }
+    }
+  ]
+}
