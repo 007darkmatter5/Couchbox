@@ -32,8 +32,8 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
 
     public GameCommand? Prepare(GameLaunchRequest request)
     {
-        var program = Program(request.Apps);
-        if (program is null || request.Game.ArtName is not { Length: > 0 } id || !File.Exists(request.Game.Path))
+        var launcher = Program(request.Apps);
+        if (launcher is null || request.Game.ArtName is not { Length: > 0 } id || !File.Exists(request.Game.Path))
         {
             return null;
         }
@@ -49,8 +49,31 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
         }
 
         // Where the game's program is, relative to its folder (the folder is carried in Core).
-        var relative = Path.GetRelativePath(game.Core, game.Path).Replace(Path.DirectorySeparatorChar, '/');
-        RecompsRegistry.Register(Path.Combine(data, LibraryDirName), id, game.Title, game.Core, relative);
+        // A native program on a network folder has no execute bit there: it is run from a copy on this box's disk (see RecompsRunCopy).
+        // A refusal (the folder cannot be read, the disk is full) means the game does not start, and RecompLauncher is never started to show its own screen.
+        var folder = game.Core;
+        var program = game.Path;
+        if (RecompsRunCopy.NeedsCopy(program))
+        {
+            var copy = Path.Combine(request.Apps.RecompsDataDir, "run", RecompsWatchdog.FolderName(id));
+            program = RecompsRunCopy.Prepare(folder, program, copy);
+            folder = copy;
+            request.Log("couchbox-games: a recomp runs from a copy on this box (its folder has no execute bit)");
+        }
+
+        var relative = Path.GetRelativePath(folder, program).Replace(Path.DirectorySeparatorChar, '/');
+        var libraryFolder = Path.Combine(data, LibraryDirName);
+        RecompsRegistry.Register(libraryFolder, id, game.Title, folder, relative);
+        var marker = RecompsWatchdog.MarkerFor(libraryFolder, id);
+        try
+        {
+            // A marker left by an earlier start must not make this one look started.
+            File.Delete(marker);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+
         var env = new Dictionary<string, string>(request.Environment)
         {
             ["HOME"] = home,
@@ -62,7 +85,7 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
             ["SDL_VIDEODRIVER"] = "wayland",
         };
         request.Log("couchbox-games: a recomp is starting");
-        return new GameCommand(program, ["--bigpicture", "--play", id], env);
+        return new GameCommand(launcher, ["--bigpicture", "--play", id], env, Watchdog: new RecompsWatchdog(marker));
     }
 }
 

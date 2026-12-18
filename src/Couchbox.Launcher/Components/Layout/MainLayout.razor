@@ -25,7 +25,7 @@
     else if (Nav.NeedsPin)
     {
         // Every Settings screen, whichever way it was reached, shows only once the PIN is in.
-        <RequirePin>@Body</RequirePin>
+        <RequirePin Prompt="@(Nav.Screen == LauncherScreen.RecompsFolder ? "Enter your PIN to choose the recomps folder" : null)">@Body</RequirePin>
     }
     else
     {

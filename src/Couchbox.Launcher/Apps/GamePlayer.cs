@@ -83,6 +83,8 @@ public sealed class GamePlayer : IDisposable
     private CancellationTokenSource? _loadingStop;
     private Timer? _stamp;
     private bool _endRequested;
+    private bool _neverStarted;
+    private CancellationTokenSource? _watchdogStop;
     private DateTimeOffset _ignoreUntil;
     private readonly Func<string, bool>? _systemOn;
     private readonly Func<IReadOnlyList<IGameEngine>> _engines;
@@ -259,7 +261,13 @@ public sealed class GamePlayer : IDisposable
             {
                 _running = process;
                 _endRequested = false;
+                _neverStarted = false;
                 LastPath = game.Path;
+            }
+
+            if (command.Watchdog is { } watchdog)
+            {
+                StartWatchdog(watchdog, process);
             }
 
             _log("couchbox-games: a game started");
@@ -278,6 +286,39 @@ public sealed class GamePlayer : IDisposable
             Release();
             return LaunchOutcome.Unavailable;
         }
+    }
+
+    // The engine's watchdog (RecompLauncher): when the game never started, the program is ended at once so its own screen is not left up.
+    private void StartWatchdog(IGameWatchdog watchdog, IRunningGame process)
+    {
+        var stop = new CancellationTokenSource();
+        _watchdogStop = stop;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var result = await watchdog.RunAsync(process, stop.Token);
+                if (result == WatchResult.Fine || stop.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (result == WatchResult.NeverStarted)
+                {
+                    _log("couchbox-games: the game never started; ending its program");
+                    lock (_lock)
+                    {
+                        _neverStarted = true;
+                    }
+                }
+
+                await EndAsync();
+            }
+            catch (Exception e)
+            {
+                _log($"couchbox-games: game watch failed ({e.GetType().Name})");
+            }
+        });
     }
 
     /// <summary>Ends the game now (also what the Guide button does).</summary>
@@ -354,6 +395,14 @@ public sealed class GamePlayer : IDisposable
     private async Task WaitAsync(IRunningGame process, DateTimeOffset started, Task watching)
     {
         var code = await process.Exited;
+        try
+        {
+            _watchdogStop?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
         Closing = true;
         Changed?.Invoke();
         // The watcher ends with the game; wait for it so it can't touch the files of the next game.
@@ -368,7 +417,8 @@ public sealed class GamePlayer : IDisposable
         var quick = _time.GetUtcNow() - started < FailedWithin;
         lock (_lock)
         {
-            DidNotStart = quick && code != 0 && !_endRequested;
+            DidNotStart = _neverStarted || (quick && code != 0 && !_endRequested);
+            _neverStarted = false;
             _running = null;
             _endRequested = false;
             Current = null;

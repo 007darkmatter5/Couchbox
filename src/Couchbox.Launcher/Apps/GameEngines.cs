@@ -24,7 +24,27 @@ public sealed record GameLaunchRequest(
 /// The program that plays one game: what to start, with what arguments and environment. <paramref name="KillFlatpakApp"/> is the flatpak app id
 /// that is stopped with <c>flatpak kill</c> if the program does not leave when asked (null for a program that is not a flatpak).
 /// </summary>
-public sealed record GameCommand(string File, IReadOnlyList<string> Args, IReadOnlyDictionary<string, string> Environment, string? KillFlatpakApp = null);
+/// <param name="Watchdog">Optional: watches the started program and says when it never really started or is over, for a program that would otherwise show its own screen (RecompLauncher's library).</param>
+public sealed record GameCommand(string File, IReadOnlyList<string> Args, IReadOnlyDictionary<string, string> Environment, string? KillFlatpakApp = null, IGameWatchdog? Watchdog = null);
+
+/// <summary>What a watchdog found out about a program the shared session started.</summary>
+public enum WatchResult
+{
+    /// <summary>Nothing to do: the program runs on, or ended by itself.</summary>
+    Fine,
+
+    /// <summary>The game never started: end the program now and tell the person the game did not start.</summary>
+    NeverStarted,
+
+    /// <summary>The game is over but the program is still up: end it now, quietly.</summary>
+    Over,
+}
+
+/// <summary>Runs beside a started program until it ends or the watch has an answer. Never throws.</summary>
+public interface IGameWatchdog
+{
+    Task<WatchResult> RunAsync(IRunningGame process, CancellationToken ct);
+}
 
 /// <summary>
 /// A way of running games, brought by an app (shared app API 3). Retro Games brings RetroArch; an app can bring another runner (a standalone

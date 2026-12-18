@@ -643,7 +643,7 @@ public class RecompsPlayTests : PlayerTestBase
 
     private RecompGame Game(string title = "Test Game")
     {
-        var dir = RecompsKit.Recomp(Path.Combine(Tmp.FullName, "share", "Recomps"), title, "bin/run.sh");
+        var dir = RecompsKit.Recomp(Path.Combine(Tmp.FullName, "share", "Recomps"), title, "bin/run.sh", Encoding.ASCII.GetBytes("#!/bin/sh\nsleep 600\n" + new string('#', 80)));
         return RecompsScanner.Scan(Path.Combine(Tmp.FullName, "share", "Recomps")).Single();
     }
 
