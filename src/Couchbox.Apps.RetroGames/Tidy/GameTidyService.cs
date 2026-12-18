@@ -785,7 +785,7 @@ public sealed class GameTidyService
                         && rec.Run.Steps.Values.FirstOrDefault(s => s.Kind == StepKinds.Convert7z && s.To == zip) is { } conv
                         && rec.Run.DoneLines.GetValueOrDefault(conv.N) is { Crc: { } crc, Size: { } size })
                     {
-                        return (_planner.BuildUnconvert(root, rel, from, zip, size, crc, settings), null, null);
+                        return (_planner.BuildUnconvert(root, rel, from, zip, size, crc, settings, conv.Strip == true), null, null);
                     }
 
                     return (_planner.BuildPutBack(root, rel, from, settings), null, null);

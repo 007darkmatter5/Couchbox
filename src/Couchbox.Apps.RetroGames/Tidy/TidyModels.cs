@@ -69,6 +69,9 @@ public sealed class JournalLine
     /// <summary>The step this one belongs to (a picture or a save that follows its game). If that step fails this one is skipped.</summary>
     [JsonPropertyName("parent")] public int? Parent { get; set; }
 
+    /// <summary>For a conversion step: the file is a SNES ROM with a 512-byte copier header, and the new file is made without it.</summary>
+    [JsonPropertyName("strip")] public bool? Strip { get; set; }
+
     /// <summary>The name only changes capitals: done in two steps through a temporary name.</summary>
     [JsonPropertyName("caseOnly")] public bool? CaseOnly { get; set; }
     [JsonPropertyName("why")] public string? Why { get; set; }

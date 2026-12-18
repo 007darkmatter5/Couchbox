@@ -15,6 +15,34 @@ public sealed class TidyIdentifier(IdentifiedStore identified)
 
     public Identity Identify(Candidate c)
     {
+        return WithStrip(c, IdentifyContent(c));
+    }
+
+    /// <summary>Marks a sure SNES identity whose file has a copier header (see <see cref="SnesHeader"/>); anything else comes back as it was.</summary>
+    public static Identity WithStrip(Candidate c, Identity id)
+    {
+        if (c.System?.Id != "snes" || !id.Sure || !SnesHeader.SizeFits(id.Size) || id.Size > MaxBytes)
+        {
+            return id;
+        }
+
+        // A SNES dump with a 512-byte copier header is recognised (matching above already looked past it) and marked, so it is stored without it.
+        if (c.IsArchive && (c.InnerName is null || !SnesHeader.IsRomName(c.InnerName)))
+        {
+            return id;
+        }
+
+        var bytes = c.IsArchive ? ReadInner(c) : ReadFile(c.Full);
+        if (bytes is null || !SnesHeader.IsCopierHeadered(bytes))
+        {
+            return id;
+        }
+
+        return id with { StripHeader = true, CleanCrc = Crc32Util.Hex(Crc32Util.Of(bytes.AsSpan(SnesHeader.CopierSize))) };
+    }
+
+    private Identity IdentifyContent(Candidate c)
+    {
         var system = c.System;
         var list = system is null ? null : GameLists.For(system.Id);
         if (system is null || list is null)
@@ -71,7 +99,15 @@ public sealed class TidyIdentifier(IdentifiedStore identified)
                 bytes ??= c.IsArchive ? ReadInner(c) : ReadFile(c.Full);
                 if (bytes is not null && HeaderlessView(system.Id, bytes) is { } view)
                 {
-                    hit = Pick(list.FindContent(Crc32Util.Of(view.Span), view.Length), c);
+                    var viewCrc = Crc32Util.Of(view.Span);
+
+                    // A game a person named is kept by the content as it was then: with or without the header.
+                    if (identified.Find(view.Length, Crc32Util.Hex(viewCrc)) is { } viewNamed)
+                    {
+                        return new Identity(IdentityKind.User, viewNamed.System, viewNamed.Name, size, crc);
+                    }
+
+                    hit = Pick(list.FindContent(viewCrc, view.Length), c);
                     if (hit is not null)
                     {
                         return new Identity(IdentityKind.Content, system.Id, hit, size, crc);
