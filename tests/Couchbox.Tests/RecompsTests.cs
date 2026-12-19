@@ -193,6 +193,25 @@ public class RecompsStoreTests : SplitTestBase
     }
 
     [Fact]
+    public async Task Open_on_the_installed_Recomps_page_goes_to_Recomps_not_Retro_Games()
+    {
+        var (core, _, _, _) = Setup();
+        Assert.True((await core.StartInstallAsync("recomps")).Ok);
+        await core.Work;
+        await core.Work;
+
+        var app = Catalog.Parse(RecompsKit.Catalog(SplitKit.PackageBlock("1.0", 3, null, PieceUrl, [1]))).Find("recomps")!;
+        var pins = new PinStore(new PinPaths { Directory = Path.Combine(Tmp.FullName, "pin") });
+        var vm = new AppPageViewModel(app, new MockAppsClient(), pins, Split, "x86_64");
+        var opened = 0;
+        vm.OpenRequested += () => opened++;
+        Assert.Equal("Open", vm.Buttons[0].Label);
+        vm.Handle(NavCommand.Select);
+        Assert.Equal(1, opened);
+        Assert.Equal(LauncherScreen.Recomps, vm.OpenScreen);
+    }
+
+    [Fact]
     public void A_piece_app_is_listed_for_pcs_only()
     {
         var piece = RecompsKit.Piece(PayloadUrl, [1], _payloadFiles, SplitKit.Sha([1]));
