@@ -151,10 +151,19 @@ public static class RecompsRegistry
             var entry = installed[g.Id] as JsonObject;
             if (entry is null)
             {
-                // Same game, new id (1.2's own-... entry, or one RecompLauncher added itself for the share's folder): its play time and settings go with it.
-                var old = (g.Replaces is { Length: > 0 } && installed[g.Replaces] is JsonObject r && (IsOurs(r) || PointsInto(r, shareRoot)) ? r : null)
-                    ?? installed.Select(kv => kv.Value as JsonObject).FirstOrDefault(o => o is not null && g.Source is not null && SamePath(o["path"], g.Source));
-                entry = old is null ? [] : (JsonObject)old.DeepClone();
+                // Same game, new id: its play time and settings go with it. The entry RecompLauncher's own user made for the share's folder comes first
+                // (that is where their settings are), then the one an earlier Couchbox registered (1.2's own-... id). The longest play time of them all is kept.
+                var olds = installed.Select(kv => kv.Value as JsonObject)
+                    .Where(o => o is not null && o["id"]?.ToString() != g.Id && ((g.Source is not null && SamePath(o["path"], g.Source)) || (g.Replaces is { Length: > 0 } && o["id"]?.ToString() == g.Replaces && (IsOurs(o) || PointsInto(o, shareRoot)))))
+                    .Select(o => o!)
+                    .OrderBy(o => IsOurs(o) ? 1 : 0)
+                    .ToList();
+                entry = olds.Count == 0 ? [] : (JsonObject)olds[0].DeepClone();
+                var played = olds.Select(o => o["played_secs"] is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0).DefaultIfEmpty(0).Max();
+                if (olds.Count > 0 && played > 0)
+                {
+                    entry["played_secs"] = played;
+                }
             }
 
             entry["id"] = g.Id;
