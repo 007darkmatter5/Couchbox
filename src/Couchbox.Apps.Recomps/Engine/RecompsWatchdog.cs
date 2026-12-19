@@ -7,8 +7,8 @@ namespace Couchbox.Launcher.Apps;
 /// </summary>
 public sealed class RecompsWatchdog(string markerFile, TimeSpan? startWait = null, TimeSpan? poll = null, Func<string, bool>? alive = null) : IGameWatchdog
 {
-    /// <summary>How long the game has to show up. RecompLauncher has nothing to sync or ask (no cloud, setup done), so it is quick; a slow share is allowed some time.</summary>
-    public static readonly TimeSpan StartWait = TimeSpan.FromSeconds(25);
+    /// <summary>How long the game has to show up. RecompLauncher has nothing to sync or ask (no cloud, setup done) and the program is on this box's own disk; on the test VM the marker came within 3 s. Short on purpose: until the marker shows, a failed start would show RecompLauncher's own library.</summary>
+    public static readonly TimeSpan StartWait = TimeSpan.FromSeconds(10);
 
     /// <summary>How long a vanished marker must stay gone, so a rewrite of the file is not taken for the end of the game.</summary>
     public static readonly TimeSpan GoneFor = TimeSpan.FromSeconds(4);

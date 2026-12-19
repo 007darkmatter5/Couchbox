@@ -83,8 +83,81 @@ public class RecompsRunCopyTests : IDisposable
     public void Dispose() => _tmp.Delete(true);
 }
 
+public class RecompsElfCheckTests : IDisposable
+{
+    private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-elf-");
+
+    /// <summary>A minimal 64-bit ELF: header, one program header, and (when given) a PT_INTERP naming a loader.</summary>
+    private string Elf(string name, ushort machine = 62, byte cls = 2, string? interpreter = null)
+    {
+        var bytes = new byte[64 + 56 + 64];
+        bytes[0] = 0x7F; bytes[1] = (byte)'E'; bytes[2] = (byte)'L'; bytes[3] = (byte)'F';
+        bytes[4] = cls; bytes[5] = 1; bytes[6] = 1;
+        BitConverter.GetBytes((ushort)2).CopyTo(bytes, 16);
+        BitConverter.GetBytes(machine).CopyTo(bytes, 18);
+        BitConverter.GetBytes(64L).CopyTo(bytes, 32);
+        BitConverter.GetBytes((ushort)64).CopyTo(bytes, 52);
+        BitConverter.GetBytes((ushort)56).CopyTo(bytes, 54);
+        BitConverter.GetBytes((ushort)1).CopyTo(bytes, 56);
+        var text = System.Text.Encoding.ASCII.GetBytes((interpreter ?? string.Empty) + "\0");
+        BitConverter.GetBytes(interpreter is null ? 1u : 3u).CopyTo(bytes, 64); // PT_LOAD or PT_INTERP
+        BitConverter.GetBytes(120L).CopyTo(bytes, 64 + 8);
+        BitConverter.GetBytes((long)text.Length).CopyTo(bytes, 64 + 32);
+        text.CopyTo(bytes, 120);
+        var file = Path.Combine(_tmp.FullName, name);
+        File.WriteAllBytes(file, bytes);
+        return file;
+    }
+
+    [Fact]
+    public void A_static_program_and_one_whose_loader_is_here_look_fine()
+    {
+        Assert.Null(RecompsRunCopy.Problem(Elf("static")));
+        Assert.Null(RecompsRunCopy.Problem(Elf("dyn", interpreter: "/lib64/ld-linux-x86-64.so.2"), _ => true));
+    }
+
+    [Fact]
+    public void A_program_for_another_machine_or_without_its_loader_is_refused_before_anything_starts()
+    {
+        Assert.Contains("64-bit", RecompsRunCopy.Problem(Elf("arm", machine: 183))!);
+        Assert.Contains("64-bit", RecompsRunCopy.Problem(Elf("x86", cls: 1))!);
+        Assert.Contains("loader", RecompsRunCopy.Problem(Elf("noloader", interpreter: "/nonexistent/ld.so"), _ => false)!);
+    }
+
+    [Fact]
+    public void A_script_a_missing_file_and_garbage_after_the_magic_are_not_judged_here()
+    {
+        var script = Path.Combine(_tmp.FullName, "run.sh");
+        File.WriteAllText(script, "#!/bin/sh\n" + new string('#', 100));
+        Assert.Null(RecompsRunCopy.Problem(script));
+        Assert.Null(RecompsRunCopy.Problem(Path.Combine(_tmp.FullName, "missing")));
+        var junk = Path.Combine(_tmp.FullName, "junk");
+        File.WriteAllBytes(junk, [0x7F, (byte)'E', (byte)'L', (byte)'F', .. Enumerable.Repeat((byte)0xff, 300)]);
+        Assert.NotNull(RecompsRunCopy.Problem(junk));
+    }
+
+    public void Dispose() => _tmp.Delete(true);
+}
+
 public class RecompsStartTests : PlayerTestBase
 {
+    [Fact]
+    public async Task A_program_that_cannot_run_on_this_box_never_starts_RecompLauncher()
+    {
+        var run = Apps.EmulatorDir(RecompsEngine.EmulatorId);
+        Directory.CreateDirectory(run);
+        File.WriteAllText(Path.Combine(run, "AppRun"), "#!/bin/sh\n");
+        var root = Path.Combine(Tmp.FullName, "share", "Recomps");
+        var dir = RecompsKit.Recomp(root, "Broken", "Broken", [0x7F, (byte)'E', (byte)'L', (byte)'F', .. Enumerable.Repeat((byte)0xff, 300)]);
+        var game = RecompsScanner.Scan(root).Single();
+        using var player = new GamePlayer(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true,
+            leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") },
+            engines: () => [new RecompsEngine(Apps)]);
+        Assert.Equal(LaunchOutcome.Unavailable, await player.LaunchAsync(game.ToEntry()));
+        Assert.Empty(Runner.Started);
+        Assert.Contains(Log, l => l.Contains("cannot run on this box"));
+    }
+
     private GamePlayer RecompsPlayer() => new(Runner, Input, Games, Apps, Time, line => Log.Add(line), TimeSpan.FromHours(1), fileExists: _ => true,
         leave: new LeaveGameStore(Games), sound: new Couchbox.Launcher.Diagnostics.SoundPaths { SoundDir = Path.Combine(Tmp.FullName, "sound") },
         engines: () => [new RecompsEngine(Apps)]);

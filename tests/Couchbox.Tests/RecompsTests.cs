@@ -19,7 +19,23 @@ namespace Couchbox.Tests;
 
 internal static class RecompsKit
 {
-    public static readonly byte[] Elf = [0x7F, (byte)'E', (byte)'L', (byte)'F', .. new byte[200]];
+    /// <summary>A minimal valid static x86-64 ELF (header and one program header), so the check before a start passes.</summary>
+    public static readonly byte[] Elf = MakeElf();
+
+    private static byte[] MakeElf()
+    {
+        var bytes = new byte[256];
+        bytes[0] = 0x7F; bytes[1] = (byte)'E'; bytes[2] = (byte)'L'; bytes[3] = (byte)'F';
+        bytes[4] = 2; bytes[5] = 1; bytes[6] = 1;
+        BitConverter.GetBytes((ushort)2).CopyTo(bytes, 16);
+        BitConverter.GetBytes((ushort)62).CopyTo(bytes, 18);
+        BitConverter.GetBytes(64L).CopyTo(bytes, 32);
+        BitConverter.GetBytes((ushort)64).CopyTo(bytes, 52);
+        BitConverter.GetBytes((ushort)56).CopyTo(bytes, 54);
+        BitConverter.GetBytes((ushort)1).CopyTo(bytes, 56);
+        BitConverter.GetBytes(1u).CopyTo(bytes, 64);
+        return bytes;
+    }
 
     public static FolderItem GamesFolder(string id = "games", string access = FolderAccess.ReadWrite, FolderState state = FolderState.Online) =>
         new(id, id, FolderTypes.Smb, access, "Games", state, null, true);

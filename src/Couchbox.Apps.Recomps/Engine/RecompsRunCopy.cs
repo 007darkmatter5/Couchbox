@@ -19,6 +19,72 @@ public static class RecompsRunCopy
 
     private const int XOk = 1;
 
+    /// <summary>
+    /// Why this native program could not run on this box (null when it looks fine): not 64-bit x86 Linux, or its program loader is not here. Cheap and
+    /// certain, so a program that cannot run never reaches RecompLauncher (whose own screen would show).
+    /// </summary>
+    public static string? Problem(string program, Func<string, bool>? exists = null)
+    {
+        exists ??= File.Exists;
+        try
+        {
+            using var stream = new FileStream(program, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var head = new byte[64];
+            if (stream.Read(head) < 64 || head[0] != 0x7F || head[1] != (byte)'E' || head[2] != (byte)'L' || head[3] != (byte)'F')
+            {
+                return null; // not an ELF: a script or something RecompLauncher handles
+            }
+
+            var type = BitConverter.ToUInt16(head, 16);
+            var machine = BitConverter.ToUInt16(head, 18);
+            if (head[4] != 2 || head[5] != 1 || machine != 62 || (type != 2 && type != 3))
+            {
+                return "not a 64-bit Linux program for this PC";
+            }
+
+            var phoff = BitConverter.ToInt64(head, 32);
+            var phentsize = BitConverter.ToUInt16(head, 54);
+            var phnum = BitConverter.ToUInt16(head, 56);
+            if (phentsize < 56 || phnum == 0 || phnum > 128 || phoff < 64 || phoff > stream.Length)
+            {
+                return "damaged program";
+            }
+
+            for (var i = 0; i < phnum; i++)
+            {
+                var entry = new byte[56];
+                stream.Position = phoff + (long)i * phentsize;
+                if (stream.Read(entry) < 56)
+                {
+                    return "damaged program";
+                }
+
+                if (BitConverter.ToUInt32(entry, 0) != 3) // PT_INTERP
+                {
+                    continue;
+                }
+
+                var offset = BitConverter.ToInt64(entry, 8);
+                var size = (int)Math.Min(BitConverter.ToInt64(entry, 32), 256);
+                var bytes = new byte[size];
+                stream.Position = offset;
+                if (offset < 0 || stream.Read(bytes) < size)
+                {
+                    return "damaged program";
+                }
+
+                var interpreter = System.Text.Encoding.ASCII.GetString(bytes).TrimEnd('\0');
+                return exists(interpreter) ? null : "its program loader is missing";
+            }
+
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null; // unreadable here: the start itself reports it
+        }
+    }
+
     /// <summary>True when this program would be refused for lack of the execute bit and is a native program that needs one.</summary>
     public static bool NeedsCopy(string program)
     {

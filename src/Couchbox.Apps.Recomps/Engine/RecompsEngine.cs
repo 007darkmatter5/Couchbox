@@ -53,6 +53,12 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
         // A refusal (the folder cannot be read, the disk is full) means the game does not start, and RecompLauncher is never started to show its own screen.
         var folder = game.Core;
         var program = game.Path;
+        if (RecompsRunCopy.Problem(program) is { } problem)
+        {
+            request.Log("couchbox-games: a recomp cannot run on this box: " + problem);
+            return null;
+        }
+
         if (RecompsRunCopy.NeedsCopy(program))
         {
             var copy = Path.Combine(request.Apps.RecompsDataDir, "run", RecompsWatchdog.FolderName(id));
