@@ -233,7 +233,8 @@ public class RecompsBigPictureTests : PlayerTestBase
         // The folder the launcher is pointed at, and the recomp found there.
         var library = Path.Combine(Apps.RecompsDataDir, "data", RecompsEngine.LibraryDirName, "library.json");
         var root = System.Text.Json.JsonDocument.Parse(File.ReadAllText(library)).RootElement;
-        Assert.Equal(Path.Combine(_folders.SharesDir, "games", "Recomps"), root.GetProperty("settings").GetProperty("library_dir").GetString());
+        // 1.3: the recomp is staged on this box (the test share has no execute bit), so the launcher is pointed at the folder of copies, not the share.
+        Assert.Equal(Path.Combine(Apps.RecompsDataDir, "run"), root.GetProperty("settings").GetProperty("library_dir").GetString());
         Assert.Single(root.GetProperty("installed").EnumerateObject());
         Assert.Equal(0, _left);
         await Player.EndAsync();

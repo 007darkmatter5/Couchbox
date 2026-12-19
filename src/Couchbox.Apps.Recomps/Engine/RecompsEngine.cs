@@ -63,6 +63,8 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
         }
 
         var game = request.Game;
+        // The id RecompLauncher knows the game by (the catalog's when matched); the run copy keeps the game's own id so 1.2's copy and saves carry on.
+        var libraryId = game.InnerName is { Length: > 0 } li ? li : id;
         var env = ProgramEnvironment(request.Apps, request.Environment, out var data);
 
         // Where the game's program is, relative to its folder (the folder is carried in Core).
@@ -86,8 +88,8 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
 
         var relative = Path.GetRelativePath(folder, program).Replace(Path.DirectorySeparatorChar, '/');
         var libraryFolder = Path.Combine(data, LibraryDirName);
-        RecompsRegistry.Register(libraryFolder, id, game.Title, folder, relative);
-        var marker = RecompsWatchdog.MarkerFor(libraryFolder, id);
+        RecompsRegistry.Register(libraryFolder, libraryId, game.Title, folder, relative, replaces: id, source: game.Core);
+        var marker = RecompsWatchdog.MarkerFor(libraryFolder, libraryId);
         try
         {
             // A marker left by an earlier start must not make this one look started.
@@ -98,7 +100,7 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
         }
 
         request.Log("couchbox-games: a recomp is starting");
-        return new GameCommand(launcher, ["--bigpicture", "--play", id], env, Watchdog: new RecompsWatchdog(marker));
+        return new GameCommand(launcher, ["--bigpicture", "--play", libraryId], env, Watchdog: new RecompsWatchdog(marker));
     }
 }
 
@@ -110,28 +112,72 @@ public static class RecompsRegistry
 {
     public const string Tag = "couchbox";
 
-    public static void Register(string dataFolder, string id, string name, string gameFolder, string programRelative) =>
-        Write(dataFolder, [(id, name, gameFolder, programRelative)], Directory.GetParent(gameFolder)?.FullName ?? gameFolder);
+    /// <summary>One recomp for the library file: the id RecompLauncher knows it by, where it is run from (the staged copy on this box, or the share), and where it lies on the recomps folder.</summary>
+    public readonly record struct Registration(string Id, string Name, string Folder, string ProgramRelative, string? Replaces = null, string? Source = null);
 
-    /// <summary>RecompLauncher view: the library file points at the recomps folder and lists every recomp found there (each where it is).</summary>
-    public static void RegisterLibrary(string dataFolder, string recompsFolder, IEnumerable<(string Id, string Name, string Folder, string ProgramRelative)> games) =>
-        Write(dataFolder, games, recompsFolder);
+    /// <summary>
+    /// Couchbox view: registers the one game about to start under <paramref name="id"/>. <paramref name="replaces"/> is the id an earlier Recomps
+    /// (1.2: <c>own-...</c>) registered it under; that old Couchbox-tagged entry is dropped and its play time and settings move to the new one.
+    /// <paramref name="source"/> is the game's own folder on the recomps folder. Other Couchbox games in the file are never touched; an entry that
+    /// points into the recomps folder at a program with no execute bit (RecompLauncher could not start it) is dropped, whoever added it.
+    /// </summary>
+    public static void Register(string dataFolder, string id, string name, string gameFolder, string programRelative, string? replaces = null, string? source = null) =>
+        Write(dataFolder, [new Registration(id, name, gameFolder, programRelative, replaces, source)], Directory.GetParent(gameFolder)?.FullName ?? gameFolder,
+            source is null ? null : Directory.GetParent(source)?.FullName, pruneStale: false);
 
-    private static void Write(string dataFolder, IEnumerable<(string Id, string Name, string Folder, string ProgramRelative)> games, string libraryDir)
+    /// <summary>
+    /// RecompLauncher view: the library file points at <paramref name="libraryDir"/> and lists every recomp found in <paramref name="recompsFolder"/> (each
+    /// where it runs from). Entries Couchbox registered earlier (tag "couchbox") that are no longer in the list (1.2's <c>own-...</c> ids, a recomp taken
+    /// off the share) are removed, and so is every entry, whoever added it, that points into the recomps folder and is not in the list (RecompLauncher
+    /// would start it straight off the share: Permission denied). Entries pointing anywhere else, added in RecompLauncher itself, are never removed.
+    /// </summary>
+    public static void RegisterLibrary(string dataFolder, string recompsFolder, string libraryDir, IEnumerable<Registration> games) =>
+        Write(dataFolder, games, libraryDir, recompsFolder, pruneStale: true);
+
+    /// <summary>Which folder RecompLauncher is told is the library: this box's staged copies when any game runs from one, else the recomps folder itself.</summary>
+    public static string LibraryDirFor(string recompsFolder, string runFolder, IEnumerable<Registration> games) =>
+        games.Any(g => Inside(runFolder, g.Folder)) ? runFolder : recompsFolder;
+
+    private static void Write(string dataFolder, IEnumerable<Registration> games, string libraryDir, string? shareRoot, bool pruneStale)
     {
         Directory.CreateDirectory(dataFolder);
         var file = Path.Combine(dataFolder, "library.json");
         var root = ReadObject(file);
         var installed = root["installed"] as JsonObject ?? [];
-        foreach (var (id, name, gameFolder, programRelative) in games)
+        var list = games.ToList();
+        var current = list.Select(g => g.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var g in list)
         {
-            var entry = installed[id] as JsonObject ?? [];
-            entry["id"] = id;
-            entry["name"] = name;
+            var entry = installed[g.Id] as JsonObject;
+            if (entry is null)
+            {
+                // Same game, new id (1.2's own-... entry, or one RecompLauncher added itself for the share's folder): its play time and settings go with it.
+                var old = (g.Replaces is { Length: > 0 } && installed[g.Replaces] is JsonObject r && (IsOurs(r) || PointsInto(r, shareRoot)) ? r : null)
+                    ?? installed.Select(kv => kv.Value as JsonObject).FirstOrDefault(o => o is not null && g.Source is not null && SamePath(o["path"], g.Source));
+                entry = old is null ? [] : (JsonObject)old.DeepClone();
+            }
+
+            entry["id"] = g.Id;
+            entry["name"] = g.Name;
             entry["tag"] = Tag;
-            entry["path"] = gameFolder;
-            entry["exe"] = programRelative;
-            installed[id] = entry;
+            entry["path"] = g.Folder;
+            entry["exe"] = g.ProgramRelative;
+            installed[g.Id] = entry;
+        }
+
+        foreach (var key in installed.Select(kv => kv.Key).Where(k => !current.Contains(k)).ToList())
+        {
+            if (installed[key] is not JsonObject o)
+            {
+                continue;
+            }
+
+            var replaced = list.Any(g => g.Replaces == key);
+            var onShare = PointsInto(o, shareRoot) && (pruneStale || !CanRun(o));
+            if ((replaced && IsOurs(o)) || (pruneStale && IsOurs(o)) || onShare)
+            {
+                installed.Remove(key);
+            }
         }
 
         root["installed"] = installed;
@@ -150,6 +196,35 @@ public static class RecompsRegistry
         var temp = file + ".tmp";
         File.WriteAllText(temp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = false }));
         File.Move(temp, file, overwrite: true);
+    }
+
+    private static bool IsOurs(JsonObject entry) => entry["tag"] is JsonValue t && t.TryGetValue<string>(out var s) && s == Tag;
+
+    private static string? PathOf(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+
+    private static bool SamePath(JsonNode? a, string b) => PathOf(a) is { } p && Path.TrimEndingDirectorySeparator(p) == Path.TrimEndingDirectorySeparator(b);
+
+    /// <summary>The path is the folder or lies inside it (whole folder names only).</summary>
+    public static bool Inside(string folder, string path)
+    {
+        var f = Path.TrimEndingDirectorySeparator(folder);
+        return path == f || path.StartsWith(f + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    private static bool PointsInto(JsonObject entry, string? shareRoot) => shareRoot is { Length: > 0 } && PathOf(entry["path"]) is { } p && Inside(shareRoot, p);
+
+    /// <summary>The entry's program is there and has an execute bit.</summary>
+    private static bool CanRun(JsonObject entry)
+    {
+        try
+        {
+            var file = Path.Combine(PathOf(entry["path"]) ?? "/nonexistent", PathOf(entry["exe"]) ?? "/nonexistent");
+            return File.Exists(file) && File.GetUnixFileMode(file).HasFlag(UnixFileMode.UserExecute);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static JsonObject ReadObject(string file)

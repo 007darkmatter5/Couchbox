@@ -17,8 +17,14 @@ public sealed record RecompGame(string Id, string Title, string Folder, string P
 
     public string Program => Path.Combine(Folder, ProgramRelative.Replace('/', Path.DirectorySeparatorChar));
 
-    /// <summary>The entry the shared game session starts. Core carries the game's folder, ArtName its id (the engine reads both).</summary>
-    public GameEntry ToEntry() => new(Title, SystemId, "Recomp", Folder, Program, ArtName: Id, Engine: EngineId);
+    /// <summary>The id this recomp is registered under in RecompLauncher's library: the catalog's id when the catalog knows it (so RecompLauncher shows its box art), else <see cref="Id"/>.</summary>
+    public string LibraryId => CatalogId is { Length: > 0 } c ? c : Id;
+
+    /// <summary>
+    /// The entry the shared game session starts. Core carries the game's folder, ArtName its own id (<c>own-...</c>: it names the run copy on this box, so saves
+    /// stay where 1.2 left them) and InnerName the id RecompLauncher knows it by (the engine reads all three).
+    /// </summary>
+    public GameEntry ToEntry() => new(Title, SystemId, "Recomp", Folder, Program, InnerName: LibraryId, ArtName: Id, Engine: EngineId);
 }
 
 public enum RecompsScanState
