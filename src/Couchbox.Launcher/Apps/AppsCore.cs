@@ -253,7 +253,20 @@ public sealed partial class AppsCore
                 endpoints.Add(("dl.flathub.org", 443));
             }
 
-            if (!await _system.IsOnlineAsync(endpoints, ct))
+            // Installing again from the piece on the box: the program it names is still downloaded, so that address is what has to be reachable.
+            if (onDiskPiece is not null && PieceInUse(app.Id!) is { } onBox)
+            {
+                foreach (var payload in onBox.EmulatorList.Select(e => e.PayloadFor(_system.Arch)))
+                {
+                    if (payload?.Url is { } payloadUrl && Uri.TryCreate(payloadUrl, UriKind.Absolute, out var payloadUri))
+                    {
+                        endpoints.Add((payloadUri.Host, payloadUri.Port));
+                    }
+                }
+            }
+
+            // Nothing to reach (every file is already on the box): there is no network to check.
+            if (endpoints.Count > 0 && !await _system.IsOnlineAsync(endpoints, ct))
             {
                 return Refuse(AppsCodes.Offline, AppsSentences.NoNetwork);
             }

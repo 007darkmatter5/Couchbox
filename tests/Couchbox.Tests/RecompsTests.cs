@@ -137,7 +137,14 @@ internal sealed class RoutedSystem(Dictionary<string, byte[]> files, string arch
 
     public (long Free, long Total) DiskSpace(string path) => (100L * 1024 * 1024 * 1024, 200L * 1024 * 1024 * 1024);
 
-    public Task<bool> IsOnlineAsync(IReadOnlyList<(string Host, int Port)> endpoints, CancellationToken ct) => Task.FromResult(true);
+    public List<string> Reached { get; } = [];
+
+    // Like the real AppsSystem: with no address to reach, nothing answers, so it is offline.
+    public Task<bool> IsOnlineAsync(IReadOnlyList<(string Host, int Port)> endpoints, CancellationToken ct)
+    {
+        Reached.AddRange(endpoints.Select(e => $"{e.Host}:{e.Port}"));
+        return Task.FromResult(endpoints.Count > 0);
+    }
 
     public Task DownloadAsync(string url, string destination, long expectedSize, Action<long> progress, CancellationToken ct)
     {
@@ -268,6 +275,7 @@ public class RecompsStoreTests : SplitTestBase
         // Remove keeps the piece on the box, so the list offers nothing newer: the install must still go through.
         Assert.True(File.Exists(Path.Combine(Split.PackagesDir, "recomps", "1.0", "app.json")));
         system.Calls.Clear();
+        system.Reached.Clear();
 
         var again = await core.StartInstallAsync("recomps");
         Assert.True(again.Ok, again.Message);
@@ -275,6 +283,8 @@ public class RecompsStoreTests : SplitTestBase
         await core.Work;
 
         Assert.Equal(AppsJobStates.Done, core.Status.State);
+        // The program is fetched again, so its address is what the preflight checks (an empty list would count as offline).
+        Assert.NotEmpty(system.Reached);
         var record = Assert.Single(InstalledStore.Read(Split));
         Assert.Equal("recomps", record.Id);
         Assert.Equal("1.0", record.Version);
