@@ -1011,7 +1011,7 @@ The Retro Games first screen keeps Search, the system chips, View and Settings. 
 - **Boxes that already have apps keep everything** (sign-ins, saves, settings, games folder). An installed app whose screens are not on the box (it used the copy built into the old image) downloads just its screens shortly after the first start, even while Diagnostic mode is on (`AutoAppUpdater.RestoreMissingScreensAsync`, helper request `install` with `screensOnly`). Until then its tile stays and opening it says the app is getting ready; it tries again after 1, 2, 5, 10, then every 30 minutes (offline, game playing, another job).
 - Also in this release: the loading screen waits a little longer before it checks for the game picture (first look 1000 ms, then every 500 ms; PR #77), and the Games folder refresh request on the Couchbox side (PR #76).
 
-## Recomps (a Store app, PCs only; in development for 0.6.55, not released)
+## Recomps (a Store app, PCs only; 0.6.55)
 
 **What it is.** A third Store app, **Recomps**, for native Linux PC recomps. It is built like Retro Games (its own `src/Couchbox.Apps.Recomps` piece, `app.src.json`, `scripts/build-apps.py` makes `couchbox-app-recomps-VERSION.tar.gz`) and is installed and removed from the Store the same way (PIN, one progress bar, the screens download after install, the launcher restarts once). A fresh lean box has only Store and Settings; the Recomps tile, its screens and its settings exist only once it is installed. It is offered on x86_64 only (`architectures: ["x86_64"]`; an ARM box says "Recomps isn't available for this box").
 

@@ -310,8 +310,10 @@ public class RecompsStoreTests : SplitTestBase
     {
         var shipped = File.ReadAllText(Path.Combine(FindRepo(), "store", "catalog.json"));
         var app = Catalog.Parse(shipped, allowHttp: false);
-        // Without its piece block (the feed tool attaches it at release time) the shipped list does not show it on a box: nothing is offered by accident.
-        Assert.DoesNotContain(app.Apps, a => a.Id == "recomps");
+        // 0.6.55: the shipped list carries Recomps' piece block (it needs this Couchbox), so a box offers it.
+        var offered = Assert.Single(app.Apps, a => a.Id == "recomps");
+        Assert.Equal("1.0", offered.Package!.Version);
+        Assert.Equal("0.6.55", offered.Package.NeedsCouchbox);
         using var doc = JsonDocument.Parse(shipped);
         var entry = doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "recomps");
         Assert.Equal("piece", entry.GetProperty("kind").GetString());
