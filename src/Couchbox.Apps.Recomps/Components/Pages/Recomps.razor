@@ -3,12 +3,21 @@
 @inject NavigationManager Navigation
 @inject RecompsLibrary Library
 @inject GamePlayer Player
+@inject RecompsInterfaceStore Interface
 @inject IJSRuntime JS
 @implements IDisposable
 
 <PageTitle>Recomps</PageTitle>
 
-@if (_vm.Playing)
+@if (_vm.Opening && !_vm.Playing)
+{
+    <p class="app-playing" role="status" aria-live="polite">@RecompsViewModel.OpeningText</p>
+    <p class="settings-status">@RecompsViewModel.OpeningHint</p>
+    <div class="net-buttons">
+        <button type="button" class="setting-button focused" @onclick="_vm.OpenSettings">@RecompsViewModel.SettingsButtonText</button>
+    </div>
+}
+else if (_vm.Playing)
 {
     <p class="app-playing" role="status" aria-live="polite">@(_vm.Closing ? "Closing Recomps…" : "Playing " + _vm.PlayingTitle)</p>
 }
@@ -109,8 +118,10 @@ else
 
     protected override void OnInitialized()
     {
-        _vm = new RecompsViewModel(Library, Player);
+        _vm = new RecompsViewModel(Library, Player, Interface);
         _vm.Changed += OnChanged;
+        _vm.LeaveRequested += OnLeave;
+        _vm.SettingsRequested += OnSettings;
         _vm.OpenFolderRequested += OnOpenFolder;
         Nav.Page = _vm;
         // Back from the folder picker: the highlight returns to the Folder chip (or button).
@@ -124,6 +135,26 @@ else
     }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // RecompLauncher view: RecompLauncher is over (its own Exit, or Home, Guide, Esc): back to Couchbox Home. Nothing here starts it again.
+    private void OnLeave() => _ = InvokeAsync(() =>
+    {
+        var notice = _vm.Notice;
+        Nav.Go(LauncherScreen.Home);
+        if (notice is not null)
+        {
+            Nav.SetNotice(notice);
+        }
+
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The Settings button of the "Opening RecompLauncher…" card: Recomps settings, which ask for the PIN before they show.
+    private void OnSettings() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.RecompsSettings);
+        Navigation.NavigateTo(Nav.Path);
+    });
 
     // The Folder chip and the prompt's button: open the recomps folder picker (it asks for the PIN like Settings; Back returns here).
     private void OnOpenFolder() => _ = InvokeAsync(() =>
@@ -166,6 +197,8 @@ else
 
         _vm.Changed -= OnChanged;
         _vm.OpenFolderRequested -= OnOpenFolder;
+        _vm.LeaveRequested -= OnLeave;
+        _vm.SettingsRequested -= OnSettings;
         _vm.Forget();
     }
 }

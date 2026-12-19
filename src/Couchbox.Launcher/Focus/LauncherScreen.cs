@@ -106,4 +106,7 @@ public enum LauncherScreen
 
     /// <summary>Recomps, Recomps folder (which folder of the Games network folder holds the recomps), behind the PIN. The only setting. Only while Recomps is installed.</summary>
     RecompsFolder,
+
+    /// <summary>Recomps settings (the Interface mode: Couchbox view or RecompLauncher view), behind the PIN. Reached from the Settings button of Recomps' Store page. It never starts RecompLauncher. Only while Recomps is installed.</summary>
+    RecompsSettings,
 }

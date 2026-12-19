@@ -968,6 +968,7 @@ public class RecompsPageTests : PlayerTestBase, IDisposable
         _ctx.Services.AddSingleton(_session);
         _ctx.Services.AddSingleton(service);
         _ctx.Services.AddSingleton(new RecompsLibrary(service));
+        _ctx.Services.AddSingleton(new RecompsInterfaceStore(Apps));
         _ctx.Services.AddSingleton(player);
         _nav = _ctx.Services.GetRequiredService<LauncherNavigation>();
         _ctx.Services.GetRequiredService<Bunit.TestDoubles.FakeNavigationManager>().NavigateTo(path);

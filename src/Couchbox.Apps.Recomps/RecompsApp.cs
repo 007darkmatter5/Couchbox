@@ -25,7 +25,9 @@ public sealed class RecompsApp : ICouchboxApp
             return new RecompsCatalog(sp.GetRequiredService<AppsPaths>(), http);
         });
         services.AddSingleton(sp => new RecompsLibrary(sp.GetRequiredService<RecompsFolderService>(), sp.GetRequiredService<RecompsCatalog>()));
+        services.AddSingleton(sp => new RecompsInterfaceStore(sp.GetRequiredService<AppsPaths>()));
         services.AddSingleton<IGameEngine>(sp => new RecompsEngine(sp.GetRequiredService<AppsPaths>()));
+        services.AddSingleton<IGameEngine>(sp => new RecompsBigPictureEngine(sp.GetRequiredService<RecompsLibrary>()));
         services.AddSingleton<IAppEndpoints, RecompsArtEndpoints>();
     }
 }

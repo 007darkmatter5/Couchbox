@@ -53,6 +53,7 @@ public sealed class AppRegistry(IReadOnlyList<AppSelection> selections, IReadOnl
         var clean = "/" + path.Split('?', '#')[0].Trim('/');
         string? name = clean == "/plex" || clean.StartsWith("/plex/", StringComparison.Ordinal) ? "Plex Player"
             : clean == "/games" || clean.StartsWith("/games/", StringComparison.Ordinal) ? "Retro Games"
+            : clean == "/recomps" || clean.StartsWith("/recomps/", StringComparison.Ordinal) ? "Recomps"
             : null;
         return name is null ? null : $"{name} is getting ready. Couchbox is downloading it and will try again soon. Press Back and check again in a minute.";
     }
