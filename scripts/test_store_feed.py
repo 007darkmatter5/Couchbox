@@ -371,9 +371,6 @@ class ToolTests(unittest.TestCase):
         body = b"the piece"
         piece["package"]["size"] = len(body)
         piece["package"]["sha256"] = __import__("hashlib").sha256(body).hexdigest()
-        for a in self.cat["apps"]:
-            if a["kind"] != "piece":
-                a.pop("cores", None)
         path = os.path.join(self.dir, "cat.json")
         json.dump(self.cat, open(path, "w"))
         asked = []
@@ -398,7 +395,8 @@ class ToolTests(unittest.TestCase):
             urllib.request.urlopen = real
         self.assertIn(piece["package"]["url"], asked)
         self.assertIn("recomps/package: ok", out.getvalue())
-        self.assertIn(rc, (0, 1))
+        # The other pins (made-up bytes here) do not match; the piece's own line does.
+        self.assertEqual(1, rc)
 
     def test_the_shipped_keys_are_named_by_their_ids(self):
         keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")
