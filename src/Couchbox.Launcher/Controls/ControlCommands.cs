@@ -13,7 +13,7 @@ public static class ControlCommands
     public const string HeadingText = "What each choice does";
 
     /// <summary>The fixed things no setting changes; shown as a short note under the list.</summary>
-    public const string FixedText = "The D-pad always moves the highlight. In a game, the Xbox/Guide button, Home, Back and Esc also leave. " + PagingText;
+    public const string FixedText = "The D-pad always moves the highlight. In a game, the Xbox/Guide button and Home also leave; Back and Esc stay inside the game. " + PagingText;
 
     /// <summary>A note line, not a choice: LB and RB fall back to paging Settings while set to Nothing (see GamepadMap).</summary>
     public const string PagingText = "LB and RB turn the page in Settings while they are set to Nothing.";

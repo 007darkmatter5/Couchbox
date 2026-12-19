@@ -363,9 +363,39 @@ public sealed class LauncherNavigation
         return was;
     }
 
+    /// <summary>Recomps settings were opened from the Settings chip of the Recomps grid: Back returns to the grid, not to the Store page.</summary>
+    public bool RecompsSettingsFromGrid { get; private set; }
+
+    /// <summary>True once after coming back from Recomps settings to the grid: the grid highlights its Settings chip.</summary>
+    public bool RecompsSettingsGridReturns { get; private set; }
+
+    public bool TakeRecompsSettingsGridReturn()
+    {
+        var was = RecompsSettingsGridReturns;
+        RecompsSettingsGridReturns = false;
+        return was;
+    }
+
+    /// <summary>The Settings chip of the Recomps grid: open Recomps settings (the PIN pad is in front) and come back to the grid.</summary>
+    public void GoRecompsSettingsFromGrid()
+    {
+        Screen = LauncherScreen.RecompsSettings;
+        RecompsSettingsFromGrid = true;
+        Changed?.Invoke();
+    }
+
     // Back from Recomps settings (or the PIN pad in front of it) returns to Recomps' Store page with its Settings button highlighted. Never to the grid: that would open RecompLauncher again.
     private void ReturnToRecompsStore()
     {
+        if (RecompsSettingsFromGrid)
+        {
+            // Opened from the grid's Settings chip: back to the grid (Couchbox view; RecompLauncher view never shows the grid).
+            RecompsSettingsFromGrid = false;
+            RecompsSettingsGridReturns = true;
+            Screen = LauncherScreen.Recomps;
+            return;
+        }
+
         RecompsSettingsReturns = true;
         StoreAppId = RecompsId;
         Screen = LauncherScreen.StoreApp;
@@ -405,6 +435,7 @@ public sealed class LauncherNavigation
     /// <summary>Move to another screen from a page (the Store opening an app, Open starting the Games grid).</summary>
     public void Go(LauncherScreen screen)
     {
+        RecompsSettingsFromGrid = false;
         Screen = screen;
         if (screen == LauncherScreen.Settings)
         {

@@ -364,6 +364,11 @@ img {
     padding: 1.2vh 2.4vw;
 }
 
+/* Recomps settings: the Interface button's focus ring must not touch the help line under it */
+.consent-text.recomps-help {
+    margin-top: var(--space-section);
+}
+
 .consent-text {
     margin: 0 0 1vh;
     font-size: clamp(0.95rem, 1.42vw, 2.1rem);

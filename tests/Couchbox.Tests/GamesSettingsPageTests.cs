@@ -60,7 +60,7 @@ public class GamesSettingsPageTests : SoundComboBase
             ["Leave a game: Hold Start + Select for 2 seconds", "Record your own buttons", "Test game sound", "Send sound to: Use box default", "Box art", "Systems: 3 of 3 on", "Controls", "ROMs folder", "Games library", "Updates: Up to date"],
             page.FindAll(".controls-row").Select(r => r.TextContent.Trim()));
         Assert.Contains("How to leave a game", page.Markup);
-        Assert.Contains("The Xbox/Guide button, Home, Back and Esc still work too.", page.Markup);
+        Assert.Contains("The Xbox/Guide button and Home still work too.", page.Markup);
         Assert.Equal("Leave a game: Hold Start + Select for 2 seconds", page.Find(".controls-row.focused").TextContent.Trim());
     }
 
