@@ -1,0 +1,51 @@
+@page "/recomps/settings"
+@inject LauncherNavigation Nav
+@inject RecompsInterfaceStore Interface
+@implements IDisposable
+
+<PageTitle>@RecompsSettingsViewModel.Title</PageTitle>
+
+<h1 class="settings-title consent-title">@RecompsSettingsViewModel.Title</h1>
+
+<section class="settings-panel consent-panel" aria-label="@RecompsSettingsViewModel.Title">
+    <div class="settings-buttons">
+        @foreach (var button in _model.Buttons)
+        {
+            var id = button.Id;
+            <button type="button" @key="id"
+                    class="setting-button @(_model.FocusId == id ? "focused" : null)"
+                    @onclick="() => _model.Activate(id)">
+                @button.Label
+            </button>
+        }
+    </div>
+    <p class="consent-text">@_model.Help</p>
+    <p class="consent-text">@RecompsSettingsViewModel.SwitchBackText</p>
+    @if (_model.Status is { } status)
+    {
+        <p class="settings-status" role="status" aria-live="polite">@status</p>
+    }
+</section>
+
+@code {
+    private RecompsSettingsViewModel _model = null!;
+
+    // This page only edits the setting. It never starts RecompLauncher and never opens the grid.
+    protected override void OnInitialized()
+    {
+        _model = new RecompsSettingsViewModel(Interface);
+        _model.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

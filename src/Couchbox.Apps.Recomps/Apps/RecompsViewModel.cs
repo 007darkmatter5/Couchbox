@@ -24,6 +24,15 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
     public const string BusyText = "Something else is playing. Close it first.";
     public const string SearchLabel = "Search your recomps";
     public const string BackHintText = "Press Back to see all your recomps.";
+    public const string OpeningText = "Opening RecompLauncher…";
+    public const string OpeningHint = "To use Couchbox's own grid instead, press Select for Settings.";
+    public const string SettingsButtonText = "Settings";
+    public const string BigPictureFailedText = "RecompLauncher didn't open. Try again from Home.";
+    public const string SwitchedBackText = "Switched to Couchbox view. After the next Couchbox update, use Store → Recomps → Settings to change it.";
+
+    /// <summary>How long the "Opening RecompLauncher…" card waits before RecompLauncher starts, so the Settings button (the way back to Couchbox view) can be reached.</summary>
+    public static readonly TimeSpan OpeningDelay = TimeSpan.FromSeconds(3);
+
     public const string FolderChipId = "recomps-folder";
     public const string AllId = "all";
     public const string SearchId = "search";
@@ -37,11 +46,21 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
     private RecompsScanState _state = RecompsScanState.Found;
     private CancellationTokenSource? _scan;
     private bool _focusFolder;
+    private readonly RecompsInterfaceStore? _interface;
+    private readonly RecompsInterfaceMode _mode;
+    private readonly TimeSpan _openingDelay;
+    private bool _bpTried;
+    private bool _bpStarted;
+    private bool _bpFallback;
+    private bool _bpLeft;
 
-    public RecompsViewModel(RecompsLibrary library, GamePlayer player)
+    public RecompsViewModel(RecompsLibrary library, GamePlayer player, RecompsInterfaceStore? interfaceStore = null, TimeSpan? openingDelay = null)
     {
         _library = library;
         _player = player;
+        _interface = interfaceStore;
+        _mode = interfaceStore?.Load() ?? RecompsInterfaceMode.Couchbox;
+        _openingDelay = openingDelay ?? OpeningDelay;
         _player.Changed += OnPlayerChanged;
         if (_library.Catalog is { } catalog)
         {
@@ -50,6 +69,24 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
     }
 
     public event Action? Changed;
+
+    /// <summary>RecompLauncher view ended (RecompLauncher closed, by itself or by Home, Guide or Esc): go Home. Raised once; nothing starts RecompLauncher again.</summary>
+    public event Action? LeaveRequested;
+
+    /// <summary>The Settings button of the "Opening RecompLauncher…" card: open Recomps settings (behind the PIN).</summary>
+    public event Action? SettingsRequested;
+
+    /// <summary>The Interface mode this page opened with. Read once when the page opens.</summary>
+    public RecompsInterfaceMode Mode => _mode;
+
+    /// <summary>The "Opening RecompLauncher…" card shows: RecompLauncher view, and RecompLauncher has not started (or been given up on) yet.</summary>
+    public bool Opening => _mode == RecompsInterfaceMode.RecompLauncher && !_bpFallback && !_bpStarted;
+
+    /// <summary>True once RecompLauncher's own screen was started by this page.</summary>
+    public bool BigPictureStarted => _bpStarted;
+
+    /// <summary>The launcher this page runs in knows the Recomps settings screen (Couchbox 0.6.56 and later).</summary>
+    public static bool LauncherHasSettingsScreen => Enum.IsDefined(typeof(LauncherScreen), nameof(LauncherScreen.RecompsSettings));
 
     /// <summary>The Folder chip or the prompt's button was pressed: open the recomps folder picker (it asks for the PIN like Settings).</summary>
     public event Action? OpenFolderRequested;
@@ -218,6 +255,25 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
 
         _state = result.State;
         _all = result.Games;
+        if (_mode == RecompsInterfaceMode.RecompLauncher && !_bpTried)
+        {
+            _bpTried = true;
+            if (result.State is RecompsScanState.Found or RecompsScanState.Empty)
+            {
+                await OpenBigPictureAsync(token);
+                if (!_bpFallback)
+                {
+                    // RecompLauncher started (or the page was left): nothing more to show here.
+                    return;
+                }
+            }
+            else
+            {
+                // No usable recomps folder yet: the normal page asks for it. Choosing it and coming back opens RecompLauncher.
+                _bpFallback = true;
+            }
+        }
+
         Bar = BuildBar();
         BarIndex = Math.Clamp(BarIndex, 0, Math.Max(0, Bar.Count - 1));
         Scanning = false;
@@ -280,8 +336,100 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
         Changed?.Invoke();
     }
 
+    // RecompLauncher view: wait a moment (the Settings button is the way back to Couchbox view), then start RecompLauncher's own screen once.
+    // It has no watchdog (that is only for the Couchbox view's --play start). When RecompLauncher is over, however it ended, the page goes Home.
+    private async Task OpenBigPictureAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(_openingDelay, token);
+            var (state, path) = await _library.Folder.ResolveAsync(token);
+            if (state != RecompsFolderState.Ok || path is null)
+            {
+                _bpFallback = true;
+                return;
+            }
+
+            var outcome = await _player.LaunchAsync(RecompsBigPictureEngine.EntryFor(path), token);
+            if (token.IsCancellationRequested && outcome != LaunchOutcome.Started)
+            {
+                return;
+            }
+
+            if (outcome == LaunchOutcome.Started)
+            {
+                _bpStarted = true;
+                if (token.IsCancellationRequested)
+                {
+                    // The page was left while RecompLauncher was starting: it must not stay up behind Couchbox.
+                    await _player.EndAsync();
+                }
+
+                if (!_player.IsPlaying)
+                {
+                    Leave();
+                }
+
+                Changed?.Invoke();
+                return;
+            }
+
+            Notice = outcome switch
+            {
+                LaunchOutcome.Busy => BusyText,
+                LaunchOutcome.Offline => OfflineText,
+                _ => BigPictureFailedText,
+            };
+            _bpFallback = true;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void Leave()
+    {
+        if (_bpLeft)
+        {
+            return;
+        }
+
+        _bpLeft = true;
+        LeaveRequested?.Invoke();
+    }
+
+    /// <summary>The Settings button on the "Opening RecompLauncher…" card. Stops RecompLauncher from starting, then opens Recomps settings.</summary>
+    public void OpenSettings()
+    {
+        if (!Opening)
+        {
+            return;
+        }
+
+        _scan?.Cancel();
+        if (LauncherHasSettingsScreen)
+        {
+            SettingsRequested?.Invoke();
+            return;
+        }
+
+        // An older Couchbox (0.6.55) has no settings screen: go straight back to Couchbox view so there is always a way out.
+        if (_interface?.Save(RecompsInterfaceMode.Couchbox) == true)
+        {
+            _bpFallback = true;
+            Notice = SwitchedBackText;
+            _bpTried = true;
+            _ = ScanAsync();
+        }
+    }
+
     private void OnPlayerChanged()
     {
+        if (_bpStarted && !_player.IsPlaying)
+        {
+            Leave();
+        }
+
         if (_player.DidNotStart)
         {
             Notice = DidNotStartText;
@@ -322,12 +470,26 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
 
     public bool Handle(NavCommand command)
     {
-        Notice = null;
         if (Playing)
         {
             // The keys are the game's.
+            Notice = null;
             return true;
         }
+
+        if (Opening)
+        {
+            // The "Opening RecompLauncher…" card: Select is its Settings button; Back, Home and Menu are the launcher's (they leave before RecompLauncher starts).
+            if (command == NavCommand.Select)
+            {
+                OpenSettings();
+                return true;
+            }
+
+            return false;
+        }
+
+        Notice = null;
 
         if (Keyboard is { } keyboard)
         {

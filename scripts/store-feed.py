@@ -473,6 +473,11 @@ def cmd_pins(a):
             pk = app.get("package")
             if pk is not None and "url" in pk:
                 pins.append((app["id"] + "/package", pk["url"], pk["size"], pk["sha256"]))
+        elif app["kind"] == "piece":
+            # A piece app has no flatpak and no system payloads: its pin is the package (the piece's own tarball).
+            pk = app.get("package")
+            if pk is not None and "url" in pk:
+                pins.append((app["id"] + "/package", pk["url"], pk["size"], pk["sha256"]))
         else:
             for p in app["system"]["payloads"]:
                 pins.append((app["id"] + "/" + p["arch"], p["url"], p["size"], p["sha256"]))

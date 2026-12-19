@@ -160,7 +160,7 @@ public sealed class LauncherNavigation
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Restart or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
-            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings or LauncherScreen.RecompsFolder;
+            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings or LauncherScreen.RecompsFolder or LauncherScreen.RecompsSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -351,6 +351,24 @@ public sealed class LauncherNavigation
         var was = RecompsFolderReturns;
         RecompsFolderReturns = false;
         return was;
+    }
+
+    /// <summary>True once after coming back from Recomps settings: Recomps' Store page puts the highlight on its Settings button.</summary>
+    public bool RecompsSettingsReturns { get; private set; }
+
+    public bool TakeRecompsSettingsReturn()
+    {
+        var was = RecompsSettingsReturns;
+        RecompsSettingsReturns = false;
+        return was;
+    }
+
+    // Back from Recomps settings (or the PIN pad in front of it) returns to Recomps' Store page with its Settings button highlighted. Never to the grid: that would open RecompLauncher again.
+    private void ReturnToRecompsStore()
+    {
+        RecompsSettingsReturns = true;
+        StoreAppId = RecompsId;
+        Screen = LauncherScreen.StoreApp;
     }
 
     private void ReturnToRecomps()
@@ -619,6 +637,7 @@ public sealed class LauncherNavigation
         LauncherScreen.PlexSettings => "/plex/settings",
         LauncherScreen.Recomps => "/recomps",
         LauncherScreen.RecompsFolder => "/recomps/folder",
+        LauncherScreen.RecompsSettings => "/recomps/settings",
         _ => "/",
     };
 
@@ -672,6 +691,7 @@ public sealed class LauncherNavigation
             "/plex/settings" => LauncherScreen.PlexSettings,
             "/recomps" => LauncherScreen.Recomps,
             "/recomps/folder" => LauncherScreen.RecompsFolder,
+            "/recomps/settings" => LauncherScreen.RecompsSettings,
             _ when AppUpdatesIdOf(path) is not null => LauncherScreen.AppUpdates,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
             _ => LauncherScreen.Home,
@@ -702,7 +722,7 @@ public sealed class LauncherNavigation
         }
 
         // Recomps and its folder picker belong to the Recomps app: without it (a Pi, or removed) they are not there.
-        if (Screen is LauncherScreen.Recomps or LauncherScreen.RecompsFolder && RecompsInstalledCheck is { } recompsThere && !recompsThere())
+        if (Screen is LauncherScreen.Recomps or LauncherScreen.RecompsFolder or LauncherScreen.RecompsSettings && RecompsInstalledCheck is { } recompsThere && !recompsThere())
         {
             Screen = LauncherScreen.Home;
             GamesPathBlocked = true;
@@ -967,6 +987,11 @@ public sealed class LauncherNavigation
                     // Entered from Recomps: Esc on the pad goes back to its grid.
                     ReturnToRecomps();
                 }
+                else if (Screen == LauncherScreen.RecompsSettings)
+                {
+                    // Entered from Recomps' Store page: Esc on the pad goes back there, with Settings highlighted.
+                    ReturnToRecompsStore();
+                }
                 else if (Screen == LauncherScreen.PlexSettings)
                 {
                     // Entered from Plex's Store page: Esc on the pad goes back there, with Settings highlighted.
@@ -1115,6 +1140,14 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     ReturnToRecomps();
+                }
+
+                break;
+            case LauncherScreen.RecompsSettings:
+                // The page owns its rows; Back from them returns to Recomps' Store page with the Settings button highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    ReturnToRecompsStore();
                 }
 
                 break;

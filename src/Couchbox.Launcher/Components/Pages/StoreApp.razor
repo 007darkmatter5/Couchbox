@@ -99,7 +99,7 @@ else
         _vm.OpenRequested += OnOpen;
         _vm.SettingsRequested += OnSettings;
         // Back from Plex settings: the highlight returns to the Settings button.
-        if (Nav.TakePlexSettingsReturn())
+        if (Nav.TakePlexSettingsReturn() || Nav.TakeRecompsSettingsReturn())
         {
             _vm.FocusButton(AppPageViewModel.SettingsId);
         }
@@ -127,10 +127,10 @@ else
         Navigation.NavigateTo(Nav.Path);
     });
 
-    // Settings (Plex): Plex settings, which ask for the PIN before they show.
+    // Settings (Plex, Recomps): the app's settings, which ask for the PIN before they show.
     private void OnSettings() => _ = InvokeAsync(() =>
     {
-        Nav.Go(LauncherScreen.PlexSettings);
+        Nav.Go(_vm?.SettingsScreen ?? LauncherScreen.PlexSettings);
         Navigation.NavigateTo(Nav.Path);
     });
 

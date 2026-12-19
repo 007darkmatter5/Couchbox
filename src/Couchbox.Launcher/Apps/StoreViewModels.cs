@@ -268,7 +268,10 @@ public sealed class AppPageViewModel : INavPage
     public bool IsGames => _app.Id == AppsCore.GamesId;
 
     /// <summary>The app has a settings page of its own behind the PIN (Plex).</summary>
-    public bool HasSettings => _app.Id == AppsCore.PlexId;
+    public bool HasSettings => _app.Id is AppsCore.PlexId or AppsCore.RecompsId;
+
+    /// <summary>Where the Settings button goes (the app's own settings, behind the PIN).</summary>
+    public LauncherScreen SettingsScreen => _app.Id == AppsCore.RecompsId ? LauncherScreen.RecompsSettings : LauncherScreen.PlexSettings;
 
     /// <summary>Puts the highlight on a button of the details (Back from Plex settings lands on Settings).</summary>
     public void FocusButton(string id)
@@ -292,14 +295,14 @@ public sealed class AppPageViewModel : INavPage
     /// <summary>Where Open goes: Tailscale's page, Plex, Recomps' own grid, otherwise the Games grid.</summary>
     public LauncherScreen OpenScreen =>
         HasPage ? LauncherScreen.Tailscale
-        : HasSettings ? LauncherScreen.Plex
+        : _app.Id == AppsCore.PlexId ? LauncherScreen.Plex
         : _app.Id == LauncherNavigation.RecompsId ? LauncherScreen.Recomps
         : LauncherScreen.Games;
 
     public string ConfirmText => HasPage
         ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
         : IsSystem ? "Its saved settings on this box are deleted too."
-        : HasSettings ? "Your Plex sign-in stays on this box."
+        : _app.Id == AppsCore.PlexId ? "Your Plex sign-in stays on this box."
         : "Your game files are not touched.";
 
     public string UnsupportedText => IsGames ? AppsSentences.PcsOnly : AppsSentences.NotForThisBox(Name);

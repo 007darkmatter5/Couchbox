@@ -30,6 +30,30 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
         return File.Exists(file) ? file : null;
     }
 
+    /// <summary>The environment RecompLauncher starts with (its own home, data, config and cache folders under the app's data folder; Wayland only). Makes the folders.</summary>
+    public static Dictionary<string, string> ProgramEnvironment(AppsPaths apps, IReadOnlyDictionary<string, string> baseEnvironment, out string data)
+    {
+        var home = Path.Combine(apps.RecompsDataDir, "home");
+        data = Path.Combine(apps.RecompsDataDir, "data");
+        var config = Path.Combine(apps.RecompsDataDir, "config");
+        var cache = Path.Combine(apps.RecompsDataDir, "cache");
+        foreach (var dir in new[] { home, data, config, cache })
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        return new Dictionary<string, string>(baseEnvironment)
+        {
+            ["HOME"] = home,
+            ["XDG_DATA_HOME"] = data,
+            ["XDG_CONFIG_HOME"] = config,
+            ["XDG_CACHE_HOME"] = cache,
+            // Wayland (cage) only: no X server is running.
+            ["GDK_BACKEND"] = "wayland",
+            ["SDL_VIDEODRIVER"] = "wayland",
+        };
+    }
+
     public GameCommand? Prepare(GameLaunchRequest request)
     {
         var launcher = Program(request.Apps);
@@ -39,14 +63,7 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
         }
 
         var game = request.Game;
-        var home = Path.Combine(request.Apps.RecompsDataDir, "home");
-        var data = Path.Combine(request.Apps.RecompsDataDir, "data");
-        var config = Path.Combine(request.Apps.RecompsDataDir, "config");
-        var cache = Path.Combine(request.Apps.RecompsDataDir, "cache");
-        foreach (var dir in new[] { home, data, config, cache })
-        {
-            Directory.CreateDirectory(dir);
-        }
+        var env = ProgramEnvironment(request.Apps, request.Environment, out var data);
 
         // Where the game's program is, relative to its folder (the folder is carried in Core).
         // A native program on a network folder has no execute bit there: it is run from a copy on this box's disk (see RecompsRunCopy).
@@ -80,16 +97,6 @@ public sealed class RecompsEngine(AppsPaths apps) : IGameEngine
         {
         }
 
-        var env = new Dictionary<string, string>(request.Environment)
-        {
-            ["HOME"] = home,
-            ["XDG_DATA_HOME"] = data,
-            ["XDG_CONFIG_HOME"] = config,
-            ["XDG_CACHE_HOME"] = cache,
-            // Wayland (cage) only: no X server is running.
-            ["GDK_BACKEND"] = "wayland",
-            ["SDL_VIDEODRIVER"] = "wayland",
-        };
         request.Log("couchbox-games: a recomp is starting");
         return new GameCommand(launcher, ["--bigpicture", "--play", id], env, Watchdog: new RecompsWatchdog(marker));
     }
@@ -103,22 +110,33 @@ public static class RecompsRegistry
 {
     public const string Tag = "couchbox";
 
-    public static void Register(string dataFolder, string id, string name, string gameFolder, string programRelative)
+    public static void Register(string dataFolder, string id, string name, string gameFolder, string programRelative) =>
+        Write(dataFolder, [(id, name, gameFolder, programRelative)], Directory.GetParent(gameFolder)?.FullName ?? gameFolder);
+
+    /// <summary>RecompLauncher view: the library file points at the recomps folder and lists every recomp found there (each where it is).</summary>
+    public static void RegisterLibrary(string dataFolder, string recompsFolder, IEnumerable<(string Id, string Name, string Folder, string ProgramRelative)> games) =>
+        Write(dataFolder, games, recompsFolder);
+
+    private static void Write(string dataFolder, IEnumerable<(string Id, string Name, string Folder, string ProgramRelative)> games, string libraryDir)
     {
         Directory.CreateDirectory(dataFolder);
         var file = Path.Combine(dataFolder, "library.json");
         var root = ReadObject(file);
         var installed = root["installed"] as JsonObject ?? [];
-        var entry = installed[id] as JsonObject ?? [];
-        entry["id"] = id;
-        entry["name"] = name;
-        entry["tag"] = Tag;
-        entry["path"] = gameFolder;
-        entry["exe"] = programRelative;
-        installed[id] = entry;
+        foreach (var (id, name, gameFolder, programRelative) in games)
+        {
+            var entry = installed[id] as JsonObject ?? [];
+            entry["id"] = id;
+            entry["name"] = name;
+            entry["tag"] = Tag;
+            entry["path"] = gameFolder;
+            entry["exe"] = programRelative;
+            installed[id] = entry;
+        }
+
         root["installed"] = installed;
         var settings = root["settings"] as JsonObject ?? [];
-        settings["library_dir"] = Directory.GetParent(gameFolder)?.FullName ?? gameFolder;
+        settings["library_dir"] = libraryDir;
         // Dead simple: no first-run questions, no update checks or notices, nothing shared, no account.
         settings["setup_done"] = true;
         settings["asked_location"] = true;

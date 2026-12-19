@@ -341,7 +341,7 @@ public class RecompsStoreTests : SplitTestBase
         var app = Catalog.Parse(shipped, allowHttp: false);
         // 0.6.55: the shipped list carries Recomps' piece block (it needs this Couchbox), so a box offers it.
         var offered = Assert.Single(app.Apps, a => a.Id == "recomps");
-        Assert.Equal("1.0", offered.Package!.Version);
+        Assert.Equal("1.1", offered.Package!.Version);
         Assert.Equal("0.6.55", offered.Package.NeedsCouchbox);
         using var doc = JsonDocument.Parse(shipped);
         var entry = doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "recomps");
@@ -968,6 +968,7 @@ public class RecompsPageTests : PlayerTestBase, IDisposable
         _ctx.Services.AddSingleton(_session);
         _ctx.Services.AddSingleton(service);
         _ctx.Services.AddSingleton(new RecompsLibrary(service));
+        _ctx.Services.AddSingleton(new RecompsInterfaceStore(Apps));
         _ctx.Services.AddSingleton(player);
         _nav = _ctx.Services.GetRequiredService<LauncherNavigation>();
         _ctx.Services.GetRequiredService<Bunit.TestDoubles.FakeNavigationManager>().NavigateTo(path);
