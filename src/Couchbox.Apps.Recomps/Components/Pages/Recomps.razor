@@ -54,12 +54,12 @@ else
     <div class="net-scroll">
         @if (_vm.ShowBar)
         {
-            <div class="games-bar" role="toolbar" aria-label="Search, console and folder">
+            <div class="games-bar" role="toolbar" aria-label="Search, console, folder and settings">
                 @for (var b = 0; b < _vm.Bar.Count; b++)
                 {
                     var bar = b;
                     var item = _vm.Bar[b];
-                    var plain = item.IsSearch || item.Id == RecompsViewModel.FolderChipId;
+                    var plain = item.IsSearch || item.Id == RecompsViewModel.FolderChipId || item.Id == RecompsViewModel.SettingsChipId;
                     var selected = !plain && (item.Id == RecompsViewModel.AllId ? _vm.GroupFilter is null : _vm.GroupFilter == item.Id);
                     <button type="button" @key="item.Id"
                             class="games-chip @(item.IsSearch ? "games-search" : null) @(selected ? "selected" : null) @(_vm.InBar && !_vm.InPrompt && _vm.BarIndex == bar && _vm.Keyboard is null ? "focused" : null)"
@@ -123,11 +123,16 @@ else
         _vm.LeaveRequested += OnLeave;
         _vm.SettingsRequested += OnSettings;
         _vm.OpenFolderRequested += OnOpenFolder;
+        _vm.BarSettingsRequested += OnBarSettings;
         Nav.Page = _vm;
         // Back from the folder picker: the highlight returns to the Folder chip (or button).
         if (Nav.TakeRecompsFolderReturn())
         {
             _vm.FocusFolder();
+        }
+        else if (Nav.TakeRecompsSettingsGridReturn())
+        {
+            _vm.FocusSettings();
         }
 
         // Looks again every time the page opens (so a new pick shows its recomps). It runs apart from the page.
@@ -136,7 +141,7 @@ else
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
-    // RecompLauncher view: RecompLauncher is over (its own Exit, or Home, Guide, Esc): back to Couchbox Home. Nothing here starts it again.
+    // RecompLauncher view: RecompLauncher is over (its own Exit, or Home, Guide): back to Couchbox Home. Nothing here starts it again.
     private void OnLeave() => _ = InvokeAsync(() =>
     {
         var notice = _vm.Notice;
@@ -153,6 +158,13 @@ else
     private void OnSettings() => _ = InvokeAsync(() =>
     {
         Nav.Go(LauncherScreen.RecompsSettings);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    // The Settings chip of the bar: Recomps settings (they ask for the PIN); Back there returns to this grid with the Settings chip highlighted.
+    private void OnBarSettings() => _ = InvokeAsync(() =>
+    {
+        Nav.GoRecompsSettingsFromGrid();
         Navigation.NavigateTo(Nav.Path);
     });
 
@@ -197,6 +209,7 @@ else
 
         _vm.Changed -= OnChanged;
         _vm.OpenFolderRequested -= OnOpenFolder;
+        _vm.BarSettingsRequested -= OnBarSettings;
         _vm.LeaveRequested -= OnLeave;
         _vm.SettingsRequested -= OnSettings;
         _vm.Forget();

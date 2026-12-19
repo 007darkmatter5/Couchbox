@@ -34,6 +34,9 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
     public static readonly TimeSpan OpeningDelay = TimeSpan.FromSeconds(3);
 
     public const string FolderChipId = "recomps-folder";
+
+    /// <summary>The Settings chip, after Folder: Recomps settings (behind the PIN), the same place Retro Games has it.</summary>
+    public const string SettingsChipId = "recomps-settings";
     public const string AllId = "all";
     public const string SearchId = "search";
     private const int Columns = 4;
@@ -46,6 +49,7 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
     private RecompsScanState _state = RecompsScanState.Found;
     private CancellationTokenSource? _scan;
     private bool _focusFolder;
+    private bool _focusSettings;
     private readonly RecompsInterfaceStore? _interface;
     private readonly RecompsInterfaceMode _mode;
     private readonly TimeSpan _openingDelay;
@@ -70,11 +74,14 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
 
     public event Action? Changed;
 
-    /// <summary>RecompLauncher view ended (RecompLauncher closed, by itself or by Home, Guide or Esc): go Home. Raised once; nothing starts RecompLauncher again.</summary>
+    /// <summary>RecompLauncher view ended (RecompLauncher closed, by itself or by Home or Guide): go Home. Raised once; nothing starts RecompLauncher again.</summary>
     public event Action? LeaveRequested;
 
     /// <summary>The Settings button of the "Opening RecompLauncher…" card: open Recomps settings (behind the PIN).</summary>
     public event Action? SettingsRequested;
+
+    /// <summary>The Settings chip of the grid's bar was pressed: open Recomps settings (behind the PIN); Back returns here, to the grid.</summary>
+    public event Action? BarSettingsRequested;
 
     /// <summary>The Interface mode this page opened with. Read once when the page opens.</summary>
     public RecompsInterfaceMode Mode => _mode;
@@ -220,6 +227,9 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
     /// <summary>Back from the folder picker: the highlight is on the Folder chip (or button) once the look is done.</summary>
     public void FocusFolder() => _focusFolder = true;
 
+    /// <summary>Back from Recomps settings: the highlight is on the Settings chip once the look is done.</summary>
+    public void FocusSettings() => _focusSettings = true;
+
     public void CancelScan()
     {
         _scan?.Cancel();
@@ -281,7 +291,16 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
         InBar = false;
         var last = _player.LastPath is { } p ? _all.ToList().FindIndex(g => g.Program == p) : -1;
         Refilter(last >= 0 ? _all[last].Program : null);
-        if (_focusFolder)
+        if (_focusSettings)
+        {
+            _focusSettings = false;
+            if (ShowBar)
+            {
+                InBar = true;
+                BarIndex = Math.Max(0, BarIndexOf(SettingsChipId));
+            }
+        }
+        else if (_focusFolder)
         {
             _focusFolder = false;
             if (ShowFolderButton)
@@ -291,13 +310,26 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
             else if (ShowBar)
             {
                 InBar = true;
-                BarIndex = Bar.Count - 1;
+                BarIndex = Math.Max(0, BarIndexOf(FolderChipId));
             }
         }
 
         Changed?.Invoke();
         // Names and pictures come from RecompLauncher's own list; learned apart from the page, then the grid refreshes.
         _library.Catalog?.LearnInBackground(_all);
+    }
+
+    private int BarIndexOf(string id)
+    {
+        for (var i = 0; i < Bar.Count; i++)
+        {
+            if (Bar[i].Id == id)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private List<RecompBarItem> BuildBar()
@@ -311,6 +343,7 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
         }
 
         bar.Add(new RecompBarItem(FolderChipId, "Folder"));
+        bar.Add(new RecompBarItem(SettingsChipId, SettingsButtonText));
         return bar;
     }
 
@@ -600,6 +633,16 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
         if (item.Id == FolderChipId)
         {
             OpenFolderRequested?.Invoke();
+            return;
+        }
+
+        if (item.Id == SettingsChipId)
+        {
+            if (LauncherHasSettingsScreen)
+            {
+                BarSettingsRequested?.Invoke();
+            }
+
             return;
         }
 

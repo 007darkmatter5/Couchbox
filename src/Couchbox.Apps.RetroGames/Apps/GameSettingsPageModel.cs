@@ -37,7 +37,7 @@ public sealed class GameSettingsPageModel : INavPage, IEscapeAware, IDisposable
     public const string ControlsLabel = "Controls";
     public const string RomsFolderLabel = "ROMs folder";
     public const string LibraryLabel = "Games library";
-    public const string HelpText = "The Xbox/Guide button, Home, Back and Esc still work too.";
+    public const string HelpText = "The Xbox/Guide button and Home still work too.";
     public const string RecordLabel = "Record your own buttons";
     public const string TestLabel = "Test game sound";
     public const string RecordingText = "Hold the two buttons you want, together, for 2 seconds…";

@@ -66,7 +66,7 @@ public sealed class RecompsInterfaceStore(AppsPaths apps)
 
 /// <summary>
 /// RecompLauncher view: starts RecompLauncher's own Big Picture screen (<c>AppRun --bigpicture</c>, no <c>--play</c>) through the shared game session,
-/// so Home, Guide and Esc end it and bring Couchbox back. It has no watchdog on purpose: the watchdog is only for the Couchbox view's <c>--play</c>
+/// so Home and Guide end it (Esc and Back stay inside it) and bring Couchbox back. It has no watchdog on purpose: the watchdog is only for the Couchbox view's <c>--play</c>
 /// start, where RecompLauncher's own screen must never show. Here that screen is the point.
 /// The library file RecompLauncher reads is pointed at the recomps folder and lists the recomps found there.
 /// </summary>
@@ -97,8 +97,35 @@ public sealed class RecompsBigPictureEngine(RecompsLibrary library) : IGameEngin
 
         var env = RecompsEngine.ProgramEnvironment(request.Apps, request.Environment, out var data);
         var libraryFolder = Path.Combine(data, RecompsEngine.LibraryDirName);
-        RecompsRegistry.RegisterLibrary(libraryFolder, request.Game.Core, (library.Recent?.Games ?? []).Select(g => (g.Id, g.Title, g.Folder, g.ProgramRelative)));
+        RecompsRegistry.RegisterLibrary(libraryFolder, request.Game.Core, (library.Recent?.Games ?? []).Select(g => Staged(request, g)));
         request.Log("couchbox-games: RecompLauncher is opening its own screen");
         return new GameCommand(launcher, ["--bigpicture"], env, Watchdog: null);
+    }
+
+    /// <summary>
+    /// What RecompLauncher is told about one recomp. A native program with no execute bit where it lies (a network folder: Couchbox mounts them
+    /// without it) is first copied to this box's disk, made executable, and RecompLauncher is given the copy: the same run folder the Couchbox view
+    /// uses (<c>data/run/ID</c>), updated by size and time so a repeat open copies nothing, and never overwriting a file the game wrote there itself.
+    /// Anything that needs no copy, cannot run here, or cannot be copied (share unreadable, disk full) is registered where it is.
+    /// </summary>
+    private static (string Id, string Name, string Folder, string ProgramRelative) Staged(GameLaunchRequest request, RecompGame g)
+    {
+        var program = g.Program;
+        try
+        {
+            if (RecompsRunCopy.Problem(program) is null && RecompsRunCopy.NeedsCopy(program))
+            {
+                var copy = Path.Combine(request.Apps.RecompsDataDir, "run", RecompsWatchdog.FolderName(g.Id));
+                var staged = RecompsRunCopy.Prepare(g.Folder, program, copy);
+                request.Log("couchbox-games: a recomp for RecompLauncher's screen runs from a copy on this box (its folder has no execute bit)");
+                return (g.Id, g.Title, copy, Path.GetRelativePath(copy, staged).Replace(Path.DirectorySeparatorChar, '/'));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            request.Log("couchbox-games: a recomp could not be copied for RecompLauncher's screen: " + e.Message);
+        }
+
+        return (g.Id, g.Title, g.Folder, g.ProgramRelative);
     }
 }

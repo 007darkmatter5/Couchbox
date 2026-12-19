@@ -149,13 +149,13 @@
         "icon": "bolt"
       },
       "package": {
-        "version": "1.1",
+        "version": "1.2",
         "compat": 3,
-        "testedWith": "0.6.56",
-        "needsCouchbox": "0.6.55",
-        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/recomps-1.1/couchbox-app-recomps-1.1.tar.gz",
-        "size": 79037,
-        "sha256": "f9d103f289dd895ad64c7275abb1799506f1febb78011ffef3e8fff58497f12f"
+        "testedWith": "0.6.57",
+        "needsCouchbox": "0.6.57",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/recomps-1.2/couchbox-app-recomps-1.2.tar.gz",
+        "size": 79419,
+        "sha256": "9602b47a42c298732739f3eb30137085245c34c7225c1d72c0a49239318f59eb"
       }
     },
     {

@@ -338,7 +338,25 @@ public class GameLeaveKeysTests
     [InlineData((ushort)0x13c)] // Guide
     [InlineData((ushort)172)] // Home page key
     [InlineData((ushort)88)] // F12
-    [InlineData((ushort)1)] // Esc
-    [InlineData((ushort)158)] // Back
-    public void Guide_Home_Esc_and_Back_leave(ushort code) => Assert.True(Down(code).EndsGame);
+    public void Guide_Home_and_F12_leave(ushort code) => Assert.True(Down(code).EndsGame);
+
+    [Theory]
+    [InlineData((ushort)1)] // KEY_ESC
+    [InlineData((ushort)158)] // KEY_BACK
+    public void Esc_and_Back_never_leave_RecompLauncher_Retro_Games_or_Plex(ushort code)
+    {
+        Assert.False(Down(code).EndsGame);
+        Assert.False(Down(code).Leaves(LeaveKeys.Game));
+        Assert.False(Down(code).Leaves(LeaveKeys.Plex));
+    }
+
+    [Theory]
+    [InlineData((ushort)0x13c)] // BTN_MODE (Guide)
+    [InlineData((ushort)172)] // KEY_HOMEPAGE
+    [InlineData((ushort)88)] // KEY_F12
+    public void Home_Guide_and_F12_leave_every_full_screen_app(ushort code)
+    {
+        Assert.True(Down(code).Leaves(LeaveKeys.Game));
+        Assert.True(Down(code).Leaves(LeaveKeys.Plex));
+    }
 }

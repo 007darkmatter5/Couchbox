@@ -549,11 +549,17 @@ public class PlexLeaveKeysTests : IDisposable
     [InlineData((ushort)0x13c)]
     [InlineData((ushort)172)]
     [InlineData((ushort)88)]
-    [InlineData((ushort)1)]
-    [InlineData((ushort)158)]
-    public void A_game_is_still_ended_by_all_five_keys(ushort code)
+    public void A_game_is_ended_by_guide_home_and_f12(ushort code)
     {
         Assert.Equal(1, Presses(LeaveKeys.Game, code));
+    }
+
+    [Theory]
+    [InlineData((ushort)1)] // Esc
+    [InlineData((ushort)158)] // Back
+    public void Esc_and_back_do_not_end_a_game_either(ushort code)
+    {
+        Assert.Equal(0, Presses(LeaveKeys.Game, code));
     }
 
     [Fact]
@@ -572,7 +578,7 @@ public class PlexLeaveKeysTests : IDisposable
         Assert.True(home.Leaves(LeaveKeys.Plex));
         Assert.True(home.Leaves(LeaveKeys.Game));
         Assert.False(esc.Leaves(LeaveKeys.Plex));
-        Assert.True(esc.Leaves(LeaveKeys.Game));
+        Assert.False(esc.Leaves(LeaveKeys.Game));
     }
 }
 

@@ -216,13 +216,21 @@ public class RemoteKeyTests
     }
 
     [Theory]
-    [InlineData(158)] // KEY_BACK: the Shield remote's Back
     [InlineData(172)] // KEY_HOMEPAGE: the Shield remote's Home
-    public void The_shield_remotes_back_and_home_end_a_game(ushort code)
+    public void The_shield_remotes_home_ends_a_game(ushort code)
     {
         Assert.True(InputEvent.IsEndGameKey(code));
         var events = InputEvent.Parse(KeyEvent(code), out _);
         Assert.True(Assert.Single(events).EndsGame);
+    }
+
+    [Fact]
+    public void The_shield_remotes_back_stays_inside_the_app()
+    {
+        Assert.False(InputEvent.IsEndGameKey(158));
+        var events = InputEvent.Parse(KeyEvent(158), out _);
+        Assert.False(Assert.Single(events).EndsGame);
+        Assert.False(Assert.Single(events).LeavesPlex);
     }
 
     [Fact]

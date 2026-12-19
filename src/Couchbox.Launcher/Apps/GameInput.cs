@@ -10,23 +10,24 @@ public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
     public const ushort KeyType = 1;
     public const int Down = 1;
 
-    // The Guide / Xbox button, the keyboard's Home page key, F12 (the VM's Home key), Esc and Back.
+    // The Guide / Xbox button, the keyboard's Home page key and F12 (the VM's Home key) leave a full-screen app. Esc and Back (the Shield remote's
+    // Back) never do: they stay "back" inside the app. They are only named here so tests can say so.
     public const ushort BtnMode = 0x13c;
     public const ushort KeyHomepage = 172;
     public const ushort KeyF12 = 88;
     public const ushort KeyEsc = 1;
     public const ushort KeyBack = 158;
 
-    private static readonly HashSet<ushort> EndKeys = [BtnMode, KeyHomepage, KeyF12, KeyEsc, KeyBack];
+    private static readonly HashSet<ushort> EndKeys = [BtnMode, KeyHomepage, KeyF12];
 
     public static bool IsEndGameKey(ushort code) => EndKeys.Contains(code);
 
-    /// <summary>A key going down (not up, not held) that ends the game.</summary>
+    /// <summary>A key going down (not up, not held) that ends the game: Guide, Home or F12. Never Esc or Back.</summary>
     public bool EndsGame => Type == KeyType && Value == Down && IsEndGameKey(Code);
 
     /// <summary>
     /// A key going down that asks Plex to leave: Guide, the Home page key and F12 (the VM's Home). Not Esc and not Back: they
-    /// stay "back" inside Plex.
+    /// stay "back" inside Plex (and, the same way, inside every other full-screen app).
     /// </summary>
     public bool LeavesPlex => Type == KeyType && Value == Down && Code is BtnMode or KeyHomepage or KeyF12;
 
@@ -52,7 +53,7 @@ public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
     }
 }
 
-/// <summary>Which keys leave the app that is running: the game's (Guide, Home, F12, Esc, Back) or Plex's (Guide, Home, F12).</summary>
+/// <summary>Which keys leave the app that is running: the game's or Plex's: both are now Guide, Home and F12 (Esc and Back stay inside the app).</summary>
 public enum LeaveKeys
 {
     Game,

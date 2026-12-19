@@ -343,8 +343,6 @@ public class GameInputTests
     [InlineData(0x13c)]
     [InlineData(172)]
     [InlineData(88)]
-    [InlineData(1)]
-    [InlineData(158)]
     public void These_keys_going_down_end_the_game(ushort code)
     {
         Assert.True(new InputEvent(1, code, 1).EndsGame);
@@ -354,6 +352,8 @@ public class GameInputTests
     }
 
     [Theory]
+    [InlineData(1)] // Esc
+    [InlineData(158)] // Back
     [InlineData(28)]
     [InlineData(14)]
     [InlineData(30)]
@@ -368,10 +368,10 @@ public class GameInputTests
     }
 
     [Fact]
-    public void The_end_game_keys_are_exactly_these_five()
+    public void The_end_game_keys_are_exactly_these_three()
     {
         var all = Enumerable.Range(0, 0x300).Select(i => (ushort)i).Where(InputEvent.IsEndGameKey).ToList();
-        Assert.Equal([1, 88, 158, 172, 0x13c], all);
+        Assert.Equal([88, 172, 0x13c], all);
     }
 
     [Fact]

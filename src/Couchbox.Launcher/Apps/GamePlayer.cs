@@ -54,7 +54,7 @@ public enum LaunchOutcome
 
 /// <summary>
 /// Plays one game at a time. While one runs the launcher ignores every key and pad press (they are the game's),
-/// and Guide, Home, F12, Esc or Back ends it. When it is over, input stays ignored for a moment so the press
+/// and Guide, Home or F12 ends it (Esc and Back stay inside the app). When it is over, input stays ignored for a moment so the press
 /// that ended it is not also a Back.
 /// </summary>
 public sealed class GamePlayer : IDisposable

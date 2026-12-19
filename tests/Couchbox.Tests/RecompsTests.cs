@@ -341,8 +341,8 @@ public class RecompsStoreTests : SplitTestBase
         var app = Catalog.Parse(shipped, allowHttp: false);
         // 0.6.55: the shipped list carries Recomps' piece block (it needs this Couchbox), so a box offers it.
         var offered = Assert.Single(app.Apps, a => a.Id == "recomps");
-        Assert.Equal("1.1", offered.Package!.Version);
-        Assert.Equal("0.6.55", offered.Package.NeedsCouchbox);
+        Assert.Equal("1.2", offered.Package!.Version);
+        Assert.Equal("0.6.57", offered.Package.NeedsCouchbox);
         using var doc = JsonDocument.Parse(shipped);
         var entry = doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "recomps");
         Assert.Equal("piece", entry.GetProperty("kind").GetString());
@@ -858,7 +858,7 @@ public class RecompsGridTests : PlayerTestBase
         Assert.False(vm.ShowFolderPrompt);
         Assert.Equal(["Alpha Quest", "Beta Run", "Gamma Ray"], vm.Games.Select(g => g.Title));
         Assert.True(vm.ShowBar);
-        Assert.Equal([RecompsViewModel.SearchId, RecompsViewModel.FolderChipId], vm.Bar.Select(b => b.Id));
+        Assert.Equal([RecompsViewModel.SearchId, RecompsViewModel.FolderChipId, RecompsViewModel.SettingsChipId], vm.Bar.Select(b => b.Id));
 
         // Up from the first row reaches the bar; Search opens the keyboard; typing filters.
         vm.Handle(NavCommand.Up);
@@ -1030,7 +1030,7 @@ public class RecompsPageTests : PlayerTestBase, IDisposable
         var layout = Render<Couchbox.Launcher.Components.Pages.Recomps>("/recomps", pick: true, unlock: false, "Alpha Quest", "Beta Run");
         layout.WaitForAssertion(() => Assert.Equal(2, layout.FindAll(".app-tile").Count));
         Assert.Equal(["Alpha Quest", "Beta Run"], layout.FindAll(".games-title").Select(t => t.TextContent.Trim()));
-        Assert.Equal(["Search", "Folder"], layout.FindAll(".games-chip").Select(t => t.TextContent.Trim()));
+        Assert.Equal(["Search", "Folder", "Settings"], layout.FindAll(".games-chip").Select(t => t.TextContent.Trim()));
         // A tile with no picture yet draws a title card, never a broken image.
         Assert.Empty(layout.FindAll("img.games-art"));
         Assert.Equal(2, layout.FindAll(".games-card").Count);
