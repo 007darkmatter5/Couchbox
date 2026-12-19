@@ -341,7 +341,7 @@ public class RecompsStoreTests : SplitTestBase
         var app = Catalog.Parse(shipped, allowHttp: false);
         // 0.6.55: the shipped list carries Recomps' piece block (it needs this Couchbox), so a box offers it.
         var offered = Assert.Single(app.Apps, a => a.Id == "recomps");
-        Assert.Equal("1.2", offered.Package!.Version);
+        Assert.Equal("1.3", offered.Package!.Version);
         Assert.Equal("0.6.57", offered.Package.NeedsCouchbox);
         using var doc = JsonDocument.Parse(shipped);
         var entry = doc.RootElement.GetProperty("apps").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "recomps");
