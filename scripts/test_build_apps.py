@@ -27,11 +27,11 @@ class BuildApps(unittest.TestCase):
         run("package", "--out", cls.one.name)
         run("package", "--out", cls.two.name)
 
-    def test_lists_retro_games_1_8_plex_1_0_and_recomps_1_0(self):
+    def test_lists_retro_games_1_8_plex_1_0_and_recomps_1_1(self):
         out = run("list", "--out", self.one.name).stdout.split("\n")
         self.assertIn("games 1.8", out)
         self.assertIn("plex 1.0", out)
-        self.assertIn("recomps 1.0", out)
+        self.assertIn("recomps 1.1", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
