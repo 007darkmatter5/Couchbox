@@ -34,7 +34,7 @@ import urllib.request
 FORMAT = "couchbox-store-feed/1"
 ASSET = "couchbox-store-feed.json"
 MAX_ENVELOPE = 1024 * 1024
-KINDS = ("flatpak", "system")
+KINDS = ("flatpak", "system", "piece")
 ARCHES = ("x86_64", "aarch64")
 
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
@@ -176,13 +176,26 @@ APPVER = re.compile(r"^[0-9]+\.[0-9]+(\.[0-9]+)?$")
 CBXVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 
+def check_piece(app, errs, where):
+    """A piece app (0.6.55, Recomps): only its piece. Mirrors Catalog.UsablePiece: no flatpak, cores, systems or system block; the program it
+    needs is named in the piece's own app.json, not here. PC only for now."""
+    for key in ("flatpak", "cores", "systems", "system", "arcade"):
+        if key in app:
+            errs.append("%s: a piece app has no %s" % (where, key))
+    for key in ("size", "download"):
+        if not isinstance(app.get(key), str) or not app[key].strip():
+            errs.append("%s: %s is missing" % (where, key))
+    if app.get("architectures") != ["x86_64"]:
+        errs.append(where + ": a piece app is x86_64 only for now")
+
+
 def check_package(app, errs, where):
     """The optional "package" block (0.6.47): the app's own piece (its screens). Mirrors Catalog.CleanPackage: a bad block
     is dropped by the box (the app stays listed), but a list that carries one should not be published."""
     if "package" not in app:
         return
     p = app["package"]
-    if app.get("kind") != "flatpak" or not isinstance(p, dict):
+    if app.get("kind") not in ("flatpak", "piece") or not isinstance(p, dict):
         errs.append(where + ": package is wrong")
         return
     if not isinstance(p.get("version"), str) or not APPVER.match(p["version"]):
@@ -244,7 +257,7 @@ def check_catalog(cat):
             errs.append(where + ": architectures must be a list of " + "/".join(ARCHES))
         if not isinstance(app.get("needBytes", 0), int) or app.get("needBytes", 0) < 0:
             errs.append(where + ": needBytes is wrong")
-        (check_flatpak if app["kind"] == "flatpak" else check_system)(app, errs, where)
+        {"flatpak": check_flatpak, "system": check_system, "piece": check_piece}[app["kind"]](app, errs, where)
         check_package(app, errs, where)
     return errs
 
@@ -340,7 +353,10 @@ def cmd_attach(a):
         notes.setdefault(pid, []).append(line)
     for app in cat["apps"]:
         piece = pieces.get(app["id"])
-        if piece is None or app["kind"] != "flatpak":
+        if piece is None or app["kind"] not in ("flatpak", "piece"):
+            continue
+        if app["kind"] == "piece" and a.builtin:
+            # The image cannot carry a piece app's program: it is only offered from the online list, which has the download.
             continue
         block = {"version": piece["version"], "compat": piece["compat"], "testedWith": piece["testedWith"]}
         if a.needs:

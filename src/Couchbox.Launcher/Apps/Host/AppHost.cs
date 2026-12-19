@@ -77,13 +77,19 @@ public sealed record AppManifest(
         text is { Length: > 0 and <= 20 } && Regex.IsMatch(text, @"^[0-9]+\.[0-9]+(\.[0-9]+)?$") && System.Version.TryParse(text, out var v) ? v : null;
 
     /// <summary>Reads and checks a manifest. Null when it is missing, unreadable or not something this version understands.</summary>
+    /// <summary>
+    /// The most an app.json may hold (0.6.55: 512 KB, was 64 KB). A piece that names a program as a payload lists every file of it with its sha256
+    /// (Recomps: about 460 files, 76 KB), and the helper accepts up to 4000 files per payload.
+    /// </summary>
+    public const int MaxManifestBytes = 512 * 1024;
+
     public static AppManifest? Read(string dir)
     {
         try
         {
             var path = Path.Combine(dir, FileName);
             var info = new FileInfo(path);
-            if (!info.Exists || info.Length > 64 * 1024)
+            if (!info.Exists || info.Length > MaxManifestBytes)
             {
                 return null;
             }

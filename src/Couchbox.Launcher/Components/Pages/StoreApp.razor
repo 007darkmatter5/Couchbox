@@ -120,10 +120,10 @@ else
         Navigation.NavigateTo(Nav.Path);
     });
 
-    // Open: the Games grid, or Tailscale's page in Settings (which asks for the PIN, like Settings does).
+    // Open: the Games grid, Recomps, or Tailscale's page in Settings (which asks for the PIN, like Settings does).
     private void OnOpen() => _ = InvokeAsync(() =>
     {
-        Nav.Go(_vm is { HasPage: true } ? LauncherScreen.Tailscale : _vm is { HasSettings: true } ? LauncherScreen.Plex : LauncherScreen.Games);
+        Nav.Go(_vm?.OpenScreen ?? LauncherScreen.Games);
         Navigation.NavigateTo(Nav.Path);
     });
 

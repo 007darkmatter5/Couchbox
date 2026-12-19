@@ -68,6 +68,9 @@ public sealed partial class AppsCore
     /// <summary>The Plex flatpak app (Plex HTPC). Pc only. Its sign-in lives on the data partition and stays when it is removed.</summary>
     public const string PlexId = "plex";
 
+    /// <summary>Recomps (0.6.55): a Store app that is only its piece plus the RecompLauncher program the piece names (see <see cref="Catalog.PieceKind"/>).</summary>
+    public const string RecompsId = "recomps";
+
     private const int DownloadEnd = 18;
     private const int CheckEnd = 20;
     private const int InstallEnd = 94;
@@ -129,6 +132,7 @@ public sealed partial class AppsCore
             null => null,
             { Kind: Catalog.FlatpakKind, Flatpak: not null } => app,
             { Kind: Catalog.SystemKind } => app,
+            { Kind: Catalog.PieceKind, Package: not null } => app,
             _ => null,
         };
     }
@@ -186,12 +190,15 @@ public sealed partial class AppsCore
         }
 
         var isFlatpak = !app.IsSystem;
+        var isPiece = app.IsPiece;
         var isGames = app.Id == GamesId;
         // Install on a box that already has the app is an update: the same job, run again (see InstallAsync).
         var updating = isFlatpak && InstalledStore.IsInstalled(_paths, app.Id!);
         // The app's own piece (its screens), when the list has a newer one that fits this Couchbox (0.6.47). On a box whose app parts are
         // already current, that is all this job does: no emulator or flatpak step runs.
         var offer = isFlatpak ? PackageToInstall(app) : null;
+        // A removed piece app keeps its screens on the box: installing it again with nothing newer in the list uses them (a Remove, then Install).
+        var onDiskPiece = app.IsPiece && !updating && offer is null ? AppPackages.BestOnDisk(_paths, app.Id!, AppApi.Supported) : null;
         // Only the app's screens (an installed app whose screens are not on the box): never a new version of its programs.
         var packageOnly = offer is not null && updating && (screensOnly || AppUpdates.For(app, InstalledStore.Read(_paths), _system.Arch) is null);
         if (screensOnly && (offer is null || !updating))
@@ -234,12 +241,32 @@ public sealed partial class AppsCore
                 endpoints.Add((pieceUri.Host, pieceUri.Port));
             }
 
-            if (isFlatpak && !packageOnly)
+            // A piece app has no flatpak; a new one needs its piece: one to download, or the one a Remove left on the box (same version, so no offer).
+            if (isPiece && !updating && offer is null && onDiskPiece is null)
+            {
+                _log($"couchbox-apps: install {app.Id} refused: no app piece to download");
+                return Refuse(AppsCodes.Failed, AppsSentences.CouldNotInstallApp(app.Name!));
+            }
+
+            if (isFlatpak && !isPiece && !packageOnly)
             {
                 endpoints.Add(("dl.flathub.org", 443));
             }
 
-            if (!await _system.IsOnlineAsync(endpoints, ct))
+            // Installing again from the piece on the box: the program it names is still downloaded, so that address is what has to be reachable.
+            if (onDiskPiece is not null && PieceInUse(app.Id!) is { } onBox)
+            {
+                foreach (var payload in onBox.EmulatorList.Select(e => e.PayloadFor(_system.Arch)))
+                {
+                    if (payload?.Url is { } payloadUrl && Uri.TryCreate(payloadUrl, UriKind.Absolute, out var payloadUri))
+                    {
+                        endpoints.Add((payloadUri.Host, payloadUri.Port));
+                    }
+                }
+            }
+
+            // Nothing to reach (every file is already on the box): there is no network to check.
+            if (endpoints.Count > 0 && !await _system.IsOnlineAsync(endpoints, ct))
             {
                 return Refuse(AppsCodes.Offline, AppsSentences.NoNetwork);
             }
@@ -253,7 +280,7 @@ public sealed partial class AppsCore
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
         var packagesDirExisted = Directory.Exists(Path.Combine(_paths.PackagesDir, app.Id!));
         // A new app's screens are on disk only after the launcher restarts (it opens its apps at start), so it restarts once the job has ended.
-        var restartAfter = !updating && isFlatpak && offer is not null;
+        var restartAfter = !updating && isFlatpak && (offer is not null || onDiskPiece is not null);
         Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, async () =>
         {
             if (!packageOnly)
@@ -262,6 +289,19 @@ public sealed partial class AppsCore
                 if (isGames && offer is null)
                 {
                     await InstallWithPieceEmulatorsAsync(app);
+                }
+                else if (isPiece)
+                {
+                    // The program comes with the piece (below); a new install only needs its record and its own folders first.
+                    if (!updating && offer is null)
+                    {
+                        // Installing again after a Remove: the piece is still on the box, so the program it names is fetched again and the app recorded.
+                        await InstallPieceFromDiskAsync(app, onDiskPiece!.ToString());
+                    }
+                    else if (!updating)
+                    {
+                        await InstallPieceRecordAsync(app, offer!.Version);
+                    }
                 }
                 else
                 {
@@ -535,6 +575,103 @@ public sealed partial class AppsCore
     }
 
     // The folders a flatpak app of its own needs before it is recorded as installed. Plex: its home on the data partition, given to the player.
+    // A piece app (Recomps): its record, and the folders its player needs. The program itself is installed with the piece by InstallPackageAsync.
+    private async Task InstallPieceRecordAsync(CatalogApp app, string version)
+    {
+        Report(AppsPhases.SettingUp, 5);
+        _log("couchbox-apps: step set up");
+        await SetUpPieceFoldersAsync(app);
+        var others = InstalledStore.Read(_paths).Where(a => a.Id != app.Id).ToList();
+        others.Add(new InstalledApp(app.Id!, version, app.Kind!, string.Empty, string.Empty, [], _time.GetUtcNow()));
+        InstalledStore.Write(_paths, others);
+    }
+
+    // recomps/ stays root's; config/, data/ and art/ are the player's (the launcher writes the folder pick, RecompLauncher writes its library and saves).
+    private async Task SetUpPieceFoldersAsync(CatalogApp app)
+    {
+        if (app.Id != RecompsId)
+        {
+            return;
+        }
+
+        var rwx = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        var rootDir = rwx | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        if (Directory.Exists(_paths.RecompsDir) || File.Exists(_paths.RecompsDir) || IsLink(_paths.RecompsDir))
+        {
+            if (!IsRealDirectory(_paths.RecompsDir))
+            {
+                throw new IOException("the Recomps folder is not a real folder");
+            }
+        }
+        else
+        {
+            Directory.CreateDirectory(_paths.RecompsDir);
+        }
+
+        Chmod(_paths.RecompsDir, rootDir);
+        foreach (var sub in new[] { _paths.RecompsConfigDir, _paths.RecompsDataDir, _paths.RecompsArtDir })
+        {
+            if (Directory.Exists(sub) || File.Exists(sub) || IsLink(sub))
+            {
+                if (!IsRealDirectory(sub))
+                {
+                    throw new IOException("a Recomps folder is not a real folder");
+                }
+            }
+            else
+            {
+                Directory.CreateDirectory(sub);
+            }
+
+            var owner = await _system.RunAsync("/usr/bin/chown", ["-h", _paths.PlayUser + ":" + _paths.PlayUser, sub], TimeSpan.FromSeconds(10), Cancel);
+            if (!owner.Ok)
+            {
+                throw new IOException("could not give a Recomps folder to the player");
+            }
+
+            Chmod(sub, rwx);
+        }
+    }
+
+    // Removing a piece app: the record goes first (the tile is gone whatever happens next), then the program its piece brought, then its settings.
+    // Its data/ (saves) and art/ stay, like the saves of Retro Games, so a reinstall finds them.
+    private async Task RemovePieceAsync(CatalogApp app)
+    {
+        var apps = InstalledStore.Read(_paths);
+        var emulators = apps.FirstOrDefault(a => a.Id == app.Id)?.Emulators ?? [];
+        if (apps.Any(a => a.Id == app.Id))
+        {
+            InstalledStore.Write(_paths, apps.Where(a => a.Id != app.Id).ToList());
+        }
+
+        Report(AppsPhases.Removing, 20);
+        foreach (var emulator in emulators)
+        {
+            if (emulator.Kind == AppEmulator.PayloadKind && Path.GetFullPath(_paths.EmulatorDir(emulator.Id)).StartsWith(Path.GetFullPath(_paths.EmulatorsDir) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                TryDelete(_paths.EmulatorDir(emulator.Id));
+            }
+        }
+
+        Report(AppsPhases.Removing, 70);
+        if (app.Id == RecompsId && Directory.Exists(_paths.RecompsConfigDir))
+        {
+            foreach (var entry in new DirectoryInfo(_paths.RecompsConfigDir).EnumerateFileSystemInfos())
+            {
+                if (entry is DirectoryInfo dir)
+                {
+                    dir.Delete(recursive: true);
+                }
+                else
+                {
+                    entry.Delete();
+                }
+            }
+        }
+
+        await Task.CompletedTask;
+    }
+
     private async Task SetUpAppFoldersAsync(CatalogApp app)
     {
         if (app.Id != PlexId)
@@ -676,7 +813,7 @@ public sealed partial class AppsCore
         }
 
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Remove, app.Id, AppsPhases.Removing, 5));
-        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Remove, app, () => app.IsSystem ? RemoveSystemAsync(app) : RemoveAsync(app)));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Remove, app, () => app.IsSystem ? RemoveSystemAsync(app) : app.IsPiece ? RemovePieceAsync(app) : RemoveAsync(app)));
         return AppsResult.Success(Status);
     }
 
@@ -820,7 +957,7 @@ public sealed partial class AppsCore
     {
         try
         {
-            await RemoveAsync(app);
+            await (app.IsPiece ? RemovePieceAsync(app) : RemoveAsync(app));
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

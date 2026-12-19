@@ -25,7 +25,7 @@
     else if (Nav.NeedsPin)
     {
         // Every Settings screen, whichever way it was reached, shows only once the PIN is in.
-        <RequirePin>@Body</RequirePin>
+        <RequirePin Prompt="@(Nav.Screen == LauncherScreen.RecompsFolder ? "Enter your PIN to choose the recomps folder" : null)">@Body</RequirePin>
     }
     else
     {
@@ -64,6 +64,8 @@
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.GamesId);
         Nav.PlexInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.PlexId);
+        Nav.RecompsInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
+            || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.RecompsId);
         Nav.SyncFromPath(Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath);
         if (Nav.GamesPathBlocked)
         {

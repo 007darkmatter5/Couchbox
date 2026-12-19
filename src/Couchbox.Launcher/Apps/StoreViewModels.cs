@@ -289,6 +289,13 @@ public sealed class AppPageViewModel : INavPage
     /// <summary>The one system app with a page of its own (Settings, Tailscale): it gets an Open button.</summary>
     public bool HasPage => IsSystem && _app.Id == TailscaleHelper.AppId;
 
+    /// <summary>Where Open goes: Tailscale's page, Plex, Recomps' own grid, otherwise the Games grid.</summary>
+    public LauncherScreen OpenScreen =>
+        HasPage ? LauncherScreen.Tailscale
+        : HasSettings ? LauncherScreen.Plex
+        : _app.Id == LauncherNavigation.RecompsId ? LauncherScreen.Recomps
+        : LauncherScreen.Games;
+
     public string ConfirmText => HasPage
         ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
         : IsSystem ? "Its saved settings on this box are deleted too."

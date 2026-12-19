@@ -1,0 +1,109 @@
+@page "/recomps/folder"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject RecompsFolderService Folder
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Recomps folder</PageTitle>
+
+<h1 class="settings-title">@(_vm.Browsing ? _vm.Title : "Recomps folder")</h1>
+
+<div class="net-scroll">
+    @if (!_vm.Browsing)
+    {
+        <section class="net-card" aria-label="Recomps folder">
+            <p class="net-help">@RecompsFolderViewModel.HelpText</p>
+            <p class="settings-status" role="status" aria-live="polite">@_vm.CurrentText</p>
+            <div class="net-buttons">
+                <button type="button" class="setting-button focused" @onclick="_vm.ActivateMain">@RecompsFolderViewModel.ChooseText</button>
+            </div>
+        </section>
+    }
+    else if (_vm.Busy is { } busy)
+    {
+        <p class="settings-status" role="status" aria-live="polite">@busy</p>
+    }
+    else
+    {
+        @if (_vm.Error is { } error)
+        {
+            <p class="settings-status net-message error" role="alert">@error</p>
+        }
+
+        @if (_vm.Message is { } message)
+        {
+            <p class="net-empty">@message</p>
+        }
+
+        <div class="net-list" role="list">
+            @for (var i = 0; i < _vm.Rows.Count; i++)
+            {
+                var index = i;
+                var row = _vm.Rows[i];
+                <button type="button" @key="@(index + row.Name)" class="setting-button net-network @(_vm.FocusIndex == index ? "focused" : null)" @onclick="() => _vm.ActivateRow(index)">
+                    <span>@row.Name</span>
+                    @if (row.Kind == RecompsRowKind.Folder)
+                    {
+                        <span class="fold-detail" aria-hidden="true">Folder</span>
+                    }
+                </button>
+            }
+        </div>
+        @if (_vm.Truncated)
+        {
+            <p class="net-help">@RecompsFolderViewModel.TruncatedText</p>
+        }
+    }
+</div>
+
+@code {
+    private RecompsFolderViewModel _vm = null!;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _vm = new RecompsFolderViewModel(Folder);
+        _vm.Changed += OnChanged;
+        _vm.Saved += OnSaved;
+        Nav.Page = _vm;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // A saved pick goes straight back to the grid, which looks at the new folder.
+    private void OnSaved() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.Recomps);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _vm.Browsing + "/" + _vm.FocusIndex + "/" + _vm.Title + "/" + _vm.Busy;
+        if (marker == _revealed)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.Saved -= OnSaved;
+    }
+}

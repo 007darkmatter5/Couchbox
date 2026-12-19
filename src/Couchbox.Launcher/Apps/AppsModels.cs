@@ -99,6 +99,18 @@ public sealed record AppsPaths
 
     public string GamesDir => Path.Combine(AppsDir, "games");
 
+    /// <summary>The Recomps app's own folder (0.6.55). The launcher user owns config/ and data/; it stays when the app is removed (saves).</summary>
+    public string RecompsDir => Path.Combine(AppsDir, "recomps");
+
+    /// <summary>The Recomps app's settings (recomps.json: which network folder holds the recomps). Deleted when Recomps is removed. Never the Retro Games ROMs setting.</summary>
+    public string RecompsConfigDir => Path.Combine(RecompsDir, "config");
+
+    /// <summary>Recomps' HOME while a recomp plays: the launcher's own library file, settings and every recomp's saves. Kept when Recomps is removed.</summary>
+    public string RecompsDataDir => Path.Combine(RecompsDir, "data");
+
+    /// <summary>Box art Couchbox saved for Recomps (when the share can't take it). Kept when Recomps is removed.</summary>
+    public string RecompsArtDir => Path.Combine(RecompsDir, "art");
+
     public string CoresDir => Path.Combine(GamesDir, "cores");
 
     public string SavesDir => Path.Combine(GamesDir, "saves");
