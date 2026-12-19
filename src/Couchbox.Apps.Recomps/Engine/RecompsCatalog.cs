@@ -58,7 +58,10 @@ public sealed class RecompsCatalog
         return Match(game, entries) is { } hit ? game with { Title = hit.Name, CatalogId = hit.Id, CoverUrl = hit.Cover, Origin = hit.Origin } : game;
     }
 
-    /// <summary>Exact name first (the folder's name equals a recomp's id, name or repository name), then a recomp whose name the folder's name starts with.</summary>
+    /// <summary>
+    /// Exact name first (the folder's name equals a recomp's id, name or repository name), then exact on the recomp's game name ("ActRaiser" for
+    /// "ActRaiser Recompiled"), then a recomp whose name or game name the folder's name starts with (8 letters or more, longest first).
+    /// </summary>
     public static RecompCatalogEntry? Match(RecompGame game, IReadOnlyList<RecompCatalogEntry> entries)
     {
         var key = RecompsScanner.Normalize(game.FolderName);
@@ -74,9 +77,31 @@ public sealed class RecompsCatalog
             return exact;
         }
 
+        var byGame = entries.FirstOrDefault(e => !string.IsNullOrWhiteSpace(e.Game) && RecompsScanner.Normalize(e.Game) == key);
+        if (byGame is not null)
+        {
+            return byGame;
+        }
+
+        static int PrefixLength(RecompCatalogEntry e, string key)
+        {
+            var best = 0;
+            foreach (var text in new[] { e.Name, e.Game })
+            {
+                if (!string.IsNullOrEmpty(text) && RecompsScanner.Normalize(text) is { Length: >= 8 } n && key.StartsWith(n, StringComparison.Ordinal))
+                {
+                    best = Math.Max(best, n.Length);
+                }
+            }
+
+            return best;
+        }
+
         return entries
-            .Where(e => RecompsScanner.Normalize(e.Name) is { Length: >= 8 } name && key.StartsWith(name, StringComparison.Ordinal))
-            .OrderByDescending(e => e.Name.Length)
+            .Select(e => (Entry: e, Length: PrefixLength(e, key)))
+            .Where(x => x.Length > 0)
+            .OrderByDescending(x => x.Length)
+            .Select(x => x.Entry)
             .FirstOrDefault();
     }
 

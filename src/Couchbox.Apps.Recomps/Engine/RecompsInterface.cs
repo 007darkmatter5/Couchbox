@@ -97,7 +97,10 @@ public sealed class RecompsBigPictureEngine(RecompsLibrary library) : IGameEngin
 
         var env = RecompsEngine.ProgramEnvironment(request.Apps, request.Environment, out var data);
         var libraryFolder = Path.Combine(data, RecompsEngine.LibraryDirName);
-        RecompsRegistry.RegisterLibrary(libraryFolder, request.Game.Core, (library.Recent?.Games ?? []).Select(g => Staged(request, g)));
+        var games = (library.Recent?.Games ?? []).Select(g => Staged(request, g)).ToList();
+        // Any game running from a staged copy: RecompLauncher is told the library is the folder of copies, never the share (it must not find, and start, anything there).
+        var libraryDir = RecompsRegistry.LibraryDirFor(request.Game.Core, Path.Combine(request.Apps.RecompsDataDir, "run"), games);
+        RecompsRegistry.RegisterLibrary(libraryFolder, request.Game.Core, libraryDir, games);
         request.Log("couchbox-games: RecompLauncher is opening its own screen");
         return new GameCommand(launcher, ["--bigpicture"], env, Watchdog: null);
     }
@@ -108,7 +111,7 @@ public sealed class RecompsBigPictureEngine(RecompsLibrary library) : IGameEngin
     /// uses (<c>data/run/ID</c>), updated by size and time so a repeat open copies nothing, and never overwriting a file the game wrote there itself.
     /// Anything that needs no copy, cannot run here, or cannot be copied (share unreadable, disk full) is registered where it is.
     /// </summary>
-    private static (string Id, string Name, string Folder, string ProgramRelative) Staged(GameLaunchRequest request, RecompGame g)
+    private static RecompsRegistry.Registration Staged(GameLaunchRequest request, RecompGame g)
     {
         var program = g.Program;
         try
@@ -118,7 +121,7 @@ public sealed class RecompsBigPictureEngine(RecompsLibrary library) : IGameEngin
                 var copy = Path.Combine(request.Apps.RecompsDataDir, "run", RecompsWatchdog.FolderName(g.Id));
                 var staged = RecompsRunCopy.Prepare(g.Folder, program, copy);
                 request.Log("couchbox-games: a recomp for RecompLauncher's screen runs from a copy on this box (its folder has no execute bit)");
-                return (g.Id, g.Title, copy, Path.GetRelativePath(copy, staged).Replace(Path.DirectorySeparatorChar, '/'));
+                return new(g.LibraryId, g.Title, copy, Path.GetRelativePath(copy, staged).Replace(Path.DirectorySeparatorChar, '/'), g.Id, g.Folder);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -126,6 +129,6 @@ public sealed class RecompsBigPictureEngine(RecompsLibrary library) : IGameEngin
             request.Log("couchbox-games: a recomp could not be copied for RecompLauncher's screen: " + e.Message);
         }
 
-        return (g.Id, g.Title, g.Folder, g.ProgramRelative);
+        return new(g.LibraryId, g.Title, g.Folder, g.ProgramRelative, g.Id, g.Folder);
     }
 }
