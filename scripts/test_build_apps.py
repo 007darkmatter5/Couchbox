@@ -31,7 +31,7 @@ class BuildApps(unittest.TestCase):
         out = run("list", "--out", self.one.name).stdout.split("\n")
         self.assertIn("games 1.8", out)
         self.assertIn("plex 1.0", out)
-        self.assertIn("recomps 1.2", out)
+        self.assertIn("recomps 1.3", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())

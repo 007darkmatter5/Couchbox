@@ -203,6 +203,21 @@ public class Recomps13RegistryTests : PlayerTestBase
     }
 
     [Fact]
+    public void An_entry_RecompLauncher_made_under_the_catalog_id_for_the_share_is_pointed_at_the_staged_copy_and_keeps_its_play_time_and_settings()
+    {
+        var lib = Lib("lib8");
+        File.WriteAllText(Path.Combine(lib, "library.json"),
+            """{"installed":{"ar-recomp":{"id":"ar-recomp","name":"ActRaiser Recompiled","repo":"x/y","tag":"v1.0.0","path":"/mnt/share/Recomps/ActRaiser","exe":"ActRaiserRecomp","played_secs":321,"args":"--mine"}}}""");
+        RecompsRegistry.RegisterLibrary(lib, "/mnt/share/Recomps", "/data/run",
+            [new("ar-recomp", "ActRaiser Recompiled", "/data/run/own-actraiser", "ActRaiserRecomp", "own-actraiser", "/mnt/share/Recomps/ActRaiser")]);
+        var ar = Read(lib).GetProperty("installed").GetProperty("ar-recomp");
+        Assert.Equal("/data/run/own-actraiser", ar.GetProperty("path").GetString());
+        Assert.Equal(321, ar.GetProperty("played_secs").GetInt32());
+        Assert.Equal("--mine", ar.GetProperty("args").GetString());
+        Assert.Equal("x/y", ar.GetProperty("repo").GetString());
+    }
+
+    [Fact]
     public void Couchbox_view_drops_a_stale_entry_for_a_program_on_the_share_that_cannot_run_but_keeps_one_that_can()
     {
         var share = Path.Combine(Tmp.FullName, "sh", "Recomps");
