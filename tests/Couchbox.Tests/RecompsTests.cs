@@ -1038,7 +1038,8 @@ public class RecompsPageTests : PlayerTestBase, IDisposable
         layout.WaitForAssertion(() => Assert.Single(layout.FindAll(".app-tile")));
         await Key(layout, "Enter");
         layout.WaitForAssertion(() => Assert.Contains("Playing Alpha Quest", layout.Markup));
-        Assert.Single(Runner.Started);
+        // The page says Playing as soon as the session claims the game; the program starts a moment later (folder check, header check): wait for it.
+        layout.WaitForAssertion(() => Assert.Single(Runner.Started), TimeSpan.FromSeconds(10));
         await Key(layout, "Escape");
         Assert.Equal(LauncherScreen.Recomps, _nav.Screen);
     }
