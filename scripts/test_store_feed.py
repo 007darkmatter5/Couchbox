@@ -364,6 +364,42 @@ class ToolTests(unittest.TestCase):
         finally:
             os.environ["PATH"] = old
 
+    def test_pins_checks_a_piece_apps_package_instead_of_failing_on_a_missing_system_block(self):
+        import types
+        import urllib.request
+        piece = next(a for a in self.cat["apps"] if a["kind"] == "piece")
+        body = b"the piece"
+        piece["package"]["size"] = len(body)
+        piece["package"]["sha256"] = __import__("hashlib").sha256(body).hexdigest()
+        for a in self.cat["apps"]:
+            if a["kind"] != "piece":
+                a.pop("cores", None)
+        path = os.path.join(self.dir, "cat.json")
+        json.dump(self.cat, open(path, "w"))
+        asked = []
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake(req, timeout=0):
+            asked.append(req.full_url)
+            return Resp(body)
+
+        real = urllib.request.urlopen
+        urllib.request.urlopen = fake
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                rc = tool.cmd_pins(types.SimpleNamespace(catalog=path))
+        finally:
+            urllib.request.urlopen = real
+        self.assertIn(piece["package"]["url"], asked)
+        self.assertIn("recomps/package: ok", out.getvalue())
+        self.assertIn(rc, (0, 1))
+
     def test_the_shipped_keys_are_named_by_their_ids(self):
         keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")
         for name in os.listdir(keys):
