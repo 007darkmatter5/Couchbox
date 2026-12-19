@@ -281,6 +281,50 @@ public sealed partial class AppsCore
         }
     }
 
+    /// <summary>
+    /// Installing a piece app again after a Remove (its piece is still on the box and the list has nothing newer): its folders, the program the piece
+    /// names, then the record. If the program cannot be had, what this job added goes again and the app is not recorded.
+    /// </summary>
+    private async Task InstallPieceFromDiskAsync(CatalogApp app, string version)
+    {
+        var undo = new List<Func<Task>>();
+        var commit = new List<Action>();
+        try
+        {
+            Report(AppsPhases.SettingUp, 5);
+            _log("couchbox-apps: step set up (the app piece is already on this box)");
+            await SetUpPieceFoldersAsync(app);
+            var piece = PieceInUse(app.Id!) ?? throw new InvalidDataException("no usable app piece on the box");
+            var allowHttp = app.Package?.Url?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true;
+            var emulators = await InstallEmulatorsAsync(piece, allowHttp, undo, commit, 5, 98);
+            var others = InstalledStore.Read(_paths).Where(a => a.Id != app.Id).ToList();
+            others.Add(new InstalledApp(app.Id!, version, app.Kind!, string.Empty, string.Empty, [], _time.GetUtcNow()));
+            InstalledStore.Write(_paths, others);
+            RecordEmulators(app.Id!, emulators);
+        }
+        catch
+        {
+            for (var i = undo.Count - 1; i >= 0; i--)
+            {
+                try
+                {
+                    await undo[i]();
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    _log($"couchbox-apps: could not undo an emulator step: {e.GetType().Name}");
+                }
+            }
+
+            throw;
+        }
+
+        foreach (var done in commit)
+        {
+            done();
+        }
+    }
+
     private async Task<InstalledEmulator> InstallFlatpakEmulatorAsync(AppEmulator emulator, List<Func<Task>> undo, int percent)
     {
         var appId = emulator.AppId!;

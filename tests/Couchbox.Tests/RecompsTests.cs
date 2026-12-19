@@ -256,6 +256,34 @@ public class RecompsStoreTests : SplitTestBase
     }
 
     [Fact]
+    public async Task Installing_again_after_a_Remove_works_with_the_same_piece_and_brings_the_program_back()
+    {
+        var (core, system, _, _) = Setup();
+        Assert.True((await core.StartInstallAsync("recomps")).Ok);
+        await core.Work;
+        await core.Work;
+        Assert.True(core.StartRemove("recomps").Ok);
+        await core.Work;
+        Assert.False(Directory.Exists(Split.EmulatorDir("recomp-launcher")));
+        // Remove keeps the piece on the box, so the list offers nothing newer: the install must still go through.
+        Assert.True(File.Exists(Path.Combine(Split.PackagesDir, "recomps", "1.0", "app.json")));
+        system.Calls.Clear();
+
+        var again = await core.StartInstallAsync("recomps");
+        Assert.True(again.Ok, again.Message);
+        await core.Work;
+        await core.Work;
+
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        var record = Assert.Single(InstalledStore.Read(Split));
+        Assert.Equal("recomps", record.Id);
+        Assert.Equal("1.0", record.Version);
+        Assert.Equal("recomp-launcher", Assert.Single(record.Emulators!).Id);
+        Assert.True(File.Exists(Path.Combine(Split.EmulatorDir("recomp-launcher"), "AppRun")));
+        Assert.Contains(system.Calls, c => c.StartsWith("systemctl", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Remove_takes_the_program_and_the_folder_pick_away_but_keeps_the_saves_and_art()
     {
         var (core, _, _, _) = Setup();

@@ -197,6 +197,8 @@ public sealed partial class AppsCore
         // The app's own piece (its screens), when the list has a newer one that fits this Couchbox (0.6.47). On a box whose app parts are
         // already current, that is all this job does: no emulator or flatpak step runs.
         var offer = isFlatpak ? PackageToInstall(app) : null;
+        // A removed piece app keeps its screens on the box: installing it again with nothing newer in the list uses them (a Remove, then Install).
+        var onDiskPiece = app.IsPiece && !updating && offer is null ? AppPackages.BestOnDisk(_paths, app.Id!, AppApi.Supported) : null;
         // Only the app's screens (an installed app whose screens are not on the box): never a new version of its programs.
         var packageOnly = offer is not null && updating && (screensOnly || AppUpdates.For(app, InstalledStore.Read(_paths), _system.Arch) is null);
         if (screensOnly && (offer is null || !updating))
@@ -239,8 +241,8 @@ public sealed partial class AppsCore
                 endpoints.Add((pieceUri.Host, pieceUri.Port));
             }
 
-            // A piece app has no flatpak; a new one must have its piece to download (it names the program it needs).
-            if (isPiece && !updating && offer is null)
+            // A piece app has no flatpak; a new one needs its piece: one to download, or the one a Remove left on the box (same version, so no offer).
+            if (isPiece && !updating && offer is null && onDiskPiece is null)
             {
                 _log($"couchbox-apps: install {app.Id} refused: no app piece to download");
                 return Refuse(AppsCodes.Failed, AppsSentences.CouldNotInstallApp(app.Name!));
@@ -265,7 +267,7 @@ public sealed partial class AppsCore
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
         var packagesDirExisted = Directory.Exists(Path.Combine(_paths.PackagesDir, app.Id!));
         // A new app's screens are on disk only after the launcher restarts (it opens its apps at start), so it restarts once the job has ended.
-        var restartAfter = !updating && isFlatpak && offer is not null;
+        var restartAfter = !updating && isFlatpak && (offer is not null || onDiskPiece is not null);
         Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, async () =>
         {
             if (!packageOnly)
@@ -278,9 +280,14 @@ public sealed partial class AppsCore
                 else if (isPiece)
                 {
                     // The program comes with the piece (below); a new install only needs its record and its own folders first.
-                    if (!updating)
+                    if (!updating && offer is null)
                     {
-                        await InstallPieceRecordAsync(app, offer!);
+                        // Installing again after a Remove: the piece is still on the box, so the program it names is fetched again and the app recorded.
+                        await InstallPieceFromDiskAsync(app, onDiskPiece!.ToString());
+                    }
+                    else if (!updating)
+                    {
+                        await InstallPieceRecordAsync(app, offer!.Version);
                     }
                 }
                 else
@@ -556,13 +563,13 @@ public sealed partial class AppsCore
 
     // The folders a flatpak app of its own needs before it is recorded as installed. Plex: its home on the data partition, given to the player.
     // A piece app (Recomps): its record, and the folders its player needs. The program itself is installed with the piece by InstallPackageAsync.
-    private async Task InstallPieceRecordAsync(CatalogApp app, PackageOffer offer)
+    private async Task InstallPieceRecordAsync(CatalogApp app, string version)
     {
         Report(AppsPhases.SettingUp, 5);
         _log("couchbox-apps: step set up");
         await SetUpPieceFoldersAsync(app);
         var others = InstalledStore.Read(_paths).Where(a => a.Id != app.Id).ToList();
-        others.Add(new InstalledApp(app.Id!, offer.Version, app.Kind!, string.Empty, string.Empty, [], _time.GetUtcNow()));
+        others.Add(new InstalledApp(app.Id!, version, app.Kind!, string.Empty, string.Empty, [], _time.GetUtcNow()));
         InstalledStore.Write(_paths, others);
     }
 
