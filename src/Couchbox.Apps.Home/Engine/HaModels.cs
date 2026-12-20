@@ -8,7 +8,8 @@ public sealed record HaState(string EntityId, string State, JsonObject Attribute
 {
     public string Domain => EntityId.Contains('.') ? EntityId[..EntityId.IndexOf('.')] : EntityId;
 
-    public bool Unavailable => State is "unavailable" or "unknown";
+    /// <summary>Home Assistant says the thing is off the network. "unknown" is not this: a scene is "unknown" until it has run once, and it can still be pressed.</summary>
+    public bool Unavailable => State == "unavailable";
 
     public string? Text(string name) => Attributes.TryGetPropertyValue(name, out var n) && n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 

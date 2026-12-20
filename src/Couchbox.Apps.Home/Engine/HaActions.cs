@@ -100,6 +100,19 @@ public static class HaActions
         return new HaServiceCall("climate", "set_temperature", item.EntityId, new JsonObject { ["temperature"] = next });
     }
 
+    /// <summary>"70°F", or "66–72°F" for a heat/cool range, or "–" when there is no target. <paramref name="single"/> is the value to show for a single target (what was just asked for, else the real one).</summary>
+    public static string TargetText(HaState state, string unit, double? single)
+    {
+        if (single is not null)
+        {
+            return Temp(single, unit);
+        }
+
+        return state.Number("target_temp_low") is { } low && state.Number("target_temp_high") is { } high
+            ? Temp(low, "") + "–" + Temp(high, unit)
+            : "–";
+    }
+
     public static string Mode(HaState state) => state.State switch
     {
         "heat" => "Heat",

@@ -43,7 +43,14 @@
             {
                 @foreach (var address in _vm.WebAddresses)
                 {
-                    <div class="addr">@address</div>
+                    @if (address.StartsWith('('))
+                    {
+                        <p>@address</p>
+                    }
+                    else
+                    {
+                        <div class="addr">@address</div>
+                    }
                 }
             }
             <p>Press OK to open Home settings.</p>
@@ -82,7 +89,7 @@
                             var flash = _vm.FlashFor_(item.EntityId);
                             var unavailable = state is null || state.Unavailable;
                             <div class="hm-cell">
-                            if (item.Kind == HaKind.Camera)
+                            @if (item.Kind == HaKind.Camera)
                             {
                                 <button type="button" class="hm-tile hm-cam @(_vm.IsFocused(rowIndex, col, 0) ? "focused" : null)" @onclick="() => _vm.Click(rowIndex, col, 0)">
                                     <span class="nopic">@HomeViewModel.CameraUnavailableText</span>
@@ -102,7 +109,7 @@
                                     @if (state is not null && !unavailable)
                                     {
                                         <span class="tp">@HaActions.Temp(state.Number("current_temperature"), _vm.TemperatureUnit)</span>
-                                        <span class="tg">Target @HaActions.Temp(_vm.TargetShown(state), _vm.TemperatureUnit) · @HaActions.Mode(state)</span>
+                                        <span class="tg">Target @HaActions.TargetText(state, _vm.TemperatureUnit, _vm.TargetShown(state)) · @HaActions.Mode(state)</span>
                                     }
                                     else
                                     {
@@ -153,9 +160,9 @@
             <div class="hm-card">
                 <h2>@thermo.Name</h2>
                 <div class="sub">Now @HaActions.Temp(thermoState.Number("current_temperature"), _vm.TemperatureUnit)</div>
-                <div class="big">@HaActions.Temp(_vm.TargetShown(thermoState), _vm.TemperatureUnit)</div>
+                <div class="big">@HaActions.TargetText(thermoState, _vm.TemperatureUnit, _vm.TargetShown(thermoState))</div>
                 <div class="sub">Mode: @HaActions.Mode(thermoState)@(HaActions.Action(thermoState) is { } action ? " · " + action : "")</div>
-                <div class="hint">Up makes it warmer by 1 degree, Down cooler · Back closes</div>
+                <div class="hint">@(HaActions.Target(thermoState) is null ? "This one has a heat and cool range: change it in Home Assistant · Back closes" : "Up makes it warmer by 1 degree, Down cooler · Back closes")</div>
             </div>
         </div>
     }

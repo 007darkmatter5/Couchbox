@@ -59,7 +59,7 @@ public sealed class HomeRemoveChoice(HomeServices home) : IPieceRemoveChoice
 {
     public string AppId => HomeServices.AppId;
 
-    public string Question => "Remove Home from this box? Home can keep the Home Assistant address and sign-in you saved, so adding it again connects right away. Forget them too?";
+    public string Question => "Home can keep the Home Assistant address and sign-in you saved, so adding it again connects right away. Forget them too?";
 
     public string KeepLabel => "Remove, keep connection";
 

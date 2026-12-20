@@ -47,7 +47,7 @@ public sealed class DoorbellWatcher : IDisposable
 
         if (change.New.EntityId.StartsWith("event.", StringComparison.Ordinal))
         {
-            return !change.New.Unavailable && change.Old.State != change.New.State && change.Old.State != "unavailable";
+            return change.New.State is not ("unavailable" or "unknown") && change.Old.State != change.New.State && change.Old.State != "unavailable";
         }
 
         return change.New.State == "on" && change.Old.State == "off";

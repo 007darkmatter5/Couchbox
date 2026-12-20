@@ -392,6 +392,15 @@ public class HomeActionsTests
     }
 
     [Fact]
+    public void A_heat_cool_range_reads_as_a_range_and_no_target_as_a_dash()
+    {
+        var range = State("c", "heat_cool", new JsonObject { ["target_temp_low"] = 66, ["target_temp_high"] = 72 });
+        Assert.Equal("66–72°F", HaActions.TargetText(range, "°F", null));
+        Assert.Equal("70°F", HaActions.TargetText(State("c", "heat", new JsonObject { ["temperature"] = 70 }), "°F", 70));
+        Assert.Equal("–", HaActions.TargetText(State("c", "off"), "°F", null));
+    }
+
+    [Fact]
     public void Modes_read_in_plain_words()
     {
         Assert.Equal("Heat", HaActions.Mode(State("c", "heat")));
@@ -430,6 +439,15 @@ public class HomeActionsTests
         Assert.Equal("alarm_disarm", HaActions.Secure(alarm, State("alarm_control_panel.a", "armed_away"))!.Value.Call.Service);
         Assert.Null(HaActions.Secure(lockItem, State("lock.a", "unavailable")));
         Assert.Null(HaActions.Secure(lockItem, null));
+    }
+
+    [Fact]
+    public void A_scene_that_has_never_run_reports_unknown_and_can_still_be_pressed()
+    {
+        var item = Item("scene.a", HaKind.Scene);
+        Assert.False(State("scene.a", "unknown").Unavailable);
+        Assert.NotNull(HaActions.RunScene(item, State("scene.a", "unknown")));
+        Assert.True(State("scene.a", "unavailable").Unavailable);
     }
 
     [Fact]

@@ -61,7 +61,7 @@ public static class HomeStyles
 .hm-bar { height: 2.2vh; background: #263046; border-radius: 1.2vh; margin: 2vh 0; overflow: hidden; }
 .hm-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffb347, #ffe08a); border-radius: 1.2vh; }
 .hm-full { position: absolute; inset: 0; z-index: 9; background: #000; display: flex; align-items: center; justify-content: center; }
-.hm-full img { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.hm-full img { position: relative; z-index: 1; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
 .hm-full .cap { position: absolute; left: 0; right: 0; top: 0; padding: 2.4vh 2.4vw; font-size: 3.2vh; font-weight: 700; background: linear-gradient(rgba(0,0,0,.7), transparent); z-index: 3; }
 .hm-full .foot { position: absolute; left: 0; right: 0; bottom: 0; padding: 2vh 2.4vw; font-size: 2.2vh; color: #c9d3e6; background: linear-gradient(transparent, rgba(0,0,0,.7)); z-index: 3; }
 .hm-full .nopic { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 4vh; color: #9fb0cc; }
