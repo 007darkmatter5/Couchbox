@@ -1,0 +1,15 @@
+{
+  "id": "weather",
+  "name": "Weather",
+  "version": "1.0",
+  "compat": 3,
+  "assembly": "Couchbox.Apps.Weather.dll",
+  "module": "Couchbox.Apps.Weather.WeatherApp",
+  "routes": [
+    "/weather",
+    "/weather/settings"
+  ],
+  "webRoutes": [
+    "/weather"
+  ]
+}

@@ -224,6 +224,37 @@
           ]
         }
       }
+    },
+    {
+      "id": "weather",
+      "name": "Weather",
+      "short": "Forecast, 7-day outlook, severe weather alerts and a live radar loop",
+      "kind": "piece",
+      "architectures": [
+        "x86_64",
+        "aarch64"
+      ],
+      "size": "5 MB",
+      "download": "1 MB",
+      "needBytes": 50000000,
+      "note": "Free, with no account or key. Add your places inside Weather (Settings asks for your PIN). It needs the internet.",
+      "tile": {
+        "accent": "#3f78b5",
+        "icon": "cloud"
+      },
+      "package": {
+        "version": "1.0",
+        "compat": 3,
+        "testedWith": "0.6.57",
+        "needsCouchbox": "0.6.59",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/weather-1.0/couchbox-app-weather-1.0.tar.gz",
+        "size": 76274,
+        "sha256": "cc31fda33a952107f13d93c63c9887022c596edebd7f5b893f6a3ea1f36dee33",
+        "notes": [
+          "New: Weather. Today's forecast, the next 24 hours and 7 days, severe weather alerts for US places, and a live radar loop.",
+          "Add your places by ZIP code or town name; units and radar zoom are in Weather's own Settings."
+        ]
+      }
     }
   ]
 }

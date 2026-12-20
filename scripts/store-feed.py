@@ -178,15 +178,16 @@ CBXVER = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 def check_piece(app, errs, where):
     """A piece app (0.6.55, Recomps): only its piece. Mirrors Catalog.UsablePiece: no flatpak, cores, systems or system block; the program it
-    needs is named in the piece's own app.json, not here. PC only for now."""
+    needs is named in the piece's own app.json, not here. A piece with a program to install (Recomps) lists only the architectures
+    that program is built for; one that is only managed code and web pages (Weather, 0.6.59) can list both."""
     for key in ("flatpak", "cores", "systems", "system", "arcade"):
         if key in app:
             errs.append("%s: a piece app has no %s" % (where, key))
     for key in ("size", "download"):
         if not isinstance(app.get(key), str) or not app[key].strip():
             errs.append("%s: %s is missing" % (where, key))
-    if app.get("architectures") != ["x86_64"]:
-        errs.append(where + ": a piece app is x86_64 only for now")
+    if app.get("architectures") not in (["x86_64"], ["aarch64"], ["x86_64", "aarch64"]):
+        errs.append(where + ": a piece app lists x86_64, aarch64 or both")
 
 
 def check_package(app, errs, where):

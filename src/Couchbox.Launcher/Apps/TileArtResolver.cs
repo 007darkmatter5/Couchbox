@@ -23,7 +23,7 @@ public static class TileArtResolver
 
     /// <summary>The icons a catalog "tile" may name. Each one is drawn inline by TileArt.razor.</summary>
     public static readonly IReadOnlyList<string> IconNames =
-        ["play", "film", "gamepad", "music", "photo", "home", "globe", "folder", "star", "bolt"];
+        ["play", "film", "gamepad", "music", "photo", "home", "globe", "folder", "star", "bolt", "cloud"];
 
     private static readonly Regex AccentPattern = new("^#[0-9a-fA-F]{6}$", RegexOptions.CultureInvariant);
 

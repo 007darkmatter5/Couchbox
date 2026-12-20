@@ -57,6 +57,8 @@
         Nav.SetPlexInstalled(Services.GetService(typeof(AppsPaths)) is AppsPaths plexPaths && InstalledStore.IsInstalled(plexPaths, AppsCore.PlexId));
         // Recomps has a tile only once installed.json lists it (it is never listed on a Pi).
         Nav.SetRecompsInstalled(Services.GetService(typeof(AppsPaths)) is AppsPaths recompsPaths && InstalledStore.IsInstalled(recompsPaths, AppsCore.RecompsId));
+        // Store piece apps with screens of their own (Weather) have a tile once installed.
+        Nav.RefreshPieceApps();
         // A page that opened while Plex runs (a reload) goes back behind it instead of showing Home.
         if (Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true })
         {
@@ -68,14 +70,14 @@
         _credit = _picture is null ? null : Look.Credit;
     }
 
-    private static string Label(string id) => id switch
+    private string Label(string id) => id switch
     {
         LauncherNavigation.SettingsId => "Settings",
         LauncherNavigation.StoreId => "Store",
         LauncherNavigation.PlexId => "Plex",
         LauncherNavigation.GamesId => "Retro Games",
         LauncherNavigation.RecompsId => "Recomps",
-        _ => id,
+        _ => Nav.PieceApps.FirstOrDefault(a => a.Id == id)?.Name ?? id,
     };
 
     // Only a tile that has no bundled picture looks its catalog entry up (its "tile" hints draw the art).

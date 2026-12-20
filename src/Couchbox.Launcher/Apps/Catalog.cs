@@ -210,7 +210,7 @@ public sealed class Catalog
 
     /// <summary>
     /// An app that is only its piece (0.6.55): no flatpak of its own. What it needs on the box (a program, as a payload) is named by the piece's
-    /// app.json "emulators", and the helper installs that with the piece. Recomps is the first. x86_64 only for now.
+    /// app.json "emulators", and the helper installs that with the piece. Recomps is the first (x86_64 only, for its program); Weather (managed code only) is for PCs and Pis.
     /// </summary>
     public const string PieceKind = "piece";
     public const string ArcadeId = "arcade";

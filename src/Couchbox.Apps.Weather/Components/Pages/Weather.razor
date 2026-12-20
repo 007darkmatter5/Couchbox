@@ -1,0 +1,228 @@
+@page "/weather"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject WeatherServices Wx
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Weather</PageTitle>
+<style>@((MarkupString)WeatherStyles.Css)</style>
+
+<div class="wx" role="application" aria-label="Weather">
+    @if (_vm.NeedsPlace)
+    {
+        <div class="wx-setup">
+            <h1>Add your first location</h1>
+            <p>Type your ZIP code with the number pad, or search by town name. You can add more places later in Weather settings.</p>
+            <PlaceFinderView Finder="_vm.Finder" />
+            <p class="wx-note">Typing is easier on a phone or computer: open the Couchbox web page, then Settings, Weather.</p>
+        </div>
+    }
+    else
+    {
+        var f = _vm.Forecast;
+        <header class="wx-top">
+            <button type="button" class="wx-btn wx-pill @Focus(WxZone.Top, 0)" @onclick="() => _vm.ClickTop(0)">
+                @if (_vm.CanSwitchPlace) { <span class="arrow">◀</span> }@_vm.PlaceLabel@if (_vm.CanSwitchPlace) { <span class="arrow">▶</span> }
+            </button>
+            <span class="wx-spacer"></span>
+            <button type="button" class="wx-btn @Focus(WxZone.Top, 1) @(_vm.Tab == WxTab.Forecast ? "active" : null)" @onclick="() => _vm.ClickTop(1)">Forecast</button>
+            <button type="button" class="wx-btn @Focus(WxZone.Top, 2) @(_vm.Tab == WxTab.Hourly ? "active" : null)" @onclick="() => _vm.ClickTop(2)">Hourly / 7-Day</button>
+            <button type="button" class="wx-btn @Focus(WxZone.Top, 3) @(_vm.Tab == WxTab.Radar ? "active" : null)" @onclick="() => _vm.ClickTop(3)">Live Radar</button>
+            <span class="wx-spacer"></span>
+            <button type="button" class="wx-btn wx-gear @Focus(WxZone.Top, 4)" aria-label="Weather settings" @onclick="() => _vm.ClickTop(4)">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" /></svg>
+            </button>
+        </header>
+
+        @if (_vm.TopAlert is { } alert)
+        {
+            <button type="button" class="wx-banner @LevelClass(alert.Level) @(_vm.Zone == WxZone.Banner ? "focused" : null)" @onclick="_vm.ClickBanner">
+                <b>⚠ @alert.Event</b>
+                <span class="txt">@(alert.Headline.Length > 0 ? alert.Headline : alert.Area)</span>
+                <span class="more">@(_vm.Alerts.Count > 1 ? $"+{_vm.Alerts.Count - 1} more · " : "")OK for details</span>
+            </button>
+        }
+
+        @if (_vm.Tab == WxTab.Radar)
+        {
+            <RadarView Vm="_vm" />
+        }
+        else
+        {
+        <main class="wx-main @(_vm.BannerShown ? "with-banner" : null)">
+            @if (f is null)
+            {
+                <p class="wx-spin" role="status">@(_vm.Result?.Message ?? "Loading the weather…")</p>
+            }
+            else if (_vm.Tab == WxTab.Forecast)
+            {
+                var c = f.Current;
+                var day = f.Daily[0];
+                var u = _vm.Units;
+                <div class="wx-noterow">
+                    <p class="wx-note @(f.Stale ? "bad" : null)" role="status">@(_vm.Result?.Message ?? (_vm.Notice ?? $"Updated {WeatherFormat.Clock(f.LocalNow)} {_vm.ZoneLabel}"))</p>
+                    <button type="button" class="wx-btn @Focus(WxZone.Body, -1)" @onclick="_vm.ClickBody">@(_vm.Loading ? "Refreshing…" : "Refresh")</button>
+                </div>
+                <section class="wx-hero">
+                    @((MarkupString)WeatherIcons.Svg(c.Code, c.IsDay))
+                    <div class="wx-temp">@WeatherUnits.Temp(c.TempC, u)</div>
+                    <div>
+                        <div class="wx-cond">@WeatherUnits.Condition(c.Code)</div>
+                        <div class="wx-sub">Feels like @WeatherUnits.Temp(c.FeelsC, u)</div>
+                        <div class="wx-sub">High @WeatherUnits.Temp(day.HighC, u) · Low @WeatherUnits.Temp(day.LowC, u)</div>
+                    </div>
+                </section>
+                <section class="wx-cards">
+                    <div class="wx-card"><div class="k">Rain chance</div><div class="v">@c.RainPercent%</div><div class="d">Today up to @day.RainPercent%</div></div>
+                    <div class="wx-card"><div class="k">Wind</div><div class="v">@WeatherUnits.Wind(c.WindKmh, u)</div><div class="d">From @WeatherUnits.Compass(c.WindDir) · gusts @WeatherUnits.Wind(c.GustKmh, u)</div></div>
+                    <div class="wx-card"><div class="k">Humidity</div><div class="v">@c.Humidity%</div><div class="d">&nbsp;</div></div>
+                    <div class="wx-card"><div class="k">UV index</div><div class="v">@c.Uv.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)</div><div class="d">@WeatherUnits.UvWord(c.Uv)</div></div>
+                    <div class="wx-card"><div class="k">Sunrise / Sunset</div><div class="v" style="font-size:3.4vh">@(day.Sunrise is { } sr ? WeatherFormat.Clock(sr) : "–") / @(day.Sunset is { } ss ? WeatherFormat.Clock(ss) : "–")</div><div class="d">&nbsp;</div></div>
+                    <div class="wx-card"><div class="k">Pressure / Visibility</div><div class="v" style="font-size:3.4vh">@WeatherUnits.Pressure(c.PressureHpa, u)</div><div class="d">Visibility @WeatherUnits.Visibility(c.VisibilityM, u)</div></div>
+                </section>
+                <div class="wx-h2">@_vm.RestTitle</div>
+                <section class="wx-rest">
+                    @for (var i = 0; i < _vm.RestOfToday.Count; i++)
+                    {
+                        var h = _vm.RestOfToday[i];
+                        <div class="blk">
+                            <div class="t">@(i == 0 ? "Now" : WeatherFormat.Hour(h.Time))</div>
+                            @((MarkupString)WeatherIcons.Svg(h.Code, h.IsDay))
+                            <div class="tp">@WeatherUnits.Temp(h.TempC, u)</div>
+                            <div class="r">@h.RainPercent%</div>
+                        </div>
+                    }
+                </section>
+            }
+            else
+            {
+                var u = _vm.Units;
+                <p class="wx-note @(f.Stale ? "bad" : null)" role="status">@(_vm.Result?.Message ?? "Next 24 hours")</p>
+                <section class="wx-hours" aria-label="Next 24 hours">
+                    @for (var i = 0; i < f.Hourly.Count; i++)
+                    {
+                        var h = f.Hourly[i];
+                        <div class="wx-hour @(_vm.Zone == WxZone.Body && _vm.DayIndex < 0 && _vm.HourIndex == i ? "focused" : null)">
+                            <div class="t">@(i == 0 ? "Now" : WeatherFormat.Hour(h.Time))</div>
+                            @((MarkupString)WeatherIcons.Svg(h.Code, h.IsDay))
+                            <div class="tp">@WeatherUnits.Temp(h.TempC, u)</div>
+                            <div class="r">@(h.RainPercent > 0 ? h.RainPercent + "%" : "")</div>
+                        </div>
+                    }
+                </section>
+                <div class="wx-h2">7-Day Forecast</div>
+                var lo = f.Daily.Min(d => d.LowC);
+                var hi = f.Daily.Max(d => d.HighC);
+                var span = Math.Max(1, hi - lo);
+                var today = DateOnly.FromDateTime(f.LocalNow);
+                <section class="wx-days">
+                    @for (var i = 0; i < f.Daily.Count; i++)
+                    {
+                        var d = f.Daily[i];
+                        var left = (d.LowC - lo) / span * 100;
+                        var width = Math.Max(4, (d.HighC - d.LowC) / span * 100);
+                        <div class="wx-day @(_vm.Zone == WxZone.Body && _vm.DayIndex == i ? "focused" : null)">
+                            <span>@WeatherFormat.Day(d.Date, today)</span>
+                            @((MarkupString)WeatherIcons.Svg(d.Code, true))
+                            <span>@WeatherUnits.Condition(d.Code)</span>
+                            <span class="r">@d.RainPercent%</span>
+                            <span class="lo">@WeatherUnits.Temp(d.LowC, u)</span>
+                            <span class="wx-bar"><i style="left:@left.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%;width:@width.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></i></span>
+                            <span class="hi">@WeatherUnits.Temp(d.HighC, u)</span>
+                        </div>
+                    }
+                </section>
+            }
+        </main>
+        }
+
+        @if (_vm.Zone == WxZone.Alert)
+        {
+            <div class="wx-modal" role="dialog" aria-label="Weather alert">
+                <div class="card">
+                    <h2>@(_vm.Alerts.Count > 0 ? "Weather alerts for " + _vm.PlaceLabel : "")</h2>
+                    <div class="scroll" tabindex="-1">
+                        @foreach (var a in _vm.Alerts)
+                        {
+                            <div class="al">
+                                <div class="ev"><b>@a.Event</b>@(a.Expires is { } e ? $" — until {e.UtcDateTime.AddSeconds(_vm.UtcOffset):h:mm tt} {_vm.ZoneLabel}" : "")</div>
+                                @if (a.Area.Length > 0) { <div>@a.Area</div> }
+                                @if (a.Headline.Length > 0) { <div class="pre">@a.Headline</div> }
+                                @if (a.Description.Length > 0) { <div class="pre">@a.Description</div> }
+                                @if (a.Instruction.Length > 0) { <div class="pre"><b>What to do:</b> @a.Instruction</div> }
+                                @if (a.Sender.Length > 0) { <div>@a.Sender</div> }
+                            </div>
+                        }
+                    </div>
+                    <div class="hint">Up and Down scroll. OK or Back closes.</div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private WeatherViewModel _vm = null!;
+    private Timer? _tick;
+    private Timer? _refresh;
+    private string? _scrolled;
+    private int _alertTick;
+
+    private string? Focus(WxZone zone, int index) =>
+        _vm.Zone == zone && (zone != WxZone.Top || _vm.TopIndex == index) && (zone != WxZone.Body || index == -1) ? "focused" : null;
+
+    private static string LevelClass(AlertLevel level) => level.ToString().ToLowerInvariant();
+
+    protected override void OnInitialized()
+    {
+        _vm = new WeatherViewModel(Wx);
+        _vm.Changed += OnChanged;
+        _vm.SettingsRequested += OnSettings;
+        Nav.Page = _vm;
+        _tick = new Timer(_ => _ = InvokeAsync(_vm.Tick), null, 700, 700);
+        _refresh = new Timer(_ => _ = InvokeAsync(_vm.Housekeeping), null, 60_000, 60_000);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // The in-app Settings: the launcher shows the PIN pad in front of them.
+    private void OnSettings() => _ = InvokeAsync(() => Navigation.NavigateTo("/weather/settings"));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (_vm.AlertScrollTick != _alertTick)
+            {
+                _alertTick = _vm.AlertScrollTick;
+                var dir = _vm.AlertScroll;
+                await JS.InvokeVoidAsync("eval", $"(()=>{{const s=document.querySelector('.wx-modal .scroll');if(s){{if({dir}===0)s.scrollTop=0;else s.scrollBy({{top:{dir}*s.clientHeight*0.6,behavior:'smooth'}})}}}})()");
+            }
+
+            var key = $"{_vm.Zone}/{_vm.Tab}/{_vm.TopIndex}/{_vm.HourIndex}/{_vm.DayIndex}";
+            if (key != _scrolled)
+            {
+                _scrolled = key;
+                await JS.InvokeVoidAsync("eval", "(()=>{const e=document.querySelector('.wx .wx-hour.focused,.wx .wx-day.focused');if(e&&e.scrollIntoView)e.scrollIntoView({block:'nearest',inline:'nearest'})})()");
+            }
+        }
+        catch (Exception e) when (e is JSException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _tick?.Dispose();
+        _refresh?.Dispose();
+        _vm.Changed -= OnChanged;
+        _vm.SettingsRequested -= OnSettings;
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Dispose();
+    }
+}
