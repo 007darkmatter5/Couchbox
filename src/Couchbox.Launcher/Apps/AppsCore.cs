@@ -54,6 +54,14 @@ public sealed record AppsTimings
     public TimeSpan SystemSettle { get; init; } = TimeSpan.FromSeconds(2);
 
     public TimeSpan SystemPoll { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>A restart asked for by someone else (the launcher itself) waits this long so the answer goes out first. An install's own restart does not wait at all.</summary>
+    public TimeSpan RestartAnswerFirst { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>After an install the launcher has to be back (new process, answering) within this long, or the install ends anyway.</summary>
+    public TimeSpan LauncherBackWindow { get; init; } = TimeSpan.FromSeconds(60);
+
+    public TimeSpan LauncherBackPoll { get; init; } = TimeSpan.FromMilliseconds(200);
 }
 
 /// <summary>
@@ -952,6 +960,14 @@ public sealed partial class AppsCore
             await job();
             done = true;
             _log($"couchbox-apps: {kind} done");
+            if (restartLauncherAfter)
+            {
+                // The new app's screens open only when the launcher starts again. Until it is back the job is still running ("Finishing up"),
+                // so no page says "ready" and lets the person back out to a Home that does not have the tile yet.
+                SetStatus(new AppsJobStatus(AppsJobStates.Running, kind, app.Id, AppsPhases.Finishing, 100));
+                await RestartLauncherAndWaitAsync();
+            }
+
             SetStatus(new AppsJobStatus(AppsJobStates.Done, kind, app.Id, null, 100, null, _time.GetUtcNow()));
         }
         catch (Exception e)
@@ -979,12 +995,69 @@ public sealed partial class AppsCore
             }
 
             End();
-            if (done && restartLauncherAfter)
-            {
-                RestartLauncher();
-            }
         }
     }
+
+    private const string LauncherUnit = "couchbox-launcher.service";
+
+    // The launcher's main process id, or null when systemd does not say.
+    private async Task<string?> LauncherPidAsync()
+    {
+        try
+        {
+            var shown = await _system.RunAsync("/usr/bin/systemctl", ["show", "--property=MainPID", "--value", LauncherUnit], TimeSpan.FromSeconds(10), Cancel);
+            var pid = shown.Output.Trim();
+            return shown.Ok && pid.Length > 0 ? pid : null;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Restarts the launcher right now and returns once the new one is answering on its port (a different process, so the old one can't be mistaken for it).
+    /// It gives up after <see cref="AppsTimings.LauncherBackWindow"/> and says so in the log. Never throws.
+    /// </summary>
+    private async Task RestartLauncherAndWaitAsync()
+    {
+        try
+        {
+            var before = await LauncherPidAsync();
+            var result = await _system.RunAsync("/usr/bin/systemctl", ["restart", "--no-block", LauncherUnit], TimeSpan.FromSeconds(30), Cancel);
+            _log($"couchbox-apps: restart launcher exit={result.ExitCode}");
+            if (!result.Ok)
+            {
+                return;
+            }
+
+            var began = _time.GetTimestamp();
+            var sawDown = false;
+            while (_time.GetElapsedTime(began) < _timings.LauncherBackWindow)
+            {
+                var up = await _system.IsOnlineAsync([("127.0.0.1", LauncherPort)], Cancel);
+                sawDown |= !up;
+                var now = await LauncherPidAsync();
+                // A new process answering is the new launcher. When systemd gives no process id, a port that went away and came back is the same thing.
+                if (up && (before is not null && now is not null && now != "0" ? now != before : sawDown))
+                {
+                    _log("couchbox-apps: launcher is back");
+                    return;
+                }
+
+                await Task.Delay(_timings.LauncherBackPoll);
+            }
+
+            _log("couchbox-apps: launcher did not come back in time");
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-apps: restart launcher failed: {e.GetType().Name}");
+        }
+    }
+
+    /// <summary>The port the launcher listens on (couchbox-launcher.service: ASPNETCORE_URLS).</summary>
+    public const int LauncherPort = 8080;
 
     // Takes a new install back out after its screens would not download: the app, its programs and its record go (sign-ins and saves stay, as for Remove), and the screens folder if this job made it.
     private async Task UndoNewInstallAsync(CatalogApp app, bool packagesDirExisted)

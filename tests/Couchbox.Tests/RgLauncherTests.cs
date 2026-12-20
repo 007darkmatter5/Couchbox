@@ -334,7 +334,7 @@ public class RetroGamesPieceMoveTests
     [Fact]
     public void The_release_is_0_6_50_with_retro_games_1_2_on_api_3_and_short_plain_notes()
     {
-        Assert.Contains("ImageVersion=0.6.59", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.60", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
         var lines = File.ReadAllLines(Path.Combine(CollectorHarness.RepoRoot(), "whats-new/0.6.50.md")).Where(l => l.Trim().Length > 0).ToList();
         Assert.Equal(2, lines.Count);
         Assert.All(lines, l => { Assert.StartsWith("- ", l); Assert.True(l.Length < 200); });
@@ -401,6 +401,8 @@ public class RgCompatibilityTests : SplitTestBase
 /// <summary>Stands in for flatpak, bsdtar, the network and the disk, with a memory of which flatpak apps are installed and at what commit.</summary>
 internal sealed class EmuSystem : IAppsSystem
 {
+    private int _launcherPid = 700;
+
     public string Arch { get; set; } = "x86_64";
 
     public Dictionary<string, byte[]> Files { get; } = [];
@@ -417,6 +419,19 @@ internal sealed class EmuSystem : IAppsSystem
 
     public Task<CommandResult> RunAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
     {
+        // "systemctl show" (the launcher's process id) is a question, not an action: a new number after every restart of the launcher.
+        if (file.EndsWith("systemctl", StringComparison.Ordinal) && args.Count > 0 && args[0] is "show" or "restart")
+        {
+            if (args[0] == "restart")
+            {
+                _launcherPid++;
+            }
+            else
+            {
+                return Task.FromResult(new CommandResult(0, _launcherPid + "\n", string.Empty));
+            }
+        }
+
         Calls.Add(Path.GetFileName(file) + " " + string.Join(' ', args.Where(a => !a.StartsWith("--installation", StringComparison.Ordinal))));
         if (file.EndsWith("bsdtar", StringComparison.Ordinal))
         {
