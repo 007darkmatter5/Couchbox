@@ -1667,3 +1667,45 @@ img {
 .systems-warning {
     color: #f2c94c;
 }
+
+/* A piece app's corner card (Home 1.0: the doorbell). Home and menu screens only, no sound. */
+.piece-notice {
+    position: fixed;
+    right: 3vh;
+    bottom: 3vh;
+    z-index: 900;
+    display: flex;
+    gap: 2vh;
+    align-items: center;
+    max-width: 52vw;
+    padding: 1.6vh;
+    border-radius: 2vh;
+    background: #171c27;
+    border: 0.5vh solid #8eb6ff;
+    box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.6);
+    color: #f4f7fb;
+}
+
+.piece-notice-pic {
+    width: 28vh;
+    height: 16vh;
+    object-fit: cover;
+    border-radius: 1vh;
+    background: #0b0e15;
+}
+
+.piece-notice-title {
+    font-size: 3.2vh;
+    font-weight: 700;
+}
+
+.piece-notice-sub {
+    font-size: 2.6vh;
+    margin-top: 0.4vh;
+}
+
+.piece-notice-hint {
+    font-size: 2vh;
+    margin-top: 1vh;
+    color: #b7c0d0;
+}

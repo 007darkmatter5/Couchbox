@@ -905,6 +905,43 @@ public sealed class LauncherNavigation
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
     public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.Recomps or LauncherScreen.RecompsFolder or LauncherScreen.PieceApp or LauncherScreen.PieceAppSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
+    /// <summary>The corner card an installed piece app may show on Home and the menu screens (set by the page layout; null in tests that do not use it).</summary>
+    public Couchbox.Launcher.Apps.Host.PieceNotifications? PieceNotices { get; set; }
+
+    /// <summary>True while a piece app's corner card is on screen and the keys are its to take: only on Home and the menu screens, and never over a PIN pad.</summary>
+    public bool NoticeShowing => PieceNotices?.Current is not null
+        && Screen is LauncherScreen.Home or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Settings or LauncherScreen.PieceApp or LauncherScreen.Games or LauncherScreen.Recomps
+        && !PadShowing && Page is not Pin.PinFlowModel;
+
+    /// <summary>
+    /// OK on the card opens what it named (the app's screen), Back only closes it. Every other key does its normal job and the card stays.
+    /// The page layout offers every key here first; true means the card took it and <see cref="Apply"/> is not called.
+    /// </summary>
+    public bool UseNotice(NavCommand command)
+    {
+        if (!NoticeShowing || command is not (NavCommand.Select or NavCommand.Back))
+        {
+            return false;
+        }
+
+        if (command == NavCommand.Back)
+        {
+            PieceNotices!.Dismiss();
+            Changed?.Invoke();
+            return true;
+        }
+
+        var app = PieceNotices!.Current!.AppId;
+        PieceNotices.Open();
+        if (_pieceApps.Any(a => a.Id == app) && !(Screen == LauncherScreen.PieceApp && PieceAppId == app))
+        {
+            OpenPieceApp(app);
+        }
+
+        Changed?.Invoke();
+        return true;
+    }
+
     public void Apply(NavCommand command)
     {
         if (command is NavCommand.Home or NavCommand.OpenSettings && Page is IHoldsUserPage { HoldsUser: true })

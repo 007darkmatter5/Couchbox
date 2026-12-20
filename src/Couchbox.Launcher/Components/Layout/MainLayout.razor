@@ -33,6 +33,8 @@
     }
 </div>
 
+<PieceNoticeCard />
+
 @code {
     private readonly MudTheme _theme = new()
     {
@@ -64,6 +66,7 @@
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.GamesId);
         Nav.PlexInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.PlexId);
+        Nav.PieceNotices ??= Services.GetService(typeof(Couchbox.Launcher.Apps.Host.PieceNotifications)) as Couchbox.Launcher.Apps.Host.PieceNotifications;
         Nav.PieceAppsSource ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths piecePaths || Services.GetService(typeof(Couchbox.Launcher.Apps.Host.AppRegistry)) is not Couchbox.Launcher.Apps.Host.AppRegistry pieceRegistry
             ? []
             : Couchbox.Launcher.Apps.InstalledStore.Read(piecePaths)
@@ -270,7 +273,12 @@
     {
         return InvokeAsync(() =>
         {
-            Nav.Apply(command);
+            // A piece app's corner card (the doorbell) gets OK and Back first while it is on screen.
+            if (!Nav.UseNotice(command))
+            {
+                Nav.Apply(command);
+            }
+
             var path = Nav.Path;
             var current = Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath;
             if (!string.Equals(current, path, StringComparison.Ordinal))

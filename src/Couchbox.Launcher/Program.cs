@@ -85,6 +85,7 @@ builder.Services.AddSingleton(appRegistry);
 builder.Services.AddSingleton(appStateStore);
 builder.Services.AddHostedService(sp => new AppProvenTimer(sp.GetRequiredService<AppRegistry>(), sp.GetRequiredService<AppState>()));
 
+builder.Services.AddSingleton<PieceNotifications>();
 builder.Services.AddScoped<LauncherNavigation>();
 builder.Services.AddScoped<Couchbox.Launcher.Controls.PadLights>();
 builder.Services.AddSingleton(DiagnosticsPaths.Default);

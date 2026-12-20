@@ -100,7 +100,8 @@ else
         }
 
         _vm = new AppPageViewModel(app, Client, Pins, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
-            appRunning: () => app.Id == AppsCore.PlexId && Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true });
+            appRunning: () => app.Id == AppsCore.PlexId && Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true },
+            removeChoice: (Services.GetService(typeof(IEnumerable<IPieceRemoveChoice>)) as IEnumerable<IPieceRemoveChoice>)?.FirstOrDefault(c => c.AppId == app.Id));
         _vm.Changed += OnChanged;
         _vm.Removed += OnRemoved;
         _vm.OpenRequested += OnOpen;

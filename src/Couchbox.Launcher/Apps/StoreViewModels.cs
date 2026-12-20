@@ -1,3 +1,4 @@
+using Couchbox.Launcher.Apps.Host;
 using Couchbox.Launcher.Focus;
 using Couchbox.Launcher.Pin;
 
@@ -217,6 +218,7 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     public const string RemoveId = "remove";
     public const string KeepId = "keep";
     public const string ConfirmRemoveId = "confirm-remove";
+    public const string ConfirmRemoveForgetId = "confirm-remove-forget";
     public const string TryAgainId = "try-again";
     public const string BackId = "back";
     public const string DoneId = "done";
@@ -237,15 +239,18 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     private readonly string _arch;
     private readonly TimeProvider _time;
     private readonly Func<bool>? _appRunning;
+    private readonly IPieceRemoveChoice? _removeChoice;
+    private bool _forget;
     private string _action = AppsJobKinds.Install;
     private bool _updating;
     private int _focus;
     private int _lost;
     private bool _readyShown;
 
-    public AppPageViewModel(CatalogApp app, IAppsClient client, PinStore pins, AppsPaths paths, string arch, TimeProvider? time = null, Func<bool>? appRunning = null)
+    public AppPageViewModel(CatalogApp app, IAppsClient client, PinStore pins, AppsPaths paths, string arch, TimeProvider? time = null, Func<bool>? appRunning = null, IPieceRemoveChoice? removeChoice = null)
     {
         _appRunning = appRunning;
+        _removeChoice = removeChoice;
         _app = app;
         _client = client;
         _pins = pins;
@@ -306,7 +311,8 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
 
     public string AppId => _app.Id!;
 
-    public string ConfirmText => HasPage
+    public string ConfirmText => _removeChoice is not null ? _removeChoice.Question
+        : HasPage
         ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
         : IsSystem ? "Its saved settings on this box are deleted too."
         : _app.Id == AppsCore.PlexId ? "Your Plex sign-in stays on this box."
@@ -385,6 +391,7 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
         AppView.Details when Installed && NeedsUpdate => [new(OpenId, "Open"), new(UpdateId, "Update"), new(RemoveId, "Remove")],
         AppView.Details when Installed => [new(OpenId, "Open"), new(RemoveId, "Remove")],
         AppView.Details => [new(InstallId, "Install")],
+        AppView.Confirm when _removeChoice is not null => [new(KeepId, "Keep"), new(ConfirmRemoveId, _removeChoice.KeepLabel), new(ConfirmRemoveForgetId, _removeChoice.ForgetLabel)],
         AppView.Confirm => [new(KeepId, "Keep"), new(ConfirmRemoveId, "Remove")],
         AppView.Done when HasPage => [new(OpenId, "Open"), new(DoneId, "Done")],
         AppView.Done when IsSystem => [new(DoneId, "Done")],
@@ -572,6 +579,11 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
                 _focus = 0; // Keep is the safe answer and starts highlighted
                 break;
             case ConfirmRemoveId:
+                _forget = false;
+                AskForPin(AppsJobKinds.Remove, update: false);
+                break;
+            case ConfirmRemoveForgetId:
+                _forget = true;
                 AskForPin(AppsJobKinds.Remove, update: false);
                 break;
             case KeepId:
@@ -637,6 +649,12 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
             // Never change an app under the person while it is open.
             Fail(IsOpenText);
             return;
+        }
+
+        if (removing && _forget)
+        {
+            // The PIN is in: the app forgets what it kept (Home: the Home Assistant connection) before the removal starts.
+            _removeChoice?.Forget();
         }
 
         var result = removing ? await _client.RemoveAsync(_app.Id!) : await _client.InstallAsync(_app.Id!);
