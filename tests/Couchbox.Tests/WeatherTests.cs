@@ -562,6 +562,7 @@ public class WeatherRadarTests
         Assert.Equal([9, 9], (await proxy.GetAsync("radar", 1797723600, 7, 29, 53, default))!.Value.Bytes);
         Assert.Null(await proxy.GetAsync("radar", 123, 7, 29, 53, default));     // not a frame we listed
         Assert.Null(await proxy.GetAsync("labels", 0, 7, 29, 53, default));      // no such layer
+        Assert.Null(await proxy.GetAsync("radar", 1797723600, MapMath.RadarMaxZoom + 1, 58, 105, default));   // RainViewer has nothing deeper than zoom 7
         Assert.Null(await proxy.GetAsync("base", 0, 3, 8, 0, default));          // outside the world
         Assert.Null(await proxy.GetAsync("base", 0, 12, 0, 0, default));         // too deep
 

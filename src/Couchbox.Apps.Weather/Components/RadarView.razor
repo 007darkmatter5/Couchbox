@@ -14,17 +14,21 @@
         {
             @for (var tx = x0; tx <= x1; tx++)
             {
-                <img class="wx-tile" @key="@($"base{z}/{tx}/{ty}")" alt="" draggable="false" src="@Url("base", 0, z, MapMath.WrapX(tx, z), ty)" style="@Place(tx * 256 - cx, ty * 256 - cy, 256)" />
+                <img class="wx-tile" @key="@($"base{z}/{tx}/{ty}")" alt="" draggable="false" src="@Url("base", 0, z, MapMath.WrapX(tx, z), ty)" style="@Place(tx * 256 - cx, ty * 256 - cy, 256)" onerror="this.style.visibility='hidden'" />
             }
         }
     </div>
     @if (Vm.Frames.Frames.Count > 0 && z >= 1)
     {
-        var rz = z - 1;
-        var rx0 = (int)Math.Floor(x0 / 2.0);
-        var rx1 = (int)Math.Floor(x1 / 2.0);
-        var ry0 = y0 / 2;
-        var ry1 = y1 / 2;
+        // RainViewer's tiles stop at zoom 7 (deeper ones are a "Zoom Level Not Supported" picture), so the radar uses 512-pixel tiles one zoom out
+        // and, when the map is zoomed in further, the same tiles are drawn bigger.
+        var rz = Math.Min(z - 1, MapMath.RadarMaxZoom);
+        var span = MapMath.TileSize * Math.Pow(2, z - rz);
+        var rn = 1 << rz;
+        var rx0 = (int)Math.Floor((cx - 1100) / span);
+        var rx1 = (int)Math.Floor((cx + 1100) / span);
+        var ry0 = Math.Max(0, (int)Math.Floor((cy - 700) / span));
+        var ry1 = Math.Min(rn - 1, (int)Math.Floor((cy + 700) / span));
         @for (var fi = 0; fi < Vm.Frames.Frames.Count; fi++)
         {
             var frame = Vm.Frames.Frames[fi];
@@ -34,7 +38,7 @@
                 {
                     @for (var tx = rx0; tx <= rx1; tx++)
                     {
-                        <img class="wx-tile" @key="@($"r{rz}/{tx}/{ty}")" alt="" draggable="false" src="@Url("radar", t, rz, MapMath.WrapX(tx, rz), ty)" style="@Place((tx * 512) - cx, (ty * 512) - cy, 512)" />
+                        <img class="wx-tile" @key="@($"r{rz}/{tx}/{ty}")" alt="" draggable="false" src="@Url("radar", t, rz, MapMath.WrapX(tx, rz), ty)" style="@Place((tx * span) - cx, (ty * span) - cy, span)" onerror="this.style.visibility='hidden'" />
                     }
                 }
             </div>
@@ -85,7 +89,7 @@
     private static string Url(string layer, long frame, int z, int x, int y) => $"/weather-data/tile/{layer}/{frame}/{z}/{x}/{y}.png";
 
     // Positions are in vw (1920 reference pixels = 100vw), measured from the middle of the screen.
-    private static string Place(double dx, double dy, int size)
+    private static string Place(double dx, double dy, double size)
     {
         var s = (size / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
         return $"left:calc(50vw + {(dx / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}vw);top:calc(50vh + {(dy / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}vw);width:{s}vw;height:{s}vw";

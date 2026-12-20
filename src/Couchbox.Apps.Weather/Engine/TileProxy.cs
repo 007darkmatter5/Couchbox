@@ -18,7 +18,7 @@ public sealed class TileProxy(IWeatherHttp http, RadarService radar, TimeProvide
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, (byte[] Bytes, DateTimeOffset Until)> _cache = new();
-    private readonly SemaphoreSlim _outgoing = new(6, 6);
+    private readonly SemaphoreSlim _outgoing = new(10, 10);
     private long _bytes;
 
     /// <summary>The map under the radar: OpenStreetMap's standard tiles (the TV draws them dark; no account or key). Layer name "base".</summary>
@@ -31,6 +31,11 @@ public sealed class TileProxy(IWeatherHttp http, RadarService radar, TimeProvide
     public async Task<(byte[] Bytes, string Type)?> GetAsync(string layer, long frameTime, int z, int x, int y, CancellationToken ct)
     {
         if (z < 0 || z > 10)
+        {
+            return null;
+        }
+
+        if (layer == "radar" && z > MapMath.RadarMaxZoom)
         {
             return null;
         }

@@ -127,14 +127,22 @@ public sealed class WeatherConfigStore
                 ["units"] = config.Units == UnitSystem.Metric ? "metric" : "imperial",
                 ["radarZoom"] = config.Zoom.ToString().ToLowerInvariant(),
                 ["default"] = config.DefaultId,
-                ["locations"] = new JsonArray(config.Locations.Select(l => (JsonNode)new JsonObject
+                ["locations"] = new JsonArray(config.Locations.Select(l =>
                 {
-                    ["name"] = l.Name,
-                    ["region"] = l.Region,
-                    ["country"] = l.CountryCode,
-                    ["lat"] = l.Lat,
-                    ["lon"] = l.Lon,
-                    ["zip"] = l.PostCode,
+                    var place = new JsonObject
+                    {
+                        ["name"] = l.Name,
+                        ["region"] = l.Region,
+                        ["country"] = l.CountryCode,
+                        ["lat"] = l.Lat,
+                        ["lon"] = l.Lon,
+                    };
+                    if (l.PostCode is { Length: > 0 })
+                    {
+                        place["zip"] = l.PostCode;
+                    }
+
+                    return (JsonNode)place;
                 }).ToArray()),
             };
             lock (_gate)

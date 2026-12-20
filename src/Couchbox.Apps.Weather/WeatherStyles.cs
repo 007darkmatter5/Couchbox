@@ -23,7 +23,8 @@ public static class WeatherStyles
 .wx-banner b { font-size: 2.6vh; white-space: nowrap; }
 .wx-banner .more { margin-left: auto; white-space: nowrap; opacity: .9; font-size: 2.2vh; }
 .wx-banner .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wx-main { position: absolute; left: 0; right: 0; bottom: 0; top: 9.5vh; padding: 2vh 2.2vw 6vh; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; }
+.wx-main { position: absolute; left: 0; right: 0; bottom: 0; top: 9.5vh; padding: 2vh 2.2vw 12vh; box-sizing: border-box; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; scroll-padding: 10vh 0 12vh; }
+.wx-main::-webkit-scrollbar, .wx-set::-webkit-scrollbar { display: none; }
 .wx-main.with-banner { top: 19vh; }
 .wx-note { font-size: 2.2vh; color: #c9d3e6; margin: 0 0 1vh; min-height: 3vh; }
 .wx-note.bad { color: #ffcf8a; }
@@ -88,7 +89,7 @@ public static class WeatherStyles
 .wx-wide { padding: 1.3vh 2vw; font-size: 2.7vh; }
 .wx-results { display: flex; flex-direction: column; gap: 1vh; width: 46vw; }
 .wx-results .wx-btn { text-align: left; font-size: 3vh; }
-.wx-set { padding: 2.6vh 3.4vw; height: 100%; box-sizing: border-box; overflow-y: auto; }
+.wx-set { padding: 2.6vh 3.4vw 10vh; height: 100%; box-sizing: border-box; overflow-y: auto; scrollbar-width: none; scroll-padding: 8vh 0 10vh; }
 .wx-set h1 { font-size: 5vh; margin: 0 0 2vh; }
 .wx-rows { display: flex; flex-direction: column; gap: var(--space-stack, 1.6vh); align-items: flex-start; }
 .wx-row { background: #171c27; border-radius: 1.6vh; padding: 1.6vh 2vw; font-size: 3vh; min-width: 42vw; text-align: left; box-shadow: 0 0 0 0 transparent; }

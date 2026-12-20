@@ -104,6 +104,9 @@ public static class MapMath
 {
     public const int TileSize = 256;
 
+    /// <summary>RainViewer serves radar tiles only up to zoom 7; the map can zoom further and the radar is then drawn bigger.</summary>
+    public const int RadarMaxZoom = 7;
+
     public const int MinZoom = 3;
     public const int MaxZoom = 9;
 
