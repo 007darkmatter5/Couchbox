@@ -309,6 +309,7 @@ public sealed class AppPageViewModel : INavPage
         ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
         : IsSystem ? "Its saved settings on this box are deleted too."
         : _app.Id == AppsCore.PlexId ? "Your Plex sign-in stays on this box."
+        : OpensPieceApp ? "Its saved settings on this box are deleted too."
         : "Your game files are not touched.";
 
     public string UnsupportedText => IsGames ? AppsSentences.PcsOnly : AppsSentences.NotForThisBox(Name);

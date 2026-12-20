@@ -1585,5 +1585,7 @@ public class WeatherInstallTests : SplitTestBase
         Assert.Equal(LauncherScreen.PieceApp, vm.OpenScreen);
         Assert.Equal("weather", vm.AppId);
         Assert.False(vm.HasSettings);
+        // Remove says what really happens to Weather's settings (not the Retro Games sentence).
+        Assert.Equal("Its saved settings on this box are deleted too.", vm.ConfirmText);
     }
 }
