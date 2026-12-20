@@ -644,8 +644,8 @@ public class N64ReleaseTests
     {
         var ci = Repo(".github/workflows/image.yml");
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "n64-games.json").Count);
-        // 0.6.50: the per-system rows (nes, snes, arcade, n64) are the Retro Games piece's; CI checks the image file has none and the piece's own file has all four.
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "d\\['systems'\\] == \\{\\}").Count);
+        // 0.6.58: the image file carries the rating rows too (for "What this box can run" on a lean install); CI checks they are there, and the piece's own file has the four of Retro Games 1.2.
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(ci, "for k in \\('nes','snes','arcade','n64','gc','ps2','3ds'\\)").Count);
         using var rows = System.Text.Json.JsonDocument.Parse(Repo("src/Couchbox.Apps.RetroGames/Engine/systems-needs.json"));
         Assert.Equal(["arcade", "n64", "nes", "snes"], rows.RootElement.GetProperty("systems").EnumerateObject().Select(p => p.Name).Order());
     }
