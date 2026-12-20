@@ -25,7 +25,7 @@
     else if (Nav.NeedsPin)
     {
         // Every Settings screen, whichever way it was reached, shows only once the PIN is in.
-        <RequirePin Prompt="@(Nav.Screen == LauncherScreen.RecompsFolder ? "Enter your PIN to choose the recomps folder" : Nav.Screen == LauncherScreen.RecompsSettings ? "Enter your PIN to open Recomps settings" : null)">@Body</RequirePin>
+        <RequirePin Prompt="@(Nav.Screen == LauncherScreen.RecompsFolder ? "Enter your PIN to choose the recomps folder" : Nav.Screen == LauncherScreen.RecompsSettings ? "Enter your PIN to open Recomps settings" : Nav.Screen == LauncherScreen.PieceAppSettings ? "Enter your PIN to open settings" : null)">@Body</RequirePin>
     }
     else
     {
@@ -64,6 +64,14 @@
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.GamesId);
         Nav.PlexInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.PlexId);
+        Nav.PieceAppsSource ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths piecePaths || Services.GetService(typeof(Couchbox.Launcher.Apps.Host.AppRegistry)) is not Couchbox.Launcher.Apps.Host.AppRegistry pieceRegistry
+            ? []
+            : Couchbox.Launcher.Apps.InstalledStore.Read(piecePaths)
+                .Where(a => a.Kind == "piece" && a.Id != Couchbox.Launcher.Apps.AppsCore.RecompsId)
+                .Select(a => pieceRegistry.Find(a.Id))
+                .Where(sel => sel is { Loaded: true } && sel.Routes.Count > 0)
+                .Select(sel => new Couchbox.Launcher.Focus.LauncherNavigation.PieceAppInfo(sel!.Id, sel.Name, sel.Routes[0]))
+                .ToList();
         Nav.RecompsInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.RecompsId);
         Nav.SyncFromPath(Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath);

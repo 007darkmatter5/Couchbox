@@ -349,7 +349,7 @@ public class CatalogTests
     {
         var path = Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json");
         var catalog = Catalog.Load(path);
-        Assert.Equal(["games", "plex", "recomps", "tailscale"], catalog.Apps.Select(a => a.Id).ToArray());
+        Assert.Equal(["games", "plex", "recomps", "tailscale", "weather"], catalog.Apps.Select(a => a.Id).ToArray());
         var games = catalog.Apps[0];
         Assert.Equal("games", games.Id);
         Assert.Equal("Retro Games", games.Name);

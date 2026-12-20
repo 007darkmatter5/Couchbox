@@ -100,6 +100,9 @@ public sealed record AppsPaths
     public string GamesDir => Path.Combine(AppsDir, "games");
 
     /// <summary>The Recomps app's own folder (0.6.55). The launcher user owns config/ and data/; it stays when the app is removed (saves).</summary>
+    /// <summary>A piece app's own folder (Weather: config.json). The launcher user owns it; it is deleted when the app is removed.</summary>
+    public string PieceDir(string id) => Path.Combine(AppsDir, id);
+
     public string RecompsDir => Path.Combine(AppsDir, "recomps");
 
     /// <summary>The Recomps app's settings (recomps.json: which network folder holds the recomps). Deleted when Recomps is removed. Never the Retro Games ROMs setting.</summary>

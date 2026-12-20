@@ -591,6 +591,7 @@ public sealed partial class AppsCore
     {
         if (app.Id != RecompsId)
         {
+            await SetUpGenericPieceFolderAsync(app);
             return;
         }
 
@@ -633,6 +634,31 @@ public sealed partial class AppsCore
         }
     }
 
+    // Any other piece app (Weather): one folder of its own, APPS/ID, that the launcher user can write (its settings file lives there).
+    private async Task SetUpGenericPieceFolderAsync(CatalogApp app)
+    {
+        var dir = _paths.PieceDir(app.Id!);
+        if (Directory.Exists(dir) || File.Exists(dir) || IsLink(dir))
+        {
+            if (!IsRealDirectory(dir))
+            {
+                throw new IOException("an app folder is not a real folder");
+            }
+        }
+        else
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var owner = await _system.RunAsync("/usr/bin/chown", ["-h", _paths.PlayUser + ":" + _paths.PlayUser, dir], TimeSpan.FromSeconds(10), Cancel);
+        if (!owner.Ok)
+        {
+            throw new IOException("could not give an app folder to the launcher");
+        }
+
+        Chmod(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
     // Removing a piece app: the record goes first (the tile is gone whatever happens next), then the program its piece brought, then its settings.
     // Its data/ (saves) and art/ stay, like the saves of Retro Games, so a reinstall finds them.
     private async Task RemovePieceAsync(CatalogApp app)
@@ -669,8 +695,16 @@ public sealed partial class AppsCore
             }
         }
 
+        // Any other piece app (Weather): its own settings folder goes with it (a reinstall starts clean, like Recomps' settings).
+        if (app.Id != RecompsId && AppIdOk(app.Id!) && Directory.Exists(_paths.PieceDir(app.Id!)) && IsRealDirectory(_paths.PieceDir(app.Id!)))
+        {
+            TryDelete(_paths.PieceDir(app.Id!));
+        }
+
         await Task.CompletedTask;
     }
+
+    private static bool AppIdOk(string id) => System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-z0-9][a-z0-9-]{0,30}$") && id is not ("games" or "plex" or "recomps" or "emulators" or "packages" or "app-state");
 
     private async Task SetUpAppFoldersAsync(CatalogApp app)
     {

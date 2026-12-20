@@ -85,6 +85,9 @@ public interface IEscapeAware
 /// </summary>
 public sealed class LauncherNavigation
 {
+    /// <summary>A generic Store piece app that has screens of its own (Weather): its id, name and first route ("/weather"). Settings live at route + "/settings".</summary>
+    public sealed record PieceAppInfo(string Id, string Name, string Route);
+
     public const string SettingsId = "settings";
 
     public const string StoreId = "store";
@@ -98,6 +101,31 @@ public sealed class LauncherNavigation
     private bool _gamesInstalled;
     private bool _plexInstalled;
     private bool _recompsInstalled;
+    private IReadOnlyList<PieceAppInfo> _pieceApps = [];
+
+    /// <summary>Lists the installed piece apps that have a route (set by the page layout). Null means none (tests).</summary>
+    public Func<IReadOnlyList<PieceAppInfo>>? PieceAppsSource { get; set; }
+
+    /// <summary>The installed generic piece apps as of the last <see cref="RefreshPieceApps"/> (Home and every address change read it again).</summary>
+    public IReadOnlyList<PieceAppInfo> PieceApps => _pieceApps;
+
+    /// <summary>The piece app whose screens are open (<see cref="LauncherScreen.PieceApp"/>).</summary>
+    public string PieceAppId { get; private set; } = string.Empty;
+
+    public void RefreshPieceApps()
+    {
+        _pieceApps = PieceAppsSource?.Invoke() ?? [];
+        Index = Math.Clamp(Index, 0, Tiles.Count - 1);
+    }
+
+    /// <summary>Open a piece app's own screens (the Store's Open, or its Home tile).</summary>
+    public void OpenPieceApp(string id)
+    {
+        PieceAppId = id;
+        Go(LauncherScreen.PieceApp);
+    }
+
+    private PieceAppInfo? CurrentPieceApp => _pieceApps.FirstOrDefault(a => a.Id == PieceAppId);
 
     public const string StatusMenuId = "status";
     public const string UpdatesMenuId = "updates";
@@ -160,7 +188,7 @@ public sealed class LauncherNavigation
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Restart or LauncherScreen.Pin
             or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
-            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings or LauncherScreen.RecompsFolder or LauncherScreen.RecompsSettings;
+            or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings or LauncherScreen.RecompsFolder or LauncherScreen.RecompsSettings or LauncherScreen.PieceAppSettings;
 
     private bool PadShowing => NeedsPin && !_pin!.IsUnlocked;
 
@@ -187,7 +215,7 @@ public sealed class LauncherNavigation
     private void LockPinIfHome()
     {
         if (Screen is LauncherScreen.Home
-            or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Games or LauncherScreen.Recomps)
+            or LauncherScreen.Store or LauncherScreen.StoreApp or LauncherScreen.Games or LauncherScreen.Recomps or LauncherScreen.PieceApp)
         {
             _pin?.Lock();
         }
@@ -275,6 +303,7 @@ public sealed class LauncherNavigation
                 tiles.Add(RecompsId);
             }
 
+            tiles.AddRange(_pieceApps.Select(a => a.Id));
             tiles.Add(SettingsId);
             return tiles;
         }
@@ -669,6 +698,8 @@ public sealed class LauncherNavigation
         LauncherScreen.Recomps => "/recomps",
         LauncherScreen.RecompsFolder => "/recomps/folder",
         LauncherScreen.RecompsSettings => "/recomps/settings",
+        LauncherScreen.PieceApp => CurrentPieceApp?.Route ?? "/",
+        LauncherScreen.PieceAppSettings => CurrentPieceApp is { } piece ? piece.Route + "/settings" : "/",
         _ => "/",
     };
 
@@ -685,8 +716,28 @@ public sealed class LauncherNavigation
         return AppIdPattern.IsMatch(id) ? id : null;
     }
 
+    // A piece app's address: its first route, or the route plus "/settings". Only for apps that are installed (the list is read again here).
+    private (PieceAppInfo App, bool Settings)? PieceAppFor(string path)
+    {
+        foreach (var app in _pieceApps)
+        {
+            if (path == app.Route)
+            {
+                return (app, false);
+            }
+
+            if (path == app.Route + "/settings")
+            {
+                return (app, true);
+            }
+        }
+
+        return null;
+    }
+
     public void SyncFromPath(string path)
     {
+        RefreshPieceApps();
         Screen = path switch
         {
             "/status" => LauncherScreen.Status,
@@ -724,11 +775,16 @@ public sealed class LauncherNavigation
             "/recomps/folder" => LauncherScreen.RecompsFolder,
             "/recomps/settings" => LauncherScreen.RecompsSettings,
             _ when AppUpdatesIdOf(path) is not null => LauncherScreen.AppUpdates,
+            _ when PieceAppFor(path) is not null => PieceAppFor(path)!.Value.Settings ? LauncherScreen.PieceAppSettings : LauncherScreen.PieceApp,
             _ when path.StartsWith("/store/", StringComparison.Ordinal) && AppIdPattern.IsMatch(path["/store/".Length..]) => LauncherScreen.StoreApp,
             _ => LauncherScreen.Home,
         };
 
-        if (Screen == LauncherScreen.StoreApp)
+        if (Screen is LauncherScreen.PieceApp or LauncherScreen.PieceAppSettings)
+        {
+            PieceAppId = PieceAppFor(path)!.Value.App.Id;
+        }
+        else if (Screen == LauncherScreen.StoreApp)
         {
             StoreAppId = path["/store/".Length..];
         }
@@ -841,7 +897,7 @@ public sealed class LauncherNavigation
     }
 
     /// <summary>Offer a physical-keyboard key to the page that is showing. True if it was used.</summary>
-    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.Recomps or LauncherScreen.RecompsFolder or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
+    public bool ApplyText(string key) => (Screen is LauncherScreen.Network or LauncherScreen.Folders or LauncherScreen.StoreApp or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Games or LauncherScreen.Recomps or LauncherScreen.RecompsFolder or LauncherScreen.PieceApp or LauncherScreen.PieceAppSettings or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary || Page is Pin.PinFlowModel) && Page?.HandleText(key) == true;
 
     public void Apply(NavCommand command)
     {
@@ -852,6 +908,16 @@ public sealed class LauncherNavigation
                 if (Screen == LauncherScreen.Recomps && Page is IReadyToLeavePage { ReadyToLeave: true })
                 {
                     // Home always goes Home, even with the search keyboard open or a search on (Back would only clear those).
+                    Screen = LauncherScreen.Home;
+                    Page = null;
+                    LockPinIfHome();
+                    break;
+                }
+
+                if (Screen is LauncherScreen.PieceApp or LauncherScreen.PieceAppSettings)
+                {
+                    // Home (and Guide) always go to Couchbox Home from a piece app, whatever level it is on (Back stays inside it).
+                    (Page as IClosablePage)?.Close();
                     Screen = LauncherScreen.Home;
                     Page = null;
                     LockPinIfHome();
@@ -990,7 +1056,7 @@ public sealed class LauncherNavigation
     {
         // Paging belongs to the Settings grid alone. Everywhere else (pages that read "anything but Back" as theirs,
         // the PIN pad, the tiles) it is dropped before any of them can see it.
-        if (command is NavCommand.PagePrevious or NavCommand.PageNext && (Screen != LauncherScreen.Settings || PadShowing))
+        if (command is NavCommand.PagePrevious or NavCommand.PageNext && (Screen != LauncherScreen.Settings && Screen != LauncherScreen.PieceApp || PadShowing))
         {
             return;
         }
@@ -1022,6 +1088,11 @@ public sealed class LauncherNavigation
                 {
                     // Entered from Recomps' Store page: Esc on the pad goes back there, with Settings highlighted.
                     ReturnToRecompsStore();
+                }
+                else if (Screen == LauncherScreen.PieceAppSettings)
+                {
+                    // Entered from a piece app's screens: Esc on the pad goes back there.
+                    Screen = LauncherScreen.PieceApp;
                 }
                 else if (Screen == LauncherScreen.PlexSettings)
                 {
@@ -1163,6 +1234,22 @@ public sealed class LauncherNavigation
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
                     Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.PieceApp:
+                // The app owns its levels (tabs, dialogs, the radar); Back from its top level goes Home with its tile highlighted.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.Home;
+                }
+
+                break;
+            case LauncherScreen.PieceAppSettings:
+                // The app's settings own their rows; Back from them returns to the app.
+                if (Page?.Handle(command) != true && command == NavCommand.Back)
+                {
+                    Screen = LauncherScreen.PieceApp;
                 }
 
                 break;
@@ -1363,8 +1450,14 @@ public sealed class LauncherNavigation
                         PlexId => LauncherScreen.Plex,
                         GamesId => LauncherScreen.Games,
                         RecompsId => LauncherScreen.Recomps,
+                        _ when _pieceApps.Any(a => a.Id == FocusId) => LauncherScreen.PieceApp,
                         _ => LauncherScreen.Home,
                     };
+                    if (Screen == LauncherScreen.PieceApp)
+                    {
+                        PieceAppId = FocusId;
+                    }
+
                     MenuIndex = 0;
                 }
 

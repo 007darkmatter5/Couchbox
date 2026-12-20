@@ -297,12 +297,19 @@ public sealed class AppPageViewModel : INavPage
         HasPage ? LauncherScreen.Tailscale
         : _app.Id == AppsCore.PlexId ? LauncherScreen.Plex
         : _app.Id == LauncherNavigation.RecompsId ? LauncherScreen.Recomps
+        : _app.IsPiece ? LauncherScreen.PieceApp
         : LauncherScreen.Games;
+
+    /// <summary>The Store id of an app that opens its own piece screens (Weather): Open goes to its first route.</summary>
+    public bool OpensPieceApp => _app.IsPiece && _app.Id != LauncherNavigation.RecompsId && !HasPage && _app.Id != AppsCore.PlexId;
+
+    public string AppId => _app.Id!;
 
     public string ConfirmText => HasPage
         ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
         : IsSystem ? "Its saved settings on this box are deleted too."
         : _app.Id == AppsCore.PlexId ? "Your Plex sign-in stays on this box."
+        : OpensPieceApp ? "Its saved settings on this box are deleted too."
         : "Your game files are not touched.";
 
     public string UnsupportedText => IsGames ? AppsSentences.PcsOnly : AppsSentences.NotForThisBox(Name);

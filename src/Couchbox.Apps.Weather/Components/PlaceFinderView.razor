@@ -1,0 +1,44 @@
+@* The "add a place" picture: ZIP number pad, town-name button, on-screen keyboard and the list of matches. Driven by PlaceFinder. *@
+@if (Finder.Keyboard is not null)
+{
+    <OnScreenKeyboard Model="Finder.Keyboard" OnKeyClick="OnKey" />
+}
+else if (Finder.Stage == FinderStage.Results)
+{
+    <div class="wx-find">
+        <div class="wx-results" role="list">
+            @for (var i = 0; i < Finder.Results.Count; i++)
+            {
+                var index = i;
+                <button type="button" class="wx-btn @(Finder.ResultIndex == index ? "focused" : null)" @onclick="() => Finder.ClickResult(index)">@Finder.Results[index].Label</button>
+            }
+        </div>
+        <p class="wx-note">@(Finder.Message ?? "Pick the right one.") Back goes to the number pad.</p>
+    </div>
+}
+else
+{
+    <div class="wx-find">
+        <div class="wx-zip" aria-label="ZIP code">@Finder.Zip<span class="dim">@(new string('•', Math.Max(0, 5 - Finder.Zip.Length)))</span></div>
+        <div class="wx-pad">
+            @for (var r = 0; r < PlaceFinder.PadRows; r++)
+            {
+                var row = r;
+                @for (var c = 0; c < PlaceFinder.PadColumns; c++)
+                {
+                    var col = c;
+                    var label = PlaceFinder.PadLabels(row)[col];
+                    <button type="button" class="wx-key @(label == "Go" ? "go" : null) @(Finder.Row == row && Finder.Column == col ? "focused" : null)" @onclick="() => Finder.Click(row, col)">@label</button>
+                }
+            }
+        </div>
+        <button type="button" class="wx-btn wx-wide @(Finder.NameButtonFocused ? "focused" : null)" @onclick="() => Finder.Click(PlaceFinder.PadRows, 1)">Search by town name instead</button>
+        <p class="wx-note @(Finder.Busy || Finder.Message is null ? null : "bad")" role="status" aria-live="polite">@(Finder.Message ?? " ")</p>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public PlaceFinder Finder { get; set; } = null!;
+
+    private void OnKey((int Row, int Column) key) => Finder.ClickKey(key.Row, key.Column);
+}

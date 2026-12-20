@@ -1,0 +1,100 @@
+@* The full-screen radar: dark map tiles, the RainViewer loop, the place's pin, and the bottom bar. All tiles come from Couchbox (/weather-data/tile/...). *@
+<div class="wx-map" aria-label="Live radar">
+    @{
+        var z = Vm.RadarZoomLevel;
+        var (cx, cy) = MapMath.ToWorld(Vm.CenterLat, Vm.CenterLon, z);
+        var n = 1 << z;
+        var x0 = (int)Math.Floor((cx - 1100) / 256);
+        var x1 = (int)Math.Floor((cx + 1100) / 256);
+        var y0 = Math.Max(0, (int)Math.Floor((cy - 700) / 256));
+        var y1 = Math.Min(n - 1, (int)Math.Floor((cy + 700) / 256));
+    }
+    <div class="wx-base">
+        @for (var ty = y0; ty <= y1; ty++)
+        {
+            @for (var tx = x0; tx <= x1; tx++)
+            {
+                <img class="wx-tile" @key="@($"base{z}/{tx}/{ty}")" alt="" draggable="false" src="@Url("base", 0, z, MapMath.WrapX(tx, z), ty)" style="@Place(tx * 256 - cx, ty * 256 - cy, 256)" onerror="this.style.visibility='hidden'" />
+            }
+        }
+    </div>
+    @if (Vm.Frames.Frames.Count > 0 && z >= 1)
+    {
+        // RainViewer's tiles stop at zoom 7 (deeper ones are a "Zoom Level Not Supported" picture), so the radar uses 512-pixel tiles one zoom out
+        // and, when the map is zoomed in further, the same tiles are drawn bigger.
+        var rz = Math.Min(z - 1, MapMath.RadarMaxZoom);
+        var span = MapMath.TileSize * Math.Pow(2, z - rz);
+        var rn = 1 << rz;
+        var rx0 = (int)Math.Floor((cx - 1100) / span);
+        var rx1 = (int)Math.Floor((cx + 1100) / span);
+        var ry0 = Math.Max(0, (int)Math.Floor((cy - 700) / span));
+        var ry1 = Math.Min(rn - 1, (int)Math.Floor((cy + 700) / span));
+        @for (var fi = 0; fi < Vm.Frames.Frames.Count; fi++)
+        {
+            var frame = Vm.Frames.Frames[fi];
+            var t = frame.Time.ToUnixTimeSeconds();
+            <div class="wx-frame @(fi == Vm.FrameIndex ? "on" : null)" @key="@($"f{t}")">
+                @for (var ty = ry0; ty <= ry1; ty++)
+                {
+                    @for (var tx = rx0; tx <= rx1; tx++)
+                    {
+                        <img class="wx-tile" @key="@($"r{rz}/{tx}/{ty}")" alt="" draggable="false" src="@Url("radar", t, rz, MapMath.WrapX(tx, rz), ty)" style="@Place((tx * span) - cx, (ty * span) - cy, span)" onerror="this.style.visibility='hidden'" />
+                    }
+                }
+            </div>
+        }
+    }
+    @if (Vm.Place is { } place)
+    {
+        var (px, py) = MapMath.ToWorld(place.Lat, place.Lon, z);
+        <div class="wx-pin" style="@PinStyle(px - cx, py - cy)"></div>
+    }
+    @if (Vm.Panning)
+    {
+        <div class="wx-panring"></div>
+    }
+    <div class="wx-attr">@TileProxy.Attribution</div>
+</div>
+
+<div class="wx-bar-over @(Vm.Playing ? "playing" : null) @(Vm.Zone == WxZone.Body ? "hasfocus" : null)">
+    <div class="wx-ctl">
+        <button type="button" class="wx-btn @F(RadarControl.PlayPause)" @onclick="() => Vm.PressRadar(RadarControl.PlayPause)">@(Vm.Playing ? "❚❚ Pause" : "▶ Play")</button>
+        <button type="button" class="wx-btn @F(RadarControl.ZoomOut)" @onclick="() => Vm.PressRadar(RadarControl.ZoomOut)">− Zoom out</button>
+        <button type="button" class="wx-btn @F(RadarControl.ZoomIn)" @onclick="() => Vm.PressRadar(RadarControl.ZoomIn)">+ Zoom in</button>
+        <button type="button" class="wx-btn @F(RadarControl.Center)" @onclick="() => Vm.PressRadar(RadarControl.Center)">◎ Center</button>
+        <button type="button" class="wx-btn @F(RadarControl.Pan)" @onclick="() => Vm.PressRadar(RadarControl.Pan)">✥ Move map</button>
+    </div>
+    @if (Vm.Frames.Frames.Count > 0)
+    {
+        <div class="wx-ts">@Vm.CurrentFrameText <small>@Vm.CurrentFrameAge</small></div>
+        <div class="wx-line">
+            @for (var i = 0; i < Vm.Frames.Frames.Count; i++)
+            {
+                <i class="@(i == Vm.FrameIndex ? "cur" : Vm.Frames.Frames[i].Nowcast ? "now" : i < Vm.FrameIndex ? "past" : null)"></i>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="wx-ts"><small>@(Vm.RadarLoading ? "Loading the radar…" : Vm.RadarMessage ?? "No radar yet.")</small></div>
+    }
+    <div class="wx-hint">@(Vm.Panning ? "Arrows move the map · OK plays or pauses · LB / RB zoom · Back stops moving" : Vm.RadarMessage ?? "Back goes to the tabs")</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public WeatherViewModel Vm { get; set; } = null!;
+
+    private string F(RadarControl c) => Vm.Zone == WxZone.Body && !Vm.Panning && Vm.RadarFocus == c ? "focused" : null!;
+
+    private static string Url(string layer, long frame, int z, int x, int y) => $"/weather-data/tile/{layer}/{frame}/{z}/{x}/{y}.png";
+
+    // Positions are in vw (1920 reference pixels = 100vw), measured from the middle of the screen.
+    private static string Place(double dx, double dy, double size)
+    {
+        var s = (size / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture);
+        return $"left:calc(50vw + {(dx / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}vw);top:calc(50vh + {(dy / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}vw);width:{s}vw;height:{s}vw";
+    }
+
+    private static string PinStyle(double dx, double dy) =>
+        $"left:calc(50vw + {(dx / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}vw);top:calc(50vh + {(dy / 19.2).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)}vw)";
+}

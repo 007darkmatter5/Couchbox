@@ -1,0 +1,91 @@
+@page "/weather/settings"
+@inject LauncherNavigation Nav
+@inject WeatherServices Wx
+@implements IDisposable
+
+<PageTitle>Weather settings</PageTitle>
+<style>@((MarkupString)WeatherStyles.Css)</style>
+
+<div class="wx">
+    <div class="wx-set">
+        <h1>@WeatherSettingsViewModel.Title</h1>
+        @if (_model.Mode == SettingsMode.Add)
+        {
+            <p class="wx-status">Add a place: type a ZIP code or search by town name.</p>
+            <PlaceFinderView Finder="_model.Finder" />
+        }
+        else if (_model.Mode == SettingsMode.PlaceMenu)
+        {
+            <p class="wx-status">@_model.SelectedPlace?.Label</p>
+            <div class="wx-rows">
+                @{ var items = _model.PlaceMenuItems; }
+                @for (var i = 0; i < items.Count; i++)
+                {
+                    var index = i;
+                    var id = items[i].Id;
+                    <button type="button" class="wx-row @(_model.MenuIndex == index ? "focused" : null)" @onclick="() => _model.ChooseMenu(id)">@items[i].Label</button>
+                }
+            </div>
+        }
+        else
+        {
+            <p class="wx-status" role="status" aria-live="polite">@(_model.Status ?? " ")</p>
+            <div class="wx-rows">
+                @foreach (var place in _model.Config.Locations)
+                {
+                    var id = WeatherSettingsViewModel.LocationRow(place.Id);
+                    <button type="button" class="wx-row @(_model.FocusId == id ? "focused" : null)" @onclick="() => _model.Activate(id)">
+                        @place.Label@if (place.Id == _model.Config.Home?.Id) { <small>Home</small> }
+                    </button>
+                }
+                <button type="button" class="wx-row @(_model.FocusId == WeatherSettingsViewModel.AddId ? "focused" : null)" @onclick="() => _model.Activate(WeatherSettingsViewModel.AddId)">Add a place (ZIP code or town)</button>
+                <button type="button" class="wx-row @(_model.FocusId == WeatherSettingsViewModel.UnitsId ? "focused" : null)" @onclick="() => _model.Activate(WeatherSettingsViewModel.UnitsId)">@_model.UnitsText</button>
+                <button type="button" class="wx-row @(_model.FocusId == WeatherSettingsViewModel.ZoomId ? "focused" : null)" @onclick="() => _model.Activate(WeatherSettingsViewModel.ZoomId)">@_model.ZoomText</button>
+            </div>
+            <p class="wx-note" style="margin-top:2vh">Local, Metro and Regional are how far the radar is zoomed out when it opens. Back returns to Weather. These settings are also on the Couchbox web page (Weather).</p>
+        }
+    </div>
+</div>
+
+@code {
+    private WeatherSettingsViewModel _model = null!;
+    private string? _scrolled;
+
+    [Inject] private IJSRuntime JS { get; set; } = null!;
+
+    protected override void OnInitialized()
+    {
+        _model = new WeatherSettingsViewModel(Wx);
+        _model.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = _model.Mode + "/" + _model.FocusId + "/" + _model.MenuIndex;
+        if (key == _scrolled)
+        {
+            return;
+        }
+
+        _scrolled = key;
+        try
+        {
+            await JS.InvokeVoidAsync("eval", "(()=>{const e=document.querySelector('.wx .focused');if(e&&e.scrollIntoView)e.scrollIntoView({block:'nearest'})})()");
+        }
+        catch (Exception e) when (e is JSException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

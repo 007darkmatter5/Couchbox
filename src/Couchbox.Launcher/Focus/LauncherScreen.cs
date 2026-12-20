@@ -109,4 +109,9 @@ public enum LauncherScreen
 
     /// <summary>Recomps settings (the Interface mode: Couchbox view or RecompLauncher view), behind the PIN. Reached from the Settings button of Recomps' Store page. It never starts RecompLauncher. Only while Recomps is installed.</summary>
     RecompsSettings,
+    /// <summary>A Store piece app's own screens (0.6.58+ hook, used by Weather): the app's first route, with a Home tile. Only while the app is installed.</summary>
+    PieceApp,
+
+    /// <summary>A Store piece app's settings (its first route plus "/settings"), behind the PIN. Only while the app is installed.</summary>
+    PieceAppSettings,
 }

@@ -398,6 +398,21 @@ class ToolTests(unittest.TestCase):
         # The other pins (made-up bytes here) do not match; the piece's own line does.
         self.assertEqual(1, rc)
 
+    def test_a_piece_app_may_list_pcs_pis_or_both_but_nothing_else(self):
+        base = {"size": "5 MB", "download": "1 MB"}
+        for archs, ok in ((["x86_64"], True), (["aarch64"], True), (["x86_64", "aarch64"], True), ([], False), (["armv7"], False), (["x86_64", "armv7"], False), ("x86_64", False)):
+            errs = []
+            tool.check_piece(dict(base, architectures=archs), errs, "w")
+            self.assertEqual(ok, not errs, archs)
+
+    def test_the_shipped_weather_entry_is_a_piece_for_pcs_and_pis_with_its_pin_and_the_hook_gate(self):
+        weather = next(a for a in self.cat["apps"] if a["id"] == "weather")
+        self.assertEqual("piece", weather["kind"])
+        self.assertEqual(["x86_64", "aarch64"], weather["architectures"])
+        self.assertEqual("cloud", weather["tile"]["icon"])
+        self.assertEqual("0.6.59", weather["package"]["needsCouchbox"])
+        self.assertTrue(weather["package"]["url"].endswith("/weather-1.0/couchbox-app-weather-1.0.tar.gz"))
+
     def test_the_shipped_keys_are_named_by_their_ids(self):
         keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")
         for name in os.listdir(keys):
