@@ -121,8 +121,27 @@ internal sealed class RoutedSystem(Dictionary<string, byte[]> files, string arch
 
     public List<string> Calls { get; } = [];
 
+    private int _launcherPid = 500;
+
+    /// <summary>The launcher never gets a new process (it does not come back).</summary>
+    public bool LauncherStuck { get; set; }
+
+    /// <summary>Called each time the launcher's port is looked at.</summary>
+    public Action? OnLauncherLook { get; set; }
+
     public Task<CommandResult> RunAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
     {
+        // "systemctl show" (the launcher's process id) is a question, not an action: it is not one of the calls the tests count.
+        if (file.EndsWith("systemctl", StringComparison.Ordinal) && args[0] == "show")
+        {
+            return Task.FromResult(new CommandResult(0, (LauncherStuck ? 500 : _launcherPid) + "\n", string.Empty));
+        }
+
+        if (file.EndsWith("systemctl", StringComparison.Ordinal) && args[0] == "restart")
+        {
+            _launcherPid++;
+        }
+
         Calls.Add(Path.GetFileName(file) + " " + string.Join(' ', args.Take(1)));
         if (file.EndsWith("bsdtar", StringComparison.Ordinal))
         {
@@ -143,6 +162,11 @@ internal sealed class RoutedSystem(Dictionary<string, byte[]> files, string arch
     public Task<bool> IsOnlineAsync(IReadOnlyList<(string Host, int Port)> endpoints, CancellationToken ct)
     {
         Reached.AddRange(endpoints.Select(e => $"{e.Host}:{e.Port}"));
+        if (endpoints.Any(e => e.Port == AppsCore.LauncherPort))
+        {
+            OnLauncherLook?.Invoke();
+        }
+
         return Task.FromResult(endpoints.Count > 0);
     }
 
@@ -174,14 +198,14 @@ public class RecompsStoreTests : SplitTestBase
         ("usr/bin/recomplauncher", Encoding.UTF8.GetBytes("pretend program")),
     ];
 
-    private (AppsCore Core, RoutedSystem System, byte[] Piece, byte[] Payload) Setup(string arch = "x86_64", bool badPayload = false)
+    private (AppsCore Core, RoutedSystem System, byte[] Piece, byte[] Payload) Setup(string arch = "x86_64", bool badPayload = false, TimeSpan? backWindow = null)
     {
         var payload = RecompsKit.Tgz(_payloadFiles);
         var piece = RecompsKit.Piece(PayloadUrl, payload, _payloadFiles, SplitKit.Sha(payload));
         var served = badPayload ? RecompsKit.Tgz(("AppRun", Encoding.UTF8.GetBytes("tampered")), ("usr/bin/recomplauncher", [1])) : payload;
         var system = new RoutedSystem(new() { [PieceUrl] = piece, [PayloadUrl] = served }, arch);
         var catalog = Catalog.Parse(RecompsKit.Catalog(SplitKit.PackageBlock("1.0", 3, null, PieceUrl, piece)));
-        var core = new AppsCore(system, Split, catalog, new AppsTimings { KeepAliveEvery = TimeSpan.FromMilliseconds(30) }, line =>
+        var core = new AppsCore(system, Split, catalog, new AppsTimings { KeepAliveEvery = TimeSpan.FromMilliseconds(30), LauncherBackWindow = backWindow ?? TimeSpan.FromSeconds(5), LauncherBackPoll = TimeSpan.FromMilliseconds(10) }, line =>
         {
             lock (Log)
             {
@@ -255,6 +279,79 @@ public class RecompsStoreTests : SplitTestBase
         Assert.Contains(system.Calls, c => c.StartsWith("systemctl", StringComparison.Ordinal));
         // Retro Games was never touched.
         Assert.False(File.Exists(Split.RomsFile()) );
+    }
+
+    [Fact]
+    public async Task A_new_install_is_not_done_until_the_launcher_is_back_with_the_new_app()
+    {
+        var (core, system, _, _) = Setup();
+        var looks = new List<AppsJobStatus>();
+        system.OnLauncherLook = () => looks.Add(core.Status);
+        Assert.True((await core.StartInstallAsync("recomps")).Ok);
+        await core.Work;
+
+        // The launcher was restarted and looked at until it answered; the whole time the job was still running and said it was finishing up.
+        Assert.Contains(system.Calls, c => c == "systemctl restart");
+        Assert.NotEmpty(looks);
+        Assert.All(looks, status =>
+        {
+            Assert.Equal(AppsJobStates.Running, status.State);
+            Assert.Equal(AppsPhases.Finishing, status.Phase);
+            Assert.Equal("recomps", status.Id);
+        });
+        Assert.Contains("127.0.0.1:" + AppsCore.LauncherPort, system.Reached);
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.Contains(Log, l => l.Contains("launcher is back", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_launcher_that_does_not_come_back_does_not_leave_the_install_running_for_ever()
+    {
+        var (core, system, _, _) = Setup(backWindow: TimeSpan.FromMilliseconds(250));
+        system.LauncherStuck = true;
+        Assert.True((await core.StartInstallAsync("recomps")).Ok);
+        await core.Work;
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        Assert.Contains(Log, l => l.Contains("did not come back", StringComparison.Ordinal));
+        // The slot is free again.
+        Assert.True(core.RestartLauncher().Ok);
+        await core.Work;
+    }
+
+    [Fact]
+    public async Task A_failed_install_does_not_restart_the_launcher_at_all()
+    {
+        var (core, system, _, _) = Setup(badPayload: true);
+        Assert.True((await core.StartInstallAsync("recomps")).Ok);
+        await core.Work;
+        Assert.Equal(AppsJobStates.Failed, core.Status.State);
+        Assert.DoesNotContain(system.Calls, c => c == "systemctl restart");
+    }
+
+    [Fact]
+    public async Task Removing_a_piece_app_ends_with_its_record_gone_and_no_launcher_restart()
+    {
+        var (core, system, _, _) = Setup();
+        Assert.True((await core.StartInstallAsync("recomps")).Ok);
+        await core.Work;
+        system.Calls.Clear();
+        Assert.True(core.StartRemove("recomps").Ok);
+        await core.Work;
+        Assert.Equal(AppsJobStates.Done, core.Status.State);
+        // The Home tile reads the record, which went first: nothing needs a restart to make it disappear.
+        Assert.Empty(InstalledStore.Read(Split));
+        Assert.DoesNotContain(system.Calls, c => c == "systemctl restart");
+    }
+
+    [Fact]
+    public async Task The_launchers_own_restart_still_answers_first_with_only_a_short_wait()
+    {
+        var (core, system, _, _) = Setup();
+        Assert.True(core.RestartLauncher().Ok);
+        await core.Work;
+        Assert.Contains(system.Calls, c => c == "systemctl restart");
+        // It waited a flat 1.5 seconds before 0.6.60; now a third of a second.
+        Assert.Equal(TimeSpan.FromMilliseconds(300), new AppsTimings().RestartAnswerFirst);
     }
 
     [Fact]

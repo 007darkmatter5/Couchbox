@@ -514,7 +514,7 @@ public sealed partial class AppsCore
             var ok = false;
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(1.5));
+                await Task.Delay(_timings.RestartAnswerFirst);
                 var result = await _system.RunAsync("/usr/bin/systemctl", ["reboot", "--no-block"], TimeSpan.FromSeconds(30), CancellationToken.None);
                 _log($"couchbox-apps: reboot exit={result.ExitCode}");
                 ok = result.ExitCode == 0;
@@ -565,6 +565,7 @@ public sealed partial class AppsCore
 
     /// <summary>
     /// Restarts the launcher (a few seconds; the box does not restart) so it opens the app pieces now on disk. Refused while a job runs.
+    /// An install does its own restart and waits for it (see RestartLauncherAndWaitAsync); this one is for the launcher asking for itself.
     /// The answer goes out first, then the restart.
     /// </summary>
     public AppsResult RestartLauncher()

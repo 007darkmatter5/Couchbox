@@ -104,6 +104,11 @@ public sealed class FakeAppsSystem : IAppsSystem
 
     public int Touches;
 
+    private int _launcherPid = 1000;
+
+    /// <summary>The launcher never gets a new process id (it did not come back).</summary>
+    public bool LauncherPidStuck { get; set; }
+
     /// <summary>Different bytes per URL (system apps).</summary>
     public Func<string, byte[]>? DownloadFor { get; set; }
 
@@ -155,6 +160,17 @@ public sealed class FakeAppsSystem : IAppsSystem
         if (file.EndsWith("systemctl", StringComparison.Ordinal))
         {
             var verb = args[0];
+            if (verb == "restart" && args.Any(a => a == "couchbox-launcher.service") && !SystemctlFails.Contains(verb))
+            {
+                Interlocked.Increment(ref _launcherPid);
+            }
+
+            if (verb == "show")
+            {
+                // The launcher's main process id: a new number after every restart of it.
+                return Task.FromResult(new CommandResult(0, LauncherPidStuck ? "4242\n" : Volatile.Read(ref _launcherPid) + "\n", ""));
+            }
+
             var fails = verb == "is-active" ? !UnitActive : SystemctlFails.Contains(verb);
             return Task.FromResult(new CommandResult(fails ? 1 : 0, verb == "is-active" ? "active\n" : "", ""));
         }
@@ -310,6 +326,9 @@ public abstract class AppsTestBase : IDisposable
                 SystemStartWindow = TimeSpan.FromMilliseconds(400),
                 SystemSettle = TimeSpan.FromMilliseconds(30),
                 SystemPoll = TimeSpan.FromMilliseconds(10),
+                RestartAnswerFirst = TimeSpan.FromMilliseconds(20),
+                LauncherBackWindow = TimeSpan.FromMilliseconds(400),
+                LauncherBackPoll = TimeSpan.FromMilliseconds(10),
             },
             line =>
             {

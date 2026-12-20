@@ -51,6 +51,13 @@ else
             case AppView.Confirm:
                 <p class="consent-text">@_vm.ConfirmText</p>
                 break;
+            case AppView.Progress when _vm.Finishing:
+                <div class="app-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                    <div class="app-bar-fill" style="width:100%"></div>
+                </div>
+                <p class="settings-status" aria-live="polite">@_vm.Phase…</p>
+                <p class="consent-text">@_vm.FinishingLine</p>
+                break;
             case AppView.Progress:
                 <div class="app-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@_vm.Percent">
                     <div class="app-bar-fill" style="width:@(_vm.Percent)%"></div>

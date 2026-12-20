@@ -209,7 +209,7 @@ public sealed record AppButton(string Id, string Label);
 /// Install and Remove each ask for the PIN, every time. Leaving the page never stops a job:
 /// it keeps going in the helper, and coming back shows where it has got to.
 /// </summary>
-public sealed class AppPageViewModel : INavPage
+public sealed class AppPageViewModel : INavPage, IHoldsUserPage
 {
     public const string InstallId = "install";
     public const string OpenId = "open";
@@ -241,6 +241,7 @@ public sealed class AppPageViewModel : INavPage
     private bool _updating;
     private int _focus;
     private int _lost;
+    private bool _readyShown;
 
     public AppPageViewModel(CatalogApp app, IAppsClient client, PinStore pins, AppsPaths paths, string arch, TimeProvider? time = null, Func<bool>? appRunning = null)
     {
@@ -361,6 +362,17 @@ public sealed class AppPageViewModel : INavPage
         _ => Name,
     };
 
+    /// <summary>Said while a new app's screens are being opened (the launcher restarts once).</summary>
+    public string FinishingLine => $"Couchbox is restarting to add {Name}. It will be on Home in a few seconds. Please wait.";
+
+    /// <summary>The install is over but the launcher is still restarting to open the new app: the page holds the person here, so Back and Home cannot show a Home without the new tile.</summary>
+    public bool Finishing => View == AppView.Progress && !Removing && Phase == AppsPhases.Finishing;
+
+    bool IHoldsUserPage.HoldsUser => Finishing;
+
+    /// <summary>An install that ended this recently is still shown as "ready" when the page opens (the page was reloaded by the restart).</summary>
+    public static readonly TimeSpan ReadyShownFor = TimeSpan.FromSeconds(30);
+
     public const string KeepGoingLine = "You can keep using Couchbox. It keeps going if you leave this screen.";
 
     public IReadOnlyList<AppButton> Buttons => View switch
@@ -425,6 +437,15 @@ public sealed class AppPageViewModel : INavPage
         else if (View == AppView.Progress)
         {
             Finish(mine ? status : null);
+        }
+        else if (View == AppView.Details && mine && status.State == AppsJobStates.Done && status.Job == AppsJobKinds.Install && !_readyShown
+                 && status.FinishedAt is { } doneAt && _time.GetUtcNow() - doneAt < ReadyShownFor && Installed && !IsSystem)
+        {
+            // The launcher restarted to open the new app and this page opened after it: it says "ready", as the page before the restart would have.
+            _readyShown = true;
+            _action = AppsJobKinds.Install;
+            View = AppView.Done;
+            _focus = 0;
         }
         else if (View == AppView.Details && mine && status.State == AppsJobStates.Failed
                  && status.FinishedAt is { } at && _time.GetUtcNow() - at < FailureShownFor)
@@ -503,6 +524,12 @@ public sealed class AppPageViewModel : INavPage
                 if (View is AppView.Confirm or AppView.Failed)
                 {
                     Leave(AppView.Details);
+                    return true;
+                }
+
+                // Finishing up: stay until the launcher is back with the new app (a few seconds).
+                if (Finishing)
+                {
                     return true;
                 }
 

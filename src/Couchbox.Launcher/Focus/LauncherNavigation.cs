@@ -27,6 +27,12 @@ public interface INavPage
     bool HandleText(string key);
 }
 
+/// <summary>A page that keeps the person on it for a moment: Back, Home and the Settings key do nothing while it says so (a Store app is finishing its install).</summary>
+public interface IHoldsUserPage
+{
+    bool HoldsUser { get; }
+}
+
 /// <summary>Part of the shared app API: a page that can say whether Back may leave it (Retro Games while a game plays).</summary>
 public interface IReadyToLeavePage
 {
@@ -901,6 +907,11 @@ public sealed class LauncherNavigation
 
     public void Apply(NavCommand command)
     {
+        if (command is NavCommand.Home or NavCommand.OpenSettings && Page is IHoldsUserPage { HoldsUser: true })
+        {
+            return;
+        }
+
         switch (command)
         {
             case NavCommand.Home:

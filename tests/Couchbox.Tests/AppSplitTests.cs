@@ -625,12 +625,27 @@ public class CheckForUpdatesLinesTests : SplitTestBase
 /// <summary>Stands in for the network, the disk and tar when the helper installs an app piece: it really unpacks the .tar.gz it "downloads".</summary>
 internal sealed class PieceSystem(byte[] download) : IAppsSystem
 {
+    private int _launcherPid = 700;
+
     public string Arch => "x86_64";
 
     public List<string> Calls { get; } = [];
 
     public Task<CommandResult> RunAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
     {
+        // "systemctl show" (the launcher's process id) is a question, not an action: a new number after every restart of the launcher.
+        if (file.EndsWith("systemctl", StringComparison.Ordinal) && args.Count > 0 && args[0] is "show" or "restart")
+        {
+            if (args[0] == "restart")
+            {
+                _launcherPid++;
+            }
+            else
+            {
+                return Task.FromResult(new CommandResult(0, _launcherPid + "\n", string.Empty));
+            }
+        }
+
         Calls.Add(Path.GetFileName(file) + " " + string.Join(' ', args.Take(1)));
         if (file.EndsWith("bsdtar", StringComparison.Ordinal))
         {

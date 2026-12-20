@@ -401,6 +401,8 @@ public class RgCompatibilityTests : SplitTestBase
 /// <summary>Stands in for flatpak, bsdtar, the network and the disk, with a memory of which flatpak apps are installed and at what commit.</summary>
 internal sealed class EmuSystem : IAppsSystem
 {
+    private int _launcherPid = 700;
+
     public string Arch { get; set; } = "x86_64";
 
     public Dictionary<string, byte[]> Files { get; } = [];
@@ -417,6 +419,19 @@ internal sealed class EmuSystem : IAppsSystem
 
     public Task<CommandResult> RunAsync(string file, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct)
     {
+        // "systemctl show" (the launcher's process id) is a question, not an action: a new number after every restart of the launcher.
+        if (file.EndsWith("systemctl", StringComparison.Ordinal) && args.Count > 0 && args[0] is "show" or "restart")
+        {
+            if (args[0] == "restart")
+            {
+                _launcherPid++;
+            }
+            else
+            {
+                return Task.FromResult(new CommandResult(0, _launcherPid + "\n", string.Empty));
+            }
+        }
+
         Calls.Add(Path.GetFileName(file) + " " + string.Join(' ', args.Where(a => !a.StartsWith("--installation", StringComparison.Ordinal))));
         if (file.EndsWith("bsdtar", StringComparison.Ordinal))
         {

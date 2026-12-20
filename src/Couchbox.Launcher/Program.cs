@@ -60,6 +60,7 @@ if (args.Length >= 1 && args[0] == "--installer")
 }
 
 var builder = WebApplication.CreateBuilder(args);
+Couchbox.Launcher.LauncherShutdown.Configure(builder.Services);
 
 var keyDirectory = Environment.GetEnvironmentVariable("COUCHBOX_KEYS");
 if (string.IsNullOrWhiteSpace(keyDirectory) && Directory.Exists("/var/lib/couchbox"))

@@ -184,6 +184,9 @@ public static class AppsPhases
     public const string Starting = "Starting";
     public const string SettingUp = "Setting up";
     public const string Removing = "Removing";
+
+    /// <summary>A new app's screens are on disk and the launcher is restarting to open them. The job is not over until it is back.</summary>
+    public const string Finishing = "Finishing up";
 }
 
 public static class AppsJobStates
