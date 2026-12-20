@@ -19,7 +19,7 @@
     {
         var index = i;
         var id = Nav.Tiles[i];
-        <button type="button" @key="id" @ref="_refs[index]"
+        <button type="button" @key="id" @ref="_refs[id]"
                 class="tile @(Nav.FocusId == id ? "focused" : null)"
                 @onclick="() => Open(index)">
             <TileArt Id="@id" App="@CatalogAppFor(id)" />
@@ -41,7 +41,8 @@
 <span class="home-mark">Couchbox @Updates.CurrentVersion</span>
 
 @code {
-    private readonly ElementReference[] _refs = new ElementReference[8];
+    // One reference per tile id, so any number of tiles works (no fixed cap).
+    private readonly Dictionary<string, ElementReference> _refs = new();
     private string? _focusedId;
     private LookPicture? _picture;
     private string? _credit;
@@ -106,7 +107,10 @@
         }
 
         _focusedId = id;
-        await _refs[Nav.Index].FocusAsync();
+        if (id is not null && _refs.TryGetValue(id, out var tile))
+        {
+            await tile.FocusAsync();
+        }
     }
 
     public void Dispose()

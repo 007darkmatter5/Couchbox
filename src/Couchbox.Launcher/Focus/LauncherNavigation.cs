@@ -286,6 +286,9 @@ public sealed class LauncherNavigation
     /// <summary>The two buttons of the Updates screen, top to bottom.</summary>
     public static readonly string[] SettingsButtons = [CheckButtonId, UpdateButtonId];
 
+    /// <summary>Home tiles per row (the CSS grid uses the same number).</summary>
+    public const int HomeColumns = 4;
+
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
 
     /// <summary>The home tiles, left to right: Store, Plex and Retro Games once they are installed, then Settings (always last).</summary>
@@ -1473,7 +1476,6 @@ public sealed class LauncherNavigation
         switch (command)
         {
             case NavCommand.Left:
-            case NavCommand.Up:
                 if (Screen == LauncherScreen.Home)
                 {
                     Index = Math.Max(0, Index - 1);
@@ -1481,10 +1483,33 @@ public sealed class LauncherNavigation
 
                 break;
             case NavCommand.Right:
-            case NavCommand.Down:
                 if (Screen == LauncherScreen.Home)
                 {
                     Index = Math.Min(Tiles.Count - 1, Index + 1);
+                }
+
+                break;
+            case NavCommand.Up:
+                // Same as the Store grid: one row up, same column; the first row stays put.
+                if (Screen == LauncherScreen.Home && Index - HomeColumns >= 0)
+                {
+                    Index -= HomeColumns;
+                }
+
+                break;
+            case NavCommand.Down:
+                // One row down, same column; a shorter last row lands on its last tile; the last row stays put.
+                if (Screen == LauncherScreen.Home)
+                {
+                    var count = Tiles.Count;
+                    if (Index + HomeColumns < count)
+                    {
+                        Index += HomeColumns;
+                    }
+                    else if (Index / HomeColumns < (count - 1) / HomeColumns)
+                    {
+                        Index = count - 1;
+                    }
                 }
 
                 break;

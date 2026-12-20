@@ -127,12 +127,22 @@ img {
     pointer-events: none;
 }
 
+/* Home (0.6.62): tiles keep one fixed size, 4 to a row, and wrap onto new rows. A row with fewer than 4 stays
+   centred and never stretches. The grid is exactly 4 tiles wide, centred; the stage padding leaves room for the ring. */
 .tiles {
+    --home-tile-w: clamp(200px, 19vw, 760px);
     flex: 1;
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
+    align-content: center;
     align-items: center;
     gap: var(--space-tiles);
+    box-sizing: border-box;
+    width: calc(4 * var(--home-tile-w) + 3 * var(--space-tiles) + 2 * var(--focus-ring-tile));
+    max-width: 100%;
+    margin: 0 auto;
+    padding: var(--focus-ring-tile);
 }
 
 .tile {
@@ -150,7 +160,8 @@ img {
     justify-content: flex-start;
     padding: clamp(12px, 1.5vw, 30px);
     box-sizing: border-box;
-    width: clamp(220px, 22vw, 640px);
+    width: var(--home-tile-w);
+    flex: 0 0 auto;
     aspect-ratio: 16 / 9;
     /* One plain shadow lifts the tile off a bright Home picture (no blur filter: Pi friendly). */
     box-shadow: 0 10px 22px rgba(0, 0, 0, 0.5);
