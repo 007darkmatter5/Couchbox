@@ -1,6 +1,9 @@
 @page "/status/can-run"
+@using Couchbox.Launcher.Hardware
 @inject LauncherNavigation Nav
 @inject HardwareReportService Reports
+@inject HardwareService Hardware
+@inject SystemNeedsLoader NeedsLoader
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -30,14 +33,6 @@
             <h3 class="canrun-group">@group.Heading</h3>
             <p class="canrun-text">@group.Systems</p>
         }
-        @if (_audit.GamesNote is not null)
-        {
-            <p class="canrun-quiet">@_audit.GamesNote</p>
-        }
-        @if (_audit.Games.Count > 0)
-        {
-            <p class="canrun-quiet">@CanRunAudit.GamesLine</p>
-        }
     }
 </div>
 
@@ -48,7 +43,7 @@
     protected override void OnInitialized()
     {
         // Only reads the report that is already on disk. Never asks for a new one.
-        _audit = CanRunAudit.From(Reports.ReadLatest());
+        _audit = CanRunAudit.From(Reports.ReadLatest(), Hardware.Current, NeedsLoader.Load());
         _model.ScrollRequested += OnScroll;
         Nav.Page = _model;
     }

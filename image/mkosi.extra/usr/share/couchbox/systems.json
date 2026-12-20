@@ -1,14 +1,39 @@
 {
   "version": 1,
-  "_about": "What Retro Games systems need. Retro Games, Systems reads this file and checks it against the detected hardware. The per-system rows (nes, snes, arcade, n64 ...) are part of the Retro Games app piece since Couchbox 0.6.50 and are merged over this file by system id: a Retro Games update adds a system (GameCube later) by adding its row there. This file keeps what is about the box: the graphics tier rules, and the plain-English reasons every system shares.",
+  "_about": "What Couchbox thinks each game system needs. Retro Games, Systems and Status, What this box can run both read this file and check it against the detected hardware. The rows for the systems Retro Games plays today (nes, snes, arcade, n64, gc) are copies of the rows Retro Games brings; when Retro Games is installed its rows are merged over this file by system id and win, and a copy here must stay identical. The other rows (Game Boy, Genesis, PlayStation, DS, PSP, Dreamcast, Saturn, Wii, PlayStation 2, 3DS ...) are estimates for systems not built yet, so a fresh box without Retro Games can still be rated. This file also keeps what is about the box: the graphics tier rules, and the plain-English reasons every system shares.",
   "_score": "'minScore' is the single-thread speed score from the 5 second processor test: about 2600 on a virtual machine on a 12th generation Intel laptop core (measured), a recent desktop or mini PC core roughly 2700 to 3200, a Raspberry Pi 5 core about 800 and a Raspberry Pi 4 core about 450 (the last three are estimates, to be confirmed on real boxes).",
   "_graphics": "'minGraphics' is a graphics tier: none (no working Vulkan), basic, good or strong. The 'graphics' rules below sort this box's graphics into a tier; the first matching rule wins and anything else with working Vulkan is basic.",
   "_resolution": "'resolution' maps a graphics tier to the suggested resolution shown as 'Works, 4x' (and used when the game starts). Leave it out for systems it does not apply to (NES, SNES and Arcade draw at their own size). Nintendo 64: 'none' is a box without working Vulkan, which uses the older emulator.",
   "_reasons": "'reasons' (here for every system, or inside a system for just that one) are the plain-English sentences shown on the page. {name} is the system's name.",
   "graphics": [
-    { "tier": "strong", "deviceTypeContains": "DISCRETE" },
-    { "tier": "good", "deviceTypeContains": "INTEGRATED", "deviceIds": ["8086:7d51", "8086:7d55", "8086:7d45", "8086:7d40", "8086:7d67", "8086:64a0", "8086:b080", "8086:b0a0"] },
-    { "tier": "good", "deviceTypeContains": "INTEGRATED", "nameContains": ["Arc", "Iris", "Xe", "Radeon"] }
+    {
+      "tier": "strong",
+      "deviceTypeContains": "DISCRETE"
+    },
+    {
+      "tier": "good",
+      "deviceTypeContains": "INTEGRATED",
+      "deviceIds": [
+        "8086:7d51",
+        "8086:7d55",
+        "8086:7d45",
+        "8086:7d40",
+        "8086:7d67",
+        "8086:64a0",
+        "8086:b080",
+        "8086:b0a0"
+      ]
+    },
+    {
+      "tier": "good",
+      "deviceTypeContains": "INTEGRATED",
+      "nameContains": [
+        "Arc",
+        "Iris",
+        "Xe",
+        "Radeon"
+      ]
+    }
   ],
   "reasons": {
     "works": "Runs well on this box.",
@@ -19,5 +44,302 @@
     "wontGraphics": "The graphics are too slow for this system.",
     "wontVulkan": "Needs Vulkan graphics, which this box doesn't have."
   },
-  "systems": {}
+  "systems": {
+    "nes": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "snes": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 700
+      },
+      "cautioned": {
+        "minScore": 300
+      }
+    },
+    "arcade": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 1500
+      },
+      "cautioned": {
+        "minScore": 400
+      }
+    },
+    "n64": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 2200,
+        "minGraphics": "basic"
+      },
+      "cautioned": {
+        "minScore": 400
+      },
+      "resolution": {
+        "none": "1x",
+        "basic": "2x",
+        "good": "4x",
+        "strong": "4x"
+      },
+      "reasons": {
+        "cautionedScore": "Lighter games only: the processor is below the recommended speed.",
+        "cautionedGraphics": "Some games may slow down: Vulkan graphics aren't working here, so the older Nintendo 64 emulator is used.",
+        "wontScore": "The processor is too slow for this system."
+      }
+    },
+    "gc": {
+      "needsVulkan": true,
+      "works": {
+        "minScore": 2800,
+        "minGraphics": "good"
+      },
+      "cautioned": {
+        "minScore": 2000,
+        "minGraphics": "basic"
+      },
+      "resolution": {
+        "none": "1x",
+        "basic": "1x",
+        "good": "2x",
+        "strong": "4x"
+      },
+      "reasons": {
+        "cautionedGraphics": "Built-in graphics only, so use 1x to 2x.",
+        "cautionedScore": "Some demanding games may slow down at higher resolutions.",
+        "wontScore": "Processor and graphics are too slow.",
+        "wontGraphics": "Processor and graphics are too slow."
+      }
+    },
+    "gb": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "gbc": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "gba": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "sms": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "gg": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "genesis": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "segacd": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "32x": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "psx": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "pcengine": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "pcenginecd": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "neogeo": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "atari2600": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "dos": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "virtualboy": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "wonderswan": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 400
+      },
+      "cautioned": {
+        "minScore": 200
+      }
+    },
+    "ds": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 700
+      },
+      "cautioned": {
+        "minScore": 400
+      }
+    },
+    "psp": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 700,
+        "minGraphics": "basic"
+      },
+      "cautioned": {
+        "minScore": 400
+      }
+    },
+    "mame": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 2200
+      },
+      "cautioned": {
+        "minScore": 400
+      }
+    },
+    "dreamcast": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 2200,
+        "minGraphics": "basic"
+      },
+      "cautioned": {
+        "minScore": 400
+      }
+    },
+    "saturn": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 3300
+      },
+      "cautioned": {
+        "minScore": 400
+      }
+    },
+    "wii": {
+      "needsVulkan": true,
+      "works": {
+        "minScore": 3300,
+        "minGraphics": "good"
+      },
+      "cautioned": {
+        "minScore": 2400,
+        "minGraphics": "basic"
+      }
+    },
+    "ps2": {
+      "needsVulkan": false,
+      "works": {
+        "minScore": 3500,
+        "minGraphics": "strong"
+      },
+      "cautioned": {
+        "minScore": 2400,
+        "minGraphics": "basic"
+      }
+    },
+    "3ds": {
+      "needsVulkan": true,
+      "works": {
+        "minScore": 3600,
+        "minGraphics": "strong"
+      },
+      "cautioned": {
+        "minScore": 3400,
+        "minGraphics": "strong"
+      }
+    }
+  },
+  "_estimates": "Rows for systems that are not built yet are estimates from the older per-machine lists (a Raspberry Pi 4 about 450, a Raspberry Pi 5 about 800, a PC 2700 or more), not tested results. Light systems 400 (cautioned 200), DS and PSP 700 (cautioned 400), MAME and Dreamcast 2200, Saturn 3300, Wii 3300 with good graphics, PlayStation 2 3500 with strong graphics, 3DS 3600 with strong graphics."
 }

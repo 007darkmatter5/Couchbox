@@ -245,24 +245,25 @@ public class GameSystemPackTests : PlayerTestBase
     [Fact]
     public void The_hardware_rows_of_the_image_file_and_the_piece_make_the_same_tags_the_image_file_alone_made_before()
     {
-        // The image file keeps the rules and shared reasons and no system rows; the piece brings the rows (the four of 1.2 and GameCube's). Together they rate every system.
-        using var image = JsonDocument.Parse(File.ReadAllText(HwFx.NeedsPath));
-        Assert.Empty(image.RootElement.GetProperty("systems").EnumerateObject());
+        // 0.6.58: the image file keeps the rules, the shared reasons and the rows "What this box can run" needs on a lean install (identical copies of the Retro Games rows plus estimates); the piece's rows win by id.
         var needs = HwFx.Needs();
-        Assert.Equal(["arcade", "gc", "n64", "nes", "snes"], needs.Systems.Keys.Order());
+        Assert.All(new[] { "arcade", "gc", "n64", "nes", "snes" }, id => Assert.Contains(id, needs.Systems.Keys));
         Assert.Equal(2200, needs.Systems["n64"].Works!.MinScore);
         Assert.Equal(400, needs.Systems["nes"].Works!.MinScore);
         Assert.Equal(700, needs.Systems["snes"].Works!.MinScore);
         Assert.Equal(1500, needs.Systems["arcade"].Works!.MinScore);
-        // Without the piece (Retro Games removed) nothing is rated.
-        Assert.Empty(SystemNeeds.Load(HwFx.NeedsPath)!.Systems);
+        // Without the piece (Retro Games removed) the image file still rates them the same way.
+        var alone = SystemNeeds.Load(HwFx.NeedsPath)!;
+        Assert.Equal(400, alone.Systems["nes"].Works!.MinScore);
+        Assert.Equal(2200, alone.Systems["n64"].Works!.MinScore);
     }
 
     [Fact]
     public void A_broken_row_set_from_a_piece_is_skipped_and_never_breaks_the_image_data()
     {
         var needs = SystemNeeds.Load(HwFx.NeedsPath, ["{not json", null, "", "{\"systems\":{\"ok\":{\"works\":{\"minScore\":1},\"cautioned\":{\"minScore\":0}}}}"])!;
-        Assert.Equal(["ok"], needs.Systems.Keys);
+        Assert.Contains("ok", needs.Systems.Keys);
+        Assert.Contains("nes", needs.Systems.Keys);
         Assert.NotEmpty(needs.Graphics);
     }
 }
@@ -333,7 +334,7 @@ public class RetroGamesPieceMoveTests
     [Fact]
     public void The_release_is_0_6_50_with_retro_games_1_2_on_api_3_and_short_plain_notes()
     {
-        Assert.Contains("ImageVersion=0.6.57", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.58", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
         var lines = File.ReadAllLines(Path.Combine(CollectorHarness.RepoRoot(), "whats-new/0.6.50.md")).Where(l => l.Trim().Length > 0).ToList();
         Assert.Equal(2, lines.Count);
         Assert.All(lines, l => { Assert.StartsWith("- ", l); Assert.True(l.Length < 200); });

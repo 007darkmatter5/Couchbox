@@ -613,7 +613,7 @@ public class N64ReleaseTests
     [Fact]
     public void The_version_the_note_and_the_readme_are_in_place_and_each_line_is_short_and_says_only_what_changed()
     {
-        Assert.Contains("ImageVersion=0.6.57", Repo("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.58", Repo("image/mkosi.conf"));
         var lines = Repo("whats-new/0.6.46.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(3, lines.Length);
         Assert.All(lines, l =>

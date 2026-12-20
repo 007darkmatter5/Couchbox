@@ -4,6 +4,7 @@ using Couchbox.Launcher.Components.Layout;
 using Couchbox.Launcher.Components.Pages;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Focus;
+using Couchbox.Launcher.Hardware;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
@@ -49,7 +50,7 @@ public class CanRunAuditTests
         var a = CanRunAudit.FromText(Report("", "AMD", "amdgpu", path));
         Assert.Equal(MachineClass.AmdPc, a.Machine);
         Assert.Equal(expected, a.Plex);
-        Assert.Equal(3, a.Games.Count);
+        Assert.Single(a.Games); // no hardware result passed in: every system is still listed, as "still checking"
     }
 
     [Fact]
@@ -72,8 +73,6 @@ public class CanRunAuditTests
         Assert.Equal(MachineClass.Pi5, p5.Machine);
         Assert.Equal(MachineClass.UnknownPi, other.Machine);
         Assert.Equal(PlexState.UnknownPi, other.Plex);
-        Assert.Empty(other.Games);
-        Assert.Equal(CanRunAudit.UnknownPiGamesMessage, other.GamesNote);
         Assert.Contains("couldn't identify which Raspberry Pi", other.PlexParagraphs[1]);
     }
 
@@ -112,16 +111,190 @@ public class CanRunAuditTests
         Assert.Empty(missing.Games);
     }
 
-    [Fact]
-    public void Games_groups_follow_the_design()
-    {
-        var vm = CanRunAudit.FromText(Report("", "virtual", "virtio_gpu", "virtual GPU; software only"));
-        Assert.Equal(new[] { "Should run well", "Too heavy for this box" }, vm.Games.Select(g => g.Heading).ToArray());
+    private static readonly string[] OldSystems =
+    [
+        "NES", "SNES", "Game Boy", "Game Boy Color", "Game Boy Advance", "Nintendo 64", "Nintendo DS", "GameCube", "Master System", "Game Gear",
+        "Genesis", "Sega CD", "32X", "Dreamcast", "PlayStation", "PSP", "PC Engine", "PC Engine CD", "Neo Geo", "arcade", "Atari 2600", "DOS",
+        "Virtual Boy", "WonderSwan", "Wii", "PlayStation 2", "Saturn", "3DS", "MAME",
+    ];
 
-        var intel = Intel("software only (no render node)");
-        Assert.Equal(new[] { "Should run well", "Might run", "Too heavy for this box" }, intel.Games.Select(g => g.Heading).ToArray());
-        Assert.Equal("3DS (not playable yet)", intel.Games[2].Systems);
-        Assert.Equal(CanRunAudit.IntelListNote, intel.GamesNote);
+    private static string Joined(IEnumerable<GameGroup> groups) => string.Join(", ", groups.Select(g => g.Systems));
+
+    private static IEnumerable<string> Names(IEnumerable<GameGroup> groups) =>
+        groups.SelectMany(g => g.Systems.Split(", ")).Select(n => n.Replace(" (not playable yet)", string.Empty));
+
+    private static string Group(IReadOnlyList<GameGroup> groups, string heading) =>
+        groups.SingleOrDefault(g => g.Heading == heading)?.Systems ?? string.Empty;
+
+    private static async Task<IReadOnlyList<GameGroup>> GamesOn(string fixture)
+    {
+        var hw = await HwFx.Detect(fixture);
+        return CanRunAudit.RateGames(hw, HwFx.Needs());
+    }
+
+    [Fact]
+    public void The_two_earlier_sentences_are_gone_from_the_source_and_the_page_text()
+    {
+        var src = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/Diagnostics/CanRunAudit.cs"))
+            + File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/Components/Pages/StatusCanRun.razor"));
+        Assert.DoesNotContain("GEEKOM", src);
+        Assert.DoesNotContain("earlier Couchbox Games and Pi designs", src);
+        Assert.DoesNotContain("A weaker PC might do less", src);
+    }
+
+    [Fact]
+    public async Task A_strong_PC_a_Pi_4_a_Pi_5_and_a_box_without_Vulkan_get_different_lists()
+    {
+        var pc = await GamesOn("geekom");
+        var pi4 = await GamesOn("pi4");
+        var pi5 = await GamesOn("pi5");
+        var noVulkan = await GamesOn("no-vulkan");
+        var software = await GamesOn("software-only");
+
+        Assert.Contains("NES", Group(pc, CanRunAudit.HeadWell));
+        Assert.Contains("PSP", Group(pc, CanRunAudit.HeadWell));
+        Assert.Contains("Dreamcast", Group(pc, CanRunAudit.HeadWell));
+        Assert.Contains("3DS", Group(pc, CanRunAudit.HeadHeavy));
+        Assert.Contains("PlayStation 2", Group(pc, CanRunAudit.HeadMight));
+
+        Assert.Contains("Game Boy", Group(pi4, CanRunAudit.HeadWell));
+        Assert.Contains("Nintendo DS", Group(pi4, CanRunAudit.HeadMight));
+        Assert.Contains("GameCube", Group(pi4, CanRunAudit.HeadHeavy));
+        Assert.Contains("PlayStation 2", Group(pi4, CanRunAudit.HeadHeavy));
+
+        Assert.Contains("Nintendo DS", Group(pi5, CanRunAudit.HeadWell));
+        Assert.Contains("Dreamcast", Group(pi5, CanRunAudit.HeadMight));
+        Assert.Contains("Wii", Group(pi5, CanRunAudit.HeadHeavy));
+
+        // No working Vulkan (a VM, or only a software renderer): the Vulkan-only emulators cannot run.
+        foreach (var g in new[] { noVulkan, software })
+        {
+            Assert.Contains("GameCube", Group(g, CanRunAudit.HeadHeavy));
+            Assert.Contains("Wii", Group(g, CanRunAudit.HeadHeavy));
+            Assert.Contains("PlayStation 2", Group(g, CanRunAudit.HeadHeavy));
+            Assert.Contains("NES", Group(g, CanRunAudit.HeadWell));
+        }
+
+        var all = new[] { pc, pi4, pi5, noVulkan };
+        Assert.Equal(all.Length, all.Select(Joined).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task The_list_follows_the_hardware_not_the_report_text()
+    {
+        var needs = HwFx.Needs();
+        var report = Report("GEEKOM IT15", "Intel", "i915", "Intel Quick Sync decode and transcode (VA-API)");
+        var strong = CanRunAudit.FromText(report, await HwFx.Detect("geekom"), needs);
+        var weak = CanRunAudit.FromText(report, await HwFx.Detect("pi4"), needs);
+        Assert.Equal(strong.Plex, weak.Plex);
+        Assert.NotEqual(Joined(strong.Games), Joined(weak.Games));
+        Assert.Contains("GameCube", Group(weak.Games, CanRunAudit.HeadHeavy));
+    }
+
+    [Theory]
+    [InlineData("geekom")]
+    [InlineData("asrock")]
+    [InlineData("pi4")]
+    [InlineData("pi5")]
+    [InlineData("no-vulkan")]
+    [InlineData("software-only")]
+    [InlineData("no-tools")]
+    public async Task Every_system_ever_listed_is_still_listed_exactly_once_on_every_profile(string fixture)
+    {
+        var names = Names(await GamesOn(fixture)).ToList();
+        Assert.Equal(OldSystems.OrderBy(n => n), names.OrderBy(n => n));
+    }
+
+    [Fact]
+    public void Every_system_ever_listed_is_still_in_the_catalog_and_has_a_row_in_the_image_file()
+    {
+        var needs = HwFx.Needs();
+        Assert.Equal(OldSystems.OrderBy(n => n), CanRunAudit.GameSystems.Select(s => s.Name.Replace(" (not playable yet)", string.Empty)).OrderBy(n => n));
+        Assert.All(CanRunAudit.GameSystems, s => Assert.True(needs.Systems.ContainsKey(s.Id), s.Id));
+    }
+
+    [Fact]
+    public void A_lean_install_without_Retro_Games_still_rates_every_system_from_the_image_file()
+    {
+        var onlyFile = SystemNeeds.Load(HwFx.NeedsPath)!;
+        var hw = HwFx.Detect("geekom").GetAwaiter().GetResult();
+        var groups = CanRunAudit.RateGames(hw, onlyFile);
+        Assert.DoesNotContain(groups, g => g.Heading is CanRunAudit.HeadNotRated or CanRunAudit.HeadChecking);
+        Assert.Equal(OldSystems.Length, Names(groups).Count());
+        // Same ratings as with the Retro Games rows merged over it.
+        Assert.Equal(Joined(CanRunAudit.RateGames(hw, HwFx.Needs())), Joined(groups));
+    }
+
+    [Fact]
+    public async Task The_image_file_copies_of_the_Retro_Games_rows_are_identical_to_the_ones_Retro_Games_brings()
+    {
+        var root = CollectorHarness.RepoRoot();
+        var image = SystemNeeds.Load(HwFx.NeedsPath)!;
+        foreach (var file in new[] { "src/Couchbox.Apps.RetroGames/Engine/systems-needs.json", "src/Couchbox.Apps.RetroGames/Engine/GameCube/systems-needs-gc.json" })
+        {
+            var app = System.Text.Json.JsonSerializer.Deserialize<SystemNeeds>(File.ReadAllText(Path.Combine(root, file)), SystemNeeds.Json)!;
+            foreach (var (id, row) in app.Systems)
+            {
+                Assert.True(image.Systems.ContainsKey(id), id);
+                Assert.Equal(System.Text.Json.JsonSerializer.Serialize(row), System.Text.Json.JsonSerializer.Serialize(image.Systems[id]));
+            }
+        }
+
+        // The Systems page ratings of the five Retro Games systems are the same with or without the image copies.
+        var merged = HwFx.Needs();
+        var appOnly = HwFx.Parse("{\"version\":1,\"graphics\":[],\"reasons\":{},\"systems\":{}}");
+        Assert.Empty(appOnly.Systems);
+        foreach (var fixture in new[] { "geekom", "asrock", "pi4", "pi5", "no-vulkan", "software-only", "no-tools" })
+        {
+            var hw = await HwFx.Detect(fixture);
+            foreach (var id in new[] { "nes", "snes", "arcade", "n64", "gc" })
+            {
+                Assert.Equal(merged.Rate(id, id, hw), image.Rate(id, id, hw));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task An_app_row_wins_over_the_image_file_row()
+    {
+        var hw = await HwFx.Detect("pi4");
+        var appRow = "{\"systems\":{\"ps2\":{\"needsVulkan\":false,\"works\":{\"minScore\":1}}}}";
+        var merged = SystemNeeds.Load(HwFx.NeedsPath, [appRow])!;
+        Assert.Equal(SystemTag.Works, merged.Rate("ps2", "PlayStation 2", hw).Tag);
+        Assert.Equal(SystemTag.WontWork, SystemNeeds.Load(HwFx.NeedsPath)!.Rate("ps2", "PlayStation 2", hw).Tag);
+    }
+
+    [Fact]
+    public async Task Before_the_check_has_finished_and_for_unrated_systems_every_system_is_still_listed_with_its_own_group()
+    {
+        var checking = CanRunAudit.RateGames(null, HwFx.Needs());
+        Assert.Equal([CanRunAudit.HeadChecking], checking.Select(g => g.Heading));
+        Assert.Equal(OldSystems.Length, Names(checking).Count());
+
+        var noFile = CanRunAudit.RateGames(await HwFx.Detect("geekom"), null);
+        Assert.Equal([CanRunAudit.HeadNotRated], noFile.Select(g => g.Heading));
+        Assert.Equal(OldSystems.Length, Names(noFile).Count());
+
+        var oneRow = HwFx.Parse("{\"version\":1,\"systems\":{\"nes\":{\"works\":{\"minScore\":1}}}}");
+        var partly = CanRunAudit.RateGames(await HwFx.Detect("geekom"), oneRow);
+        Assert.Equal("NES", Group(partly, CanRunAudit.HeadWell));
+        Assert.Equal(OldSystems.Length - 1, Group(partly, CanRunAudit.HeadNotRated).Split(", ").Length);
+    }
+
+    [Fact]
+    public async Task Rows_for_new_systems_keep_the_old_per_machine_class_ordering()
+    {
+        // Heavier systems are never rated better than lighter ones on the same box.
+        var needs = HwFx.Needs();
+        foreach (var fixture in new[] { "geekom", "pi4", "pi5", "no-vulkan" })
+        {
+            var hw = await HwFx.Detect(fixture);
+            SystemTag T(string id) => needs.Rate(id, id, hw).Tag;
+            Assert.True(T("wii") >= T("gc") || T("wii") == SystemTag.WontWork, fixture);
+            Assert.True(T("3ds") >= T("ps2") || T("3ds") == SystemTag.WontWork, fixture);
+        }
+
+        Assert.Equal(SystemTag.WontWork, needs.Rate("3ds", "3DS", await HwFx.Detect("geekom")).Tag);
     }
 }
 
@@ -142,7 +315,7 @@ public class CanRunUiTests : TestContext
         + (machine.Length > 0 ? $"Machine: {machine}\n" : string.Empty)
         + $"Summary\n-------\nGPU vendor: {vendor}\nGPU driver: {driver}\nVideo path: {path}\nVA-API: x\n";
 
-    private void Setup(string? report)
+    private void Setup(string? report, string hardware = "geekom")
     {
         _paths = new DiagnosticsPaths
         {
@@ -157,6 +330,15 @@ public class CanRunUiTests : TestContext
         }
 
         _reports = new HardwareReportService(_paths);
+        var hwPaths = new HardwarePaths { StateDir = Path.Combine(_dir.FullName, "hw"), NeedsFile = HwFx.NeedsPath };
+        var store = new HardwareStore(hwPaths);
+        if (hardware.Length > 0)
+        {
+            Assert.True(store.Save(HwFx.Detect(hardware).GetAwaiter().GetResult()));
+        }
+
+        Services.AddSingleton(new HardwareService(store, new FixtureHardwareSource(HwFx.Dir("geekom")), log: _ => { }));
+        Services.AddSingleton(new SystemNeedsLoader(hwPaths, []));
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddMudServices();
         Services.AddScoped<LauncherNavigation>();
@@ -183,9 +365,9 @@ public class CanRunUiTests : TestContext
         return (layout, nav, tiles);
     }
 
-    private IRenderedComponent<MainLayout> RenderCanRun(string? report)
+    private IRenderedComponent<MainLayout> RenderCanRun(string? report, string hardware = "geekom")
     {
-        Setup(report);
+        Setup(report, hardware);
         return Render<StatusCanRun>("/status/can-run").layout;
     }
 
@@ -197,11 +379,23 @@ public class CanRunUiTests : TestContext
             .Select(i => (IReadOnlyList<object?>)i.Arguments.ToList())
             .ToList();
 
+    private static string Section(string text, string heading)
+    {
+        var start = text.IndexOf(heading, StringComparison.Ordinal);
+        Assert.True(start >= 0, heading);
+        var rest = text[(start + heading.Length)..];
+        var next = new[] { "Should run well", "Might run", "Too heavy for this box", "Not rated yet", "Still checking this box" }
+            .Select(h => rest.IndexOf(h, StringComparison.Ordinal)).Where(i => i >= 0).DefaultIfEmpty(rest.Length).Min();
+        return rest[..next];
+    }
+
     private static void AssertCommon(string text)
     {
         Assert.Contains(CanRunAudit.Intro, text);
         Assert.Contains(CanRunAudit.PlexPassLine, text);
-        Assert.Contains(CanRunAudit.GamesLine, text);
+        Assert.DoesNotContain("GEEKOM", text);
+        Assert.DoesNotContain("earlier Couchbox Games and Pi designs", text);
+        Assert.DoesNotContain("A weaker PC might do less", text);
         Assert.Contains("Should run well", text);
         Assert.Contains("Too heavy for this box", text);
         Assert.DoesNotContain("%", text);
@@ -218,9 +412,8 @@ public class CanRunUiTests : TestContext
         Assert.Contains("This PC can hardware-transcode with Intel Quick Sync. That means it can convert a video into a different format for another TV or phone, using the graphics chip, not just the CPU.", text);
         Assert.Contains("Couchbox has not yet transcoded a real video on this box to confirm it.", text);
         Assert.Contains("Might run", text);
-        Assert.Contains("Wii, PlayStation 2 (lighter games only), Saturn", text);
-        Assert.Contains("3DS (not playable yet)", text);
-        Assert.Contains(CanRunAudit.IntelListNote, text);
+        Assert.Contains("PlayStation 2", Section(text, "Might run"));
+        Assert.Contains("3DS (not playable yet)", Section(text, "Too heavy for this box"));
         AssertCommon(text);
         Assert.Empty(layout.FindAll("button"));
     }
@@ -236,34 +429,59 @@ public class CanRunUiTests : TestContext
     [Fact]
     public void Pi4_page()
     {
-        var layout = RenderCanRun(Report("Raspberry Pi 4 Model B Rev 1.5", "Raspberry Pi (Broadcom)", "vc4", "x"));
+        var layout = RenderCanRun(Report("Raspberry Pi 4 Model B Rev 1.5", "Raspberry Pi (Broadcom)", "vc4", "x"), "pi4");
         var text = Text(layout);
         Assert.Contains("This Raspberry Pi cannot hardware-transcode for Plex. A later Plex app on this box would be for playing files as they are, not for converting them for other TVs.", text);
         Assert.Contains("For playback: 1080p H.264 can use the Pi's hardware decoder. 4K HEVC can too, if the player knows how to use that decoder. 4K H.264 is too much for this board.", text);
-        Assert.Contains("GameCube, Wii, PlayStation 2, 3DS", text);
-        Assert.Contains("Nintendo DS, Nintendo 64, PSP, Saturn, Dreamcast, MAME", text);
+        Assert.Contains("GameCube", Section(text, "Too heavy for this box"));
+        Assert.Contains("Nintendo DS", Section(text, "Might run"));
         AssertCommon(text);
     }
 
     [Fact]
     public void Pi5_page()
     {
-        var layout = RenderCanRun(Report("Raspberry Pi 5 Model B Rev 1.0", "Raspberry Pi (Broadcom)", "vc4", "x"));
+        var layout = RenderCanRun(Report("Raspberry Pi 5 Model B Rev 1.0", "Raspberry Pi (Broadcom)", "vc4", "x"), "pi5");
         var text = Text(layout);
         Assert.Contains("For playback: this board has no H.264 hardware decoder, so 1080p H.264 would use the CPU (fine for one stream). 4K HEVC can use the hardware decoder if the player knows how to use it. 4K H.264 is not a living-room experience on this board.", text);
-        Assert.Contains("Saturn, Dreamcast, MAME, GameCube (lighter games only)", text);
-        Assert.Contains("Wii, PlayStation 2, 3DS", text);
+        Assert.Contains("Dreamcast", Section(text, "Might run"));
+        Assert.Contains("Wii", Section(text, "Too heavy for this box"));
         AssertCommon(text);
     }
 
     [Fact]
-    public void Virtual_machine_page_has_no_Might_run_group()
+    public void Virtual_machine_page_rates_by_the_real_check_and_marks_Vulkan_only_systems_too_heavy()
     {
-        var layout = RenderCanRun(Report("", "virtual", "virtio_gpu", "virtual GPU; software only"));
+        var layout = RenderCanRun(Report("", "virtual", "virtio_gpu", "virtual GPU; software only"), "software-only");
         var text = Text(layout);
         Assert.Contains("This is a virtual machine, so video is software only. It is not a good box for Plex transcoding.", text);
-        Assert.DoesNotContain("Might run", text);
+        Assert.Contains("GameCube", Section(text, "Too heavy for this box"));
+        Assert.Contains("NES", Section(text, "Should run well"));
         AssertCommon(text);
+    }
+
+    [Fact]
+    public void Before_the_hardware_check_has_finished_every_system_is_listed_as_still_checking()
+    {
+        var text = Text(RenderCanRun(Report("", "Intel", "i915", "software only (no render node)"), hardware: ""));
+        var checking = Section(text, "Still checking this box");
+        Assert.Contains("NES", checking);
+        Assert.Contains("3DS (not playable yet)", checking);
+        Assert.DoesNotContain("Should run well", text);
+        Assert.DoesNotContain("Too heavy for this box", text);
+    }
+
+    [Theory]
+    [InlineData("geekom")]
+    [InlineData("pi4")]
+    [InlineData("no-vulkan")]
+    public void No_geekom_or_earlier_design_wording_on_any_profile(string hw)
+    {
+        var text = Text(RenderCanRun(Report("GEEKOM IT15", "Intel", "i915", "software only (no render node)"), hw));
+        Assert.DoesNotContain("GEEKOM", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("weaker PC", text);
+        Assert.DoesNotContain("earlier", text);
+        Assert.DoesNotContain("has not run these games yet", text);
     }
 
     [Theory]
