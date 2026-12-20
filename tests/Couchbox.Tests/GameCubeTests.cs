@@ -592,7 +592,8 @@ public class GameCubePieceTests
         Assert.DoesNotContain("\"gc\"", Repo("store/catalog.json"));
         Assert.DoesNotContain("GameCube", Repo("store/catalog.json"));
         using var image = JsonDocument.Parse(Repo("image/mkosi.extra/usr/share/couchbox/systems.json"));
-        Assert.Empty(image.RootElement.GetProperty("systems").EnumerateObject());
+        // 0.6.58: the image file carries the rating rows "What this box can run" needs on a lean install; Retro Games' own rows stay identical to them.
+        Assert.True(image.RootElement.GetProperty("systems").TryGetProperty("gc", out _));
         Assert.Contains("systems-needs-gc.json", Repo("src/Couchbox.Apps.RetroGames/Couchbox.Apps.RetroGames.csproj"));
     }
 

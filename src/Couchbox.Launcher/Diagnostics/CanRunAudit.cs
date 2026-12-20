@@ -1,3 +1,5 @@
+using Couchbox.Launcher.Hardware;
+
 namespace Couchbox.Launcher.Diagnostics;
 
 public enum MachineClass
@@ -41,7 +43,6 @@ public sealed record CanRunAudit(
     PlexState Plex,
     IReadOnlyList<string> PlexParagraphs,
     IReadOnlyList<GameGroup> Games,
-    string? GamesNote,
     string? Message)
 {
     public const string Intro =
@@ -49,12 +50,6 @@ public sealed record CanRunAudit(
 
     public const string PlexPassLine =
         "Hardware transcoding in Plex also needs a Plex Pass on the server account. This screen does not check for that, because Plex is not installed.";
-
-    public const string GamesLine =
-        "These lists come from the earlier Couchbox Games and Pi designs. This box has not run these games yet.";
-
-    public const string IntelListNote =
-        "This list was written for a box like the GEEKOM IT15. A weaker PC might do less.";
 
     public const string NoReportMessage =
         "There is no hardware report to read yet. Go back to Status and press Refresh report, then open this screen again.";
@@ -65,9 +60,6 @@ public sealed record CanRunAudit(
     public const string UnknownMachineMessage =
         "Couchbox can't tell what kind of machine this is from the hardware report, so it won't guess. Go back to Status and press Refresh report to try again.";
 
-    public const string UnknownPiGamesMessage =
-        "Couchbox can't tell which Raspberry Pi board this is, so it doesn't show a games list.";
-
     private const string PiFirst =
         "This Raspberry Pi cannot hardware-transcode for Plex. A later Plex app on this box would be for playing files as they are, not for converting them for other TVs.";
 
@@ -76,14 +68,18 @@ public sealed record CanRunAudit(
 
     public bool HasContent => Machine != MachineClass.Unknown;
 
-    public static CanRunAudit From(ReportRead read) => read.Kind switch
+    public static CanRunAudit From(ReportRead read, HardwareProfile? hardware = null, SystemNeeds? needs = null) => read.Kind switch
     {
-        ReportReadKind.Ok => FromText(read.Text),
+        ReportReadKind.Ok => FromText(read.Text, hardware, needs),
         ReportReadKind.Missing => Notice(NoReportMessage),
         _ => Notice(UnreadableMessage),
     };
 
-    public static CanRunAudit FromText(string? text)
+    /// <summary>
+    /// Plex comes from the report text. The games lists come from the real hardware check: the saved <paramref name="hardware"/> profile
+    /// rated by the same <see cref="SystemNeeds"/> rules the Retro Games Systems page uses (null hardware means the check has not finished).
+    /// </summary>
+    public static CanRunAudit FromText(string? text, HardwareProfile? hardware = null, SystemNeeds? needs = null)
     {
         var machine = Value(text, "Machine");
         var vendor = Value(text, "GPU vendor");
@@ -98,14 +94,7 @@ public sealed record CanRunAudit(
 
         var state = PlexFor(cls, path);
         var paragraphs = PlexText(state);
-        var games = GamesFor(cls);
-        var note = cls switch
-        {
-            MachineClass.IntelPc or MachineClass.AmdPc or MachineClass.OtherPc => IntelListNote,
-            MachineClass.UnknownPi => UnknownPiGamesMessage,
-            _ => null,
-        };
-        return new CanRunAudit(cls, state, paragraphs, games, note, null);
+        return new CanRunAudit(cls, state, paragraphs, RateGames(hardware, needs), null);
     }
 
     public static MachineClass Classify(string? machine, string? vendor, string? driver, string? path)
@@ -235,57 +224,47 @@ public sealed record CanRunAudit(
         return [.. body, PlexPassLine];
     }
 
-    private const string SmallSystems = "Master System, Game Gear, Genesis, Sega CD, 32X";
+    /// <summary>Every game system the page lists: Systems page id, name shown. Ids match the rows in systems.json.</summary>
+    public static readonly IReadOnlyList<(string Id, string Name)> GameSystems =
+    [
+        ("nes", "NES"), ("snes", "SNES"), ("gb", "Game Boy"), ("gbc", "Game Boy Color"), ("gba", "Game Boy Advance"),
+        ("n64", "Nintendo 64"), ("ds", "Nintendo DS"), ("gc", "GameCube"), ("wii", "Wii"), ("3ds", "3DS (not playable yet)"),
+        ("sms", "Master System"), ("gg", "Game Gear"), ("genesis", "Genesis"), ("segacd", "Sega CD"), ("32x", "32X"),
+        ("saturn", "Saturn"), ("dreamcast", "Dreamcast"), ("psx", "PlayStation"), ("ps2", "PlayStation 2"), ("psp", "PSP"),
+        ("pcengine", "PC Engine"), ("pcenginecd", "PC Engine CD"), ("neogeo", "Neo Geo"), ("arcade", "arcade"), ("mame", "MAME"),
+        ("atari2600", "Atari 2600"), ("dos", "DOS"), ("virtualboy", "Virtual Boy"), ("wonderswan", "WonderSwan"),
+    ];
 
-    private static IReadOnlyList<GameGroup> GamesFor(MachineClass cls)
+    public const string HeadWell = "Should run well";
+    public const string HeadMight = "Might run";
+    public const string HeadHeavy = "Too heavy for this box";
+    public const string HeadNotRated = "Not rated yet";
+    public const string HeadChecking = "Still checking this box";
+
+    /// <summary>Works -> Should run well, Cautioned -> Might run, Won't work -> Too heavy. Systems with no rating row, or listed before the check has finished, get their own group so none is dropped. Empty groups are left out.</summary>
+    public static IReadOnlyList<GameGroup> RateGames(HardwareProfile? hardware, SystemNeeds? needs)
     {
-        const string HeadWell = "Should run well";
-        const string HeadMight = "Might run";
-        const string HeadHeavy = "Too heavy for this box";
-
-        switch (cls)
+        var groups = new (string Heading, SystemTag Tag, List<string> Names)[]
         {
-            case MachineClass.IntelPc:
-            case MachineClass.AmdPc:
-            case MachineClass.OtherPc:
-                return
-                [
-                    new(HeadWell, "NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Nintendo 64, Nintendo DS, GameCube, " + SmallSystems
-                        + ", Dreamcast, PlayStation, PSP, PC Engine, PC Engine CD, Neo Geo, arcade, Atari 2600, DOS, Virtual Boy, WonderSwan"),
-                    new(HeadMight, "Wii, PlayStation 2 (lighter games only), Saturn"),
-                    new(HeadHeavy, "3DS (not playable yet)"),
-                ];
-            case MachineClass.Pi4:
-                return
-                [
-                    new(HeadWell, Pi4Well()),
-                    new(HeadMight, "Nintendo DS, Nintendo 64, PSP, Saturn, Dreamcast, MAME"),
-                    new(HeadHeavy, "GameCube, Wii, PlayStation 2, 3DS"),
-                ];
-            case MachineClass.Pi5:
-                return
-                [
-                    new(HeadWell, Pi4Well() + ", Nintendo DS, Nintendo 64, PSP (at 1x)"),
-                    new(HeadMight, "Saturn, Dreamcast, MAME, GameCube (lighter games only)"),
-                    new(HeadHeavy, "Wii, PlayStation 2, 3DS"),
-                ];
-            case MachineClass.VirtualMachine:
-                return
-                [
-                    new(HeadWell, "NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Master System, Game Gear, Genesis"),
-                    new(HeadHeavy, "Nintendo 64, Nintendo DS, GameCube, Wii, PlayStation, PlayStation 2, PSP, Saturn, Dreamcast, arcade, MAME, DOS, 3DS"),
-                ];
-            default:
-                return [];
+            (HeadWell, SystemTag.Works, []),
+            (HeadMight, SystemTag.Cautioned, []),
+            (HeadHeavy, SystemTag.WontWork, []),
+            (HeadNotRated, SystemTag.NotRated, []),
+            (HeadChecking, SystemTag.Checking, []),
+        };
+        foreach (var (id, name) in GameSystems)
+        {
+            var tag = hardware is null
+                ? SystemTag.Checking
+                : needs is null ? SystemTag.NotRated : needs.Rate(id, name, hardware).Tag;
+            groups.First(g => g.Tag == tag).Names.Add(name);
         }
+
+        return groups.Where(g => g.Names.Count > 0).Select(g => new GameGroup(g.Heading, string.Join(", ", g.Names))).ToList();
     }
 
-    private static string Pi4Well() =>
-        "NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, " + SmallSystems
-        + ", PlayStation (at 1x), PC Engine, PC Engine CD, Neo Geo, arcade, Atari 2600, DOS, Virtual Boy, WonderSwan";
-
     private static CanRunAudit Notice(string message) =>
-        new(MachineClass.Unknown, PlexState.None, [], [], null, message);
+        new(MachineClass.Unknown, PlexState.None, [], [], message);
 
     private static bool Has(string? value, string part) =>
         value?.Contains(part, StringComparison.OrdinalIgnoreCase) == true;

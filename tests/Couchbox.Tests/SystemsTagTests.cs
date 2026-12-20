@@ -178,11 +178,12 @@ public class SystemTagRuleTests
         var ids = catalog.GameSystems.Select(s => s.Id).Append(catalog.ArcadeSystem!.Id).ToList();
         Assert.Equal(["nes", "snes", "arcade"], ids);
         // The image catalog still lists the four systems of the RetroArch install; the piece's rows add Nintendo 64 and GameCube.
-        Assert.Equal(ids.Append("n64").Append("gc").Order(), needs.Systems.Keys.Order());
+        // 0.6.58: the image file also carries estimate rows for systems not built yet (for "What this box can run"), so the Retro Games ones are a subset.
+        Assert.All(ids.Append("n64").Append("gc"), id => Assert.Contains(id, needs.Systems.Keys));
         var real = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "store/catalog.json")));
         var app = real.RootElement.GetProperty("apps").EnumerateArray().First(a => a.GetProperty("id").GetString() == "games");
         var shipped = app.GetProperty("systems").EnumerateArray().Select(s => s.GetProperty("id").GetString()!).Append(app.GetProperty("arcade").GetProperty("id").GetString()!).Order();
-        Assert.Equal(shipped.Append("gc").Order(), needs.Systems.Keys.Order());
+        Assert.All(shipped.Append("gc"), id => Assert.Contains(id, needs.Systems.Keys));
         Assert.Contains("n64", needs.Systems.Keys);
         Assert.Contains("gc", needs.Systems.Keys);
         Assert.DoesNotContain("gamecube", needs.Systems.Keys);
