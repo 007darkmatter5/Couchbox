@@ -1,0 +1,15 @@
+{
+  "id": "home",
+  "name": "Home",
+  "version": "1.0",
+  "compat": 3,
+  "assembly": "Couchbox.Apps.Home.dll",
+  "module": "Couchbox.Apps.Home.HomeApp",
+  "routes": [
+    "/home",
+    "/home/settings"
+  ],
+  "webRoutes": [
+    "/home-assistant"
+  ]
+}

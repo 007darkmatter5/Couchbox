@@ -1,0 +1,83 @@
+@page "/home/settings"
+@inject LauncherNavigation Nav
+@inject HomeServices Hm
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Home settings</PageTitle>
+<style>@((MarkupString)HomeStyles.Css)</style>
+
+<div class="hm">
+    <div class="hm-set">
+        <h1>@_model.Heading</h1>
+        @if (_model.Mode == SettingsMode.Main)
+        {
+            <p class="hm-status" role="status">@_model.ConnectionText</p>
+        }
+
+        @if (_model.Status is { } status)
+        {
+            <p class="hm-status" role="alert">@status</p>
+        }
+
+        <div class="hm-rows">
+            @{ var rows = _model.Rows; }
+            @for (var i = 0; i < rows.Count; i++)
+            {
+                var index = i;
+                <button type="button" class="hm-row @(_model.Index == index ? "focused" : null)" @onclick="() => _model.Click(index)">
+                    @rows[i].Label@if (rows[i].Detail is { } detail) { <small>@detail</small> }
+                </button>
+            }
+
+            @if (rows.Count == 0)
+            {
+                <p class="hm-status">@(_model.Mode == SettingsMode.Triggers ? "Nothing here yet. Connect Home Assistant first." : "Nothing here yet.")</p>
+            }
+        </div>
+        <p class="hm-note" style="margin-top:2vh">@(_model.Mode == SettingsMode.Main ? "Back returns to Home. The address and token are set on the Couchbox web page (Settings, Home Assistant)." : "Back goes up one level.")</p>
+    </div>
+</div>
+
+@code {
+    private HomeSettingsViewModel _model = null!;
+    private string? _scrolled;
+
+    protected override void OnInitialized()
+    {
+        _model = new HomeSettingsViewModel(Hm);
+        _model.Changed += OnChanged;
+        Hm.Client.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = _model.Mode + "/" + _model.FocusId;
+        if (key == _scrolled)
+        {
+            return;
+        }
+
+        _scrolled = key;
+        try
+        {
+            await JS.InvokeVoidAsync("eval", "(()=>{const e=document.querySelector('.hm .focused');if(e&&e.scrollIntoView)e.scrollIntoView({block:'nearest'})})()");
+        }
+        catch (Exception e) when (e is JSException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        Hm.Client.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

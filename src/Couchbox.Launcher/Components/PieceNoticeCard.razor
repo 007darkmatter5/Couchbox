@@ -1,0 +1,57 @@
+@implements IDisposable
+@inject LauncherNavigation Nav
+@inject IServiceProvider Services
+
+@* The corner card an installed piece app posts (Home 1.0: the doorbell). Only on Home and the menu screens; it makes no sound. OK opens what it names, Back closes it. *@
+@if (Nav.NoticeShowing && Nav.PieceNotices?.Current is { } notice)
+{
+    <aside class="piece-notice" role="alert" aria-live="assertive" aria-label="@notice.Title">
+        @if (notice.ImageUrl is { } image)
+        {
+            <img class="piece-notice-pic" src="@(image + (image.Contains('?') ? "&" : "?") + "t=" + _tick)" alt="" />
+        }
+        <div class="piece-notice-text">
+            <div class="piece-notice-title">@notice.Title</div>
+            <div class="piece-notice-sub">@notice.Text</div>
+            <div class="piece-notice-hint">@(notice.OpenArg is not null ? "OK to look · Back to close" : "Back to close")</div>
+        </div>
+    </aside>
+}
+
+@code {
+    private PieceNotifications? _source;
+    private Timer? _timer;
+    private int _tick;
+
+    protected override void OnInitialized()
+    {
+        _source = Services.GetService(typeof(PieceNotifications)) as PieceNotifications;
+        if (_source is not null)
+        {
+            _source.Changed += Redraw;
+        }
+
+        Nav.Changed += Redraw;
+        // A fresh picture every few seconds while the card shows.
+        _timer = new Timer(_ =>
+        {
+            if (Nav.NoticeShowing)
+            {
+                _tick++;
+                Redraw();
+            }
+        }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        Nav.Changed -= Redraw;
+        if (_source is not null)
+        {
+            _source.Changed -= Redraw;
+        }
+    }
+}

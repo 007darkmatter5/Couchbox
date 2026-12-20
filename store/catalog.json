@@ -255,6 +255,37 @@
           "Add your places by ZIP code or town name; units and radar zoom are in Weather's own Settings."
         ]
       }
+    },
+    {
+      "id": "home",
+      "name": "Home",
+      "short": "Control lights, thermostat, cameras and scenes",
+      "kind": "piece",
+      "architectures": [
+        "x86_64",
+        "aarch64"
+      ],
+      "size": "5 MB",
+      "download": "1 MB",
+      "needBytes": 50000000,
+      "note": "Connects to your Home Assistant on your home network. Add its address and a long-lived access token on the Couchbox web page (Settings, Home Assistant). Locks, garage doors and the alarm ask for your PIN.",
+      "tile": {
+        "accent": "#2f8f83",
+        "icon": "home"
+      },
+      "package": {
+        "version": "1.0",
+        "compat": 3,
+        "testedWith": "0.6.59",
+        "needsCouchbox": "0.6.60",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/home-1.0/couchbox-app-home-1.0.tar.gz",
+        "size": 76521,
+        "sha256": "420197eadcc77cbf562ca4a9015351b44a8e98ae04dbeff6cb21f15eb4a2c0ee",
+        "notes": [
+          "New: Home. A TV dashboard for Home Assistant: lights, thermostat, cameras, scenes, and locks, garage doors and the alarm behind your PIN.",
+          "Optional doorbell pop-up on the Couchbox Home and menu screens when someone is at the door."
+        ]
+      }
     }
   ]
 }

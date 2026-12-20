@@ -413,6 +413,20 @@ class ToolTests(unittest.TestCase):
         self.assertEqual("0.6.59", weather["package"]["needsCouchbox"])
         self.assertTrue(weather["package"]["url"].endswith("/weather-1.0/couchbox-app-weather-1.0.tar.gz"))
 
+    def test_the_shipped_home_entry_is_a_piece_for_pcs_and_pis_with_its_pin_and_the_launcher_gate(self):
+        home = next(a for a in self.cat["apps"] if a["id"] == "home")
+        self.assertEqual("piece", home["kind"])
+        self.assertEqual("Home", home["name"])
+        self.assertEqual("Control lights, thermostat, cameras and scenes", home["short"])
+        self.assertEqual(["x86_64", "aarch64"], home["architectures"])
+        self.assertEqual("home", home["tile"]["icon"])
+        # Home needs the corner-card hook and the Store's remove question, so it is gated to the first OS release that has them.
+        self.assertEqual("0.6.60", home["package"]["needsCouchbox"])
+        self.assertTrue(home["package"]["url"].endswith("/home-1.0/couchbox-app-home-1.0.tar.gz"))
+        errs = []
+        tool.check_piece(home, errs, "home")
+        self.assertEqual([], errs)
+
     def test_the_shipped_keys_are_named_by_their_ids(self):
         keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")
         for name in os.listdir(keys):

@@ -706,7 +706,7 @@ public sealed partial class AppsCore
         // Any other piece app (Weather): its own settings folder goes with it (a reinstall starts clean, like Recomps' settings).
         if (app.Id != RecompsId && AppIdOk(app.Id!) && Directory.Exists(_paths.PieceDir(app.Id!)) && IsRealDirectory(_paths.PieceDir(app.Id!)))
         {
-            TryDelete(_paths.PieceDir(app.Id!));
+            DeletePieceFolder(_paths.PieceDir(app.Id!));
         }
 
         await Task.CompletedTask;
@@ -1135,6 +1135,43 @@ public sealed partial class AppsCore
         SweepStaging();
         Directory.CreateDirectory(_paths.StagingDir);
         Chmod(_paths.StagingDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    /// <summary>The name of the folder inside a piece app's folder that Remove leaves alone (Home 1.0: the Home Assistant connection). The app's own Remove question deletes it.</summary>
+    public const string KeepFolderName = "keep";
+
+    // A piece app's folder goes with the app, except a real "keep" folder inside it (what the person said to keep when the Store asked).
+    private void DeletePieceFolder(string dir)
+    {
+        var keep = Path.Combine(dir, KeepFolderName);
+        if (!(Directory.Exists(keep) && IsRealDirectory(keep)))
+        {
+            TryDelete(dir);
+            return;
+        }
+
+        try
+        {
+            foreach (var entry in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+            {
+                if (entry.Name == KeepFolderName)
+                {
+                    continue;
+                }
+
+                if (entry is DirectoryInfo sub && !sub.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    sub.Delete(recursive: true);
+                }
+                else
+                {
+                    entry.Delete();
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private void TryDelete(string dir)

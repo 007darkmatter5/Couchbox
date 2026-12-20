@@ -1,0 +1,331 @@
+@page "/home"
+@using Couchbox.Launcher.Pin
+@using Couchbox.Launcher.Web
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject HomeServices Hm
+@inject PinStore Pins
+@inject IServiceProvider Services
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Home</PageTitle>
+<style>@((MarkupString)HomeStyles.Css)</style>
+
+<div class="hm" role="application" aria-label="Home">
+    <header class="hm-top">
+        <span class="hm-title">Home</span>
+        @if (_vm.ProblemTitle is null)
+        {
+            @for (var i = 0; i < HaDashboard.Tabs.Length; i++)
+            {
+                var index = i;
+                var tab = HaDashboard.Tabs[i];
+                <button type="button" class="hm-btn @(_vm.Zone == HomeZone.Top && _vm.TopIndex == index ? "focused" : null) @(_vm.Tab == tab ? "active" : null)" @onclick="() => _vm.ClickTop(index)">@_vm.TabName(tab)</button>
+            }
+        }
+        <span class="hm-spacer"></span>
+        <span class="hm-dot @(_vm.Client.Status == HaStatus.Connected ? null : "bad")" title="@_vm.Client.Status" aria-hidden="true"></span>
+        <button type="button" class="hm-btn hm-gear @(_vm.Zone == HomeZone.Top && _vm.TopIndex == HomeViewModel.GearIndex || (_vm.ProblemTitle is not null && _vm.Zone == HomeZone.Top) ? "focused" : null)" aria-label="Home settings" @onclick="() => _vm.ClickTop(HomeViewModel.GearIndex)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" /></svg>
+        </button>
+    </header>
+
+    @if (_vm.ProblemTitle is { } problem)
+    {
+        <div class="hm-center" role="status">
+            <h1>@problem</h1>
+            @if (_vm.ProblemText is { } text)
+            {
+                <p>@text</p>
+            }
+            @if (problem == HomeViewModel.NotSetUpTitle)
+            {
+                @foreach (var address in _vm.WebAddresses)
+                {
+                    <div class="addr">@address</div>
+                }
+            }
+            <p>Press OK to open Home settings.</p>
+        </div>
+    }
+    else
+    {
+        @if (_vm.StaleLine is { } stale)
+        {
+            <div class="hm-stale" role="status">@stale</div>
+        }
+
+        <main class="hm-main @(_vm.StaleLine is not null ? "with-stale stale" : null)">
+            @{ var rows = _vm.Rows; }
+            @if (rows.Count == 0)
+            {
+                <p class="hm-empty">@_vm.EmptyText(_vm.Tab)</p>
+            }
+            else
+            {
+                @for (var r = 0; r < rows.Count; r++)
+                {
+                    var row = rows[r];
+                    var rowIndex = r;
+                    @if (row.Heading is { } heading)
+                    {
+                        <div class="hm-room">@heading</div>
+                    }
+
+                    <div class="hm-grid @(HomeViewModel.Columns(_vm.Tab) == 3 ? "c3" : "c4")">
+                        @for (var c = 0; c < row.Items.Count; c++)
+                        {
+                            var item = row.Items[c];
+                            var col = c;
+                            var state = _vm.StateOf(item.EntityId);
+                            var flash = _vm.FlashFor_(item.EntityId);
+                            var unavailable = state is null || state.Unavailable;
+                            <div class="hm-cell">
+                            if (item.Kind == HaKind.Camera)
+                            {
+                                <button type="button" class="hm-tile hm-cam @(_vm.IsFocused(rowIndex, col, 0) ? "focused" : null)" @onclick="() => _vm.Click(rowIndex, col, 0)">
+                                    <span class="nopic">@HomeViewModel.CameraUnavailableText</span>
+                                    @if (!unavailable)
+                                    {
+                                        <img class="pic" src="@HomeEndpoints.CameraUrl(item.EntityId)?t=@(_tick / 5)" alt="" />
+                                    }
+                                    <span class="cap">@item.Name</span>
+                                    @if (flash is not null) { <span class="fl bad">@flash</span> }
+                                </button>
+                            }
+                            else if (item.Kind == HaKind.Climate)
+                            {
+                                <button type="button" class="hm-tile hm-climate @(unavailable ? "unavail" : null) @(_vm.IsFocused(rowIndex, col, 0) ? "focused" : null)" @onclick="() => _vm.Click(rowIndex, col, 0)">
+                                    @((MarkupString)HomeIcons.Svg(item.Kind))
+                                    <span class="nm">@item.Name</span>
+                                    @if (state is not null && !unavailable)
+                                    {
+                                        <span class="tp">@HaActions.Temp(state.Number("current_temperature"), _vm.TemperatureUnit)</span>
+                                        <span class="tg">Target @HaActions.Temp(_vm.TargetShown(state), _vm.TemperatureUnit) · @HaActions.Mode(state)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="st">@HomeViewModel.UnavailableText</span>
+                                    }
+                                    @if (flash is not null) { <span class="fl bad">@flash</span> }
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" class="hm-tile @(HaActions.IsLit(item, state) ? "on" : null) @(unavailable ? "unavail" : null) @(_vm.IsFocused(rowIndex, col, 0) ? "focused" : null)" @onclick="() => _vm.Click(rowIndex, col, 0)">
+                                    @((MarkupString)HomeIcons.Svg(item.Kind))
+                                    <span class="nm">@item.Name</span>
+                                    <span class="st">@HaActions.StateText(item, state)</span>
+                                    @if (flash is not null) { <span class="fl @(flash == HomeViewModel.DoneText ? null : "bad")">@flash</span> }
+                                </button>
+                            }
+                            @if (_vm.HasChip(rowIndex, col))
+                            {
+                                <button type="button" class="hm-chip @(_vm.IsFocused(rowIndex, col, 1) ? "focused" : null)" @onclick="() => _vm.Click(rowIndex, col, 1)">Dim</button>
+                            }
+                            </div>
+                        }
+                    </div>
+                }
+
+                <p class="hm-note">@HintFor(_vm.Tab)</p>
+            }
+        </main>
+    }
+
+    @if (_vm.Mode == HomeMode.LightCard && _vm.Focused is { } lamp && _vm.StateOf(lamp.EntityId) is { } lampState)
+    {
+        <div class="hm-modal" role="dialog" aria-label="@lamp.Name">
+            <div class="hm-card">
+                <h2>@lamp.Name</h2>
+                <div class="big">@(lampState.State == "on" ? HaActions.Percent(lampState) + "%" : "Off")</div>
+                <div class="hm-bar"><i style="width:@(lampState.State == "on" ? HaActions.Percent(lampState) : 0)%"></i></div>
+                <div class="sub">Left and Right make it dimmer or brighter</div>
+                <div class="hint">OK turns it @(lampState.State == "on" ? "off" : "on") · Back closes</div>
+            </div>
+        </div>
+    }
+
+    @if (_vm.Mode == HomeMode.Thermostat && _vm.Focused is { } thermo && _vm.StateOf(thermo.EntityId) is { } thermoState)
+    {
+        <div class="hm-modal" role="dialog" aria-label="@thermo.Name">
+            <div class="hm-card">
+                <h2>@thermo.Name</h2>
+                <div class="sub">Now @HaActions.Temp(thermoState.Number("current_temperature"), _vm.TemperatureUnit)</div>
+                <div class="big">@HaActions.Temp(_vm.TargetShown(thermoState), _vm.TemperatureUnit)</div>
+                <div class="sub">Mode: @HaActions.Mode(thermoState)@(HaActions.Action(thermoState) is { } action ? " · " + action : "")</div>
+                <div class="hint">Up makes it warmer by 1 degree, Down cooler · Back closes</div>
+            </div>
+        </div>
+    }
+
+    @if (_vm.Mode == HomeMode.Camera && _vm.CameraId is { } cameraId)
+    {
+        <div class="hm-full" role="dialog" aria-label="@_vm.CameraName">
+            <span class="nopic">@HomeViewModel.CameraUnavailableText</span>
+            @if (_vm.CameraWorks)
+            {
+                @if (_vm.LiveStills)
+                {
+                    <img id="hm-live" class="hm-livepic" src="@HomeEndpoints.CameraUrl(cameraId)?t=@_tick" alt="" />
+                }
+                else
+                {
+                    <img id="hm-live" class="hm-livepic" src="@HomeEndpoints.StreamUrl(cameraId)" alt="" />
+                }
+            }
+            <div class="cap">@_vm.CameraName</div>
+            <div class="foot">Back closes@(_vm.Cameras.Count > 1 ? " · Left and Right switch camera" : "")</div>
+        </div>
+    }
+
+    @if (_vm.Pin is { } pin)
+    {
+        <div class="hm-pin">
+            <PinPad Model="pin" OwnsKeys="false" />
+        </div>
+    }
+</div>
+
+@code {
+    private HomeViewModel _vm = null!;
+    private Timer? _timer;
+    private int _tick;
+    private int _scheduled;
+    private string? _scrolled;
+    private int _liveSeconds;
+
+    private static string HintFor(HaTab tab) => tab switch
+    {
+        HaTab.Lights => "OK turns a light on or off. Move to Dim on a light you can dim, then OK.",
+        HaTab.Climate => "OK opens a thermostat. Up and Down change the temperature there.",
+        HaTab.Cameras => "OK opens a camera full screen.",
+        HaTab.Scenes => "OK runs the scene.",
+        _ => "Locks, garage doors and the alarm ask for your PIN first.",
+    };
+
+    protected override void OnInitialized()
+    {
+        _vm = new HomeViewModel(Hm, Pins, WebAddresses);
+        _vm.Changed += OnChanged;
+        _vm.SettingsRequested += OnSettings;
+        Nav.Page = _vm;
+        _timer = new Timer(_ =>
+        {
+            _tick++;
+            if (_vm.Mode == HomeMode.Camera)
+            {
+                _ = InvokeAsync(CheckLiveAsync);
+            }
+            else if (_vm.Mode == HomeMode.Tiles && _vm.Tab == HaTab.Cameras && _tick % 5 == 0)
+            {
+                OnChanged();
+            }
+        }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    // The moving picture (MJPEG through the launcher) is the first choice. If it has not started after a few seconds the box switches to fast still pictures.
+    private async Task CheckLiveAsync()
+    {
+        if (_vm.CameraWorks && !_vm.LiveStills)
+        {
+            _liveSeconds++;
+            if (_liveSeconds >= 5)
+            {
+                var width = 0;
+                try
+                {
+                    width = await JS.InvokeAsync<int>("eval", "(()=>{const i=document.getElementById('hm-live');return i?i.naturalWidth:0})()");
+                }
+                catch (Exception e) when (e is JSException or InvalidOperationException or TaskCanceledException)
+                {
+                }
+
+                if (width == 0)
+                {
+                    _vm.LiveStills = true;
+                }
+
+                _liveSeconds = -1000;
+            }
+        }
+        else
+        {
+            _liveSeconds = 0;
+        }
+
+        if (_vm.LiveStills)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private IReadOnlyList<string> WebAddresses()
+    {
+        var list = new List<string>();
+        if (Services.GetService(typeof(WebSettingsService)) is WebSettingsService web)
+        {
+            list.Add(web.NameAddress());
+            if (web.Snapshot().Ip is { } ip)
+            {
+                list.Add("http://" + ip);
+            }
+
+            if (!web.Snapshot().On)
+            {
+                list.Add("(Turn on Web settings in Couchbox Settings first.)");
+            }
+        }
+
+        return list;
+    }
+
+    private void OnChanged()
+    {
+        if (Interlocked.Exchange(ref _scheduled, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(150);
+            Interlocked.Exchange(ref _scheduled, 0);
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
+    private void OnSettings() => _ = InvokeAsync(() => Navigation.NavigateTo("/home/settings"));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = _vm.Mode + "/" + _vm.Tab + "/" + _vm.Zone + "/" + _vm.Focused?.EntityId;
+        try
+        {
+            // A picture that will not load shows the words behind it instead of a broken image.
+            await JS.InvokeVoidAsync("eval", "document.querySelectorAll('.hm .pic').forEach(i=>{i.onerror=()=>{i.style.visibility='hidden'};i.onload=()=>{i.style.visibility='visible'}})");
+            if (key != _scrolled)
+            {
+                _scrolled = key;
+                await JS.InvokeVoidAsync("eval", "(()=>{const e=document.querySelector('.hm .focused');if(e&&e.scrollIntoView&&!e.classList.contains('hm-btn'))e.scrollIntoView({block:'nearest'})})()");
+            }
+        }
+        catch (Exception e) when (e is JSException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        _vm.Changed -= OnChanged;
+        _vm.SettingsRequested -= OnSettings;
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Dispose();
+    }
+}
