@@ -420,8 +420,8 @@ class ToolTests(unittest.TestCase):
         self.assertEqual("Control lights, thermostat, cameras and scenes", home["short"])
         self.assertEqual(["x86_64", "aarch64"], home["architectures"])
         self.assertEqual("home", home["tile"]["icon"])
-        # Home needs the corner-card hook and the Store's remove question, so it is gated to the first OS release that has them.
-        self.assertEqual("0.6.60", home["package"]["needsCouchbox"])
+        # Home needs the corner-card hook and the Store remove question, which are not in 0.6.60: it is gated to the next OS release (0.6.61), the first that has them.
+        self.assertEqual("0.6.61", home["package"]["needsCouchbox"])
         self.assertTrue(home["package"]["url"].endswith("/home-1.0/couchbox-app-home-1.0.tar.gz"))
         errs = []
         tool.check_piece(home, errs, "home")

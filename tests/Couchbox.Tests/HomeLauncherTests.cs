@@ -224,7 +224,7 @@ public class HomeInstallAndRemoveTests : SplitTestBase
 {
     private const string PieceUrl = "https://example.invalid/couchbox-app-home-1.0.tar.gz";
 
-    private (AppsCore Core, RoutedSystem Box) Setup(SemVer couchbox, string needs = "0.6.60")
+    private (AppsCore Core, RoutedSystem Box) Setup(SemVer couchbox, string needs = "0.6.61")
     {
         var dll = global::System.Text.Encoding.UTF8.GetBytes("pretend home dll");
         var manifest = new
@@ -258,7 +258,7 @@ public class HomeInstallAndRemoveTests : SplitTestBase
     [Fact]
     public async Task Home_installs_as_a_piece_with_its_own_folder_and_no_program()
     {
-        var (core, _) = Setup(new SemVer(0, 6, 60));
+        var (core, _) = Setup(new SemVer(0, 6, 61));
         await Install(core);
         var record = Assert.Single(InstalledStore.Read(Split));
         Assert.Equal(("home", "piece", "1.0"), (record.Id, record.Kind, record.Version));
@@ -270,7 +270,7 @@ public class HomeInstallAndRemoveTests : SplitTestBase
     [Fact]
     public async Task A_box_older_than_the_launcher_hook_refuses_the_install_cleanly()
     {
-        var (core, _) = Setup(new SemVer(0, 6, 59));
+        var (core, _) = Setup(new SemVer(0, 6, 60));
         Assert.False((await core.StartInstallAsync("home")).Ok);
         Assert.Empty(InstalledStore.Read(Split));
         Assert.False(Directory.Exists(Split.PieceDir("home")));
@@ -279,7 +279,7 @@ public class HomeInstallAndRemoveTests : SplitTestBase
     [Fact]
     public async Task Remove_deletes_the_app_folder_but_leaves_the_keep_folder_alone()
     {
-        var (core, _) = Setup(new SemVer(0, 6, 60));
+        var (core, _) = Setup(new SemVer(0, 6, 61));
         await Install(core);
         var files = new HomeFiles(Split.PieceDir("home"));
         files.SaveConnection(new HaConnection("http://ha.test:8123", "tok"));
@@ -305,7 +305,7 @@ public class HomeInstallAndRemoveTests : SplitTestBase
     [Fact]
     public async Task Forgetting_first_then_removing_leaves_nothing_of_home_behind()
     {
-        var (core, _) = Setup(new SemVer(0, 6, 60));
+        var (core, _) = Setup(new SemVer(0, 6, 61));
         await Install(core);
         var files = new HomeFiles(Split.PieceDir("home"));
         files.SaveConnection(new HaConnection("http://ha.test:8123", "tok"));
@@ -323,7 +323,7 @@ public class HomeInstallAndRemoveTests : SplitTestBase
             return;
         }
 
-        var (core, _) = Setup(new SemVer(0, 6, 60));
+        var (core, _) = Setup(new SemVer(0, 6, 61));
         await Install(core);
         var elsewhere = Directory.CreateDirectory(Path.Combine(Tmp.FullName, "elsewhere"));
         File.WriteAllText(Path.Combine(elsewhere.FullName, "precious"), "x");
@@ -461,7 +461,7 @@ public class HomeStoreEntryTests
         Assert.Equal(["x86_64", "aarch64"], app.Architectures);
         Assert.Equal("home", app.Tile!.Icon);
         Assert.Contains(app.Tile.Icon!, TileArtResolver.IconNames);
-        Assert.Equal("0.6.60", app.Package!.NeedsCouchbox);
+        Assert.Equal("0.6.61", app.Package!.NeedsCouchbox);
         Assert.EndsWith("/home-1.0/couchbox-app-home-1.0.tar.gz", app.Package.Url);
         Assert.Equal(64, app.Package.Sha256!.Length);
     }
@@ -482,10 +482,9 @@ public class HomeStoreEntryTests
     }
 
     [Fact]
-    public void The_image_catalog_is_the_same_file_as_the_source_catalog_and_the_os_version_did_not_move()
+    public void The_image_catalog_is_the_same_file_as_the_source_catalog()
     {
         Assert.Equal(File.ReadAllText(Repo("store/catalog.json")), File.ReadAllText(Repo("image/mkosi.extra/usr/lib/couchbox/store/catalog.json")));
-        Assert.Contains("ImageVersion=0.6.59", File.ReadAllText(Repo("image/mkosi.conf")));
     }
 
     [Fact]
