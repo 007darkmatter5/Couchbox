@@ -24,14 +24,14 @@ public static class MediaStyles
 .md-head { font-size: 2.7vh; color: #b9a8d0; margin: 2.2vh 0 1vh .4vw; font-weight: 600; }
 .md-head:first-child { margin-top: .4vh; }
 .md-summary { font-size: 2.8vh; margin: .6vh .4vw 1.6vh; color: #e8dcf6; }
-.md-strip { display: flex; gap: 1.1vw; padding: .6vh .4vw; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding: 0 4vw; }
+.md-strip { align-items: flex-start; display: flex; gap: 1.1vw; padding: .6vh .4vw; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding: 0 4vw; }
 .md-strip::-webkit-scrollbar { display: none; }
 .md-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1.6vh 1.1vw; padding: .6vh .4vw; }
 .md-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4vh 1.1vw; padding: .5vh .4vw; }
 .md-list.one { grid-template-columns: 1fr; }
 .md-chips { display: flex; gap: 1vw; padding: .6vh .4vw 1vh; }
 .md-poster { padding: 0; position: relative; display: block; width: 14.2vw; flex: 0 0 14.2vw; background: transparent; box-shadow: 0 0 0 0 transparent; border-radius: 1.6vh; }
-.md-grid .md-poster { width: 100%; flex: none; }
+.md-grid .md-poster { width: 100%; flex: none; align-self: start; }
 .md-poster .art { position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; border-radius: 1.4vh; overflow: hidden; background: #241d30; box-shadow: 0 0 0 0 transparent; }
 .md-poster.focused .art { box-shadow: 0 0 0 var(--focus-ring, 6px) #8eb6ff; }
 .md-poster .ph { overflow: hidden; overflow-wrap: anywhere; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 1vh 1vw; font-size: 2.3vh; color: #b9a8d0; background: linear-gradient(160deg, #2c2240, #1a1424); }
