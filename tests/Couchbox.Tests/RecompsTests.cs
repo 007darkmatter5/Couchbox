@@ -379,7 +379,7 @@ public class RecompsStoreTests : SplitTestBase
     }
 
     [Fact]
-    public async Task Installing_again_after_a_Remove_works_with_the_same_piece_and_brings_the_program_back()
+    public async Task Installing_again_after_a_Remove_downloads_the_piece_again_and_brings_the_program_back()
     {
         var (core, system, _, _) = Setup();
         Assert.True((await core.StartInstallAsync("recomps")).Ok);
@@ -388,8 +388,9 @@ public class RecompsStoreTests : SplitTestBase
         Assert.True(core.StartRemove("recomps").Ok);
         await core.Work;
         Assert.False(Directory.Exists(Split.EmulatorDir("recomp-launcher")));
-        // Remove keeps the piece on the box, so the list offers nothing newer: the install must still go through.
-        Assert.True(File.Exists(Path.Combine(Split.PackagesDir, "recomps", "1.0", "app.json")));
+        // Remove takes the piece (app-pkgs/ID) and what the launcher kept about it (app-state/ID) with it: the install downloads it again.
+        Assert.False(Directory.Exists(Path.Combine(Split.PackagesDir, "recomps")));
+        Assert.False(Directory.Exists(Path.Combine(Split.AppStateDir, "recomps")));
         system.Calls.Clear();
         system.Reached.Clear();
 
@@ -406,6 +407,7 @@ public class RecompsStoreTests : SplitTestBase
         Assert.Equal("1.0", record.Version);
         Assert.Equal("recomp-launcher", Assert.Single(record.Emulators!).Id);
         Assert.True(File.Exists(Path.Combine(Split.EmulatorDir("recomp-launcher"), "AppRun")));
+        Assert.True(File.Exists(Path.Combine(Split.PackagesDir, "recomps", "1.0", "app.json")));
         Assert.Contains(system.Calls, c => c.StartsWith("systemctl", StringComparison.Ordinal));
     }
 

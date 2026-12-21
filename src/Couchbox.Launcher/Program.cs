@@ -78,11 +78,14 @@ if (!string.IsNullOrWhiteSpace(keyDirectory))
 // App pieces (0.6.47): Retro Games and Plex Player screens are separate pieces, one copy of each picked here (the newer of the one in the
 // image and an installed one that fits this Couchbox) and loaded before the launcher serves anything.
 var appStateStore = new AppState(AppsPaths.Default);
+var gracefulShutdown = new GracefulShutdown();
 var loadedAssemblies = new List<System.Reflection.Assembly>();
 var appSelections = AppHost.Load(AppsPaths.Default, appStateStore, AppApi.Supported, builder.Services, loadedAssemblies, AppHost.LoadReal);
 var appRegistry = new AppRegistry(appSelections, loadedAssemblies);
 builder.Services.AddSingleton(appRegistry);
 builder.Services.AddSingleton(appStateStore);
+builder.Services.AddSingleton(gracefulShutdown);
+builder.Services.AddHostedService(sp => new AppTrialRefund(sp.GetRequiredService<AppRegistry>(), sp.GetRequiredService<AppState>(), sp.GetRequiredService<GracefulShutdown>()));
 builder.Services.AddHostedService(sp => new AppProvenTimer(sp.GetRequiredService<AppRegistry>(), sp.GetRequiredService<AppState>()));
 
 builder.Services.AddSingleton<PieceNotifications>();

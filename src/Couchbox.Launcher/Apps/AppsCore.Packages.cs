@@ -144,6 +144,14 @@ public sealed partial class AppsCore
             done();
         }
 
+        // A fresh copy of a version that had been set aside starts clean: its old mark and trial count must not follow it.
+        var freshState = new AppState(_paths);
+        freshState.Clear(id, manifest.Version);
+        if (freshState.Proven(id) != manifest.Version)
+        {
+            freshState.ResetTrial(id);
+        }
+
         PrunePackages(idDir, manifest.Version);
         _log($"couchbox-apps: app piece {id} {manifest.Version} installed");
     }
