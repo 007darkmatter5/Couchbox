@@ -204,6 +204,12 @@ public sealed partial class AppsCore
         var updating = isFlatpak && InstalledStore.IsInstalled(_paths, app.Id!);
         // The app's own piece (its screens), when the list has a newer one that fits this Couchbox (0.6.47). On a box whose app parts are
         // already current, that is all this job does: no emulator or flatpak step runs.
+        if (isPiece && !updating)
+        {
+            // A new install starts from nothing: copies a Remove or an earlier failure left behind (set aside, damaged, half moved) go first.
+            ClearStalePieceLeftovers(app.Id!);
+        }
+
         var offer = isFlatpak ? PackageToInstall(app) : null;
         // A removed piece app keeps its screens on the box: installing it again with nothing newer in the list uses them (a Remove, then Install).
         var onDiskPiece = app.IsPiece && !updating && offer is null ? AppPackages.BestOnDisk(_paths, app.Id!, AppApi.Supported) : null;
@@ -712,6 +718,98 @@ public sealed partial class AppsCore
         await Task.CompletedTask;
     }
 
+    // Removing a piece app takes its screens (app-pkgs/ID) and what the launcher kept about them (app-state/ID: set-aside list, trial, proven mark) with it,
+    // whether the app was healthy or had been set aside. A reinstall then downloads the piece again and starts clean.
+    private async Task RemovePieceAndFilesAsync(CatalogApp app)
+    {
+        await RemovePieceAsync(app);
+        RemovePieceFiles(app.Id!);
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex PieceId = new("^[a-z0-9][a-z0-9-]{0,30}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private void RemovePieceFiles(string id)
+    {
+        if (!PieceId.IsMatch(id))
+        {
+            return;
+        }
+
+        foreach (var dir in new[] { Path.Combine(_paths.PackagesDir, id), Path.Combine(_paths.AppStateDir, id) })
+        {
+            if (!Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            if (!IsRealDirectory(dir))
+            {
+                // A link is never followed: only the link goes.
+                try
+                {
+                    File.Delete(dir);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+
+                continue;
+            }
+
+            TryDelete(dir);
+            if (Directory.Exists(dir))
+            {
+                _log("couchbox-apps: could not clear every leftover file of a removed app");
+            }
+        }
+    }
+
+    // Before a new install of a piece app: installed copies that are set aside or damaged, and leftover *.old folders, are cleared away
+    // (with their set-aside marks and trial count) so the install can put a clean copy in their place instead of failing on them.
+    private void ClearStalePieceLeftovers(string id)
+    {
+        if (!PieceId.IsMatch(id))
+        {
+            return;
+        }
+
+        try
+        {
+            var state = new AppState(_paths);
+            foreach (var candidate in AppHost.Discover(_paths).Where(c => c.Manifest.Id == id && c.Source == AppSource.Installed))
+            {
+                var version = candidate.Manifest.Version!;
+                if (state.IsSetAside(id, version) || !AppHost.FilesMatch(candidate, out _))
+                {
+                    TryDelete(candidate.Dir);
+                    state.Clear(id, version);
+                    state.ResetTrial(id);
+                    _log($"couchbox-apps: cleared a stale copy of {id} before installing");
+                }
+            }
+
+            var idDir = Path.Combine(_paths.PackagesDir, id);
+            if (Directory.Exists(idDir))
+            {
+                foreach (var leftover in Directory.EnumerateDirectories(idDir, "*.old"))
+                {
+                    TryDelete(leftover);
+                }
+            }
+
+            // Set-aside marks for copies that are no longer on the box mean nothing and would only hide a fresh download of that version.
+            var present = AppHost.Discover(_paths).Where(c => c.Manifest.Id == id && c.Source == AppSource.Installed).Select(c => c.Manifest.Version).ToHashSet();
+            foreach (var version in state.SetAside(id).Where(v => !present.Contains(v)).ToList())
+            {
+                state.Clear(id, version);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"couchbox-apps: could not clear stale app files: {e.GetType().Name}");
+        }
+    }
+
     private static bool AppIdOk(string id) => System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-z0-9][a-z0-9-]{0,30}$") && id is not ("games" or "plex" or "recomps" or "emulators" or "packages" or "app-state");
 
     private async Task SetUpAppFoldersAsync(CatalogApp app)
@@ -855,7 +953,7 @@ public sealed partial class AppsCore
         }
 
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Remove, app.Id, AppsPhases.Removing, 5));
-        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Remove, app, () => app.IsSystem ? RemoveSystemAsync(app) : app.IsPiece ? RemovePieceAsync(app) : RemoveAsync(app)));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Remove, app, () => app.IsSystem ? RemoveSystemAsync(app) : app.IsPiece ? RemovePieceAndFilesAsync(app) : RemoveAsync(app)));
         return AppsResult.Success(Status);
     }
 

@@ -251,6 +251,62 @@ public sealed class AppState(AppsPaths paths)
         return true;
     }
 
+    /// <summary>
+    /// Gives back the attempt <see cref="BeginTrial"/> counted for this start. Used when the launcher is stopped on purpose (a Store install,
+    /// update or removal restarting it, or the box shutting down): that is not the app crashing the launcher, so it must not count toward
+    /// <see cref="TrialLimit"/>. A genuine crash never gets here, so its attempt stays counted.
+    /// </summary>
+    public void RefundTrial(string id, string version)
+    {
+        try
+        {
+            var line = ReadLines(TrialFile(id)).FirstOrDefault()?.Split(' ');
+            if (line is not { Length: 2 } || line[0] != version || !int.TryParse(line[1], out var n))
+            {
+                return;
+            }
+
+            if (n <= 1)
+            {
+                File.Delete(TrialFile(id));
+            }
+            else
+            {
+                File.WriteAllText(TrialFile(id), $"{version} {n - 1}\n");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>Forgets everything kept for an app: set-aside list, trial and proven marks (its Remove, or a clean reinstall).</summary>
+    public void Forget(string id)
+    {
+        try
+        {
+            if (Directory.Exists(Dir(id)))
+            {
+                Directory.Delete(Dir(id), recursive: true);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>Forgets that a version was on trial, so a fresh copy of it starts with all its attempts.</summary>
+    public void ResetTrial(string id)
+    {
+        try
+        {
+            File.Delete(TrialFile(id));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
     public void MarkProven(string id, string version)
     {
         try

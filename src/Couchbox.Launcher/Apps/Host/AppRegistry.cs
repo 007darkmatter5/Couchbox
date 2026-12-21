@@ -89,3 +89,73 @@ public sealed class AppProvenTimer(AppRegistry registry, AppState state, TimeSpa
         }
     }
 }
+
+/// <summary>
+/// Remembers that this launcher was asked to stop (SIGTERM or SIGINT: a Store install, update or removal restarting it, or the box shutting down or
+/// restarting) as opposed to dying (an unhandled exception, a kill, a power cut). It is created before the apps are picked, so a stop request
+/// that comes while the apps are still loading is not missed.
+/// </summary>
+public sealed class GracefulShutdown : IDisposable
+{
+    private readonly List<System.Runtime.InteropServices.PosixSignalRegistration> _registrations = [];
+    private volatile bool _requested;
+
+    public GracefulShutdown(bool listen = true)
+    {
+        if (!listen)
+        {
+            return;
+        }
+
+        foreach (var signal in new[] { System.Runtime.InteropServices.PosixSignal.SIGTERM, System.Runtime.InteropServices.PosixSignal.SIGINT, System.Runtime.InteropServices.PosixSignal.SIGHUP })
+        {
+            try
+            {
+                // The handler only records it: the host's own handler still does the stopping.
+                _registrations.Add(System.Runtime.InteropServices.PosixSignalRegistration.Create(signal, _ => _requested = true));
+            }
+            catch (Exception e) when (e is PlatformNotSupportedException or ArgumentException)
+            {
+            }
+        }
+    }
+
+    public bool Requested => _requested;
+
+    public void Request() => _requested = true;
+
+    public void Dispose()
+    {
+        foreach (var registration in _registrations)
+        {
+            registration.Dispose();
+        }
+    }
+}
+
+/// <summary>
+/// When the launcher stops on purpose, the apps still on trial get their attempt back: a Store install restarts the launcher while the app
+/// installed before it may not have been up for its minute yet, and that is not a crash. A stop that was not asked for does nothing here, so an
+/// app that really takes the launcher down is still counted and set aside after <see cref="AppState.TrialLimit"/> starts.
+/// </summary>
+public sealed class AppTrialRefund(AppRegistry registry, AppState state, GracefulShutdown shutdown) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (shutdown.Requested)
+        {
+            foreach (var selection in registry.Selections.Where(s => s.Chosen is { Source: AppSource.Installed }))
+            {
+                var version = selection.Chosen!.Manifest.Version!;
+                if (state.Proven(selection.Id) != version)
+                {
+                    state.RefundTrial(selection.Id, version);
+                }
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+}
