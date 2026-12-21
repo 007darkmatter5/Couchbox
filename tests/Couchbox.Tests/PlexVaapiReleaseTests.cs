@@ -11,7 +11,7 @@ public class PlexVaapiReleaseTests
     [Fact]
     public void The_release_is_0_6_43_with_one_short_whats_new_bullet_and_the_readme_describes_the_driver()
     {
-        Assert.Contains("ImageVersion=0.6.61", File.ReadAllText(RepoFile("image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.62", File.ReadAllText(RepoFile("image/mkosi.conf")));
         var bullets = File.ReadAllLines(RepoFile("whats-new/0.6.43.md")).Where(l => l.Trim().Length > 0).ToList();
         Assert.Single(bullets);
         Assert.StartsWith("- ", bullets[0]);

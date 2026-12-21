@@ -286,6 +286,9 @@ public sealed class LauncherNavigation
     /// <summary>The two buttons of the Updates screen, top to bottom.</summary>
     public static readonly string[] SettingsButtons = [CheckButtonId, UpdateButtonId];
 
+    /// <summary>Home tiles per row (the CSS grid uses the same number).</summary>
+    public const int HomeColumns = 4;
+
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
 
     /// <summary>The home tiles, left to right: Store, Plex and Retro Games once they are installed, then Settings (always last).</summary>
@@ -1468,12 +1471,38 @@ public sealed class LauncherNavigation
         LockPinIfHome();
     }
 
+    // Screen position of a Home tile in half-tile steps: tile columns are 2 apart, and a short row is centred
+    // (shifted right by half of what is missing from 4 tiles).
+    private int HomeX(int index)
+    {
+        var row = index / HomeColumns;
+        var inRow = Math.Min(HomeColumns, Tiles.Count - (row * HomeColumns));
+        return ((index % HomeColumns) * 2) + (HomeColumns - inRow);
+    }
+
+    /// <summary>The tile in a Home row that is nearest (on screen) to a tile in another row; a tie goes to the left one.</summary>
+    private int HomeTileInRow(int row, int from)
+    {
+        var x = HomeX(from);
+        var first = row * HomeColumns;
+        var last = Math.Min(Tiles.Count, first + HomeColumns) - 1;
+        var best = first;
+        for (var i = first + 1; i <= last; i++)
+        {
+            if (Math.Abs(HomeX(i) - x) < Math.Abs(HomeX(best) - x))
+            {
+                best = i;
+            }
+        }
+
+        return best;
+    }
+
     private void ApplyToTiles(NavCommand command)
     {
         switch (command)
         {
             case NavCommand.Left:
-            case NavCommand.Up:
                 if (Screen == LauncherScreen.Home)
                 {
                     Index = Math.Max(0, Index - 1);
@@ -1481,10 +1510,26 @@ public sealed class LauncherNavigation
 
                 break;
             case NavCommand.Right:
-            case NavCommand.Down:
                 if (Screen == LauncherScreen.Home)
                 {
                     Index = Math.Min(Tiles.Count - 1, Index + 1);
+                }
+
+                break;
+            case NavCommand.Up:
+                // One row up. A row with fewer than 4 tiles is centred on screen, so "above" means the tile that is
+                // closest on screen; the first row stays put.
+                if (Screen == LauncherScreen.Home && Index >= HomeColumns)
+                {
+                    Index = HomeTileInRow(Index / HomeColumns - 1, Index);
+                }
+
+                break;
+            case NavCommand.Down:
+                // One row down (nearest on screen); the last row stays put.
+                if (Screen == LauncherScreen.Home && Index / HomeColumns < (Tiles.Count - 1) / HomeColumns)
+                {
+                    Index = HomeTileInRow(Index / HomeColumns + 1, Index);
                 }
 
                 break;

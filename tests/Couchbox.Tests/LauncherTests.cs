@@ -42,8 +42,9 @@ public class LauncherNavigationTests
         nav.Apply(NavCommand.Left);
         Assert.Equal(LauncherNavigation.StoreId, nav.FocusId);
 
+        // One row only: Up and Down stay put (see HomeGridTests for the grid).
         nav.Apply(NavCommand.Down);
-        Assert.Equal(LauncherNavigation.SettingsId, nav.FocusId);
+        Assert.Equal(LauncherNavigation.StoreId, nav.FocusId);
 
         nav.Apply(NavCommand.Up);
         Assert.Equal(LauncherNavigation.StoreId, nav.FocusId);
