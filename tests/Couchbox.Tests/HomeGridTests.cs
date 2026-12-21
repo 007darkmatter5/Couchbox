@@ -76,12 +76,16 @@ public class HomeGridTests
     [InlineData(5, 1, 4)]
     [InlineData(5, 3, 4)]
     [InlineData(6, 0, 4)]
-    [InlineData(6, 1, 5)]
+    [InlineData(6, 1, 4)]
     [InlineData(6, 2, 5)]
     [InlineData(6, 3, 5)]
+    [InlineData(7, 0, 4)]
+    [InlineData(7, 1, 4)]
+    [InlineData(7, 2, 5)]
+    [InlineData(7, 3, 6)]
     [InlineData(8, 2, 6)]
     [InlineData(8, 3, 7)]
-    public void Down_from_row_one_lands_below_or_on_the_last_tile(int count, int from, int expected)
+    public void Down_from_row_one_lands_on_the_nearest_tile_on_screen_in_a_centred_short_row(int count, int from, int expected)
     {
         var nav = WithTiles(count);
         nav.FocusTile(from);
@@ -102,9 +106,12 @@ public class HomeGridTests
     public void Up_goes_to_the_tile_above_and_row_one_stays_put()
     {
         var nav = WithTiles(6);
-        nav.FocusTile(5);
+        nav.FocusTile(5); // Settings, centred under Retro Games (tile 2)
         Press(nav, NavCommand.Up);
-        Assert.Equal(1, nav.Index);
+        Assert.Equal(2, nav.Index);
+        Press(nav, NavCommand.Up);
+        Assert.Equal(2, nav.Index);
+        nav.FocusTile(4); // Home, centred under Plex (tile 1)
         Press(nav, NavCommand.Up);
         Assert.Equal(1, nav.Index);
     }
@@ -117,7 +124,7 @@ public class HomeGridTests
         Press(nav, NavCommand.Down);
         Assert.Equal(5, nav.Index);
         Press(nav, NavCommand.Up);
-        Assert.Equal(1, nav.Index);
+        Assert.Equal(2, nav.Index);
     }
 
     [Fact]
@@ -157,9 +164,9 @@ public class HomeGridTests
         Press(nav, NavCommand.Down);
         Assert.Equal(5, nav.Index);
         Press(nav, NavCommand.Down);
-        Assert.Equal(9, nav.Index);
+        Assert.Equal(8, nav.Index); // row 3 has 2 tiles (8, 9), centred: tile 8 is under tile 5
         Press(nav, NavCommand.Down);
-        Assert.Equal(9, nav.Index);
+        Assert.Equal(8, nav.Index);
         Press(nav, NavCommand.Up);
         Assert.Equal(5, nav.Index);
     }
@@ -230,8 +237,8 @@ public class HomeGridTests
         nav.FocusTile(0);
         Press(nav, NavCommand.Down);
         Assert.Equal(LauncherNavigation.SettingsId, nav.FocusId);
-        Press(nav, NavCommand.Up);
-        Assert.Equal(LauncherNavigation.StoreId, nav.FocusId);
+        Press(nav, NavCommand.Up); // Settings sits between Plex and Retro Games: a tie goes to the left one
+        Assert.Equal(LauncherNavigation.PlexId, nav.FocusId);
     }
 
     private static string Read(string relative) => File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), relative));

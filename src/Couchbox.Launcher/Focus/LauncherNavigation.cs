@@ -1471,6 +1471,33 @@ public sealed class LauncherNavigation
         LockPinIfHome();
     }
 
+    // Screen position of a Home tile in half-tile steps: tile columns are 2 apart, and a short row is centred
+    // (shifted right by half of what is missing from 4 tiles).
+    private int HomeX(int index)
+    {
+        var row = index / HomeColumns;
+        var inRow = Math.Min(HomeColumns, Tiles.Count - (row * HomeColumns));
+        return ((index % HomeColumns) * 2) + (HomeColumns - inRow);
+    }
+
+    /// <summary>The tile in a Home row that is nearest (on screen) to a tile in another row; a tie goes to the left one.</summary>
+    private int HomeTileInRow(int row, int from)
+    {
+        var x = HomeX(from);
+        var first = row * HomeColumns;
+        var last = Math.Min(Tiles.Count, first + HomeColumns) - 1;
+        var best = first;
+        for (var i = first + 1; i <= last; i++)
+        {
+            if (Math.Abs(HomeX(i) - x) < Math.Abs(HomeX(best) - x))
+            {
+                best = i;
+            }
+        }
+
+        return best;
+    }
+
     private void ApplyToTiles(NavCommand command)
     {
         switch (command)
@@ -1490,26 +1517,19 @@ public sealed class LauncherNavigation
 
                 break;
             case NavCommand.Up:
-                // Same as the Store grid: one row up, same column; the first row stays put.
-                if (Screen == LauncherScreen.Home && Index - HomeColumns >= 0)
+                // One row up. A row with fewer than 4 tiles is centred on screen, so "above" means the tile that is
+                // closest on screen; the first row stays put.
+                if (Screen == LauncherScreen.Home && Index >= HomeColumns)
                 {
-                    Index -= HomeColumns;
+                    Index = HomeTileInRow(Index / HomeColumns - 1, Index);
                 }
 
                 break;
             case NavCommand.Down:
-                // One row down, same column; a shorter last row lands on its last tile; the last row stays put.
-                if (Screen == LauncherScreen.Home)
+                // One row down (nearest on screen); the last row stays put.
+                if (Screen == LauncherScreen.Home && Index / HomeColumns < (Tiles.Count - 1) / HomeColumns)
                 {
-                    var count = Tiles.Count;
-                    if (Index + HomeColumns < count)
-                    {
-                        Index += HomeColumns;
-                    }
-                    else if (Index / HomeColumns < (count - 1) / HomeColumns)
-                    {
-                        Index = count - 1;
-                    }
+                    Index = HomeTileInRow(Index / HomeColumns + 1, Index);
                 }
 
                 break;
