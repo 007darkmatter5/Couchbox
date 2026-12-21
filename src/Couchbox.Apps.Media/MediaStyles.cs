@@ -6,7 +6,7 @@ public static class MediaStyles
     public const string Css = @"
 .md { position: fixed; inset: 0; background: radial-gradient(120% 90% at 20% 0%, #2a1730 0%, #0d0a16 55%, #07070c 100%); color: #f4f7fb; font-family: 'Liberation Sans', sans-serif; overflow: hidden; }
 .md h1 { outline: none; }
-.md button { appearance: none; border: 0; font-family: inherit; color: inherit; cursor: none; outline: none; text-align: left; padding: 0; }
+.md button { appearance: none; border: 0; font-family: inherit; color: inherit; cursor: none; outline: none; text-align: left; }
 .md-top { position: absolute; left: 0; right: 0; top: 0; height: 9.5vh; display: flex; align-items: center; gap: 1.1vw; padding: 0 2.2vw; background: rgba(7,7,12,.86); z-index: 5; }
 .md-title { font-size: 3.4vh; font-weight: 700; margin-right: 1.4vw; }
 .md-btn { background: #1b1822; border-radius: 1.4vh; padding: 1.5vh 1.6vw; font-size: 2.5vh; white-space: nowrap; box-shadow: 0 0 0 0 transparent; text-align: center !important; }
@@ -26,15 +26,15 @@ public static class MediaStyles
 .md-summary { font-size: 2.8vh; margin: .6vh .4vw 1.6vh; color: #e8dcf6; }
 .md-strip { display: flex; gap: 1.1vw; padding: .6vh .4vw; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding: 0 4vw; }
 .md-strip::-webkit-scrollbar { display: none; }
-.md-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.6vh 1.1vw; padding: .6vh .4vw; }
-.md-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1.4vh 1.1vw; padding: .5vh .4vw; }
+.md-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1.6vh 1.1vw; padding: .6vh .4vw; }
+.md-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4vh 1.1vw; padding: .5vh .4vw; }
 .md-list.one { grid-template-columns: 1fr; }
 .md-chips { display: flex; gap: 1vw; padding: .6vh .4vw 1vh; }
-.md-poster { position: relative; display: block; width: 14.2vw; flex: 0 0 14.2vw; background: transparent; box-shadow: 0 0 0 0 transparent; border-radius: 1.6vh; }
+.md-poster { padding: 0; position: relative; display: block; width: 14.2vw; flex: 0 0 14.2vw; background: transparent; box-shadow: 0 0 0 0 transparent; border-radius: 1.6vh; }
 .md-grid .md-poster { width: 100%; flex: none; }
 .md-poster .art { position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; border-radius: 1.4vh; overflow: hidden; background: #241d30; box-shadow: 0 0 0 0 transparent; }
 .md-poster.focused .art { box-shadow: 0 0 0 var(--focus-ring, 6px) #8eb6ff; }
-.md-poster .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 1vh 1vw; font-size: 2.3vh; color: #b9a8d0; background: linear-gradient(160deg, #2c2240, #1a1424); }
+.md-poster .ph { overflow: hidden; overflow-wrap: anywhere; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 1vh 1vw; font-size: 2.3vh; color: #b9a8d0; background: linear-gradient(160deg, #2c2240, #1a1424); }
 .md-poster .pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
 .md-poster.stale { opacity: .45; }
 .md-poster .ti { display: block; font-size: 2.3vh; font-weight: 600; margin-top: .9vh; line-height: 1.15; max-height: 5.4vh; overflow: hidden; }
@@ -53,7 +53,7 @@ public static class MediaStyles
 .md-row.stale { opacity: .45; }
 .md-row .th { position: relative; flex: 0 0 5.6vw; width: 5.6vw; aspect-ratio: 2 / 3; border-radius: 1vh; overflow: hidden; background: #241d30; align-self: center; }
 .md-row .th .pic { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; }
-.md-row .th .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 1.8vh; color: #b9a8d0; text-align: center; }
+.md-row .th .ph { overflow: hidden; overflow-wrap: anywhere; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 1.8vh; color: #b9a8d0; text-align: center; }
 .md-row .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
 .md-row .nm { font-size: 2.7vh; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .md-row .s2 { font-size: 2.2vh; color: #b9a8d0; margin-top: .4vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -69,8 +69,7 @@
                 <div class="md-summary" role="status">@summary</div>
             }
 
-            {
-                @for (var l = 0; l < _vm.Lines.Count; l++)
+            @for (var l = 0; l < _vm.Lines.Count; l++)
                 {
                     var line = _vm.Lines[l];
                     var lineIndex = l;
@@ -122,14 +121,14 @@
                                     <button type="button" class="md-poster @(tile.Stale ? "stale" : null) @focused" @onclick="() => Click(lineIndex, col)">
                                         <span class="art"><span class="ph">@tile.Title</span>@if (tile.PosterUrl is { } p3) { <img class="pic" src="@p3" alt="" /> }@if (tile.Badge is { } flag) { <span class="md-flag @FlagClass(flag)">@flag</span> }</span>
                                         <span class="ti">@tile.Title</span>
-                                        <span class="su">@(string.Join(" · ", new[] { tile.Sub, tile.Extra }.Where(x => !string.IsNullOrEmpty(x))))</span>
+                                        @if (!string.IsNullOrEmpty(tile.Sub)) { <span class="su">@tile.Sub</span> }
+                                        @if (!string.IsNullOrEmpty(tile.Extra)) { <span class="su">@tile.Extra</span> }
                                     </button>
                                     break;
                             }
                         }
                     </div>
                 }
-            }
 
             @if (!_vm.HasContent)
             {
@@ -193,6 +192,7 @@
 @code {
     private MediaViewModel _vm = null!;
     private string? _scrolled;
+    private MediaTab? _tabSeen;
     private int _scheduled;
 
     protected override void OnInitialized()
@@ -277,6 +277,13 @@
         {
             // A picture that will not load shows the title behind it instead of a broken image.
             await JS.InvokeVoidAsync("eval", "document.querySelectorAll('.md .pic').forEach(i=>{i.onerror=()=>{i.style.visibility='hidden'};i.onload=()=>{i.style.visibility='visible'}})");
+            if (_tabSeen != _vm.Tab)
+            {
+                // Another tab starts at the top, not where the last one was scrolled to.
+                _tabSeen = _vm.Tab;
+                await JS.InvokeVoidAsync("eval", "(()=>{const m=document.querySelector('.md-main');if(m)m.scrollTop=0})()");
+            }
+
             if (key != _scrolled)
             {
                 _scrolled = key;

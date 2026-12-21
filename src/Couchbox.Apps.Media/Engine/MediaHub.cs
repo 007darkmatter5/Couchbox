@@ -246,7 +246,7 @@ public sealed class MediaHub
         var trending = await t;
         var movies = await m;
         var tv = await v;
-        var health = new[] { trending.Item2, movies.Item2, tv.Item2 }.FirstOrDefault(h => h != ServiceHealth.Ok);
+        var health = new[] { trending.Item2, movies.Item2, tv.Item2 }.Where(h => h != ServiceHealth.Ok).Select(h => (ServiceHealth?)h).FirstOrDefault() ?? ServiceHealth.Ok;
         var empty = trending.Item1.Count + movies.Item1.Count + tv.Item1.Count == 0;
         var badges = health == ServiceHealth.Ok ? [] : new List<string> { MediaLogic.BadgeFor(MediaService.Seerr, health) };
         return new DiscoverRows(trending.Item1, movies.Item1, tv.Item1, badges, empty && health != ServiceHealth.Ok);

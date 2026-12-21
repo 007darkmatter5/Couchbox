@@ -181,6 +181,9 @@ public class MediaScreenTests
         Assert.Equal(["Available", "Partly available", "Requested", "Pending"], trending.Select(t => t.Badge).ToArray());
         Assert.All(trending.Where(t => t.Title != "Pending Movie"), t => Assert.StartsWith("/media-data/poster/", t.PosterUrl));
         Assert.DoesNotContain(vm.Lines.SelectMany(l => l.Tiles), t => t.Title == "Adult Thing");
+        // Everything answered, so there is no offline badge.
+        Assert.Empty(vm.Badges);
+        Assert.False(vm.AllOffline);
     }
 
     [Fact]
