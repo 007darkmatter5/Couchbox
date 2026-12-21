@@ -27,13 +27,14 @@ class BuildApps(unittest.TestCase):
         run("package", "--out", cls.one.name)
         run("package", "--out", cls.two.name)
 
-    def test_lists_retro_games_1_8_plex_1_0_recomps_1_3_weather_1_0_and_home_1_0(self):
+    def test_lists_retro_games_1_8_plex_1_0_recomps_1_3_weather_1_0_home_1_0_and_media_1_0(self):
         out = run("list", "--out", self.one.name).stdout.split("\n")
         self.assertIn("games 1.8", out)
         self.assertIn("plex 1.0", out)
         self.assertIn("recomps 1.3", out)
         self.assertIn("weather 1.0", out)
         self.assertIn("home 1.0", out)
+        self.assertIn("media 1.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
@@ -60,8 +61,8 @@ class BuildApps(unittest.TestCase):
                     self.assertEqual((member.mtime, member.uid, member.gid), (0, 0, 0))
             self.assertEqual(manifest["id"], piece["id"])
             self.assertEqual(manifest["version"], piece["version"])
-            self.assertEqual(manifest["compat"], {"games": 3, "plex": 1, "recomps": 3, "weather": 3, "home": 3}[manifest["id"]])
-            self.assertEqual(manifest.get("webRoutes"), {"games": ["/games", "/games-library"], "weather": ["/weather"], "home": ["/home-assistant"]}.get(manifest["id"]))
+            self.assertEqual(manifest["compat"], {"games": 3, "plex": 1, "recomps": 3, "weather": 3, "home": 3, "media": 3}[manifest["id"]])
+            self.assertEqual(manifest.get("webRoutes"), {"games": ["/games", "/games-library"], "weather": ["/weather"], "home": ["/home-assistant"], "media": ["/media"]}.get(manifest["id"]))
             # Recomps names the RecompLauncher program (a payload for PCs) that Couchbox's helper installs with the piece.
             if manifest["id"] == "recomps":
                 (emulator,) = manifest["emulators"]
@@ -75,13 +76,17 @@ class BuildApps(unittest.TestCase):
                 # Home is only managed code and web pages too: no program to install, TV pages at /home and /home/settings, its web page at /home-assistant.
                 self.assertNotIn("emulators", manifest)
                 self.assertEqual(manifest["routes"], ["/home", "/home/settings"])
+            elif manifest["id"] == "media":
+                # Media is only managed code and web pages too: no program to install, TV pages at /media and /media/settings, its web page at /media.
+                self.assertNotIn("emulators", manifest)
+                self.assertEqual(manifest["routes"], ["/media", "/media/settings"])
             else:
                 self.assertNotIn("recomps", manifest["id"])
 
     def test_stage_writes_the_app_folders(self):
         with tempfile.TemporaryDirectory() as out:
             run("stage", "--out", out)
-            for app in ("games", "plex", "recomps", "weather", "home"):
+            for app in ("games", "plex", "recomps", "weather", "home", "media"):
                 manifest = json.loads((Path(out) / app / "app.json").read_text())
                 self.assertTrue((Path(out) / app / manifest["assembly"]).is_file())
 

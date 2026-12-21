@@ -1,0 +1,15 @@
+{
+  "id": "media",
+  "name": "Media",
+  "version": "1.0",
+  "compat": 3,
+  "assembly": "Couchbox.Apps.Media.dll",
+  "module": "Couchbox.Apps.Media.MediaApp",
+  "routes": [
+    "/media",
+    "/media/settings"
+  ],
+  "webRoutes": [
+    "/media"
+  ]
+}

@@ -427,6 +427,19 @@ class ToolTests(unittest.TestCase):
         tool.check_piece(home, errs, "home")
         self.assertEqual([], errs)
 
+    def test_the_shipped_media_entry_is_a_piece_for_pcs_and_pis_with_the_film_tile(self):
+        media = next(a for a in self.cat["apps"] if a["id"] == "media")
+        self.assertEqual("piece", media["kind"])
+        self.assertEqual("Media", media["name"])
+        self.assertEqual(["x86_64", "aarch64"], media["architectures"])
+        self.assertEqual("film", media["tile"]["icon"])
+        # Media needs nothing newer than the release it was built against (no OS change).
+        self.assertEqual("0.6.63", media["package"]["needsCouchbox"])
+        self.assertTrue(media["package"]["url"].endswith("/media-1.0/couchbox-app-media-1.0.tar.gz"))
+        errs = []
+        tool.check_piece(media, errs, "media")
+        self.assertEqual([], errs)
+
     def test_the_shipped_keys_are_named_by_their_ids(self):
         keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")
         for name in os.listdir(keys):

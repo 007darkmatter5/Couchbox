@@ -1,0 +1,71 @@
+@page "/media/settings"
+@using Couchbox.Launcher.Web
+@inject LauncherNavigation Nav
+@inject MediaHub Hub
+@inject IServiceProvider Services
+@implements IDisposable
+
+<PageTitle>Media settings</PageTitle>
+<style>@((MarkupString)MediaStyles.Css)</style>
+
+<div class="md">
+    <div class="md-set">
+        <h1>@MediaSettingsViewModel.Title</h1>
+        <div class="md-rows">
+            @foreach (var row in _model.Rows)
+            {
+                <div class="md-srow"><span>@row.Name</span><span class="@(row.Good ? "good" : row.Status is "Not set up" or "Checking…" ? "off" : "bad")">@row.Status</span></div>
+            }
+        </div>
+        <p class="md-note">@MediaSettingsViewModel.Note</p>
+        @foreach (var address in _model.WebAddresses)
+        {
+            @if (address.StartsWith('(')) { <p class="md-note">@address</p> }
+            else { <div class="md-addr">@address</div> }
+        }
+
+        <p class="md-note">Back returns to Media.</p>
+    </div>
+</div>
+
+@code {
+    private MediaSettingsViewModel _model = null!;
+
+    protected override void OnInitialized()
+    {
+        _model = new MediaSettingsViewModel(Hub, WebAddresses);
+        _model.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private IReadOnlyList<string> WebAddresses()
+    {
+        var list = new List<string>();
+        if (Services.GetService(typeof(WebSettingsService)) is WebSettingsService web)
+        {
+            list.Add(web.NameAddress());
+            if (web.Snapshot().Ip is { } ip)
+            {
+                list.Add("http://" + ip);
+            }
+
+            if (!web.Snapshot().On)
+            {
+                list.Add("(Turn on Web settings in Couchbox Settings first.)");
+            }
+        }
+
+        return list;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

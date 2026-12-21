@@ -1,0 +1,309 @@
+@page "/media"
+@using Couchbox.Launcher.Web
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject MediaHub Hub
+@inject IServiceProvider Services
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Media</PageTitle>
+<style>@((MarkupString)MediaStyles.Css)</style>
+
+<div class="md" role="application" aria-label="Media">
+    <header class="md-top">
+        <span class="md-title">Media</span>
+        @if (!_vm.NotSetUp)
+        {
+            @for (var i = 0; i < _vm.Tabs.Count; i++)
+            {
+                var tab = _vm.Tabs[i];
+                var index = i;
+                <button type="button" class="md-btn @(_vm.Zone == MediaZone.Top && _vm.TopIndex == index ? "focused" : null) @(_vm.Tab == tab ? "active" : null)">@_vm.TabName(tab)</button>
+            }
+        }
+        <span class="md-spacer"></span>
+        <button type="button" class="md-btn md-gear @(_vm.Zone == MediaZone.Top && (_vm.TopIndex == _vm.GearIndex || _vm.NotSetUp) ? "focused" : null)" aria-label="Media settings" @onclick="OnSettings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1" /></svg>
+        </button>
+    </header>
+
+    @if (_vm.NotSetUp)
+    {
+        <div class="md-center" role="status">
+            <h1>@MediaViewModel.NotSetUpTitle</h1>
+            <p>On a phone or computer on your home network, open this address, sign in, then choose Settings and Media.</p>
+            @foreach (var address in _vm.WebAddresses)
+            {
+                @if (address.StartsWith('('))
+                {
+                    <p>@address</p>
+                }
+                else
+                {
+                    <div class="addr">@address</div>
+                }
+            }
+            @if (QrSvg() is { } svg)
+            {
+                <div class="qr" aria-label="QR code for the address above">@((MarkupString)svg)</div>
+            }
+            <p>Press OK to open Media settings.</p>
+        </div>
+    }
+    else
+    {
+        @if (_vm.Badges.Count > 0)
+        {
+            <div class="md-badges" role="status">
+                @foreach (var badge in _vm.Badges)
+                {
+                    <span class="md-badge">@badge</span>
+                }
+            </div>
+        }
+
+        <main class="md-main @(_vm.Badges.Count > 0 ? "with-badges" : null)">
+            @if (_vm.Summary is { } summary)
+            {
+                <div class="md-summary" role="status">@summary</div>
+            }
+
+            @for (var l = 0; l < _vm.Lines.Count; l++)
+                {
+                    var line = _vm.Lines[l];
+                    var lineIndex = l;
+                    @if (line.Heading is { } heading)
+                    {
+                        <div class="md-head">@heading</div>
+                    }
+
+                    <div class="@LineClass(line)">
+                        @for (var c = 0; c < line.Tiles.Count; c++)
+                        {
+                            var tile = line.Tiles[c];
+                            var col = c;
+                            var focused = _vm.IsFocused(lineIndex, col) ? "focused" : null;
+                            @switch (tile.Kind)
+                            {
+                                case TileKind.Search:
+                                    <button type="button" class="md-search @focused" @onclick="() => Click(lineIndex, col)">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" /></svg>
+                                        <span>@tile.Title</span>
+                                        @if (tile.Sub is { } sub) { <small>@sub</small> }
+                                    </button>
+                                    break;
+                                case TileKind.Chip:
+                                    <button type="button" class="md-chip @(tile.Badge == "On" ? "on" : null) @focused" @onclick="() => Click(lineIndex, col)">@tile.Title</button>
+                                    break;
+                                case TileKind.Agenda:
+                                    <button type="button" class="md-row @(tile.Stale ? "stale" : null) @focused" @onclick="() => Click(lineIndex, col)">
+                                        <span class="th"><span class="ph">@tile.Title</span>@if (tile.PosterUrl is { } p) { <img class="pic" src="@p" alt="" /> }</span>
+                                        <span class="tx">
+                                            <span class="nm">@tile.Title@if (tile.Mark) { <span class="mk">Downloaded</span> }</span>
+                                            @if (tile.Sub is { } s2) { <span class="s2">@s2</span> }
+                                            <span class="s2">@tile.Extra</span>
+                                        </span>
+                                    </button>
+                                    break;
+                                case TileKind.Download:
+                                    <button type="button" class="md-row @(tile.Stale ? "stale" : null) @focused" @onclick="() => Click(lineIndex, col)">
+                                        <span class="th"><span class="ph">@tile.Title</span>@if (tile.PosterUrl is { } p2) { <img class="pic" src="@p2" alt="" /> }</span>
+                                        <span class="tx">
+                                            <span class="nm">@tile.Title</span>
+                                            @if (tile.Sub is { } s3) { <span class="s2">@s3</span> }
+                                            <span class="md-bar @(tile.Badge == "Paused" ? "paused" : tile.Badge == "Stuck" ? "stuck" : null)"><i style="width:@(Math.Round(tile.Percent))%"></i></span>
+                                            <span class="st">@Math.Round(tile.Percent)% · @tile.Badge@if (tile.Speed is { } sp) { <text> · @sp</text> }@if (!string.IsNullOrEmpty(tile.Eta)) { <text> · @tile.Eta</text> }@if (tile.Extra is { } via) { <text> · @via</text> }</span>
+                                        </span>
+                                    </button>
+                                    break;
+                                default:
+                                    <button type="button" class="md-poster @(tile.Stale ? "stale" : null) @focused" @onclick="() => Click(lineIndex, col)">
+                                        <span class="art"><span class="ph">@tile.Title</span>@if (tile.PosterUrl is { } p3) { <img class="pic" src="@p3" alt="" /> }@if (tile.Badge is { } flag) { <span class="md-flag @FlagClass(flag)">@flag</span> }</span>
+                                        <span class="ti">@tile.Title</span>
+                                        @if (!string.IsNullOrEmpty(tile.Sub)) { <span class="su">@tile.Sub</span> }
+                                        @if (!string.IsNullOrEmpty(tile.Extra)) { <span class="su">@tile.Extra</span> }
+                                    </button>
+                                    break;
+                            }
+                        }
+                    </div>
+                }
+
+            @if (!_vm.HasContent)
+            {
+                <p class="md-empty">@(_vm.Loading ? "Loading…" : _vm.AllOffline ? MediaViewModel.AllOfflineText : _vm.EmptyText)</p>
+            }
+        </main>
+    }
+
+    @if (_vm.Mode is MediaMode.Detail or MediaMode.Picker && _vm.Detail is { } d)
+    {
+        <div class="md-modal" role="dialog" aria-label="@d.Title">
+            @if (_vm.Mode == MediaMode.Detail)
+            {
+                <div class="md-card">
+                    <div class="big"><span class="ph">@d.Title</span>@if (d.PosterUrl is { } dp) { <img class="pic" src="@dp" alt="" /> }</div>
+                    <div class="info">
+                        <h2>@d.Title</h2>
+                        @if (d.Sub is { } ds) { <div class="facts">@ds</div> }
+                        @if (d.Badge is { } tag) { <span class="tag @FlagClass(tag)">@tag</span> }
+                        <div class="facts">@string.Join(" · ", d.Facts)</div>
+                        @if (!string.IsNullOrWhiteSpace(d.Overview)) { <div class="ov">@d.Overview</div> }
+                        else if (d.Loading) { <div class="ov">Loading…</div> }
+                        @if (_vm.Notice is { } notice) { <div class="note @(_vm.NoticeBad ? "bad" : null)" role="status">@notice</div> }
+                        <div class="btns">
+                            @for (var b = 0; b < _vm.DetailButtons.Count; b++)
+                            {
+                                var button = b;
+                                <button type="button" class="md-btn @(_vm.DetailFocus == button ? "focused" : null)" @onclick="() => DetailClick(button)">@_vm.DetailButtons[b]</button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="md-pick" role="listbox" aria-label="Pick seasons">
+                    <h2>Which seasons?</h2>
+                    @for (var r = 0; r < _vm.PickerRows.Count; r++)
+                    {
+                        var row = _vm.PickerRows[r];
+                        var rowIndex = r;
+                        <button type="button" class="opt @(_vm.PickerIndex == rowIndex ? "focused" : null) @(row.Selectable ? null : "off")" @onclick="() => PickerClick(rowIndex)">
+                            <span>@if (row.Kind == PickerRowKind.Season) { <span class="box @(_vm.IsPicked(row.Season) ? "on" : null)"></span> }@row.Label</span>
+                            @if (row.Badge is { } rb) { <small>@rb</small> }
+                        </button>
+                    }
+                    @if (_vm.Notice is { } pn) { <div class="md-note" role="status">@pn</div> }
+                </div>
+            }
+        </div>
+    }
+
+    @if (_vm.Mode == MediaMode.Keyboard && _vm.Keyboard is not null)
+    {
+        <div class="md-kb">
+            <OnScreenKeyboard Model="_vm.Keyboard" OnKeyClick="OnKey" />
+        </div>
+    }
+</div>
+
+@code {
+    private MediaViewModel _vm = null!;
+    private string? _scrolled;
+    private MediaTab? _tabSeen;
+    private int _scheduled;
+
+    protected override void OnInitialized()
+    {
+        _vm = new MediaViewModel(Hub, WebAddresses);
+        _vm.Changed += OnChanged;
+        _vm.SettingsRequested += OnSettings;
+        Nav.Page = _vm;
+    }
+
+    private static string LineClass(MediaLine line) => line.Style switch
+    {
+        LineStyle.Strip => "md-strip",
+        LineStyle.Grid => "md-grid",
+        LineStyle.Chips => "md-chips",
+        LineStyle.List => line.Tiles.Count == 1 && line.Tiles[0].Kind == TileKind.Download ? "md-list one" : "md-list",
+        _ => "md-chips",
+    };
+
+    private static string FlagClass(string flag) => flag.StartsWith("Partly", StringComparison.Ordinal) ? "Partly" : flag;
+
+    private void Click(int line, int col)
+    {
+        // A tap or click moves the highlight there and presses it, the same as OK.
+        _vm.FocusAndPress(line, col);
+    }
+
+    private void DetailClick(int button) => _vm.PressDetailButton(button);
+
+    private void PickerClick(int row) => _vm.PressPickerRow(row);
+
+    private void OnKey((int Row, int Column) key) => _vm.ClickKey(key.Row, key.Column);
+
+    private string? QrSvg()
+    {
+        var address = _vm.WebAddresses.FirstOrDefault(a => a.StartsWith("http://", StringComparison.Ordinal) && Uri.TryCreate(a, UriKind.Absolute, out var u) && System.Net.IPAddress.TryParse(u.Host, out _))
+            ?? _vm.WebAddresses.FirstOrDefault(a => a.StartsWith("http", StringComparison.Ordinal));
+        return address is not null && QrCode.Encode(address) is { } code ? QrCode.ToSvg(code) : null;
+    }
+
+    private IReadOnlyList<string> WebAddresses()
+    {
+        var list = new List<string>();
+        if (Services.GetService(typeof(WebSettingsService)) is WebSettingsService web)
+        {
+            list.Add(web.NameAddress());
+            if (web.Snapshot().Ip is { } ip)
+            {
+                list.Add("http://" + ip);
+            }
+
+            if (!web.Snapshot().On)
+            {
+                list.Add("(Turn on Web settings in Couchbox Settings first.)");
+            }
+        }
+
+        return list;
+    }
+
+    private void OnChanged()
+    {
+        if (Interlocked.Exchange(ref _scheduled, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(120);
+            Interlocked.Exchange(ref _scheduled, 0);
+            await InvokeAsync(StateHasChanged);
+        });
+    }
+
+    private void OnSettings() => _ = InvokeAsync(() => Navigation.NavigateTo("/media/settings"));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var key = _vm.Mode + "/" + _vm.Tab + "/" + _vm.Zone + "/" + _vm.Line + "/" + _vm.Column + "/" + _vm.Lines.Count;
+        try
+        {
+            // A picture that will not load shows the title behind it instead of a broken image.
+            await JS.InvokeVoidAsync("eval", "document.querySelectorAll('.md .pic').forEach(i=>{i.onerror=()=>{i.style.visibility='hidden'};i.onload=()=>{i.style.visibility='visible'}})");
+            if (_tabSeen != _vm.Tab)
+            {
+                // Another tab starts at the top, not where the last one was scrolled to.
+                _tabSeen = _vm.Tab;
+                await JS.InvokeVoidAsync("eval", "(()=>{const m=document.querySelector('.md-main');if(m)m.scrollTop=0})()");
+            }
+
+            if (key != _scrolled)
+            {
+                _scrolled = key;
+                await JS.InvokeVoidAsync("eval", "(()=>{const e=document.querySelector('.md-main .focused');if(e&&e.scrollIntoView)e.scrollIntoView({block:'nearest',inline:'nearest'})})()");
+            }
+        }
+        catch (Exception e) when (e is JSException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _vm.Changed -= OnChanged;
+        _vm.SettingsRequested -= OnSettings;
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Dispose();
+    }
+}
