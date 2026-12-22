@@ -90,8 +90,10 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         }
 
         var (ok, message) = await hub.TestAsync(connection, ctx.RequestAborted);
-        var usedSaved = ok && Blank(service, form) && hub.Files.Has(service);
-        await ShowResult(ctx, host, service, ok, usedSaved ? message + " (Used the saved " + (service == MediaService.Qbittorrent ? "password" : "key") + ".)" : message, form);
+        var saved = hub.Files.Load(service);
+        var usedSaved = ok && saved is not null && (service == MediaService.Qbittorrent ? UsedSavedSecret(connection, saved, form) : form["key"].ToString().Trim().Length == 0);
+        var what = service == MediaService.Qbittorrent && string.IsNullOrEmpty(connection.Key) ? "password" : "key";
+        await ShowResult(ctx, host, service, ok, usedSaved ? message + " (Used the saved " + what + ".)" : message, form);
     }
 
     /// <summary>
@@ -147,7 +149,9 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         return Task.CompletedTask;
     }
 
-    private static bool Blank(MediaService service, IFormCollection form) => service == MediaService.Qbittorrent ? form["password"].ToString().Length == 0 && form["username"].ToString().Trim().Length > 0 : form["key"].ToString().Trim().Length == 0;
+    /// <summary>True when a qBittorrent test used the saved API key or the saved password because the box was left empty.</summary>
+    private static bool UsedSavedSecret(MediaConnection tested, MediaConnection saved, IFormCollection form) =>
+        !string.IsNullOrEmpty(tested.Key) ? form["key"].ToString().Trim().Length == 0 && tested.Key == saved.Key : form["password"].ToString().Length == 0 && !string.IsNullOrEmpty(tested.Password) && tested.Password == saved.Password;
 
     /// <summary>What was typed: the address must pass, and the key (or password) must be typed or already saved, which a blank box keeps.</summary>
     public (MediaConnection? Connection, string? Problem, SeerrOptions? Options) Typed(MediaService service, IFormCollection form)
@@ -176,16 +180,23 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
                 return (null, userProblem, null);
             }
 
-            // Both boxes empty is allowed: qBittorrent can let this network in without a login.
+            // An API key (qBittorrent 5.2+) wins when typed. With the key box empty: a typed user name or password means the person is switching to a login (the saved key is dropped,
+            // so a stale key can never block it); nothing typed at all keeps a saved key. Everything empty and nothing saved is the local-network bypass.
+            var typedKey = form["key"].ToString();
+            if (typedKey.Trim().Length > 0)
+            {
+                return MediaInput.TrySecret(typedKey, false, out var apiKey, out var keyProblem, MediaInput.KeyMessage) ? (new MediaConnection(service, url, apiKey, "", ""), null, null) : (null, keyProblem, null);
+            }
+
             var typedPassword = form["password"].ToString();
             if (typedPassword.Length == 0)
             {
                 if (user.Length == 0)
                 {
-                    return (new MediaConnection(service, url, null, "", ""), null, null);
+                    return saved?.Key is { Length: > 0 } keepApiKey ? (new MediaConnection(service, url, keepApiKey, "", ""), null, null) : (new MediaConnection(service, url, null, "", ""), null, null);
                 }
 
-                return saved?.Password is { Length: > 0 } keep ? (new MediaConnection(service, url, null, user, keep), null, null) : (null, MediaInput.PasswordMessage, null);
+                return saved?.Key is null && saved?.Password is { Length: > 0 } keep ? (new MediaConnection(service, url, null, user, keep), null, null) : (null, MediaInput.PasswordMessage, null);
             }
 
             if (user.Length == 0)
@@ -228,7 +239,7 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
             b.Append("<p class=\"note").Append(r.Ok ? "" : " bad").Append("\" role=\"status\"><strong>").Append(Enc(r.Text)).Append("</strong></p>");
         }
 
-        b.Append("<p>Status: <strong>").Append(Enc(MediaMessages.StatusLine(service, saved is not null, saved is null ? ServiceHealth.NotSetUp : health))).Append("</strong></p>");
+        b.Append("<p>Status: <strong>").Append(Enc(MediaMessages.StatusLine(service, saved is not null, saved is null ? ServiceHealth.NotSetUp : health, !string.IsNullOrEmpty(saved?.Key)))).Append("</strong></p>");
         b.Append("<form method=\"post\" action=\"").Append(PagePath).Append('/').Append(id).Append("/save#").Append(id).Append("\">").Append(csrf);
         b.Append("<p><label>Address of ").Append(name).Append(" (like ").Append(Example(service)).Append(")<br><input type=\"text\" name=\"url\" maxlength=\"200\" inputmode=\"url\" autocomplete=\"off\" spellcheck=\"false\" value=\"").Append(Enc(url)).Append("\" required></label></p>");
         if (service == MediaService.Qbittorrent)
@@ -237,6 +248,8 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
             b.Append("<p><label>User name (leave empty if qBittorrent lets this network in without a login)<br><input type=\"text\" name=\"username\" maxlength=\"128\" autocomplete=\"off\" spellcheck=\"false\" value=\"").Append(Enc(user)).Append("\"></label></p>");
             b.Append("<p><label>Password<br><input type=\"password\" name=\"password\" maxlength=\"256\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"")
                 .Append(saved?.Password is { Length: > 0 } ? "A password is saved. Leave this empty to keep it." : "Type the password").Append("\"></label></p>");
+            b.Append("<p><label>API key (qBittorrent 5.2 or newer)<br><input type=\"password\" name=\"key\" maxlength=\"256\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"")
+                .Append(saved?.Key is { Length: > 0 } ? "A key is saved. Leave this empty to keep it." : "Paste the API key").Append("\"></label></p>");
         }
         else
         {
@@ -279,7 +292,7 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
     {
         MediaService.Radarr or MediaService.Sonarr or MediaService.Lidarr => "Find the key in " + MediaServices.Name(s) + ": Settings, General, API key. If it lives in a folder (like /" + MediaServices.Id(s) + "), add that to the address.",
         MediaService.Sabnzbd => "Find the key in SABnzbd: Config, General, API key.",
-        MediaService.Qbittorrent => "Use the user name and password you use for the qBittorrent web page. If qBittorrent is set to let this network in without a login, leave both empty. If it lives in a folder (like /qbit), add that to the address.",
-        _ => "Find the key in Seerr: Settings, General, API key. Requests from the TV are made as the account that key belongs to.",
+        MediaService.Qbittorrent => "qBittorrent 5.2 or newer can use an API key (Preferences, WebUI, API Key). Otherwise use the user name and password you use for the qBittorrent web page. If qBittorrent is set to let this network in without a login, leave everything empty. If it lives in a folder (like /qbit), add that to the address.",
+        _ => "Works with Seerr, SeerrNG, Overseerr, and Jellyseerr. Find the key in Seerr: Settings, General, API key. Requests from the TV are made as the account that key belongs to.",
     };
 }

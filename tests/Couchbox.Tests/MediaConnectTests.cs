@@ -299,7 +299,7 @@ public class MediaTestButtonTests : IDisposable
     {
         var paths = new AppsPaths { AppsDir = _dir };
         Directory.CreateDirectory(_dir);
-        InstalledStore.Write(paths, [new InstalledApp("media", "1.1", "piece", "", "", [], DateTimeOffset.UnixEpoch)]);
+        InstalledStore.Write(paths, [new InstalledApp("media", "1.2", "piece", "", "", [], DateTimeOffset.UnixEpoch)]);
         return new MediaWebPart(site.Hub, paths);
     }
 
@@ -395,7 +395,7 @@ public class MediaTestButtonTests : IDisposable
         var hub = new MediaHub(site.Host.Files, null, TimeProvider.System, s => s == MediaService.Qbittorrent ? handler : new ScriptedHandler((_, _) => ScriptedHandler.Reply("", HttpStatusCode.NotFound)));
         var part = new MediaWebPart(hub, new AppsPaths { AppsDir = _dir });
         Directory.CreateDirectory(_dir);
-        InstalledStore.Write(new AppsPaths { AppsDir = _dir }, [new InstalledApp("media", "1.1", "piece", "", "", [], DateTimeOffset.UnixEpoch)]);
+        InstalledStore.Write(new AppsPaths { AppsDir = _dir }, [new InstalledApp("media", "1.2", "piece", "", "", [], DateTimeOffset.UnixEpoch)]);
         var (body, flash, error) = await Post(part, false, MediaService.Qbittorrent, Form(("url", "http://box.test/qbit"), ("username", ""), ("password", "")));
         Assert.False(error);
         Assert.Contains("Connected to qBittorrent 4.6.7", flash);

@@ -65,6 +65,8 @@ public enum ServiceHealth
     Ok,
     CantReach,
     KeyRejected,
+    /// <summary>Only ever the answer to a Test: the address answered with a redirect (it probably needs https://).</summary>
+    Redirected,
 }
 
 /// <summary>The result of one call to one service.</summary>

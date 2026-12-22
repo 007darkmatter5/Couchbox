@@ -1,7 +1,7 @@
 {
   "id": "media",
   "name": "Media",
-  "version": "1.1",
+  "version": "1.2",
   "compat": 3,
   "assembly": "Couchbox.Apps.Media.dll",
   "module": "Couchbox.Apps.Media.MediaApp",
