@@ -1,0 +1,75 @@
+@page "/settings/notifications"
+@inject LauncherNavigation Nav
+@inject ToastController Toasts
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Notifications</PageTitle>
+
+<h1 class="settings-title">@NotificationsPageModel.Title</h1>
+
+<div class="net-scroll">
+    <section class="net-card" aria-label="@NotificationsPageModel.Title">
+        <p class="net-help">@NotificationsPageModel.HelpText</p>
+        <div class="net-list" role="list">
+            @for (var i = 0; i < _model.Rows.Count; i++)
+            {
+                var index = i;
+                var row = _model.Rows[i];
+                <button type="button" @key="row.Id" class="setting-button net-network @(_model.Focus == index ? "focused" : null)" @onclick="() => _model.Activate(index)">
+                    <span>@row.Name</span>
+                    @if (row.Value.Length > 0)
+                    {
+                        <span class="fold-detail">@row.Value</span>
+                    }
+                </button>
+            }
+        </div>
+        @if (_model.Status is { } status)
+        {
+            <p class="settings-status" role="status" aria-live="polite">@status</p>
+        }
+    </section>
+</div>
+
+@code {
+    private NotificationsPageModel _model = null!;
+    private string? _revealed;
+
+    protected override void OnInitialized()
+    {
+        _model = new NotificationsPageModel(Toasts);
+        _model.Changed += OnChanged;
+        Nav.Page = _model;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // Keep the highlighted row in view in a long list.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var marker = _model.Focus + "/" + _model.Rows.Count;
+        if (marker == _revealed)
+        {
+            return;
+        }
+
+        _revealed = marker;
+        try
+        {
+            await JS.InvokeVoidAsync("couchboxInput.reveal");
+        }
+        catch (Exception e) when (e is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Changed -= OnChanged;
+        if (ReferenceEquals(Nav.Page, _model))
+        {
+            Nav.Page = null;
+        }
+    }
+}

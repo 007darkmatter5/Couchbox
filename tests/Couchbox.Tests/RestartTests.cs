@@ -298,7 +298,7 @@ public class RestartTileNavigationTests : TestContext
     public void Restart_is_a_Settings_tile_on_page_two_after_Web_settings_with_a_picture()
     {
         var nav = new LauncherNavigation();
-        Assert.Equal("restart", nav.Menu[LauncherNavigation.WebMenuIndex + 1]);
+        Assert.Equal("restart", nav.Menu[LauncherNavigation.WebMenuIndex + 2]);
         Assert.Equal(LauncherNavigation.RestartMenuIndex, nav.MenuIndexOf("restart"));
         var settings = Render<Settings>("/settings");
         settings.Find("button[aria-label='Next page']").Click();

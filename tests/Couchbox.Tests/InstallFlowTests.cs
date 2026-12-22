@@ -764,7 +764,7 @@ public class InstallNavigationTests
     {
         var nav = new LauncherNavigation();
 
-        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "restart" }, nav.Menu);
+        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "notifications", "restart" }, nav.Menu);
         nav.SetInstallOffered(false);
         nav.SyncFromPath("/settings");
         // Right walks the first row, turns to page 2 and walks its row to the last tile (0.6.26 grid).
@@ -790,7 +790,7 @@ public class InstallNavigationTests
 
         // Install to this PC sits under Web settings on page 2.
         nav.Apply(NavCommand.Down);
-        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "restart", "install" }, nav.Menu);
+        Assert.Equal(new[] { "status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "notifications", "restart", "install" }, nav.Menu);
         Assert.Equal(LauncherNavigation.InstallMenuId, nav.MenuFocusId);
         nav.Apply(NavCommand.Select);
         Assert.Equal(LauncherScreen.Install, nav.Screen);
@@ -926,7 +926,7 @@ public class InstallUiTests : TestContext
         var layout = Render<Settings>("/settings");
         Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Sound output", "Controls", "Background" }, SettingsTiles(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(new[] { "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Restart", "Install to this PC" }, SettingsTiles(layout));
+        Assert.Equal(new[] { "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Notifications", "Restart", "Install to this PC" }, SettingsTiles(layout));
     }
 
     [Fact]
@@ -936,7 +936,7 @@ public class InstallUiTests : TestContext
         var layout = Render<Settings>("/settings", booted);
         Assert.Equal(new[] { "Status", "Updates", "Network", "Network folders", "Bluetooth", "Sound output", "Controls", "Background" }, SettingsTiles(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(new[] { "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Restart" }, SettingsTiles(layout));
+        Assert.Equal(new[] { "Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Notifications", "Restart" }, SettingsTiles(layout));
     }
 
     [Fact]

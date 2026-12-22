@@ -1,0 +1,17 @@
+#!/usr/sbin/nft -f
+# Notifications (0.6.64): port 8765 answers only the home network.
+# This file owns ONE table, couchbox_toast. It never touches any other table (no "flush ruleset").
+# The rule is always loaded; port 8765 only has a listener while Settings > Notifications is on.
+# Anything that is not loopback or a private address gets a TCP reset (not a silent drop).
+# There is no tailscale0 rule: the tailnet is never "home", so 8765 is not reachable over Tailscale. The launcher checks the address again.
+table inet couchbox_toast
+delete table inet couchbox_toast
+
+table inet couchbox_toast {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname != "tailscale0" tcp dport 8765 ip saddr { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } accept
+        iifname != "tailscale0" tcp dport 8765 ip6 saddr { ::1, fc00::/7, fe80::/10 } accept
+        tcp dport 8765 reject with tcp reset
+    }
+}

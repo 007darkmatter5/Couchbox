@@ -516,7 +516,7 @@ public class PlexSettingsUpdatesRowTests : AppsTestBase
     [Fact]
     public void Main_settings_has_nothing_new_for_plex()
     {
-        Assert.Equal(13, LauncherNavigation.MenuEntries.Length);
+        Assert.Equal(14, LauncherNavigation.MenuEntries.Length);
         Assert.DoesNotContain(new LauncherNavigation().Menu, m => m.Contains("plex", StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -316,7 +316,7 @@ public class SystemsNavigationTests
             }
         }
 
-        Assert.Equal(13, LauncherNavigation.MenuEntries.Length);
+        Assert.Equal(14, LauncherNavigation.MenuEntries.Length);
         var settings = File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/Components/Pages/Settings.razor"));
         Assert.DoesNotContain("Systems", settings);
     }

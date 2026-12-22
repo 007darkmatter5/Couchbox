@@ -23,6 +23,9 @@ public enum LauncherScreen
     /// <summary>Settings, Bluetooth (add and forget devices).</summary>
     Bluetooth,
 
+    /// <summary>Settings, Notifications (TV toasts over everything), behind the PIN.</summary>
+    Notifications,
+
     /// <summary>Settings, Sound output (the default output for everything).</summary>
     Sound,
 

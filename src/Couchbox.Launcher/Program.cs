@@ -12,6 +12,7 @@ using Couchbox.Launcher.Network;
 using Couchbox.Launcher.Pin;
 using Couchbox.Launcher.Remote;
 using Couchbox.Launcher.Share;
+using Couchbox.Launcher.Toast;
 using Couchbox.Launcher.Updates;
 using Couchbox.Launcher.Web;
 using MudBlazor.Services;
@@ -306,6 +307,28 @@ builder.Services.AddHostedService(sp => new AutoAppUpdater(
     },
     afterUpdates: () => sp.GetRequiredService<UpdateService>().RestartLauncherIfStaleAsync()));
 
+// Notifications over everything (0.6.64): off until turned on in Settings. While off nothing listens, nothing is drawn and no token exists.
+// An app inside the launcher takes IToastSink and calls Post; Radarr, Sonarr, Lidarr and Home Assistant post to port 8765.
+builder.Services.AddSingleton(ToastPaths.Default);
+builder.Services.AddSingleton(sp => new ToastSettingsStore(sp.GetRequiredService<ToastPaths>()));
+builder.Services.AddSingleton(sp => new ToastTokenStore(sp.GetRequiredService<ToastPaths>()));
+builder.Services.AddSingleton(sp => new ToastService(
+    new LazyToastPresenter(() => new XToastPresenter(Console.WriteLine)),
+    new AplayChime(sp.GetRequiredService<ToastPaths>(), sp.GetRequiredService<SoundPaths>(), log: Console.WriteLine),
+    new ToastPauseSource(
+        () => sp.GetRequiredService<GamePlayer>().IsPlaying || sp.GetRequiredService<RunGate>().Owner == RunGate.Game,
+        () => sp.GetRequiredService<PlexPlayer>().IsRunning,
+        Path.Combine(PlexApp.DataRoot(sp.GetRequiredService<AppsPaths>()), "data", "plex", "Logs", "Plex HTPC.log"))));
+builder.Services.AddSingleton<IToastSink>(sp => sp.GetRequiredService<ToastService>());
+builder.Services.AddSingleton(sp => new ToastDoor(sp.GetRequiredService<ToastService>(), sp.GetRequiredService<ToastTokenStore>()));
+builder.Services.AddSingleton(sp => new ToastController(
+    sp.GetRequiredService<ToastSettingsStore>(),
+    sp.GetRequiredService<ToastTokenStore>(),
+    sp.GetRequiredService<ToastService>(),
+    sp.GetRequiredService<ToastDoor>(),
+    int.TryParse(Environment.GetEnvironmentVariable("COUCHBOX_TOAST_PORT"), out var toastPort) && toastPort is > 0 and < 65536 ? toastPort : ToastPaths.Port));
+builder.Services.AddHostedService<ToastPump>();
+
 // Web settings: a second, LAN-only web host that reuses the singletons above. Off until turned on from the TV.
 builder.Services.AddSingleton<FolderChangeNotifier>();
 builder.Services.AddSingleton(WebSettingsPaths.Default);
@@ -325,7 +348,8 @@ builder.Services.AddSingleton(sp => new WebSettingsService(
         // The computer web pages of each app come from the app piece in use (0.6.48): its tiles and pages show only while it is installed.
         sp.GetServices<IWebPart>().ToList(),
         WebParts.Absent(sp.GetRequiredService<AppRegistry>(), sp.GetServices<IWebPart>()),
-        sp.GetService<IRebootClient>())),
+        sp.GetService<IRebootClient>(),
+        sp.GetRequiredService<ToastController>())),
     tailnetWanted: new TailnetDoorFlag(sp.GetRequiredService<AppsPaths>()).IsWanted));
 // The Tailscale web switch opens the same door for the tailnet; looked at every couple of seconds, in the background.
 builder.Services.AddHostedService(sp => new TailnetDoorWatcher(sp.GetRequiredService<WebSettingsService>()));
@@ -405,8 +429,34 @@ app.Lifetime.ApplicationStarted.Register(() =>
     });
 });
 
+// Open the notifications port at startup only if Notifications were left on.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var toasts = app.Services.GetRequiredService<ToastController>();
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            await toasts.StartupAsync();
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"couchbox-launcher: notifications did not start: {e.Message}");
+        }
+    });
+});
+
 app.Lifetime.ApplicationStopping.Register(() =>
 {
+    try
+    {
+        app.Services.GetRequiredService<ToastController>().ShutdownAsync().Wait(TimeSpan.FromSeconds(3));
+    }
+    catch (Exception)
+    {
+        // Closing anyway.
+    }
+
     try
     {
         app.Services.GetRequiredService<WebSettingsService>().ShutdownAsync().Wait(TimeSpan.FromSeconds(5));

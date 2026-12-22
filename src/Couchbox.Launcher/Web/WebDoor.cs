@@ -14,7 +14,8 @@ namespace Couchbox.Launcher.Web;
 public sealed record WebShared(PinStore Pin, IFolderClient Folders, UpdateService Updates, FolderChangeNotifier Changes, RemoteMode Remote, LookStore Look, Couchbox.Launcher.Apps.RomsFolderService? Roms = null,
     Couchbox.Launcher.Controls.ControlsStore? Controls = null,
     Couchbox.Launcher.Look.RotationControl? Rotation = null, IReadOnlyList<IWebPart>? Parts = null, IReadOnlyList<WebAbsent>? Absent = null,
-    Couchbox.Launcher.Apps.IRebootClient? Reboot = null);
+    Couchbox.Launcher.Apps.IRebootClient? Reboot = null,
+    Couchbox.Launcher.Toast.ToastController? Toasts = null);
 
 /// <summary>
 /// The LAN listener: a second, separate web host inside this program, on port 80 (COUCHBOX_WEB_PORT in tests),
