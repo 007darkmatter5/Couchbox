@@ -40,7 +40,7 @@ public sealed class ArrClient : ServiceClient
         var reply = await GetAsync("/system/status", ct, with);
         if (!reply.Success)
         {
-            return ServiceResult<string>.Fail(HealthOf(reply));
+            return ServiceResult<string>.Fail(StatusHealthOf(reply));
         }
 
         return reply.Json is JsonObject o && (Str(o, "version") is { Length: > 0 } version) ? new ServiceResult<string>(ServiceHealth.Ok, version, version) : ServiceResult<string>.Fail(ServiceHealth.CantReach);

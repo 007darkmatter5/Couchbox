@@ -178,6 +178,11 @@ public sealed class MediaFiles
             {
                 o["username"] = connection.User ?? "";
                 o["password"] = connection.Password ?? "";
+                if (!string.IsNullOrEmpty(connection.Key))
+                {
+                    // qBittorrent 5.2+ API key; a user name and password are never saved beside it.
+                    o["key"] = connection.Key;
+                }
             }
             else
             {
@@ -277,6 +282,12 @@ public sealed class MediaFiles
 
             if (service == MediaService.Qbittorrent)
             {
+                // An API key (qBittorrent 5.2+) stands alone. A Media 1.1 file has no "key" and loads as before.
+                if (o["key"] is not null)
+                {
+                    return MediaInput.TrySecret(o["key"]?.GetValue<string>(), false, out var apiKey, out _) ? new MediaConnection(service, url, apiKey, "", "") : null;
+                }
+
                 // Both entries must be there (empty is fine: qBittorrent without a login); a file with neither is damaged.
                 return o["username"] is not null && o["password"] is not null
                     && MediaInput.TryUser(o["username"]?.GetValue<string>(), out var user, out _)

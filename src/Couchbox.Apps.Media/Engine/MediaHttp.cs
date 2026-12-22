@@ -29,6 +29,8 @@ public sealed record Reply(bool Reached, HttpStatusCode Status, string Body, str
 {
     public bool Success => Reached && (int)Status is >= 200 and < 300;
 
+    public bool Redirect => Reached && (int)Status is 301 or 302 or 307 or 308;
+
     public bool Rejected => Reached && Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
 
     public JsonNode? Json
@@ -52,6 +54,8 @@ public abstract class ServiceClient
 {
     public const int MaxBody = 8 * 1024 * 1024;
 
+    public const string UserAgent = "Couchbox-Media/1.2";
+
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
 
     private readonly Func<MediaConnection?> _connection;
@@ -64,6 +68,8 @@ public abstract class ServiceClient
         Timeout = timeout ?? DefaultTimeout;
         var inner = handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(3), UseCookies = false };
         _http = new HttpClient(new ReadOnlyHandler(inner, AllowWrite), disposeHandler: handler is null) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        // An empty .NET User-Agent can get a 403 from Cloudflare and other reverse proxies.
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", UserAgent);
     }
 
     public MediaService Service { get; }
@@ -114,6 +120,9 @@ public abstract class ServiceClient
     }
 
     protected static ServiceHealth HealthOf(Reply reply) => !reply.Reached ? ServiceHealth.CantReach : reply.Rejected ? ServiceHealth.KeyRejected : ServiceHealth.CantReach;
+
+    /// <summary>For Test connection: like HealthOf, but a redirect is told apart so the page can say what to do about it.</summary>
+    protected static ServiceHealth StatusHealthOf(Reply reply) => reply.Redirect ? ServiceHealth.Redirected : HealthOf(reply);
 
     // ---- small readers for the services' JSON -----------------------------------------------------------------------------
 

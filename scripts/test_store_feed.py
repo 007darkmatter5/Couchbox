@@ -435,7 +435,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual("film", media["tile"]["icon"])
         # Media needs nothing newer than the release it was built against (no OS change).
         self.assertEqual("0.6.63", media["package"]["needsCouchbox"])
-        self.assertTrue(media["package"]["url"].endswith("/media-1.1/couchbox-app-media-1.1.tar.gz"))
+        self.assertTrue(media["package"]["url"].endswith("/media-1.2/couchbox-app-media-1.2.tar.gz"))
         errs = []
         tool.check_piece(media, errs, "media")
         self.assertEqual([], errs)

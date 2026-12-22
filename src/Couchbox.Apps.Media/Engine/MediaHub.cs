@@ -309,12 +309,12 @@ public sealed class MediaHub
             MediaService.Seerr => await Seerr.StatusAsync(ct, typed),
             _ => await ArrOf(s).StatusAsync(ct, typed),
         };
-        if (s == MediaService.Qbittorrent && result.Health == ServiceHealth.KeyRejected && string.IsNullOrEmpty(typed.User) && string.IsNullOrEmpty(typed.Password))
+        if (s == MediaService.Qbittorrent && result.Health == ServiceHealth.KeyRejected && string.IsNullOrEmpty(typed.Key) && string.IsNullOrEmpty(typed.User) && string.IsNullOrEmpty(typed.Password))
         {
             return (false, MediaMessages.QbitNeedsLogin);
         }
 
-        return (result.Ok, MediaMessages.Test(s, result.Health, result.Version));
+        return (result.Ok, MediaMessages.Test(s, result.Health, result.Version, !string.IsNullOrEmpty(typed.Key)));
     }
 
     /// <summary>Asks every configured service who it is (the Media settings screen).</summary>
@@ -336,8 +336,9 @@ public sealed class MediaHub
                 MediaService.Seerr => await Seerr.StatusAsync(ct, c),
                 _ => await ArrOf(s).StatusAsync(ct, c),
             };
-            _health[s] = r.Health;
-            return (s, r.Health);
+            var health = r.Health == ServiceHealth.Redirected ? ServiceHealth.CantReach : r.Health;
+            _health[s] = health;
+            return (s, health);
         }));
         return results.ToDictionary(r => r.Item1, r => r.Item2);
     }
@@ -348,23 +349,26 @@ public static class MediaMessages
 {
     public const string QbitNeedsLogin = "qBittorrent needs a login. Type the user name and password you use for the qBittorrent web page.";
 
-    public static string Test(MediaService s, ServiceHealth health, string? version)
+    public const string Redirected = "That address redirected. If it uses HTTPS, start the address with https://";
+
+    public static string Test(MediaService s, ServiceHealth health, string? version, bool apiKey = false)
     {
         var name = MediaServices.Name(s);
         return health switch
         {
             ServiceHealth.Ok => "Connected to " + name + (string.IsNullOrWhiteSpace(version) ? "." : " " + version.TrimStart('v', 'V') + "."),
-            ServiceHealth.KeyRejected => s == MediaService.Qbittorrent ? "The username or password was not accepted." : "The API key was not accepted.",
+            ServiceHealth.KeyRejected => s == MediaService.Qbittorrent && !apiKey ? "The username or password was not accepted." : "The API key was not accepted.",
+            ServiceHealth.Redirected => Redirected,
             _ => "Can't reach that address.",
         };
     }
 
-    public static string StatusLine(MediaService s, bool saved, ServiceHealth health) => !saved
+    public static string StatusLine(MediaService s, bool saved, ServiceHealth health, bool apiKey = false) => !saved
         ? "Not set up"
         : health switch
         {
             ServiceHealth.Ok => "Connected",
-            ServiceHealth.KeyRejected => s == MediaService.Qbittorrent ? "Login not accepted" : "Key not accepted",
+            ServiceHealth.KeyRejected => s == MediaService.Qbittorrent && !apiKey ? "Login not accepted" : "Key not accepted",
             ServiceHealth.CantReach => "Can't reach",
             _ => "Not set up",
         };

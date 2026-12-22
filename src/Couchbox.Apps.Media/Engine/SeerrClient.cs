@@ -9,7 +9,7 @@ namespace Couchbox.Apps.Media;
 public sealed class SeerrClient : ServiceClient
 {
     public SeerrClient(Func<MediaConnection?> connection, HttpMessageHandler? handler = null, TimeSpan? timeout = null)
-        : base(MediaService.Seerr, connection, handler, timeout)
+        : base(MediaService.Seerr, connection, handler, timeout ?? TimeSpan.FromSeconds(10))
     {
     }
 
@@ -39,7 +39,7 @@ public sealed class SeerrClient : ServiceClient
         var status = await GetAsync("/status", ct, with);
         if (!status.Success)
         {
-            return ServiceResult<string>.Fail(HealthOf(status));
+            return ServiceResult<string>.Fail(StatusHealthOf(status));
         }
 
         if (Str(status.Json, "version") is not { Length: > 0 } version)
@@ -51,7 +51,7 @@ public sealed class SeerrClient : ServiceClient
         var check = await GetAsync("/request?take=1", ct, with);
         if (!check.Success)
         {
-            return ServiceResult<string>.Fail(HealthOf(check));
+            return ServiceResult<string>.Fail(StatusHealthOf(check));
         }
 
         return new ServiceResult<string>(ServiceHealth.Ok, version, version);

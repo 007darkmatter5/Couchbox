@@ -26,7 +26,7 @@ public sealed class SabClient(Func<MediaConnection?> connection, HttpMessageHand
         var version = await GetAsync("mode=version", ct, with);
         if (!version.Success)
         {
-            return ServiceResult<string>.Fail(HealthOf(version));
+            return ServiceResult<string>.Fail(StatusHealthOf(version));
         }
 
         if (Str(version.Json, "version") is not { Length: > 0 } v)
@@ -38,7 +38,7 @@ public sealed class SabClient(Func<MediaConnection?> connection, HttpMessageHand
         var queue = await GetAsync("mode=queue&limit=1", ct, with);
         if (!queue.Success)
         {
-            return ServiceResult<string>.Fail(HealthOf(queue));
+            return ServiceResult<string>.Fail(StatusHealthOf(queue));
         }
 
         return queue.Json?["queue"] is null ? ServiceResult<string>.Fail(ServiceHealth.KeyRejected) : new ServiceResult<string>(ServiceHealth.Ok, v, v);
@@ -89,7 +89,8 @@ public sealed class SabClient(Func<MediaConnection?> connection, HttpMessageHand
 }
 
 /// <summary>
-/// qBittorrent (WebUI API v2): read-only. The sign-in POST is the single allowed non-GET call. The session cookie is held only inside this object
+/// qBittorrent (WebUI API v2): read-only. The sign-in POST is the single allowed non-GET call (and is never made when an API key is saved: qBittorrent 5.2+ takes
+/// the key as "Authorization: Bearer", with no sign-in and no cookie). The session cookie is held only inside this object
 /// and is never logged or handed to anything else.
 /// </summary>
 public sealed class QbitClient : ServiceClient
@@ -104,6 +105,8 @@ public sealed class QbitClient : ServiceClient
     /// <summary>Only the sign-in POST, at any sub-path (a Test on an address that is not saved yet has no saved base path to compare with).</summary>
     protected override bool AllowWrite(HttpRequestMessage request) =>
         request.Method == HttpMethod.Post && request.RequestUri is { } uri && uri.AbsolutePath.EndsWith("/api/v2/auth/login", StringComparison.Ordinal);
+
+    private static bool UsesKey(MediaConnection c) => !string.IsNullOrEmpty(c.Key);
 
     private static bool NoLogin(MediaConnection c) => string.IsNullOrEmpty(c.User) && string.IsNullOrEmpty(c.Password);
 
@@ -122,7 +125,8 @@ public sealed class QbitClient : ServiceClient
             return (ServiceHealth.CantReach, null);
         }
 
-        if (reply.Status == System.Net.HttpStatusCode.Forbidden)
+        // qBittorrent 5.x (WebAPI 2.14.0+) answers a wrong user name or password with 401; older versions use 403.
+        if (reply.Status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
         {
             return (ServiceHealth.KeyRejected, null);
         }
@@ -145,7 +149,11 @@ public sealed class QbitClient : ServiceClient
     private async Task<Reply> GetAsync(MediaConnection c, string path, string cookie, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, c.Api(path));
-        if (cookie.Length > 0)
+        if (UsesKey(c))
+        {
+            request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + c.Key);
+        }
+        else if (cookie.Length > 0)
         {
             request.Headers.TryAddWithoutValidation("Cookie", cookie);
         }
@@ -157,6 +165,13 @@ public sealed class QbitClient : ServiceClient
     /// <summary>Signs in when needed and asks; signs in again once if the saved session ran out.</summary>
     private async Task<(ServiceHealth Health, Reply? Reply)> CallAsync(MediaConnection c, string path, CancellationToken ct)
     {
+        if (UsesKey(c))
+        {
+            // An API key is stateless: one GET with the Bearer header, no sign-in, no cookie, no second try.
+            var keyed = await GetAsync(c, path, "", ct);
+            return !keyed.Reached ? (ServiceHealth.CantReach, null) : keyed.Rejected ? (ServiceHealth.KeyRejected, null) : keyed.Success ? (ServiceHealth.Ok, keyed) : (ServiceHealth.CantReach, null);
+        }
+
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var cookie = _session;
@@ -204,7 +219,7 @@ public sealed class QbitClient : ServiceClient
         // A test with typed details always signs in fresh and never reuses (or replaces) the saved session.
         // With no user name and password there is nothing to sign in with: ask directly (qBittorrent's local-network bypass).
         var cookie = "";
-        if (!NoLogin(c))
+        if (!UsesKey(c) && !NoLogin(c))
         {
             var (health, fresh) = await LoginAsync(c, ct);
             if (fresh is null)
@@ -218,7 +233,7 @@ public sealed class QbitClient : ServiceClient
         var reply = await GetAsync(c, "/api/v2/app/version", cookie, ct);
         if (!reply.Success)
         {
-            return ServiceResult<string>.Fail(HealthOf(reply));
+            return ServiceResult<string>.Fail(StatusHealthOf(reply));
         }
 
         var version = reply.Body.Trim();
