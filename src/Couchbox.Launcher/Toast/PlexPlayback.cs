@@ -60,17 +60,18 @@ public sealed class PlexPlaybackState
             return;
         }
 
-        if (line.Contains(PlaybackScreen, StringComparison.Ordinal))
+        // "Navigating to screen: X" / "Navigated to screen: X": the playback screen is open exactly while X is it. Any other screen
+        // (the guide, home) means playback has been left, even though Plex keeps a small preview playing in its menus.
+        var screenAt = line.IndexOf("to screen:", StringComparison.Ordinal);
+        if (screenAt >= 0 && (line.Contains("Navigating", StringComparison.Ordinal) || line.Contains("Navigated", StringComparison.Ordinal)))
         {
-            if (line.Contains("Closing screen", StringComparison.Ordinal))
-            {
-                _screenOpen = false;
-            }
-            else if (line.Contains("Navigating to screen", StringComparison.Ordinal) || line.Contains("Opening screen", StringComparison.Ordinal))
-            {
-                _screenOpen = true;
-            }
+            _screenOpen = line[(screenAt + 10)..].Trim().StartsWith(PlaybackScreen, StringComparison.Ordinal);
+            return;
+        }
 
+        if (line.Contains(PlaybackScreen, StringComparison.Ordinal) && line.Contains("Closing screen", StringComparison.Ordinal))
+        {
+            _screenOpen = false;
             return;
         }
 
@@ -102,10 +103,13 @@ public sealed class PlexPlaybackState
         }
     }
 
-    /// <summary>True when a video is playing full screen: buffering or playing, the playback screen not closed, and the log not stale.</summary>
+    /// <summary>
+    /// True when a video is playing full screen: buffering or playing, the playback screen seen open (the small preview Plex plays in
+    /// its menus logs the same states, so the state alone is not enough), and the log not stale.
+    /// </summary>
     public bool IsPlaying(DateTimeOffset now) =>
         _state is "buffering" or "playing"
-        && _screenOpen != false
+        && _screenOpen == true
         && now - _lastLine <= StaleAfter;
 }
 

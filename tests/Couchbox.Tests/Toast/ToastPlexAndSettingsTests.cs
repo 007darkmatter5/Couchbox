@@ -17,6 +17,7 @@ public class PlexPlaybackTests : IDisposable
 
     private string Log => Path.Combine(_tmp.FullName, "Plex HTPC.log");
 
+    private const string Screen = "[2026-12-22 14:00:00.100] [info] [Web] INFO Navigating to screen: VisualMediaPlaybackScreen";
     private const string Playing = "[2026-12-22 14:00:01.123] [info] [PlaybackSessionController] playback state changed to: playing";
 
     [Theory]
@@ -27,6 +28,7 @@ public class PlexPlaybackTests : IDisposable
     public void Only_buffering_and_playing_count_as_playing(string word, bool expected)
     {
         var s = new PlexPlaybackState();
+        s.Feed(Screen, T0);
         s.Feed("[x] [info] [PlaybackSessionController] playback state changed to: " + word, T0);
         Assert.Equal(expected, s.IsPlaying(T0));
         Assert.Equal(word, s.State);
@@ -42,6 +44,7 @@ public class PlexPlaybackTests : IDisposable
     public void Buffering_then_playing_then_stopped_follows_the_log()
     {
         var s = new PlexPlaybackState();
+        s.Feed(Screen, T0);
         s.Feed("[x] [PlaybackSessionController] playback state changed to: buffering", T0);
         s.Feed("[x] [PlaybackSessionController] playback state changed to: playing", T0.AddMilliseconds(10));
         Assert.True(s.IsPlaying(T0.AddSeconds(1)));
@@ -53,6 +56,7 @@ public class PlexPlaybackTests : IDisposable
     public void A_channel_switch_stopped_buffering_playing_ends_playing()
     {
         var s = new PlexPlaybackState();
+        s.Feed(Screen, T0);
         foreach (var w in new[] { "playing", "stopped", "buffering", "playing" })
         {
             s.Feed("playback state changed to: " + w, T0);
@@ -62,22 +66,39 @@ public class PlexPlaybackTests : IDisposable
     }
 
     [Fact]
-    public void Closing_the_playback_screen_means_the_small_preview_does_not_count()
+    public void The_small_preview_in_the_menus_is_not_playback_without_the_playback_screen()
     {
         var s = new PlexPlaybackState();
-        s.Feed("Navigating to screen: VisualMediaPlaybackScreen", T0);
+        s.Feed("Navigating to screen: HomeTabbedScreen", T0);
+        s.Feed("playback state changed to: buffering", T0);
         s.Feed("playback state changed to: playing", T0);
-        Assert.True(s.IsPlaying(T0));
-        s.Feed("Navigation: Closing screen: VisualMediaPlaybackScreen", T0.AddSeconds(5));
-        Assert.False(s.IsPlaying(T0.AddSeconds(6)));
-        s.Feed("Navigating to screen: VisualMediaPlaybackScreen", T0.AddSeconds(10));
-        Assert.True(s.IsPlaying(T0.AddSeconds(11)));
+        Assert.Equal("playing", s.State);
+        Assert.False(s.IsPlaying(T0));
+    }
+
+    [Fact]
+    public void Opening_the_playback_screen_starts_playback_and_going_to_any_other_screen_ends_it()
+    {
+        var s = new PlexPlaybackState();
+        s.Feed("playback state changed to: playing", T0);
+        s.Feed("Navigating to screen: VisualMediaPlaybackScreen", T0.AddSeconds(30));
+        s.Feed("Navigated to screen: VisualMediaPlaybackScreen", T0.AddSeconds(30));
+        Assert.True(s.IsPlaying(T0.AddSeconds(31)));
+        // Esc: Plex goes to the guide and the preview keeps "playing".
+        s.Feed("Navigating to screen: SourceTabbedScreen", T0.AddSeconds(60));
+        Assert.Equal("playing", s.State);
+        Assert.False(s.IsPlaying(T0.AddSeconds(61)));
+        s.Feed("Navigating to screen: VisualMediaPlaybackScreen", T0.AddSeconds(70));
+        Assert.True(s.IsPlaying(T0.AddSeconds(71)));
+        s.Feed("Navigation: Closing screen: VisualMediaPlaybackScreen", T0.AddSeconds(80));
+        Assert.False(s.IsPlaying(T0.AddSeconds(81)));
     }
 
     [Fact]
     public void A_silent_log_goes_stale_after_60_seconds_and_a_heartbeat_keeps_it_fresh()
     {
         var s = new PlexPlaybackState();
+        s.Feed(Screen, T0);
         s.Feed(Playing, T0);
         Assert.True(s.IsPlaying(T0.AddSeconds(59)));
         Assert.False(s.IsPlaying(T0.AddSeconds(61)));
@@ -87,12 +108,11 @@ public class PlexPlaybackTests : IDisposable
     }
 
     [Fact]
-    public void The_heartbeat_fills_in_the_state_when_we_started_listening_mid_playback()
+    public void The_heartbeat_can_say_paused()
     {
         var s = new PlexPlaybackState();
-        s.Feed("Debug info:", T0);
-        s.Feed("  State: playing", T0);
-        Assert.True(s.IsPlaying(T0));
+        s.Feed(Screen, T0);
+        s.Feed(Playing, T0);
         s.Feed("Debug info:", T0.AddSeconds(15));
         s.Feed("  State: paused", T0.AddSeconds(15));
         Assert.False(s.IsPlaying(T0.AddSeconds(16)));
@@ -102,6 +122,7 @@ public class PlexPlaybackTests : IDisposable
     public void Reset_forgets_everything()
     {
         var s = new PlexPlaybackState();
+        s.Feed(Screen, T0);
         s.Feed(Playing, T0);
         s.Reset();
         Assert.False(s.IsPlaying(T0));
@@ -176,11 +197,11 @@ public class PlexPlaybackTests : IDisposable
         Assert.Equal(PauseKind.None, source.Current);
         plex = true;
         Assert.Equal(PauseKind.None, source.Current);
-        File.AppendAllText(Log, "[PlaybackSessionController] playback state changed to: playing\n");
+        File.AppendAllText(Log, "Navigating to screen: VisualMediaPlaybackScreen\n[PlaybackSessionController] playback state changed to: playing\n");
         Assert.Equal(PauseKind.Plex, source.Current);
         File.AppendAllText(Log, "[PlaybackSessionController] playback state changed to: stopped\n");
         Assert.Equal(PauseKind.None, source.Current);
-        File.AppendAllText(Log, "[PlaybackSessionController] playback state changed to: playing\n");
+        File.AppendAllText(Log, "Navigating to screen: VisualMediaPlaybackScreen\n[PlaybackSessionController] playback state changed to: playing\n");
         Assert.Equal(PauseKind.Plex, source.Current);
         plex = false;
         Assert.Equal(PauseKind.None, source.Current);
@@ -195,7 +216,7 @@ public class PlexPlaybackTests : IDisposable
         var source = new ToastPauseSource(() => false, () => true, Log, clock);
         File.WriteAllText(Log, "");
         Assert.Equal(PauseKind.None, source.Current);
-        File.AppendAllText(Log, "playback state changed to: playing\n");
+        File.AppendAllText(Log, "Navigating to screen: VisualMediaPlaybackScreen\nplayback state changed to: playing\n");
         Assert.Equal(PauseKind.Plex, source.Current);
         clock.Advance(TimeSpan.FromSeconds(90));
         Assert.Equal(PauseKind.None, source.Current);
@@ -214,7 +235,7 @@ public class PlexPlaybackTests : IDisposable
         Assert.Single(screen.Shown);
         clock.Advance(TimeSpan.FromSeconds(8));
         service.Pump();
-        File.AppendAllText(Log, "playback state changed to: playing\n");
+        File.AppendAllText(Log, "Navigating to screen: VisualMediaPlaybackScreen\nplayback state changed to: playing\n");
         Assert.Equal(ToastStatus.Held, service.Post(new ToastRequest("a", "during the film")).Status);
         File.AppendAllText(Log, "playback state changed to: stopped\n");
         clock.Advance(TimeSpan.FromSeconds(1));
