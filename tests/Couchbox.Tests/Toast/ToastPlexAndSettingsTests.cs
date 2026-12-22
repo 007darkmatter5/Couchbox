@@ -402,6 +402,12 @@ public class ToastRendererTests
     }
 
     [Fact]
+    public void Dashes_and_curly_quotes_are_drawn_as_plain_ones_not_question_marks()
+    {
+        Assert.Equal("Show S01E05 - Title \"x\" it's", ToastCardRenderer.Drawable("Show S01E05 \u2013 Title \u201Cx\u201D it\u2019s"));
+    }
+
+    [Fact]
     public void Four_k_is_the_same_look_at_double_the_size_and_tiny_screens_still_work()
     {
         var hd = Render(ToastCorner.TopRight);

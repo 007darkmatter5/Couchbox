@@ -1857,5 +1857,7 @@ public static class WebStyle
         .button.off { background: #e3e8ee; color: #8a94a0; cursor: default; }
         @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; } .tile { padding: 12px 8px; } }
         img.preview { max-width: 100%; max-height: 220px; border-radius: 8px; }
+        pre { overflow-x: auto; background: #f0f2f5; border: 1px solid #dde1e6; border-radius: 6px; padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
+        code.mask { word-break: break-all; }
         """;
 }

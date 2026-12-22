@@ -42,9 +42,9 @@ public static class ToastCardRenderer
         cardW = Math.Min(cardW, screenW - (2 * margin));
         var textW = cardW - stripe - (2 * pad);
 
-        var title = card.Title.Length > 0 ? card.Title.ToUpperInvariant() : "";
+        var title = card.Title.Length > 0 ? Drawable(card.Title).ToUpperInvariant() : "";
         var titleLines = title.Length > 0 ? LoadingCardRenderer.Wrap(font, title, titleSize, textW, 1) : [];
-        var message = card.Message.Length > 0 ? card.Message : card.Title;
+        var message = Drawable(card.Message.Length > 0 ? card.Message : card.Title);
         if (card.Message.Length == 0)
         {
             titleLines = [];
@@ -83,6 +83,12 @@ public static class ToastCardRenderer
 
         return new ToastSurface(surfaceW, surfaceH, cardX, cardY, cardW, cardH, bgra);
     }
+
+    /// <summary>The font holds U+0020..U+00FF and the ellipsis: dashes and curly quotes (common in titles) become their plain look-alikes instead of "?".</summary>
+    public static string Drawable(string text) => text
+        .Replace('\u2013', '-').Replace('\u2014', '-').Replace('\u2212', '-')
+        .Replace('\u2018', '\'').Replace('\u2019', '\'').Replace('\u201C', '"').Replace('\u201D', '"')
+        .Replace('\u00A0', ' ');
 
     private static void FillCard(byte[] bgra, int stride, int x0, int y0, int w, int h, float radius, int stripe)
     {
