@@ -73,7 +73,7 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         }
     }
 
-    private async Task Test(HttpContext ctx, WebPartHost host, MediaService service)
+    public async Task Test(HttpContext ctx, WebPartHost host, MediaService service)
     {
         if (!Available)
         {
@@ -85,16 +85,28 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         var (connection, problem, _) = Typed(service, form);
         if (connection is null)
         {
-            await host.Show(ctx, "Media", "media", Render(host.Csrf(ctx), await ProbeAsync(ctx.RequestAborted), (service, false, problem!), form));
+            await ShowResult(ctx, host, service, false, problem!, form);
             return;
         }
 
         var (ok, message) = await hub.TestAsync(connection, ctx.RequestAborted);
         var usedSaved = ok && Blank(service, form) && hub.Files.Has(service);
-        await host.Show(ctx, "Media", "media", Render(host.Csrf(ctx), await ProbeAsync(ctx.RequestAborted), (service, ok, usedSaved ? message + " (Used the saved " + (service == MediaService.Qbittorrent ? "password" : "key") + ".)" : message), form));
+        await ShowResult(ctx, host, service, ok, usedSaved ? message + " (Used the saved " + (service == MediaService.Qbittorrent ? "password" : "key") + ".)" : message, form);
     }
 
-    private async Task Save(HttpContext ctx, WebPartHost host, MediaService service)
+    /// <summary>
+    /// Shows the page again with the answer where it can't be missed: a banner at the top (the same one Save uses), the same words at the top of that service's card,
+    /// and the page lands on the card (the buttons post to ".../#id"). The other cards show what was last known; nothing is re-checked, so the answer comes back at once.
+    /// </summary>
+    private async Task ShowResult(HttpContext ctx, WebPartHost host, MediaService service, bool ok, string text, IFormCollection form)
+    {
+        host.Flash(ctx, MediaServices.Name(service) + ": " + text, !ok);
+        await host.Show(ctx, "Media", "media", Render(host.Csrf(ctx), LastKnown(), (service, ok, text), form));
+    }
+
+    private IReadOnlyDictionary<MediaService, ServiceHealth> LastKnown() => MediaServices.All.ToDictionary(s => s, hub.HealthOf);
+
+    public async Task Save(HttpContext ctx, WebPartHost host, MediaService service)
     {
         if (!Available)
         {
@@ -106,20 +118,20 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         var (connection, problem, options) = Typed(service, form);
         if (connection is null)
         {
-            await host.Show(ctx, "Media", "media", Render(host.Csrf(ctx), await ProbeAsync(ctx.RequestAborted), (service, false, problem!), form));
+            await ShowResult(ctx, host, service, false, problem!, form);
             return;
         }
 
         if (!hub.Files.Save(connection, options))
         {
             host.Flash(ctx, "Couldn't save that. Try again.", true);
-            WebPartHost.SeeOther(ctx, PagePath);
+            WebPartHost.SeeOther(ctx, PagePath + "#" + MediaServices.Id(service));
             return;
         }
 
         var (ok, message) = await hub.TestAsync(connection, ctx.RequestAborted);
         host.Flash(ctx, ok ? "Saved. " + message : "Saved, but " + char.ToLowerInvariant(message[0]) + message[1..], !ok);
-        WebPartHost.SeeOther(ctx, PagePath);
+        WebPartHost.SeeOther(ctx, PagePath + "#" + MediaServices.Id(service));
     }
 
     private Task Forget(HttpContext ctx, WebPartHost host, MediaService service)
@@ -131,11 +143,11 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         }
 
         host.Flash(ctx, hub.Files.Forget(service) ? "Forgot the " + MediaServices.Name(service) + " connection." : "Couldn't do that. Try again.", false);
-        WebPartHost.SeeOther(ctx, PagePath);
+        WebPartHost.SeeOther(ctx, PagePath + "#" + MediaServices.Id(service));
         return Task.CompletedTask;
     }
 
-    private static bool Blank(MediaService service, IFormCollection form) => service == MediaService.Qbittorrent ? form["password"].ToString().Length == 0 : form["key"].ToString().Trim().Length == 0;
+    private static bool Blank(MediaService service, IFormCollection form) => service == MediaService.Qbittorrent ? form["password"].ToString().Length == 0 && form["username"].ToString().Trim().Length > 0 : form["key"].ToString().Trim().Length == 0;
 
     /// <summary>What was typed: the address must pass, and the key (or password) must be typed or already saved, which a blank box keeps.</summary>
     public (MediaConnection? Connection, string? Problem, SeerrOptions? Options) Typed(MediaService service, IFormCollection form)
@@ -164,10 +176,21 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
                 return (null, userProblem, null);
             }
 
+            // Both boxes empty is allowed: qBittorrent can let this network in without a login.
             var typedPassword = form["password"].ToString();
             if (typedPassword.Length == 0)
             {
-                return saved?.Password is { } keep ? (new MediaConnection(service, url, null, user, keep), null, null) : (null, MediaInput.PasswordMessage, null);
+                if (user.Length == 0)
+                {
+                    return (new MediaConnection(service, url, null, "", ""), null, null);
+                }
+
+                return saved?.Password is { Length: > 0 } keep ? (new MediaConnection(service, url, null, user, keep), null, null) : (null, MediaInput.PasswordMessage, null);
+            }
+
+            if (user.Length == 0)
+            {
+                return (null, MediaInput.UserMessage, null);
             }
 
             return MediaInput.TrySecret(typedPassword, true, out var pass, out var passProblem, MediaInput.PasswordMessage) ? (new MediaConnection(service, url, null, user, pass), null, null) : (null, passProblem, null);
@@ -202,18 +225,18 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         var b = new StringBuilder("<section id=\"" + id + "\"><h2>" + name + "</h2>");
         if (result is { } r)
         {
-            b.Append("<p class=\"").Append(r.Ok ? "ok" : "bad").Append("\" role=\"status\"><strong>").Append(Enc(r.Text)).Append("</strong></p>");
+            b.Append("<p class=\"note").Append(r.Ok ? "" : " bad").Append("\" role=\"status\"><strong>").Append(Enc(r.Text)).Append("</strong></p>");
         }
 
         b.Append("<p>Status: <strong>").Append(Enc(MediaMessages.StatusLine(service, saved is not null, saved is null ? ServiceHealth.NotSetUp : health))).Append("</strong></p>");
-        b.Append("<form method=\"post\" action=\"").Append(PagePath).Append('/').Append(id).Append("/save\">").Append(csrf);
+        b.Append("<form method=\"post\" action=\"").Append(PagePath).Append('/').Append(id).Append("/save#").Append(id).Append("\">").Append(csrf);
         b.Append("<p><label>Address of ").Append(name).Append(" (like ").Append(Example(service)).Append(")<br><input type=\"text\" name=\"url\" maxlength=\"200\" inputmode=\"url\" autocomplete=\"off\" spellcheck=\"false\" value=\"").Append(Enc(url)).Append("\" required></label></p>");
         if (service == MediaService.Qbittorrent)
         {
             var user = typed is not null ? typed["username"].ToString() : saved?.User;
-            b.Append("<p><label>User name<br><input type=\"text\" name=\"username\" maxlength=\"128\" autocomplete=\"off\" spellcheck=\"false\" value=\"").Append(Enc(user)).Append("\" required></label></p>");
+            b.Append("<p><label>User name (leave empty if qBittorrent lets this network in without a login)<br><input type=\"text\" name=\"username\" maxlength=\"128\" autocomplete=\"off\" spellcheck=\"false\" value=\"").Append(Enc(user)).Append("\"></label></p>");
             b.Append("<p><label>Password<br><input type=\"password\" name=\"password\" maxlength=\"256\" autocomplete=\"off\" spellcheck=\"false\" placeholder=\"")
-                .Append(saved is not null ? "A password is saved. Leave this empty to keep it." : "Type the password").Append("\"></label></p>");
+                .Append(saved?.Password is { Length: > 0 } ? "A password is saved. Leave this empty to keep it." : "Type the password").Append("\"></label></p>");
         }
         else
         {
@@ -233,7 +256,7 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
         }
 
         b.Append("<p>").Append(Help(service)).Append("</p>");
-        b.Append("<button type=\"submit\" formaction=\"").Append(PagePath).Append('/').Append(id).Append("/test\">Test connection</button> <button type=\"submit\">Save</button>");
+        b.Append("<button type=\"submit\" formaction=\"").Append(PagePath).Append('/').Append(id).Append("/test#").Append(id).Append("\">Test connection</button> <button type=\"submit\">Save</button>");
         if (saved is not null)
         {
             b.Append(" <button type=\"submit\" class=\"plain\" formnovalidate formaction=\"").Append(PagePath).Append('/').Append(id).Append("/forget\">Forget</button>");
@@ -256,7 +279,7 @@ public sealed class MediaWebPart(MediaHub hub, AppsPaths paths) : IWebPart
     {
         MediaService.Radarr or MediaService.Sonarr or MediaService.Lidarr => "Find the key in " + MediaServices.Name(s) + ": Settings, General, API key. If it lives in a folder (like /" + MediaServices.Id(s) + "), add that to the address.",
         MediaService.Sabnzbd => "Find the key in SABnzbd: Config, General, API key.",
-        MediaService.Qbittorrent => "Use the user name and password you use for the qBittorrent web page.",
+        MediaService.Qbittorrent => "Use the user name and password you use for the qBittorrent web page. If qBittorrent is set to let this network in without a login, leave both empty. If it lives in a folder (like /qbit), add that to the address.",
         _ => "Find the key in Seerr: Settings, General, API key. Requests from the TV are made as the account that key belongs to.",
     };
 }

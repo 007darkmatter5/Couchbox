@@ -321,7 +321,9 @@ internal sealed class MockSite : IDisposable
         var q = System.Web.HttpUtility.ParseQueryString(query);
         return path switch
         {
-            "/api/v1/auth/me" => Json("{\"id\":1,\"displayName\":\"mock\"}"),
+            // Like the real thing: a key alone does not make a session, so "who am I" says no.
+            "/api/v1/auth/me" => Json("{\"message\":\"Unauthorized\"}", HttpStatusCode.Unauthorized),
+            "/api/v1/request" => Json("{\"pageInfo\":{\"results\":0},\"results\":[]}"),
             "/api/v1/discover/trending" => Json(SeerrTrending),
             "/api/v1/discover/movies" => Json(SeerrMovies),
             "/api/v1/discover/tv" => Json(SeerrTv),
