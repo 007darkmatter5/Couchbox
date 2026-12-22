@@ -101,8 +101,11 @@ public sealed class QbitClient : ServiceClient
     {
     }
 
+    /// <summary>Only the sign-in POST, at any sub-path (a Test on an address that is not saved yet has no saved base path to compare with).</summary>
     protected override bool AllowWrite(HttpRequestMessage request) =>
-        request.Method == HttpMethod.Post && request.RequestUri is { } uri && uri.AbsolutePath == BasePath + "/api/v2/auth/login";
+        request.Method == HttpMethod.Post && request.RequestUri is { } uri && uri.AbsolutePath.EndsWith("/api/v2/auth/login", StringComparison.Ordinal);
+
+    private static bool NoLogin(MediaConnection c) => string.IsNullOrEmpty(c.User) && string.IsNullOrEmpty(c.Password);
 
     private async Task<(ServiceHealth Health, string? Cookie)> LoginAsync(MediaConnection c, CancellationToken ct)
     {
@@ -111,7 +114,7 @@ public sealed class QbitClient : ServiceClient
             Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = c.User ?? "", ["password"] = c.Password ?? "" }),
         };
         // qBittorrent refuses a sign-in that does not say it came from its own page.
-        request.Headers.TryAddWithoutValidation("Referer", c.Url);
+        request.Headers.TryAddWithoutValidation("Referer", c.Url + "/");
         request.Headers.TryAddWithoutValidation("Origin", new Uri(c.Url).GetLeftPart(UriPartial.Authority));
         var reply = await SendAsync(request, ct);
         if (!reply.Reached)
@@ -134,15 +137,20 @@ public sealed class QbitClient : ServiceClient
             return (ServiceHealth.KeyRejected, null);
         }
 
+        // "Ok." without a cookie is what qBittorrent says when the local-network bypass applies: carry on with no cookie and let the next call prove it.
         var cookie = reply.SetCookie?.Split(';')[0];
-        return cookie is { Length: > 0 } && cookie.Contains('=') ? (ServiceHealth.Ok, cookie) : (ServiceHealth.CantReach, null);
+        return (ServiceHealth.Ok, cookie is { Length: > 0 } && cookie.Contains('=') ? cookie : "");
     }
 
     private async Task<Reply> GetAsync(MediaConnection c, string path, string cookie, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, c.Api(path));
-        request.Headers.TryAddWithoutValidation("Cookie", cookie);
-        request.Headers.TryAddWithoutValidation("Referer", c.Url);
+        if (cookie.Length > 0)
+        {
+            request.Headers.TryAddWithoutValidation("Cookie", cookie);
+        }
+
+        request.Headers.TryAddWithoutValidation("Referer", c.Url + "/");
         return await SendAsync(request, ct);
     }
 
@@ -152,7 +160,11 @@ public sealed class QbitClient : ServiceClient
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var cookie = _session;
-            if (cookie is null || attempt > 0)
+            if (NoLogin(c))
+            {
+                cookie = "";
+            }
+            else if (cookie is null || attempt > 0)
             {
                 var (health, fresh) = await LoginAsync(c, ct);
                 if (fresh is null)
@@ -190,10 +202,17 @@ public sealed class QbitClient : ServiceClient
         }
 
         // A test with typed details always signs in fresh and never reuses (or replaces) the saved session.
-        var (health, cookie) = await LoginAsync(c, ct);
-        if (cookie is null)
+        // With no user name and password there is nothing to sign in with: ask directly (qBittorrent's local-network bypass).
+        var cookie = "";
+        if (!NoLogin(c))
         {
-            return ServiceResult<string>.Fail(health);
+            var (health, fresh) = await LoginAsync(c, ct);
+            if (fresh is null)
+            {
+                return ServiceResult<string>.Fail(health);
+            }
+
+            cookie = fresh;
         }
 
         var reply = await GetAsync(c, "/api/v2/app/version", cookie, ct);

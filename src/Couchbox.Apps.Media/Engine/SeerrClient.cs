@@ -13,6 +13,10 @@ public sealed class SeerrClient : ServiceClient
     {
     }
 
+    /// <summary>
+    /// Only POST {saved base path}/api/v1/request, and nothing else. The base path ("" or "/seerr") comes from the saved connection, which is the only one a request is ever sent for
+    /// (Test connection only reads), so a Seerr behind a sub-path is allowed exactly its own request path and still nothing else.
+    /// </summary>
     protected override bool AllowWrite(HttpRequestMessage request) =>
         request.Method == HttpMethod.Post && request.RequestUri is { } uri && uri.AbsolutePath == BasePath + "/api/v1/request";
 
@@ -43,11 +47,11 @@ public sealed class SeerrClient : ServiceClient
             return ServiceResult<string>.Fail(ServiceHealth.CantReach);
         }
 
-        // The status answer needs no key; asking who the key belongs to is what proves it.
-        var me = await GetAsync("/auth/me", ct, with);
-        if (!me.Success)
+        // The status answer needs no key. /auth/me wants a signed-in session (not just a key), so it is not used; the request list accepts the key and proves it.
+        var check = await GetAsync("/request?take=1", ct, with);
+        if (!check.Success)
         {
-            return ServiceResult<string>.Fail(me.Reached && me.Rejected ? ServiceHealth.KeyRejected : HealthOf(me));
+            return ServiceResult<string>.Fail(HealthOf(check));
         }
 
         return new ServiceResult<string>(ServiceHealth.Ok, version, version);

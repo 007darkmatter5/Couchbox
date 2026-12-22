@@ -87,11 +87,20 @@ public static class MediaInput
         return true;
     }
 
+    /// <summary>The qBittorrent user name. Empty is fine (qBittorrent can let the local network in without a login).</summary>
     public static bool TryUser(string? text, out string user, out string message)
     {
         user = (text ?? "").Trim();
         message = UserMessage;
-        return user.Length is > 0 and <= 128 && !user.Any(char.IsControl);
+        return user.Length <= 128 && !user.Any(char.IsControl);
+    }
+
+    /// <summary>The qBittorrent password. Empty is fine; anything typed must be one line of a sane length.</summary>
+    public static bool TryOptionalPassword(string? text, out string password, out string message)
+    {
+        password = text ?? "";
+        message = "That is too long or has characters that can't be used.";
+        return password.Length == 0 || TrySecret(password, true, out password, out message, PasswordMessage);
     }
 
     /// <summary>An optional poster address for Seerr (empty is fine). Uses the same checks as an address.</summary>
@@ -167,8 +176,8 @@ public sealed class MediaFiles
             var o = new JsonObject { ["url"] = connection.Url };
             if (connection.Service == MediaService.Qbittorrent)
             {
-                o["username"] = connection.User;
-                o["password"] = connection.Password;
+                o["username"] = connection.User ?? "";
+                o["password"] = connection.Password ?? "";
             }
             else
             {
@@ -268,8 +277,10 @@ public sealed class MediaFiles
 
             if (service == MediaService.Qbittorrent)
             {
-                return MediaInput.TryUser(o["username"]?.GetValue<string>(), out var user, out _)
-                    && MediaInput.TrySecret(o["password"]?.GetValue<string>(), true, out var pass, out _)
+                // Both entries must be there (empty is fine: qBittorrent without a login); a file with neither is damaged.
+                return o["username"] is not null && o["password"] is not null
+                    && MediaInput.TryUser(o["username"]?.GetValue<string>(), out var user, out _)
+                    && MediaInput.TryOptionalPassword(o["password"]?.GetValue<string>(), out var pass, out _)
                     ? new MediaConnection(service, url, null, user, pass)
                     : null;
             }

@@ -309,6 +309,11 @@ public sealed class MediaHub
             MediaService.Seerr => await Seerr.StatusAsync(ct, typed),
             _ => await ArrOf(s).StatusAsync(ct, typed),
         };
+        if (s == MediaService.Qbittorrent && result.Health == ServiceHealth.KeyRejected && string.IsNullOrEmpty(typed.User) && string.IsNullOrEmpty(typed.Password))
+        {
+            return (false, MediaMessages.QbitNeedsLogin);
+        }
+
         return (result.Ok, MediaMessages.Test(s, result.Health, result.Version));
     }
 
@@ -341,6 +346,8 @@ public sealed class MediaHub
 /// <summary>The sentences the web page and the TV settings say. Plain words, never a key or an address.</summary>
 public static class MediaMessages
 {
+    public const string QbitNeedsLogin = "qBittorrent needs a login. Type the user name and password you use for the qBittorrent web page.";
+
     public static string Test(MediaService s, ServiceHealth health, string? version)
     {
         var name = MediaServices.Name(s);
