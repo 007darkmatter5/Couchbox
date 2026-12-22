@@ -305,17 +305,18 @@
         "icon": "film"
       },
       "package": {
-        "version": "1.1",
+        "version": "1.2",
         "compat": 3,
         "testedWith": "0.6.63",
         "needsCouchbox": "0.6.63",
-        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/media-1.1/couchbox-app-media-1.1.tar.gz",
-        "size": 104235,
-        "sha256": "ee68e99e63969dbbc1309886404e97a195657b25cc095e4b7bc0f9517eb74b6e",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/media-1.2/couchbox-app-media-1.2.tar.gz",
+        "size": 105110,
+        "sha256": "c7844182bf657605b55e7c2f93d9953c5d6877ce655cefd4f5d334b4b411ea57",
         "notes": [
-          "Test connection now shows its result clearly and returns to that service.",
-          "Seerr connections with an API key now pass Test connection.",
-          "qBittorrent works with local-network login bypass and with addresses that include a path."
+          "qBittorrent can connect with an API key (qBittorrent 5.2 or newer).",
+          "A wrong qBittorrent user name or password on qBittorrent 5 now says the login wasn't accepted instead of can't reach.",
+          "Connections identify themselves as Couchbox Media, which helps with SeerrNG behind a reverse proxy.",
+          "Seerr gets a longer timeout, and an address that redirects now says so."
         ]
       }
     }
