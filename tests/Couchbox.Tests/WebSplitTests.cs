@@ -47,13 +47,13 @@ internal sealed class FakePart(string version, bool available = true, string id 
 
 public class WebPartTileTests
 {
-    private static readonly string[] BoxOnly = ["status", "folders", "updates", "background", "controllers", "pin", "diagnostic", "restart"];
+    private static readonly string[] BoxOnly = ["status", "folders", "updates", "background", "controllers", "pin", "diagnostic", "notifications", "restart"];
 
     [Fact]
     public void An_installed_part_puts_its_tiles_in_the_places_the_old_page_had_them()
     {
         var tiles = WebSettingsGrid.Tiles([new FakePart("1.1")], controls: true);
-        Assert.Equal(["status", "folders", "updates", "games", "background", "games-library", "controllers", "pin", "diagnostic", "restart"], tiles.Select(t => t.Id));
+        Assert.Equal(["status", "folders", "updates", "games", "background", "games-library", "controllers", "pin", "diagnostic", "notifications", "restart"], tiles.Select(t => t.Id));
     }
 
     [Fact]

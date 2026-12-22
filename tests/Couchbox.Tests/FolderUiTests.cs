@@ -933,7 +933,7 @@ public class FoldersSettingsWiringTests : TestContext
     [Fact]
     public void Folders_is_the_fourth_entry_in_the_navigation_model()
     {
-        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "restart"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "notifications", "restart"], LauncherNavigation.MenuEntries);
         var nav = new LauncherNavigation();
         nav.SyncFromPath("/settings/folders");
         Assert.Equal(LauncherScreen.Folders, nav.Screen);

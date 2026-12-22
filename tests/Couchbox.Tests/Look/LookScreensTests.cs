@@ -223,15 +223,16 @@ public sealed class LookScreensTests : TestContext
     [Fact]
     public void The_menu_indexes_and_the_route_know_background()
     {
-        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "restart"], LauncherNavigation.MenuEntries);
+        Assert.Equal(["status", "updates", "network", "folders", "bluetooth", "sound", "controls", "background", "help", "pin", "diagnostic", "web", "notifications", "restart"], LauncherNavigation.MenuEntries);
         Assert.Equal(7, LauncherNavigation.BackgroundMenuIndex);
         Assert.Equal(8, LauncherNavigation.HelpMenuIndex);
         Assert.Equal(9, LauncherNavigation.PinMenuIndex);
         Assert.Equal(10, LauncherNavigation.DiagnosticMenuIndex);
         Assert.Equal(11, LauncherNavigation.WebMenuIndex);
-        Assert.Equal(12, LauncherNavigation.RestartMenuIndex);
-        Assert.Equal(13, LauncherNavigation.InstallMenuIndex);
-        Assert.Equal(13, LauncherNavigation.TailscaleMenuIndex);
+        Assert.Equal(12, LauncherNavigation.NotificationsMenuIndex);
+        Assert.Equal(13, LauncherNavigation.RestartMenuIndex);
+        Assert.Equal(14, LauncherNavigation.InstallMenuIndex);
+        Assert.Equal(14, LauncherNavigation.TailscaleMenuIndex);
 
         var nav = new LauncherNavigation(new PinSession());
         nav.SyncFromPath("/settings/background");

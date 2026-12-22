@@ -161,12 +161,12 @@ public sealed class WebSettingsGridTests : IDisposable
         // Controllers is always there here; Retro Games only once installed: 8 tiles = 6 + 2.
         var one = await Get("/settings", cookie);
         Assert.Equal(["status", "folders", "updates", "background", "controllers", "pin"], TileIds(one.Body));
-        Assert.Equal(["diagnostic", "restart"], TileIds((await Get("/settings?page=2", cookie)).Body));
+        Assert.Equal(["diagnostic", "notifications", "restart"], TileIds((await Get("/settings?page=2", cookie)).Body));
 
         InstallGames();
         var first = await Get("/settings", cookie);
         Assert.Equal(["status", "folders", "updates", "games", "background", "games-library"], TileIds(first.Body));
-        Assert.Equal(["controllers", "pin", "diagnostic", "restart"], TileIds((await Get("/settings?page=2", cookie)).Body));
+        Assert.Equal(["controllers", "pin", "diagnostic", "notifications", "restart"], TileIds((await Get("/settings?page=2", cookie)).Body));
         Assert.Contains("Check for and install a new version", first.Body);
         Assert.Contains("Retro Games", first.Body);
     }

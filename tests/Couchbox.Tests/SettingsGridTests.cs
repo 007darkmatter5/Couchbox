@@ -15,12 +15,12 @@ namespace Couchbox.Tests;
 /// <summary>0.6.26: Settings is a paged 4 x 2 tile grid. Focus is still one index into the menu; the page is derived from it.</summary>
 public class SettingsGridNavigationTests
 {
-    // 15 entries: the 13 base ones (Retro Games and Box art are no longer here, 0.6.35; Sound output was added; Restart was added in 0.6.53), Tailscale and Install to this PC. Page 1 holds 8, page 2 holds 7.
+    // 15 entries: the 14 base ones (Retro Games and Box art are no longer here, 0.6.35; Sound output was added; Restart was added in 0.6.53; Notifications in 0.6.64) and Tailscale. Page 1 holds 8, page 2 holds 7.
     private static LauncherNavigation Menu15()
     {
         var nav = new LauncherNavigation();
         nav.SetTailscaleInstalled(true);
-        nav.SetInstallOffered(true);
+        nav.SetInstallOffered(false);
         nav.SyncFromPath("/settings");
         Assert.Equal(15, nav.Menu.Count);
         return nav;
@@ -84,10 +84,10 @@ public class SettingsGridNavigationTests
         At(nav, 7).Apply(NavCommand.Right);
         Assert.Equal(12, nav.MenuIndex);
 
-        // 13 entries (no Tailscale, no Install): page 2 has 8..12, so its second row is just index 12, and that is the first column.
+        // 14 entries (no Tailscale, no Install): page 2 has 8..13, so its second row is indexes 12 and 13.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
-        Assert.Equal(13, small.Menu.Count);
+        Assert.Equal(14, small.Menu.Count);
         At(small, 7).Apply(NavCommand.Right);
         Assert.Equal(12, small.MenuIndex);
     }
@@ -106,9 +106,8 @@ public class SettingsGridNavigationTests
         Assert.Equal(14, nav.MenuIndex);
         Assert.Equal(1, nav.MenuPage);
 
-        // A short last page: Right on its last tile (not in the last column) has nowhere to go (14 entries: Tailscale only).
+        // A short last page: Right on its last tile (not in the last column) has nowhere to go (14 entries: no Tailscale, no Install).
         var small = new LauncherNavigation();
-        small.SetTailscaleInstalled(true);
         small.SyncFromPath("/settings");
         At(small, 13).Apply(NavCommand.Right);
         Assert.Equal(13, small.MenuIndex);
@@ -151,11 +150,11 @@ public class SettingsGridNavigationTests
         Assert.Equal(14, nav.MenuIndex);
         nav.Apply(NavCommand.Up);
         Assert.Equal(10, nav.MenuIndex);
-        // A page whose bottom row is a single tile (13 entries: index 12): Down from the second column lands on it.
+        // A page whose bottom row is two tiles (14 entries: 12 and 13): Down from the second column lands on index 13.
         var small = new LauncherNavigation();
         small.SyncFromPath("/settings");
         At(small, 9).Apply(NavCommand.Down);
-        Assert.Equal(12, small.MenuIndex);
+        Assert.Equal(13, small.MenuIndex);
     }
 
     [Fact]
@@ -494,7 +493,7 @@ public class SettingsGridPageTests : TestContext
 
         Assert.Equal("Network folders", layout.Find(".settings-tile.focused").TextContent.Trim());
         await Key(layout, "ArrowRight");
-        Assert.Equal(["Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Restart"], Labels(layout));
+        Assert.Equal(["Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Notifications", "Restart"], Labels(layout));
         Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
         Assert.Contains("Page 2 of 2", layout.Find(".settings-pager-text").TextContent);
         Assert.False(layout.Find("button[aria-label='Previous page']").HasAttribute("disabled"));
@@ -527,7 +526,7 @@ public class SettingsGridPageTests : TestContext
         var layout = Render();
         await layout.InvokeAsync(() => layout.Find("button[aria-label='Next page']").Click());
         Assert.Equal("Help improve Couchbox", layout.Find(".settings-tile.focused").TextContent.Trim());
-        Assert.Equal(5, Labels(layout).Length);
+        Assert.Equal(6, Labels(layout).Length);
         await layout.InvokeAsync(() => layout.Find("button[aria-label='Previous page']").Click());
         Assert.Equal("Status", layout.Find(".settings-tile.focused").TextContent.Trim());
     }

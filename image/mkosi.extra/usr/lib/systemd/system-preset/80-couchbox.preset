@@ -40,6 +40,7 @@ disable getty@.service
 disable serial-getty@.service
 disable nftables.service
 enable couchbox-web-firewall.service
+enable couchbox-toast-firewall.service
 enable couchbox-tailnet-firewall.service
 enable couchbox-tailnet.path
 enable couchbox-sound-pick.service

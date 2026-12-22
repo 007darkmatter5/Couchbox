@@ -87,9 +87,9 @@ public class GamesLibraryScreenTests : TidyTestBase
         var layout = Render<Settings>("/settings");
         Assert.Equal(["Status", "Updates", "Network", "Network folders", "Bluetooth", "Sound output", "Controls", "Background"], Labels(layout));
         await Key(layout, "PageDown");
-        Assert.Equal(["Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Restart"], Labels(layout));
+        Assert.Equal(["Help improve Couchbox", "Parental PIN", "Diagnostic mode", "Web settings", "Notifications", "Restart"], Labels(layout));
         Assert.DoesNotContain("games-library", _nav.Menu);
-        Assert.Equal(13, _nav.Menu.Count);
+        Assert.Equal(14, _nav.Menu.Count);
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class GamesLibraryScreenTests : TidyTestBase
         var layout = Render<Settings>("/settings");
         Assert.DoesNotContain("Games library", Labels(layout));
         Assert.DoesNotContain("games-library", _nav.Menu);
-        Assert.Equal(13, _nav.Menu.Count);
+        Assert.Equal(14, _nav.Menu.Count);
     }
 
     [Fact]

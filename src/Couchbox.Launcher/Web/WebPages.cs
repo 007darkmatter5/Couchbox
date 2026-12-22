@@ -44,6 +44,7 @@ public static class WebPages
         "/pin" => "/pin",
         "/diagnostic/on" or "/diagnostic/off" => "/diagnostic",
         "/restart" => "/restart",
+        "/notifications/save" or "/notifications/test" or "/notifications/regenerate" => "/notifications",
         _ => parts?.Select(p => p.PageForPost(path)).FirstOrDefault(page => page is not null),
     };
 
@@ -1556,6 +1557,38 @@ public static class WebPages
             await RestartPage(ctx, result is { Code: AppsCodes.Busy } ? AppsSentences.RestartBusy : AppsSentences.CouldNotRestart);
         });
 
+        // ---- notifications (0.6.64) -------------------------------------------------------------
+
+        if (shared.Toasts is { } toasts)
+        {
+            app.MapGet("/notifications", async ctx =>
+                await Show(ctx, "Notifications", "notifications", WebNotifications.Render(toasts, WebNotifications.HostOf(ctx), Csrf(ctx))));
+
+            app.MapPost("/notifications/save", async ctx =>
+            {
+                var form = await ctx.Request.ReadFormAsync();
+                var error = await toasts.UpdateAsync(old => WebNotifications.FromForm(form, old));
+                Flash(ctx, error ?? "Saved.", error is not null);
+                SeeOther(ctx, "/notifications");
+            });
+
+            app.MapPost("/notifications/test", ctx =>
+            {
+                var result = toasts.SendTest();
+                Flash(ctx, toasts.Settings.Enabled ? Toast.ToastService.Describe(result) : "Turn notifications on first.", !result.Shown);
+                SeeOther(ctx, "/notifications");
+                return Task.CompletedTask;
+            });
+
+            app.MapPost("/notifications/regenerate", ctx =>
+            {
+                var made = toasts.Tokens.Exists ? toasts.Regenerate() : null;
+                Flash(ctx, made is null ? "Turn notifications on first." : "Made a new token. The old one no longer works.", made is null);
+                SeeOther(ctx, "/notifications");
+                return Task.CompletedTask;
+            });
+        }
+
         app.MapGet("/diagnostic", ctx => DiagnosticPage(ctx));
 
         app.MapPost("/diagnostic/on", async ctx =>
@@ -1716,6 +1749,28 @@ public static class WebScript
 {
     public const string Js = """
         (function () {
+          document.querySelectorAll('button[data-copy]').forEach(function (button) {
+            button.addEventListener('click', function () {
+              var text = button.getAttribute('data-copy');
+              var done = function () { button.textContent = 'Copied'; };
+              var fallback = function () {
+                var box = document.createElement('textarea');
+                box.value = text;
+                box.setAttribute('readonly', '');
+                box.style.position = 'fixed';
+                box.style.opacity = '0';
+                document.body.appendChild(box);
+                box.select();
+                try { document.execCommand('copy'); done(); } catch (e) { }
+                document.body.removeChild(box);
+              };
+              if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(text).then(done, fallback);
+              } else {
+                fallback();
+              }
+            });
+          });
           var u = document.querySelector('select[name="usedfor"]');
           var a = document.querySelector('select[name="access"]');
           if (!u || !a) { return; }

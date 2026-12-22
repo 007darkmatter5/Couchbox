@@ -146,12 +146,13 @@ public sealed class LauncherNavigation
     public const string PinMenuId = "pin";
     public const string DiagnosticMenuId = "diagnostic";
     public const string WebMenuId = "web";
+    public const string NotificationsMenuId = "notifications";
     public const string InstallMenuId = "install";
     public const string RestartMenuId = "restart";
     public const string TailscaleMenuId = "tailscale";
 
     /// <summary>The Settings menu, top to bottom, without Install to this PC.</summary>
-    public static readonly string[] MenuEntries = [StatusMenuId, UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, SoundMenuId, ControlsMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, RestartMenuId];
+    public static readonly string[] MenuEntries = [StatusMenuId, UpdatesMenuId, NetworkMenuId, FoldersMenuId, BluetoothMenuId, SoundMenuId, ControlsMenuId, BackgroundMenuId, HelpMenuId, PinMenuId, DiagnosticMenuId, WebMenuId, NotificationsMenuId, RestartMenuId];
 
 
     /// <summary>Parental PIN sits here in the menu; Install, when offered, follows it.</summary>
@@ -167,12 +168,13 @@ public sealed class LauncherNavigation
     public const int PinMenuIndex = 9;
     public const int DiagnosticMenuIndex = 10;
     public const int WebMenuIndex = 11;
-    public const int RestartMenuIndex = 12;
+    public const int NotificationsMenuIndex = 12;
+    public const int RestartMenuIndex = 13;
 
     /// <summary>Tailscale, when it is installed, follows Restart; Install to this PC (index 14 then) follows it.</summary>
-    public const int TailscaleMenuIndex = 13;
+    public const int TailscaleMenuIndex = 14;
 
-    public const int InstallMenuIndex = 13;
+    public const int InstallMenuIndex = 14;
 
     private bool _installOffered;
     private bool _tailscaleInstalled;
@@ -192,7 +194,7 @@ public sealed class LauncherNavigation
     public bool NeedsPin => _pin is not null
         && Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
             or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Restart or LauncherScreen.Pin
-            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
+            or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Notifications
             or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.BoxArt or LauncherScreen.Systems or LauncherScreen.Background or LauncherScreen.GameSettings
             or LauncherScreen.RomsFolder or LauncherScreen.GamesLibrary or LauncherScreen.AppUpdates or LauncherScreen.PlexSettings or LauncherScreen.RecompsFolder or LauncherScreen.RecompsSettings or LauncherScreen.PieceAppSettings;
 
@@ -686,6 +688,7 @@ public sealed class LauncherNavigation
         LauncherScreen.Diagnostic => "/settings/diagnostic",
         LauncherScreen.WebSettings => "/settings/web",
         LauncherScreen.WebAccounts => "/settings/web/accounts",
+        LauncherScreen.Notifications => "/settings/notifications",
         LauncherScreen.Tailscale => "/settings/tailscale",
         LauncherScreen.Controls => "/settings/controls",
         LauncherScreen.ControlsMouse => "/settings/controls/mouse",
@@ -764,6 +767,7 @@ public sealed class LauncherNavigation
             "/settings/diagnostic" => LauncherScreen.Diagnostic,
             "/settings/web" => LauncherScreen.WebSettings,
             "/settings/web/accounts" => LauncherScreen.WebAccounts,
+            "/settings/notifications" => LauncherScreen.Notifications,
             "/settings/tailscale" => LauncherScreen.Tailscale,
             "/settings/controls" => LauncherScreen.Controls,
             "/settings/controls/mouse" => LauncherScreen.ControlsMouse,
@@ -892,6 +896,10 @@ public sealed class LauncherNavigation
         else if (Screen is LauncherScreen.WebSettings or LauncherScreen.WebAccounts)
         {
             MenuIndex = MenuIndexOf(WebMenuId);
+        }
+        else if (Screen == LauncherScreen.Notifications)
+        {
+            MenuIndex = MenuIndexOf(NotificationsMenuId);
         }
     }
 
@@ -1055,7 +1063,7 @@ public sealed class LauncherNavigation
 
     private bool InSettings => Screen is LauncherScreen.Settings or LauncherScreen.Status or LauncherScreen.CanRun or LauncherScreen.Updates or LauncherScreen.Network
         or LauncherScreen.Folders or LauncherScreen.Bluetooth or LauncherScreen.Sound or LauncherScreen.Help or LauncherScreen.Install or LauncherScreen.Restart or LauncherScreen.Pin
-        or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale
+        or LauncherScreen.Diagnostic or LauncherScreen.WebSettings or LauncherScreen.WebAccounts or LauncherScreen.Tailscale or LauncherScreen.Notifications
         or LauncherScreen.Controls or LauncherScreen.ControlsMouse or LauncherScreen.ControlsController or LauncherScreen.ControlsRemote or LauncherScreen.Background;
 
     // The remote's Home and Menu keys: press Back again and again through each screen's own Back handling, so a page
@@ -1225,6 +1233,7 @@ public sealed class LauncherNavigation
                 break;
             case LauncherScreen.Diagnostic:
             case LauncherScreen.WebSettings:
+            case LauncherScreen.Notifications:
             case LauncherScreen.Tailscale:
                 // The page moves between its buttons and presses them; Back returns to the list.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
@@ -1674,6 +1683,10 @@ public sealed class LauncherNavigation
                 else if (MenuFocusId == WebMenuId)
                 {
                     Screen = LauncherScreen.WebSettings;
+                }
+                else if (MenuFocusId == NotificationsMenuId)
+                {
+                    Screen = LauncherScreen.Notifications;
                 }
                 else if (MenuFocusId == TailscaleMenuId)
                 {
