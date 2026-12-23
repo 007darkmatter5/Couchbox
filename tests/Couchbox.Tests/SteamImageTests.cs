@@ -89,9 +89,9 @@ public class SteamImageTests
         Assert.DoesNotContain("pipewire", Read("image/mkosi.conf"), StringComparison.OrdinalIgnoreCase);
         var post = Read("image/mkosi.postinst.chroot");
         Assert.Contains("systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service", post);
-        // Started by its sockets, never at login: the links into default.target are taken out again.
-        Assert.Contains("rm -f /etc/systemd/user/default.target.wants/pipewire.service", post);
-        Assert.Contains("/etc/systemd/user/default.target.wants/pipewire-pulse.service", post);
+        // Socket-activated, and safe when it also starts at login: the sink is nofail and the pick restarts it.
+        Assert.Contains("socket-activated", post);
+        Assert.Contains("nofail", post);
         // That enabling is inside the PC-only block.
         Assert.True(post.IndexOf("pipewire.socket", StringComparison.Ordinal) > post.IndexOf("DISTRIBUTION_ARCHITECTURE:-} == amd64", StringComparison.Ordinal));
     }
