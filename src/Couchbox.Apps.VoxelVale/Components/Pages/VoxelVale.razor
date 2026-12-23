@@ -1,0 +1,55 @@
+@page "/voxelvale"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject GamePlayer Player
+@inject AppsPaths Paths
+@implements IDisposable
+
+<PageTitle>VoxelVale</PageTitle>
+
+@if (_vm.ShowBack)
+{
+    <h1 class="settings-title">@VoxelValePageModel.Title</h1>
+    <p class="settings-status net-message error" role="alert">@_vm.Problem</p>
+    <div class="net-buttons">
+        <button type="button" class="setting-button focused" @onclick="_vm.GoHome">@VoxelValePageModel.BackButtonLabel</button>
+    </div>
+}
+else
+{
+    <p class="app-playing" role="status" aria-live="polite">@_vm.CardText</p>
+}
+
+@code {
+    private VoxelValePageModel _vm = null!;
+
+    protected override void OnInitialized()
+    {
+        _vm = new VoxelValePageModel(Player, Paths);
+        _vm.Changed += OnChanged;
+        _vm.LeaveRequested += OnLeave;
+        Nav.Page = _vm;
+        _ = _vm.StartAsync();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    // VoxelVale is over (Quit in its pause panel, Home, Guide) or did not start: back to Couchbox Home.
+    private void OnLeave() => _ = InvokeAsync(() =>
+    {
+        Nav.Go(LauncherScreen.Home);
+        Navigation.NavigateTo(Nav.Path);
+    });
+
+    public void Dispose()
+    {
+        if (ReferenceEquals(Nav.Page, _vm))
+        {
+            Nav.Page = null;
+        }
+
+        _vm.Changed -= OnChanged;
+        _vm.LeaveRequested -= OnLeave;
+        _vm.Dispose();
+    }
+}

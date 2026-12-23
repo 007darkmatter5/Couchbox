@@ -1,0 +1,17 @@
+{
+  "id": "voxelvale",
+  "name": "VoxelVale",
+  "version": "0.1.0",
+  "compat": 3,
+  "assembly": "Couchbox.Apps.VoxelVale.dll",
+  "module": "Couchbox.Apps.VoxelVale.VoxelValeApp",
+  "routes": [
+    "/voxelvale"
+  ],
+  "payload": {
+    "name": "VoxelVale.x86_64",
+    "size": 75940064,
+    "sha256": "ba1b5d4b8ee5d30052f862ba1f6976012ab10f4e1308cc3659c3eb51ab357a96",
+    "env": "VOXELVALE_BINARY"
+  }
+}

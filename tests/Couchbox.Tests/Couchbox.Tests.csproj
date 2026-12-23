@@ -26,5 +26,6 @@
     <ProjectReference Include="../../src/Couchbox.Apps.Media/Couchbox.Apps.Media.csproj" />
     <ProjectReference Include="../../src/Couchbox.Apps.Steam/Couchbox.Apps.Steam.csproj" />
     <ProjectReference Include="../../src/Couchbox.Apps.TestApp/Couchbox.Apps.TestApp.csproj" />
+    <ProjectReference Include="../../src/Couchbox.Apps.VoxelVale/Couchbox.Apps.VoxelVale.csproj" />
   </ItemGroup>
 </Project>
