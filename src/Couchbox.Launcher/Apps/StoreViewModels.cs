@@ -226,6 +226,7 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
 
     /// <summary>Said when Install, Update or Remove is pressed while the app is open (Plex): the helper must not change it under the person.</summary>
     public const string IsOpenText = "Plex is open. Close it first, then try again.";
+    public const string SteamIsOpenText = "Steam is open. Close it first, then try again.";
 
     /// <summary>A failure older than this is not shown again when the page opens.</summary>
     public static readonly TimeSpan FailureShownFor = TimeSpan.FromMinutes(10);
@@ -274,10 +275,10 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     public bool IsGames => _app.Id == AppsCore.GamesId;
 
     /// <summary>The app has a settings page of its own behind the PIN (Plex).</summary>
-    public bool HasSettings => _app.Id is AppsCore.PlexId or AppsCore.RecompsId;
+    public bool HasSettings => _app.Id is AppsCore.PlexId or AppsCore.RecompsId or SteamApp.Id;
 
     /// <summary>Where the Settings button goes (the app's own settings, behind the PIN).</summary>
-    public LauncherScreen SettingsScreen => _app.Id == AppsCore.RecompsId ? LauncherScreen.RecompsSettings : LauncherScreen.PlexSettings;
+    public LauncherScreen SettingsScreen => _app.Id == AppsCore.RecompsId ? LauncherScreen.RecompsSettings : _app.Id == SteamApp.Id ? LauncherScreen.PieceAppSettings : LauncherScreen.PlexSettings;
 
     /// <summary>Puts the highlight on a button of the details (Back from Plex settings lands on Settings).</summary>
     public void FocusButton(string id)
@@ -307,7 +308,7 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
         : LauncherScreen.Games;
 
     /// <summary>The Store id of an app that opens its own piece screens (Weather): Open goes to its first route.</summary>
-    public bool OpensPieceApp => _app.IsPiece && _app.Id != LauncherNavigation.RecompsId && !HasPage && _app.Id != AppsCore.PlexId;
+    public bool OpensPieceApp => (_app.IsPiece && _app.Id != LauncherNavigation.RecompsId && !HasPage && _app.Id != AppsCore.PlexId) || _app.Id == SteamApp.Id;
 
     public string AppId => _app.Id!;
 
@@ -316,6 +317,7 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
         ? "It signs this box out of Tailscale first. Its saved settings on this box are deleted too."
         : IsSystem ? "Its saved settings on this box are deleted too."
         : _app.Id == AppsCore.PlexId ? "Your Plex sign-in stays on this box."
+        : _app.Id == SteamApp.Id ? "Your Steam sign-in and your games stay on this box."
         : OpensPieceApp ? "Its saved settings on this box are deleted too."
         : "Your game files are not touched.";
 
@@ -647,7 +649,7 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
         if (_appRunning?.Invoke() == true)
         {
             // Never change an app under the person while it is open.
-            Fail(IsOpenText);
+            Fail(_app.Id == SteamApp.Id ? SteamIsOpenText : IsOpenText);
             return;
         }
 

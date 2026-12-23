@@ -100,6 +100,7 @@ public sealed class LauncherNavigation
     public const string GamesId = "games";
     public const string PlexId = "plex";
     public const string RecompsId = "recomps";
+    public const string SteamId = "steam";
 
     /// <summary>The Home tile that is always first. Plex and Retro Games follow it once installed; Settings is always last.</summary>
     public static readonly string[] BaseTiles = [StoreId, SettingsId];
@@ -346,6 +347,30 @@ public sealed class LauncherNavigation
         Changed?.Invoke();
     }
 
+    /// <summary>
+    /// A piece app that ran full screen (Steam) is over, or hidden in the background: back to Home with its tile highlighted, and (when it did not
+    /// open) a plain line there. Only acts while that app's page is the screen, so a person who already went elsewhere is not pulled back.
+    /// </summary>
+    public void PieceAppClosed(string id, string? notice)
+    {
+        if (Screen != LauncherScreen.PieceApp || PieceAppId != id)
+        {
+            return;
+        }
+
+        Screen = LauncherScreen.Home;
+        Page = null;
+        RefreshPieceApps();
+        var index = Tiles.ToList().IndexOf(id);
+        if (index >= 0)
+        {
+            Index = index;
+        }
+
+        Notice = notice;
+        Changed?.Invoke();
+    }
+
     /// <summary>True once after coming back from Plex settings: Plex's Store page puts the highlight on its Settings button.</summary>
     public bool PlexSettingsReturns { get; private set; }
 
@@ -365,6 +390,48 @@ public sealed class LauncherNavigation
         var was = PlexSettingsReturnsToUpdates;
         PlexSettingsReturnsToUpdates = false;
         return was;
+    }
+
+    /// <summary>Open a piece app's settings (the Store page's Settings button of Steam); they ask for the PIN themselves.</summary>
+    public void OpenPieceAppSettings(string id)
+    {
+        PieceAppId = id;
+        Go(LauncherScreen.PieceAppSettings);
+    }
+
+    /// <summary>True once after coming back from Steam's settings: Steam's Store page puts the highlight on its Settings button.</summary>
+    public bool SteamSettingsReturns { get; private set; }
+
+    public bool TakeSteamSettingsReturn()
+    {
+        var was = SteamSettingsReturns;
+        SteamSettingsReturns = false;
+        return was;
+    }
+
+    /// <summary>Set when Back leaves the app updates screen for Steam's settings: the Updates row there gets the highlight.</summary>
+    public bool SteamSettingsReturnsToUpdates { get; private set; }
+
+    public bool TakeSteamSettingsUpdatesReturn()
+    {
+        var was = SteamSettingsReturnsToUpdates;
+        SteamSettingsReturnsToUpdates = false;
+        return was;
+    }
+
+    // Steam's screens are not a page that starts Steam: Back from its settings returns to its Store page, never to /steam (which would start it).
+    // Any other piece app's settings return to the app.
+    private void LeavePieceSettings()
+    {
+        if (PieceAppId == SteamId)
+        {
+            SteamSettingsReturns = true;
+            StoreAppId = SteamId;
+            Screen = LauncherScreen.StoreApp;
+            return;
+        }
+
+        Screen = LauncherScreen.PieceApp;
     }
 
     // Back from Plex settings (or the PIN pad in front of it) returns to Plex's Store page with its Settings button highlighted.
@@ -1127,7 +1194,13 @@ public sealed class LauncherNavigation
             // Settings altogether. Nothing here reaches the page behind it.
             if (Page?.Handle(command) != true && command == NavCommand.Back)
             {
-                if (Screen == LauncherScreen.AppUpdates && AppUpdatesId == PlexId)
+                if (Screen == LauncherScreen.AppUpdates && AppUpdatesId == SteamId)
+                {
+                    SteamSettingsReturnsToUpdates = true;
+                    PieceAppId = SteamId;
+                    Screen = LauncherScreen.PieceAppSettings;
+                }
+                else if (Screen == LauncherScreen.AppUpdates && AppUpdatesId == PlexId)
                 {
                     // Entered from Plex settings: Esc on the pad goes back there, with the Updates row highlighted.
                     PlexSettingsReturnsToUpdates = true;
@@ -1150,8 +1223,8 @@ public sealed class LauncherNavigation
                 }
                 else if (Screen == LauncherScreen.PieceAppSettings)
                 {
-                    // Entered from a piece app's screens: Esc on the pad goes back there.
-                    Screen = LauncherScreen.PieceApp;
+                    // Entered from a piece app's screens (Steam: its Store page): Esc on the pad goes back there.
+                    LeavePieceSettings();
                 }
                 else if (Screen == LauncherScreen.PlexSettings)
                 {
@@ -1274,6 +1347,12 @@ public sealed class LauncherNavigation
                         PlexSettingsReturnsToUpdates = true;
                         Screen = LauncherScreen.PlexSettings;
                     }
+                    else if (AppUpdatesId == SteamId)
+                    {
+                        SteamSettingsReturnsToUpdates = true;
+                        PieceAppId = SteamId;
+                        Screen = LauncherScreen.PieceAppSettings;
+                    }
                     else
                     {
                         Screen = LauncherScreen.Home;
@@ -1309,7 +1388,7 @@ public sealed class LauncherNavigation
                 // The app's settings own their rows; Back from them returns to the app.
                 if (Page?.Handle(command) != true && command == NavCommand.Back)
                 {
-                    Screen = LauncherScreen.PieceApp;
+                    LeavePieceSettings();
                 }
 
                 break;

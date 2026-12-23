@@ -66,6 +66,12 @@
             Nav.Go(LauncherScreen.Plex);
             Navigation.NavigateTo(Nav.Path);
         }
+        // The same for Steam in front of the screen (Steam hidden in the background is not: Home shows).
+        if (Services.GetService(typeof(SteamPlayer)) is SteamPlayer { IsInFront: true })
+        {
+            Nav.OpenPieceApp(SteamApp.Id);
+            Navigation.NavigateTo(Nav.Path);
+        }
         // The background picture is read again on every visit to Home too.
         _picture = Look.Current;
         _credit = _picture is null ? null : Look.Credit;

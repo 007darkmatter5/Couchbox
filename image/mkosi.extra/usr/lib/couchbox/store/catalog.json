@@ -133,6 +133,42 @@
       }
     },
     {
+      "id": "steam",
+      "name": "Steam",
+      "short": "Play your Steam games on the TV with Steam Big Picture",
+      "kind": "flatpak",
+      "architectures": [
+        "x86_64"
+      ],
+      "size": "6 GB",
+      "download": "2 GB",
+      "needBytes": 6000000000,
+      "note": "Sign in once by scanning the QR code with the Steam app on your phone. Games are kept on this box, so make room for them. For children, use a Steam family or child account.",
+      "tile": {
+        "accent": "#2a475e",
+        "icon": "gamepad"
+      },
+      "flatpak": {
+        "ref": "app/com.valvesoftware.Steam/x86_64/stable",
+        "appId": "com.valvesoftware.Steam",
+        "remote": "flathub",
+        "commit": "e02cefb32ca349eb848d619d440ac74221e98dc310f0dc14e6540affb72c5b75",
+        "version": "1.0.0.87"
+      },
+      "package": {
+        "version": "1.0",
+        "compat": 3,
+        "testedWith": "0.6.65",
+        "needsCouchbox": "0.6.65",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/steam-1.0/couchbox-app-steam-1.0.tar.gz",
+        "size": 12274,
+        "sha256": "bbc12da7a314927b3103eecbfa252a78e9aff31976d7d1c41820bf33c67a4ef8",
+        "notes": [
+          "New: play your Steam games on the TV with Steam Big Picture."
+        ]
+      }
+    },
+    {
       "id": "recomps",
       "name": "Recomps",
       "short": "Play native PC recomps from your own Recomps folder",

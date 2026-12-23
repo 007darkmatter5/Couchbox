@@ -242,6 +242,14 @@ if [[ ${DISTRIBUTION_ARCHITECTURE:-} == amd64 || ${DISTRIBUTION_ARCHITECTURE:-} 
     || { echo "couchbox: vainfo missing" >&2; exit 1; }
   test -n "$(find /usr/lib -name iHD_drv_video.so -print -quit 2>/dev/null)" \
     || { echo "couchbox: iHD_drv_video.so (intel-media-va-driver-non-free) missing" >&2; exit 1; }
+  # Steam (0.6.65): PipeWire for the launcher user, started on demand (sockets), and the Steam library mount point.
+  for tool in pipewire pipewire-pulse wireplumber; do
+    command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
+  done
+  systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
+  # PipeWire is socket-activated (Steam opens the PulseAudio socket) and may also start at login: the sink object is "nofail", so a dmix that is not
+  # there yet cannot stop it, and couchbox-sound restarts it when the output file appears or changes (found in the 0.6.65 VM test).
+  mkdir -p /mnt/steam-library
   # Boot counting: systemd-bless-boot marks a boot good once boot-complete.target is reached.
   test -n "$(find /usr -name systemd-bless-boot -type f -print -quit)"
 fi

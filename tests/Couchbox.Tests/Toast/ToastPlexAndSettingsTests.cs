@@ -757,7 +757,7 @@ public class ToastImageTests
     [Fact]
     public void The_release_names_the_new_version_and_the_notes_only_say_what_changed()
     {
-        Assert.Contains("ImageVersion=0.6.64", Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.65", Read("image/mkosi.conf"));
         var notes = Read("whats-new/0.6.64.md");
         Assert.All(notes.Split('\n', StringSplitOptions.RemoveEmptyEntries), l => Assert.StartsWith("- ", l));
         Assert.DoesNotContain("not ", notes.ToLowerInvariant().Replace("notification", "").Replace("nothing", ""));

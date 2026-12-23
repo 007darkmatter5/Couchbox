@@ -27,6 +27,7 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
     public const string WaitingText = "Waiting for another update to finish…";
     public const string GamePlayingText = "A game is playing. Update when it is over.";
     public const string AppOpenText = "Plex is open. Close it first, then try again.";
+    public const string SteamOpenText = "Steam is open. Close it first, then try again.";
     public const string SystemBusyText = "Couchbox is updating. Try again in a few minutes.";
     public const string OfflineText = "Couldn't update. Check the network and try again.";
     public const string NoRoomText = "Not enough room to update. Free some space and try again.";
@@ -196,7 +197,7 @@ public sealed class AppUpdatePageModel : INavPage, IDisposable
         if (Safe(_appRunning))
         {
             // The app itself is open (Plex): nothing is updated under it.
-            _message = AppOpenText;
+            _message = _id == SteamApp.Id ? SteamOpenText : AppOpenText;
             return;
         }
 

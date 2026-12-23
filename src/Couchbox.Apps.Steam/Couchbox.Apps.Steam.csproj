@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Couchbox.Apps.Steam</RootNamespace>
+    <AssemblyName>Couchbox.Apps.Steam</AssemblyName>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="MudBlazor" Version="9.14.0" />
+    <ProjectReference Include="../Couchbox.Launcher/Couchbox.Launcher.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

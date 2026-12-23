@@ -814,6 +814,14 @@ public sealed partial class AppsCore
 
     private async Task SetUpAppFoldersAsync(CatalogApp app)
     {
+        if (app.Id == SteamApp.Id)
+        {
+            // Steam (0.6.65): its own folder (the launcher user's), where its HOME is made at the first start. It stays when Steam is removed
+            // (the sign-in is in it); the games are in /mnt/steam-library and stay too.
+            await SetUpGenericPieceFolderAsync(app);
+            return;
+        }
+
         if (app.Id != PlexId)
         {
             return;

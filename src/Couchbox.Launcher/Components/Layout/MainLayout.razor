@@ -70,7 +70,7 @@
         Nav.PieceAppsSource ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths piecePaths || Services.GetService(typeof(Couchbox.Launcher.Apps.Host.AppRegistry)) is not Couchbox.Launcher.Apps.Host.AppRegistry pieceRegistry
             ? []
             : Couchbox.Launcher.Apps.InstalledStore.Read(piecePaths)
-                .Where(a => a.Kind == "piece" && a.Id != Couchbox.Launcher.Apps.AppsCore.RecompsId)
+                .Where(a => (a.Kind == "piece" && a.Id != Couchbox.Launcher.Apps.AppsCore.RecompsId) || a.Id == Couchbox.Launcher.Apps.SteamApp.Id)
                 .Select(a => pieceRegistry.Find(a.Id))
                 .Where(sel => sel is { Loaded: true } && sel.Routes.Count > 0)
                 .Select(sel => new Couchbox.Launcher.Focus.LauncherNavigation.PieceAppInfo(sel!.Id, sel.Name, sel.Routes[0]))
@@ -267,7 +267,8 @@
     // While a game or Plex runs (and for a moment after) every key and pad press is theirs, not the launcher's.
     private bool GameIsUsingInput() =>
         (Services.GetService(typeof(GamePlayer)) as GamePlayer)?.IgnoreInput == true
-        || (Services.GetService(typeof(PlexPlayer)) as PlexPlayer)?.IgnoreInput == true;
+        || (Services.GetService(typeof(PlexPlayer)) as PlexPlayer)?.IgnoreInput == true
+        || (Services.GetService(typeof(SteamPlayer)) as SteamPlayer)?.IgnoreInput == true;
 
     private Task Apply(NavCommand command)
     {

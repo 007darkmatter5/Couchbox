@@ -6,6 +6,7 @@
 @inject AppsPaths Paths
 @inject GamePlayer Player
 @inject PlexPlayer Plex
+@inject IServiceProvider Services
 @inject UpdateService OsUpdate
 @inject AppRegistry AppPieces
 @inject AppState PieceState
@@ -56,7 +57,7 @@
         _model = new AppUpdatePageModel(
             Id ?? AppsCore.GamesId, Source, Client, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
             gameRunning: () => Player.IsPlaying, osUpdateBusy: () => OsUpdate.Busy,
-            appRunning: () => (Id ?? string.Empty) == AppsCore.PlexId && Plex.IsRunning,
+            appRunning: () => ((Id ?? string.Empty) == AppsCore.PlexId && Plex.IsRunning) || ((Id ?? string.Empty) == SteamApp.Id && Services.GetService(typeof(SteamPlayer)) is SteamPlayer { IsRunning: true }),
             context: () => new AppUpdateContext(Paths, OsUpdate.CurrentVersion, AppApi.Supported, PieceState),
             versionOf: () => AppPieces.VersionOf(Id ?? string.Empty),
             afterUpdate: () => OsUpdate.RestartLauncherIfStaleAsync());
