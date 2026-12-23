@@ -313,8 +313,12 @@ public sealed class WhatsNewTests : IDisposable
         Assert.False(nav.NotesFocused);
         nav.Apply(NavCommand.Down);
         Assert.Equal(1, nav.SettingsIndex);
+        // The "Include beta apps" switch is the third stop (0.6.66).
         nav.Apply(NavCommand.Down);
-        Assert.Equal(1, nav.SettingsIndex);
+        Assert.Equal(2, nav.SettingsIndex);
+        nav.Apply(NavCommand.Down);
+        Assert.Equal(2, nav.SettingsIndex);
+        nav.Apply(NavCommand.Left);
         nav.Apply(NavCommand.Left);
         Assert.Equal(0, nav.SettingsIndex);
     }

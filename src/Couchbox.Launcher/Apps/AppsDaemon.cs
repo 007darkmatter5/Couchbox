@@ -46,7 +46,9 @@ public sealed class AppsDispatcher
             return request.Op switch
             {
                 "status" => Serialize(_core.GetStatus()),
-                "install" => Serialize(await _core.StartInstallAsync(request.Id, ct, request.ScreensOnly)),
+                "install" => Serialize(await _core.StartInstallAsync(request.Id, ct, request.ScreensOnly, request.Channel)),
+                "return-to-stable" => Serialize(_core.StartReturnToStable(request.Id)),
+                "beta-switch" => Serialize(_core.SetIncludeBeta(request.On)),
                 "remove" => Serialize(_core.StartRemove(request.Id)),
                 "restart-launcher" => Serialize(_core.RestartLauncher()),
                 "reboot" => Serialize(_core.RebootBox()),

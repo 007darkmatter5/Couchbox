@@ -285,9 +285,10 @@ public sealed class LauncherNavigation
 
     public const string CheckButtonId = "check";
     public const string UpdateButtonId = "update";
+    public const string BetaButtonId = "beta";
 
-    /// <summary>The two buttons of the Updates screen, top to bottom.</summary>
-    public static readonly string[] SettingsButtons = [CheckButtonId, UpdateButtonId];
+    /// <summary>The buttons of the Updates screen, top to bottom: the two update buttons, then the "Include beta apps" switch (0.6.66).</summary>
+    public static readonly string[] SettingsButtons = [CheckButtonId, UpdateButtonId, BetaButtonId];
 
     /// <summary>Home tiles per row (the CSS grid uses the same number).</summary>
     public const int HomeColumns = 4;

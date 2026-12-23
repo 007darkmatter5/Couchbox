@@ -1,0 +1,11 @@
+{
+  "id": "test-app",
+  "name": "Test App",
+  "version": "1.0",
+  "compat": 3,
+  "assembly": "Couchbox.Apps.TestApp.dll",
+  "module": "Couchbox.Apps.TestApp.TestApp",
+  "routes": [
+    "/test-app"
+  ]
+}

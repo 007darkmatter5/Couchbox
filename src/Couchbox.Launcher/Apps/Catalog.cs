@@ -177,8 +177,16 @@ public sealed record CatalogApp(
     CatalogSystem? System = null,
     [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogArcadeConverter))] CatalogArcade? Arcade = null,
     [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogTileConverter))] CatalogTile? Tile = null,
-    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogPackageConverter))] CatalogPackage? Package = null)
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogPackageConverter))] CatalogPackage? Package = null,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(CatalogPackageConverter))] CatalogPackage? Beta = null,
+    string? Channel = null)
 {
+    /// <summary>An app that only exists as a beta (it came from the list's "betaApps"): hidden from the Store unless "Include beta apps" is on.</summary>
+    public bool IsBetaOnly => Channel == Catalog.BetaChannel;
+
+    /// <summary>This app as its beta build: the same entry with the beta piece where the stable one was.</summary>
+    public CatalogApp AsBetaBuild() => Beta is null ? this : this with { Package = Beta };
+
     public bool IsSystem => Kind == Catalog.SystemKind;
 
     /// <summary>An app that is only its piece plus a program the piece names (see <see cref="Catalog.PieceKind"/>).</summary>
@@ -202,11 +210,18 @@ public sealed record CatalogApp(
 /// </summary>
 public sealed class Catalog
 {
-    private sealed record Doc(int Version, long? Serial, List<CatalogApp>? Apps);
+    private sealed record Doc(int Version, long? Serial, List<CatalogApp>? Apps, List<CatalogApp>? BetaApps = null);
 
     public const int KnownVersion = 1;
     public const string FlatpakKind = "flatpak";
     public const string SystemKind = "system";
+
+    /// <summary>
+    /// The beta channel (0.6.66). Beta things live INSIDE the same signed list, where a 0.6.65 or older Couchbox never looks: beta-only apps are in
+    /// the top-level "betaApps" array (an unknown field, ignored by older versions) and a beta build of an existing app is the optional "beta"
+    /// object on that app (also an unknown field, ignored). The stable "apps" entries and their "package" are never changed by it.
+    /// </summary>
+    public const string BetaChannel = "beta";
 
     /// <summary>
     /// An app that is only its piece (0.6.55): no flatpak of its own. What it needs on the box (a program, as a payload) is named by the piece's
@@ -234,11 +249,29 @@ public sealed class Catalog
 
     public static Catalog Empty { get; } = new([]);
 
-    public Catalog(IReadOnlyList<CatalogApp> apps, int serial = 0)
+    public Catalog(IReadOnlyList<CatalogApp> apps, int serial = 0, IReadOnlyList<CatalogApp>? betaApps = null, bool betaOn = false)
     {
-        Apps = apps;
+        StableApps = apps;
+        BetaApps = betaApps ?? [];
+        BetaOn = betaOn;
+        Apps = betaOn && BetaApps.Count > 0 ? [.. apps, .. BetaApps] : apps;
         Serial = serial;
     }
+
+    /// <summary>The same list seen with "Include beta apps" on or off. Off: beta-only apps are not in <see cref="Apps"/> and no beta build is offered.</summary>
+    public Catalog WithBeta(bool on) => on == BetaOn ? this : new Catalog(StableApps, Serial, BetaApps, on);
+
+    /// <summary>True when "Include beta apps" is on for this view of the list.</summary>
+    public bool BetaOn { get; }
+
+    /// <summary>The ordinary apps only (what a box that does not know the beta channel sees).</summary>
+    public IReadOnlyList<CatalogApp> StableApps { get; }
+
+    /// <summary>The beta-only apps the list carries, whether or not they are shown.</summary>
+    public IReadOnlyList<CatalogApp> BetaApps { get; }
+
+    /// <summary>The beta build of this app that may be offered now (switch on and the list has one), else null.</summary>
+    public CatalogPackage? BetaBuildOf(CatalogApp app) => BetaOn && !app.IsBetaOnly ? app.Beta : null;
 
     /// <summary>The anti-rollback counter of a feed or built-in list. 0 when the file has none.</summary>
     public int Serial { get; }
@@ -247,6 +280,9 @@ public sealed class Catalog
     public IReadOnlyList<CatalogApp> Apps { get; }
 
     public CatalogApp? Find(string? id) => id is null ? null : Apps.FirstOrDefault(a => a.Id == id);
+
+    /// <summary>Like <see cref="Find"/> but also a beta-only app that is not shown right now (an installed one keeps its Home tile art with the switch off).</summary>
+    public CatalogApp? FindAny(string? id) => Find(id) ?? (id is null ? null : BetaApps.FirstOrDefault(a => a.Id == id));
 
     public static string CurrentArch() => RuntimeInformation.OSArchitecture switch
     {
@@ -294,8 +330,25 @@ public sealed class Catalog
                 }
             }
 
+            // Beta (0.6.66): a beta build only counts on an app that has a usable stable piece, and only if it is a newer version than the stable one.
+            for (var i = 0; i < apps.Count; i++)
+            {
+                apps[i] = apps[i] with { Beta = CleanBetaBuild(apps[i], allowHttp), Channel = null };
+            }
+
+            var betaApps = new List<CatalogApp>();
+            foreach (var app in doc.BetaApps ?? [])
+            {
+                if (app is not null && app.Kind == PieceKind && Usable(app, allowHttp)
+                    && apps.All(a => a.Id != app.Id) && betaApps.All(a => a.Id != app.Id)
+                    && CleanPackage(app, allowHttp) is { Downloadable: true } package)
+                {
+                    betaApps.Add((app with { Tile = TileArtResolver.CleanTile(app.Tile), Package = package, Beta = null, Channel = BetaChannel }));
+                }
+            }
+
             var serial = doc.Serial is >= 1 and <= int.MaxValue ? (int)doc.Serial.Value : 0;
-            catalog = new Catalog(apps, serial);
+            catalog = new Catalog(apps, serial, betaApps);
             return true;
         }
         catch (JsonException)
@@ -334,6 +387,20 @@ public sealed class Catalog
         var notes = (p.Notes ?? []).Select(n => n.Trim()).Where(n => n.Length > 0)
             .Select(n => n.Length > MaxNoteLength ? n[..(MaxNoteLength - 1)] + "…" : n).Take(MaxNotes).ToList();
         return p with { Notes = notes };
+    }
+
+    /// <summary>The beta build of an app if it is usable (a full package, downloadable, newer than the stable one), else null.</summary>
+    private static CatalogPackage? CleanBetaBuild(CatalogApp app, bool allowHttp)
+    {
+        if (app.Beta is null || app.Package is not { Version: not null } stable
+            || CleanPackage(app with { Package = app.Beta }, allowHttp) is not { Downloadable: true } beta
+            || Host.AppManifest.ParseVersion(beta.Version) is not { } betaVersion
+            || Host.AppManifest.ParseVersion(stable.Version) is not { } stableVersion || betaVersion <= stableVersion)
+        {
+            return null;
+        }
+
+        return beta;
     }
 
     private static bool Usable(CatalogApp a, bool allowHttp)

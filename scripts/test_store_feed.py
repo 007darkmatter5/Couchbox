@@ -460,6 +460,129 @@ class ToolTests(unittest.TestCase):
         tool.check_piece(media, errs, "media")
         self.assertEqual([], errs)
 
+    # ---- 0.6.66: the beta channel ----------------------------------------------------------
+
+    def beta_cat(self):
+        cat = copy.deepcopy(self.cat)
+        weather = next(a for a in cat["apps"] if a["id"] == "weather")
+        weather["beta"] = dict(weather["package"], version="1.1", sha256="b" * 64, size=1234,
+                               url="https://github.com/007darkmatter5/Couchbox/releases/download/weather-1.1/couchbox-app-weather-1.1.tar.gz")
+        return cat, weather
+
+    def test_the_shipped_catalog_lists_the_test_app_only_as_a_beta_only_app(self):
+        self.assertNotIn("test-app", [a["id"] for a in self.cat["apps"]])
+        (beta,) = self.cat["betaApps"]
+        self.assertEqual(("test-app", "piece", "beta"), (beta["id"], beta["kind"], beta["channel"]))
+        self.assertEqual("0.6.66", beta["package"]["needsCouchbox"])
+        self.assertEqual("1.0", beta["package"]["version"])
+        self.assertEqual([], tool.check_catalog(self.cat))
+
+    def test_a_beta_build_of_an_app_and_beta_only_apps_pass_check(self):
+        cat, _ = self.beta_cat()
+        self.assertEqual([], tool.check_catalog(cat))
+
+    def test_beta_apps_are_checked_like_ordinary_ones_and_each_rule_is_enforced(self):
+        def errors(change):
+            cat, weather = self.beta_cat()
+            change(cat, weather)
+            return tool.check_catalog(cat)
+
+        self.assertTrue(errors(lambda c, w: w["beta"].update(version="1.0")))               # not newer than stable
+        self.assertTrue(errors(lambda c, w: w["beta"].update(version="0.9")))
+        self.assertTrue(errors(lambda c, w: w["beta"].update(version="1.1-beta.1")))         # plain numbers only
+        self.assertTrue(errors(lambda c, w: w["beta"].pop("url")))                           # must be downloadable
+        self.assertTrue(errors(lambda c, w: w["beta"].update(url="http://example.invalid/x.tar.gz")))
+        self.assertTrue(errors(lambda c, w: w["beta"].update(sha256="nope")))
+        self.assertTrue(errors(lambda c, w: w["beta"].update(needsCouchbox="x")))
+        self.assertTrue(errors(lambda c, w: w.pop("package")))                               # a beta build needs a stable package beside it
+        self.assertTrue(errors(lambda c, w: w.update(beta="1.1")))
+        self.assertTrue(errors(lambda c, w: c.update(betaApps={})))                          # a list
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].update(kind="flatpak")))        # beta-only apps are pieces
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].update(channel="stable")))
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].update(beta=dict(w["beta"]))))
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].pop("package")))
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0]["package"].pop("url")))
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].update(id="weather")))          # clashes with an ordinary app
+        self.assertTrue(errors(lambda c, w: c["betaApps"].append(dict(c["betaApps"][0]))))   # repeated
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].update(architectures=["arm"])))
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].update(name="")))
+        self.assertTrue(errors(lambda c, w: c["betaApps"][0].update(flatpak={})))
+
+    def test_check_prints_the_beta_parts(self):
+        cat, _ = self.beta_cat()
+        path = self.write_catalog(cat)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, tool.main(["check", path]))
+        self.assertIn("1 beta-only app(s): test-app; beta builds: weather 1.1", out.getvalue())
+
+    def test_pins_include_the_beta_build_and_the_beta_only_packages(self):
+        cat, _ = self.beta_cat()
+        seen = []
+
+        class Resp:
+            def __init__(self, data):
+                self.data, self.done = data, False
+
+            def read(self, n):
+                if self.done:
+                    return b""
+                self.done = True
+                return self.data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake(req, timeout=0):
+            seen.append(req.full_url)
+            return Resp(b"")
+
+        original = tool.urllib.request.urlopen
+        tool.urllib.request.urlopen = fake
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                tool.main(["pins", self.write_catalog(cat)])
+        finally:
+            tool.urllib.request.urlopen = original
+        self.assertIn("https://github.com/007darkmatter5/Couchbox/releases/download/weather-1.1/couchbox-app-weather-1.1.tar.gz", seen)
+        self.assertIn("https://github.com/007darkmatter5/Couchbox/releases/download/test-app-1.0/couchbox-app-test-app-1.0.tar.gz", seen)
+        self.assertIn("https://github.com/007darkmatter5/Couchbox/releases/download/weather-1.0/couchbox-app-weather-1.0.tar.gz", seen)
+
+    def test_attach_fills_the_beta_only_apps_package_from_the_build_output(self):
+        cat = copy.deepcopy(self.cat)
+        cat["betaApps"][0]["package"] = {"version": "0.9", "compat": 3}
+        apps = os.path.join(self.dir, "apps.json")
+        with open(apps, "w") as fh:
+            json.dump([{"id": "test-app", "version": "1.0", "compat": 3, "testedWith": "0.6.66", "file": "couchbox-app-test-app-1.0.tar.gz", "size": 99, "sha256": "c" * 64}], fh)
+        out = os.path.join(self.dir, "attached.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, tool.main(["attach", self.write_catalog(cat), "--apps", apps, "--base-url", "https://example.invalid/test-app-1.0", "--out", out]))
+        attached = json.load(open(out))
+        self.assertEqual("1.0", attached["betaApps"][0]["package"]["version"])
+        self.assertEqual(99, attached["betaApps"][0]["package"]["size"])
+
+    def test_the_signature_is_over_the_exact_bytes_so_a_beta_list_signs_and_verifies_like_any_other(self):
+        cat, _ = self.beta_cat()
+        path = self.write_catalog(cat)
+        env = os.path.join(self.dir, "env.json")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, tool.main(["sign", path, "--key", self.key, "--out", env, "--serial", "24"]))
+            self.assertEqual(0, tool.main(["verify", env, "--keys", self.keys, "--serial", "24"]))
+        envelope = json.load(open(env))
+        raw = base64.b64decode(envelope["catalog"])
+        self.assertEqual(24, json.loads(raw)["serial"])
+        self.assertIn(b"betaApps", raw)
+        # Only the serial differs from the file that was signed.
+        self.assertEqual(json.loads(open(path).read()) | {"serial": 24}, json.loads(raw))
+
+    def test_a_catalog_without_any_beta_things_checks_exactly_as_before(self):
+        cat = copy.deepcopy(self.cat)
+        cat.pop("betaApps")
+        self.assertEqual([], tool.check_catalog(cat))
+
     def test_the_shipped_keys_are_named_by_their_ids(self):
         keys = os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/keys")
         for name in os.listdir(keys):

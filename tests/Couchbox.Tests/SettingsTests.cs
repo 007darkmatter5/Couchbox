@@ -81,7 +81,7 @@ public class SettingsTests : TestContext
         Assert.Contains("Version 0.2.0", layout.Find(".settings-version").TextContent);
         var buttons = layout.FindAll(".setting-button");
         Assert.Equal(
-            new[] { "Check for updates", "Update now" },
+            new[] { "Check for updates", "Update now", "Include beta apps: Off" },
             buttons.Select(b => b.TextContent.Trim()).ToArray());
         Assert.Equal("Check for updates", Focused(layout));
     }
@@ -138,9 +138,14 @@ public class SettingsTests : TestContext
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
         Assert.Equal("Update now", Focused(layout));
 
+        // The third stop is the "Include beta apps" switch (0.6.66); there is nothing below it.
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
-        Assert.Equal("Update now", Focused(layout));
+        Assert.Equal("Include beta apps: Off", Focused(layout));
 
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowDown", false));
+        Assert.Equal("Include beta apps: Off", Focused(layout));
+
+        await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowUp", false));
         await layout.InvokeAsync(() => layout.Instance.OnKey("ArrowUp", false));
         Assert.Equal("Check for updates", Focused(layout));
 

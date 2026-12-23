@@ -14,6 +14,73 @@ public sealed partial class AppsCore
 
     private SemVer CouchboxVersion => (_couchbox ?? (() => VersionInfo.Read(UpdatePaths.Default)))();
 
+    /// <summary>
+    /// "Go back to the stable version" (0.6.66): the app is installed with a newer copy than the stable one the list names (a beta build). The stable
+    /// copy is put back if it is not on the box (it normally is: the last two versions are kept), every newer installed copy goes, and the launcher
+    /// restarts to open the stable one. The app's saved settings (its state folder) and its record are not touched.
+    /// </summary>
+    public AppsResult StartReturnToStable(string? id)
+    {
+        var app = Resolve(id);
+        if (app is null || !app.IsPiece || app.Package is not { Downloadable: true } package
+            || AppManifest.ParseVersion(package.Version) is not { } stable
+            || !InstalledStore.IsInstalled(_paths, app.Id!)
+            || AppPackages.BestOnDisk(_paths, app.Id!, AppApi.Supported) is not { } best || best <= stable)
+        {
+            return AppsResult.Fail(AppsCodes.Invalid, "Unknown request.");
+        }
+
+        if (!TryBegin())
+        {
+            return AppsResult.Fail(AppsCodes.Busy, AppsSentences.Busy);
+        }
+
+        SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
+        Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, async () =>
+        {
+            var have = AppHost.Discover(_paths).Any(c => c.Manifest.Id == app.Id && c.Manifest.ParsedVersion == stable
+                && AppApi.Supported.Contains(c.Manifest.Compat) && AppHost.FilesMatch(c, out _));
+            if (!have)
+            {
+                if (!await _system.IsOnlineAsync([Endpoint(package.Url!)], Cancel))
+                {
+                    throw new IOException("no network");
+                }
+
+                await InstallPackageAsync(app, new PackageOffer(app.Id!, app.Name!, package.Version!, package.NoteList, PackageStatus.Update, package.NeedsCouchbox), 0, 90);
+            }
+
+            var state = new AppState(_paths);
+            foreach (var newer in AppHost.Discover(_paths).Where(c => c.Manifest.Id == app.Id && c.Source == AppSource.Installed && c.Manifest.ParsedVersion > stable).ToList())
+            {
+                TryDelete(newer.Dir);
+                state.Clear(app.Id!, newer.Manifest.Version!);
+            }
+
+            state.ResetTrial(app.Id!);
+            Report(AppsPhases.Installing, 95);
+            _log($"couchbox-apps: {app.Id} is back on the stable version {package.Version}");
+        }, updating: true, restartLauncherAfter: true));
+        return AppsResult.Success(Status);
+    }
+
+    /// <summary>Turns "Include beta apps" on or off (the launcher asks, after its own PIN check). It lives on the data partition.</summary>
+    public AppsResult SetIncludeBeta(bool on)
+    {
+        try
+        {
+            BetaSwitch.Set(_paths, on);
+            _log($"couchbox-apps: include beta apps is {(on ? "on" : "off")}");
+            return AppsResult.Success(Status);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return AppsResult.Fail(AppsCodes.Failed, "Something went wrong.");
+        }
+    }
+
+    private static (string Host, int Port) Endpoint(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? (uri.Host, uri.Port) : ("localhost", 0);
+
     /// <summary>The app piece to install for this app now, or null (nothing newer, or it needs a newer Couchbox first).</summary>
     private PackageOffer? PackageToInstall(CatalogApp app) =>
         AppPackages.Evaluate(app, _paths, AppApi.Supported, CouchboxVersion) is { Status: PackageStatus.Update } offer ? offer : null;
