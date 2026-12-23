@@ -315,6 +315,36 @@ public sealed record EffectiveCatalog(Catalog Catalog, int Serial, string Source
     public const string FromFeed = "feed";
 }
 
+/// <summary>The "Include beta apps" switch of Settings, Updates (0.6.66). Off unless the file is there.</summary>
+public static class BetaSwitch
+{
+    public static bool IsOn(AppsPaths paths)
+    {
+        try
+        {
+            return File.Exists(paths.BetaFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Turns it on or off for good (until it is changed again). Root only in the real box: the helper calls this.</summary>
+    public static void Set(AppsPaths paths, bool on)
+    {
+        if (on)
+        {
+            Directory.CreateDirectory(paths.StoreDir);
+            File.WriteAllText(paths.BetaFile, "on\n");
+        }
+        else if (File.Exists(paths.BetaFile))
+        {
+            File.Delete(paths.BetaFile);
+        }
+    }
+}
+
 public static class StoreFeed
 {
     private static int s_warned;
@@ -337,6 +367,12 @@ public static class StoreFeed
     /// The last-good file is verified every time it is loaded, by every reader; if it does not verify it is ignored.
     /// </summary>
     public static EffectiveCatalog Load(AppsPaths paths, Action<string>? log = null)
+    {
+        var effective = LoadList(paths, log);
+        return effective with { Catalog = effective.Catalog.WithBeta(BetaSwitch.IsOn(paths)) };
+    }
+
+    private static EffectiveCatalog LoadList(AppsPaths paths, Action<string>? log)
     {
         var conf = StoreConf.Load(paths.StoreConfFile);
         var allowHttp = conf.AllowHttp;
@@ -784,7 +820,7 @@ public sealed class CatalogProvider(AppsPaths paths, Action<string>? log = null)
     {
         get
         {
-            var stamp = Stamp(paths.BuiltinCatalogFile) + Stamp(paths.LastGoodFile) + Stamp(paths.StoreConfFile) + Stamp(paths.KeysDir);
+            var stamp = Stamp(paths.BuiltinCatalogFile) + Stamp(paths.LastGoodFile) + Stamp(paths.StoreConfFile) + Stamp(paths.KeysDir) + Stamp(paths.BetaFile);
             if (StoreConf.Load(paths.StoreConfFile).TestKeysDir is { } testDir)
             {
                 stamp += Stamp(testDir);

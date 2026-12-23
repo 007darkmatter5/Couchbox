@@ -36,6 +36,10 @@
                     class="app-tile @(_vm.Index == index ? "focused" : null)"
                     @onclick="() => _vm.Activate(index)">
                 <span class="app-tile-name">@tile.Name</span>
+                @if (tile.Beta is { } beta)
+                {
+                    <span class="app-badge">@beta</span>
+                }
                 <span class="app-tile-line">@tile.Short</span>
                 @if (tile.State is { } state)
                 {

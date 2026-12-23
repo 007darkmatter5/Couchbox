@@ -326,7 +326,7 @@ public class Recomps12ReleaseTests
     [Fact]
     public void The_changelog_lists_only_what_changed_and_the_versions_are_bumped()
     {
-        Assert.Contains("ImageVersion=0.6.65", Repo("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.66", Repo("image/mkosi.conf"));
         Assert.Contains("\"version\": \"1.3\"", Repo("src/Couchbox.Apps.Recomps/app.src.json"));
         var notes = Repo("whats-new/0.6.57.md");
         Assert.DoesNotContain("Nothing else", notes);

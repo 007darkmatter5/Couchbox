@@ -218,6 +218,67 @@ def check_package(app, errs, where):
         errs.append(where + ": package.notes must be up to 12 short lines")
 
 
+def version_tuple(text):
+    return tuple(int(x) for x in text.split("."))
+
+
+def check_beta_build(app, errs, where):
+    """The optional "beta" object on an ordinary app (0.6.66): a beta build of that app, in the same shape as "package". Older boxes ignore the
+    unknown field. Mirrors Catalog.CleanBetaBuild: needs a stable package to sit beside, must be downloadable and a higher version than it."""
+    if "beta" not in app:
+        return
+    b = app["beta"]
+    stable = app.get("package")
+    if app.get("kind") not in ("flatpak", "piece") or not isinstance(b, dict) or not isinstance(stable, dict):
+        errs.append(where + ": beta needs a piece or flatpak app that has a package")
+        return
+    check_package({"kind": app["kind"], "package": b}, errs, where + " beta")
+    if not all(k in b for k in ("url", "size", "sha256")):
+        errs.append(where + ": beta needs a url, size and sha256")
+    elif isinstance(b.get("version"), str) and isinstance(stable.get("version"), str) and APPVER.match(b["version"]) \
+            and APPVER.match(stable["version"]) and version_tuple(b["version"]) <= version_tuple(stable["version"]):
+        errs.append(where + ": the beta version must be higher than the stable version")
+
+
+def check_beta_apps(cat, ids, errs):
+    """The optional top-level "betaApps" list (0.6.66): apps that only exist as a beta. It is a field older boxes do not know, so they never see
+    these. Each one is a piece app with a downloadable package; its id may not be one of the ordinary apps or repeat."""
+    if "betaApps" not in cat:
+        return
+    beta = cat["betaApps"]
+    if not isinstance(beta, list):
+        errs.append('"betaApps" must be a list')
+        return
+    for i, app in enumerate(beta):
+        where = "betaApps[%d]" % i
+        if not isinstance(app, dict) or not isinstance(app.get("id"), str) or not ID.match(app["id"]):
+            errs.append(where + ": id is wrong")
+            continue
+        where = "beta app " + app["id"]
+        if app["id"] in ids:
+            errs.append(where + ": id is also an ordinary app or repeated")
+        ids.add(app["id"])
+        if app.get("kind") != "piece":
+            errs.append(where + ": a beta-only app must be a piece app")
+            continue
+        if "channel" in app and app["channel"] != "beta":
+            errs.append(where + ': channel, if given, must be "beta"')
+        if "beta" in app:
+            errs.append(where + ": a beta-only app has no beta build of its own")
+        for key in ("name", "short"):
+            if not isinstance(app.get(key), str) or not app[key].strip():
+                errs.append("%s: %s is missing" % (where, key))
+        archs = app.get("architectures")
+        if not isinstance(archs, list) or not archs or not all(a in ARCHES for a in archs):
+            errs.append(where + ": architectures must be a list of " + "/".join(ARCHES))
+        if not isinstance(app.get("needBytes", 0), int) or app.get("needBytes", 0) < 0:
+            errs.append(where + ": needBytes is wrong")
+        check_piece(app, errs, where)
+        check_package(app, errs, where)
+        if not isinstance(app.get("package"), dict) or not all(k in app["package"] for k in ("url", "size", "sha256")):
+            errs.append(where + ": needs a package with a url, size and sha256")
+
+
 def check_catalog(cat):
     """Returns a list of problems (empty = fine)."""
     errs = []
@@ -260,6 +321,8 @@ def check_catalog(cat):
             errs.append(where + ": needBytes is wrong")
         {"flatpak": check_flatpak, "system": check_system, "piece": check_piece}[app["kind"]](app, errs, where)
         check_package(app, errs, where)
+        check_beta_build(app, errs, where)
+    check_beta_apps(cat, ids, errs)
     return errs
 
 
@@ -282,6 +345,10 @@ def cmd_check(a):
         return 1
     print("ok: serial %d, %d app(s): %s" % (cat["serial"], len(cat["apps"]),
                                            ", ".join("%s (%s)" % (x["id"], x["kind"]) for x in cat["apps"])))
+    beta = [x["id"] + " " + x["beta"]["version"] for x in cat["apps"] if "beta" in x]
+    if cat.get("betaApps") or beta:
+        print("ok: beta: %d beta-only app(s): %s; beta builds: %s" % (
+            len(cat.get("betaApps") or []), ", ".join(x["id"] for x in cat.get("betaApps") or []) or "none", ", ".join(beta) or "none"))
     return 0
 
 
@@ -352,7 +419,7 @@ def cmd_attach(a):
     for item in a.notes or []:
         pid, _, line = item.partition("=")
         notes.setdefault(pid, []).append(line)
-    for app in cat["apps"]:
+    for app in cat["apps"] + (cat.get("betaApps") or []):
         piece = pieces.get(app["id"])
         if piece is None or app["kind"] not in ("flatpak", "piece"):
             continue
@@ -375,7 +442,7 @@ def cmd_attach(a):
     with open(a.out, "w") as f:
         json.dump(cat, f, indent=2)
         f.write("\n")
-    print("attached: %s" % ", ".join("%s %s" % (x["id"], x["package"]["version"]) for x in cat["apps"] if "package" in x))
+    print("attached: %s" % ", ".join("%s %s" % (x["id"], x["package"]["version"]) for x in cat["apps"] + (cat.get("betaApps") or []) if "package" in x))
     return 0
 
 
@@ -482,6 +549,15 @@ def cmd_pins(a):
         else:
             for p in app["system"]["payloads"]:
                 pins.append((app["id"] + "/" + p["arch"], p["url"], p["size"], p["sha256"]))
+        # A beta build of an ordinary app is pinned like its stable package (0.6.66).
+        bt = app.get("beta")
+        if bt is not None and "url" in bt:
+            pins.append((app["id"] + "/beta", bt["url"], bt["size"], bt["sha256"]))
+    # Beta-only apps (0.6.66): their package is pinned too.
+    for app in cat.get("betaApps") or []:
+        pk = app.get("package")
+        if pk is not None and "url" in pk:
+            pins.append((app["id"] + "/beta-package", pk["url"], pk["size"], pk["sha256"]))
     bad = 0
     for name, url, size, sha in pins:
         h, n = hashlib.sha256(), 0

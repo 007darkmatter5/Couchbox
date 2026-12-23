@@ -60,7 +60,8 @@ public sealed class TileGrid
     }
 }
 
-public sealed record StoreTile(string Id, string Name, string Short, string? State, string? Note, bool Supported);
+/// <summary><paramref name="Beta"/> is the badge text of a beta thing ("Beta", or "Beta available" on an app that has a beta build to try), else null.</summary>
+public sealed record StoreTile(string Id, string Name, string Short, string? State, string? Note, bool Supported, string? Beta = null);
 
 /// <summary>The Store page: a grid of big tiles from the list in use (the built-in one, or a newer one from the feed).</summary>
 public sealed class StoreViewModel : INavPage
@@ -160,10 +161,28 @@ public sealed class StoreViewModel : INavPage
                 state = "Installed";
             }
 
-            tiles.Add(new StoreTile(app.Id!, app.Name!, app.Short!, state, supported ? null : AppsSentences.PcsOnly, supported));
+            tiles.Add(new StoreTile(app.Id!, app.Name!, app.Short!, state, supported ? null : AppsSentences.PcsOnly, supported, supported ? BetaBadge(app, installed.Contains(app.Id!)) : null));
         }
 
         return tiles;
+    }
+
+    // "Beta" on a beta-only app and on an app whose installed copy is a beta build; "Beta available" on an app that has a newer beta build to try (switch on only).
+    private string? BetaBadge(CatalogApp app, bool isInstalled)
+    {
+        if (app.IsBetaOnly)
+        {
+            return BetaText.Badge;
+        }
+
+        var catalog = _catalog.Catalog;
+        var installedVersion = isInstalled && app.Package is not null ? AppPackages.BestOnDisk(_paths, app.Id!, AppApi.Supported) : null;
+        if (BetaText.RunningBeta(app, installedVersion))
+        {
+            return BetaText.Badge;
+        }
+
+        return catalog.BetaBuildOf(app) is { } beta && BetaText.Newer(beta.Version, installedVersion) ? BetaText.Available : null;
     }
 
     public bool Handle(NavCommand command)
@@ -191,6 +210,24 @@ public sealed class StoreViewModel : INavPage
         _grid.Select(index);
         Handle(NavCommand.Select);
     }
+}
+
+/// <summary>The plain words and small checks of the beta channel (0.6.66), shared by the Store grid and an app's page.</summary>
+public static class BetaText
+{
+    public const string Badge = "Beta";
+    public const string Available = "Beta available";
+    public const string SwitchLabel = "Include beta apps";
+    public const string SwitchHelp = "Show test versions of apps in the Store. They may not work as well as the normal versions.";
+    public const string GoBackLabel = "Go back to the stable version";
+
+    /// <summary>The version text is newer than what is installed (or nothing is installed).</summary>
+    public static bool Newer(string? version, Version? installed) =>
+        AppManifest.ParseVersion(version) is { } v && (installed is null || v > installed);
+
+    /// <summary>The installed copy is newer than the stable version the list names: it can only be a beta build.</summary>
+    public static bool RunningBeta(CatalogApp app, Version? installed) =>
+        installed is not null && app.Package is { Downloadable: true } stable && AppManifest.ParseVersion(stable.Version) is { } sv && installed > sv;
 }
 
 public enum AppView
@@ -223,6 +260,8 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     public const string BackId = "back";
     public const string DoneId = "done";
     public const string SettingsId = "settings";
+    public const string BetaId = "beta";
+    public const string StableId = "stable";
 
     /// <summary>Said when Install, Update or Remove is pressed while the app is open (Plex): the helper must not change it under the person.</summary>
     public const string IsOpenText = "Plex is open. Close it first, then try again.";
@@ -232,6 +271,7 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     public static readonly TimeSpan FailureShownFor = TimeSpan.FromMinutes(10);
 
     private const int LostContactLimit = 10;
+    private const string StableChannel = "stable";
 
     private readonly CatalogApp _app;
     private readonly IAppsClient _client;
@@ -241,6 +281,8 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     private readonly TimeProvider _time;
     private readonly Func<bool>? _appRunning;
     private readonly IPieceRemoveChoice? _removeChoice;
+    private readonly Catalog? _list;
+    private string? _channel;
     private bool _forget;
     private string _action = AppsJobKinds.Install;
     private bool _updating;
@@ -248,8 +290,9 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     private int _lost;
     private bool _readyShown;
 
-    public AppPageViewModel(CatalogApp app, IAppsClient client, PinStore pins, AppsPaths paths, string arch, TimeProvider? time = null, Func<bool>? appRunning = null, IPieceRemoveChoice? removeChoice = null)
+    public AppPageViewModel(CatalogApp app, IAppsClient client, PinStore pins, AppsPaths paths, string arch, TimeProvider? time = null, Func<bool>? appRunning = null, IPieceRemoveChoice? removeChoice = null, Catalog? list = null)
     {
+        _list = list;
         _appRunning = appRunning;
         _removeChoice = removeChoice;
         _app = app;
@@ -335,6 +378,34 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
 
     public string? Note => _app.Note;
 
+    // ---- beta (0.6.66) ------------------------------------------------------------------
+
+    /// <summary>The app only exists as a beta: its page says Beta.</summary>
+    public bool BetaOnly => _app.IsBetaOnly;
+
+    /// <summary>The version of the app's screens that is on the box and in use, or null (not installed, or no screens of its own).</summary>
+    public Version? InstalledVersion => Installed && _app.IsPiece ? Host.AppPackages.BestOnDisk(_paths, _app.Id!, Host.AppApi.Supported) : null;
+
+    /// <summary>The installed copy is a beta build (a beta-only app, or a copy newer than the stable version the list names).</summary>
+    public bool RunningBeta => Installed && (_app.IsBetaOnly || BetaText.RunningBeta(_app, InstalledVersion));
+
+    /// <summary>The beta build the list offers right now (switch on, newer than what is installed), or null.</summary>
+    public CatalogPackage? BetaOffer => !_app.IsBetaOnly && _list?.BetaBuildOf(_app) is { } beta && BetaText.Newer(beta.Version, InstalledVersion) ? beta : null;
+
+    /// <summary>"Go back to the stable version" is on offer: a beta build is installed and the list names a stable version to return to.</summary>
+    public bool CanReturnToStable => Installed && !_app.IsBetaOnly && _app.IsPiece && BetaText.RunningBeta(_app, InstalledVersion);
+
+    /// <summary>One plain line under the title: "Beta" on a beta-only app, "Version 1.1 (Beta)" on an installed beta build.</summary>
+    public string? BetaLine =>
+        RunningBeta && InstalledVersion is { } v ? $"Version {BetaVersionText(v)} (Beta)"
+        : _app.IsBetaOnly ? "This is a beta app. It is here for trying things out."
+        : BetaOffer is { } offer ? $"A beta version ({offer.Version}) is available to try." : null;
+
+    private static string BetaVersionText(Version v) => v.Build >= 0 ? v.ToString(3) : v.ToString(2);
+
+    /// <summary>The badge shown next to the title, or null.</summary>
+    public string? Badge => _app.IsBetaOnly || RunningBeta ? BetaText.Badge : BetaOffer is not null ? BetaText.Available : null;
+
     public bool Supported => _app.SupportsArch(_arch);
 
     public AppView View { get; private set; } = AppView.Details;
@@ -364,14 +435,14 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
     public string Title => View switch
     {
         AppView.Confirm => $"Remove {Name} from this box?",
-        AppView.Progress => Removing ? $"Removing {Name}" : Updating ? $"Updating {Name}" : $"Installing {Name}",
-        AppView.Done => Updating ? $"{Name} is up to date." : $"{Name} is ready.",
+        AppView.Progress => Removing ? $"Removing {Name}" : _channel == StableChannel ? $"Going back to the stable {Name}" : Updating ? $"Updating {Name}" : $"Installing {Name}",
+        AppView.Done => _channel == StableChannel ? $"{Name} is back on the stable version." : Updating ? $"{Name} is up to date." : $"{Name} is ready.",
         AppView.Failed => "Something went wrong",
         _ => Name,
     };
 
     /// <summary>Said while a new app's screens are being opened (the launcher restarts once).</summary>
-    public string FinishingLine => $"Couchbox is restarting to add {Name}. It will be on Home in a few seconds. Please wait.";
+    public string FinishingLine => _updating ? $"Couchbox is restarting to change {Name}. It will be back in a few seconds. Please wait." : $"Couchbox is restarting to add {Name}. It will be on Home in a few seconds. Please wait.";
 
     /// <summary>The install is over but the launcher is still restarting to open the new app: the page holds the person here, so Back and Home cannot show a Home without the new tile.</summary>
     public bool Finishing => View == AppView.Progress && !Removing && Phase == AppsPhases.Finishing;
@@ -383,7 +454,39 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
 
     public const string KeepGoingLine = "You can keep using Couchbox. It keeps going if you leave this screen.";
 
-    public IReadOnlyList<AppButton> Buttons => View switch
+    public IReadOnlyList<AppButton> Buttons => WithBeta(DetailButtons);
+
+    // The beta buttons sit just before Remove (or after Install on an app that is not installed yet).
+    private IReadOnlyList<AppButton> WithBeta(IReadOnlyList<AppButton> buttons)
+    {
+        if (View != AppView.Details || !Supported)
+        {
+            return buttons;
+        }
+
+        var extra = new List<AppButton>();
+        if (BetaOffer is { } offer)
+        {
+            extra.Add(new(BetaId, Installed ? $"Update to beta {offer.Version}" : $"Install beta {offer.Version}"));
+        }
+
+        if (CanReturnToStable)
+        {
+            extra.Add(new(StableId, BetaText.GoBackLabel));
+        }
+
+        if (extra.Count == 0)
+        {
+            return buttons;
+        }
+
+        var at = buttons.ToList().FindIndex(b => b.Id == RemoveId);
+        var all = buttons.ToList();
+        all.InsertRange(at < 0 ? all.Count : at, extra);
+        return all;
+    }
+
+    private IReadOnlyList<AppButton> DetailButtons => View switch
     {
         AppView.Details when !Supported => [],
         AppView.Details when Installed && HasPage => [new(OpenId, "Open"), new(RemoveId, "Remove")],
@@ -568,9 +671,19 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
         switch (id)
         {
             case InstallId:
+                _channel = null;
                 AskForPin(AppsJobKinds.Install, update: false);
                 break;
             case UpdateId:
+                _channel = null;
+                AskForPin(AppsJobKinds.Install, update: true);
+                break;
+            case BetaId:
+                _channel = Catalog.BetaChannel;
+                AskForPin(AppsJobKinds.Install, update: Installed);
+                break;
+            case StableId:
+                _channel = StableChannel;
                 AskForPin(AppsJobKinds.Install, update: true);
                 break;
             case TryAgainId:
@@ -618,7 +731,9 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
         // A session of its own: this PIN check never opens Settings.
         Pin = new PinFlowModel(_pins, new PinSession(), PinFlowMode.Unlock)
         {
-            EnterPrompt = action == AppsJobKinds.Remove ? $"Enter your PIN to remove {Name}" : update ? $"Enter your PIN to update {Name}" : $"Enter your PIN to install {Name}",
+            EnterPrompt = action == AppsJobKinds.Remove ? $"Enter your PIN to remove {Name}"
+                : _channel == Catalog.BetaChannel ? $"Enter your PIN to get the beta of {Name}"
+                : _channel == StableChannel ? $"Enter your PIN to go back to the stable {Name}" : update ? $"Enter your PIN to update {Name}" : $"Enter your PIN to install {Name}",
         };
         Pin.Finished += OnPinFinished;
         View = AppView.Pin;
@@ -659,7 +774,10 @@ public sealed class AppPageViewModel : INavPage, IHoldsUserPage
             _removeChoice?.Forget();
         }
 
-        var result = removing ? await _client.RemoveAsync(_app.Id!) : await _client.InstallAsync(_app.Id!);
+        var result = removing ? await _client.RemoveAsync(_app.Id!)
+            : _channel == Catalog.BetaChannel ? await _client.InstallBetaAsync(_app.Id!)
+            : _channel == StableChannel ? await _client.ReturnToStableAsync(_app.Id!)
+            : await _client.InstallAsync(_app.Id!);
         if (!result.Ok)
         {
             Fail(result.Message ?? (removing ? CouldNotRemove : CouldNotInstall));

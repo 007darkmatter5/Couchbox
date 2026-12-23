@@ -2,6 +2,7 @@
 @inject LauncherNavigation Nav
 @inject UpdateService Updates
 @inject IJSRuntime JS
+@inject IServiceProvider Services
 @implements IDisposable
 
 <PageTitle>Updates</PageTitle>
@@ -98,11 +99,21 @@
             Update now
         </button>
     </div>
+    <div class="settings-buttons">
+        <button type="button" @ref="_beta" role="switch" aria-checked="@(_betaOn ? "true" : "false")"
+                class="setting-button @(Focused(LauncherNavigation.BetaButtonId))"
+                @onclick="ClickBeta">
+            @BetaText.SwitchLabel: @(_betaOn ? "On" : "Off")
+        </button>
+    </div>
+    <p class="beta-help">@BetaText.SwitchHelp</p>
 </section>
 
 @code {
     private ElementReference _check;
     private ElementReference _update;
+    private ElementReference _beta;
+    private bool _betaOn;
     private ElementReference _notes;
     private readonly UpdateNotesModel _model = new();
     private string? _focusedId;
@@ -111,6 +122,7 @@
 
     protected override void OnInitialized()
     {
+        _betaOn = BetaSwitch.IsOn(Services.GetService<AppsPaths>() ?? AppsPaths.Default);
         Nav.Changed += OnChanged;
         Nav.SettingsActivated += OnActivated;
         Updates.Changed += OnChanged;
@@ -193,7 +205,29 @@
     private void OnActivated(string id) => _ = InvokeAsync(() => Press(id));
 
     private Task Press(string id) =>
-        id == LauncherNavigation.CheckButtonId ? Updates.CheckAsync() : Updates.UpdateNowAsync();
+        id == LauncherNavigation.CheckButtonId ? Updates.CheckAsync()
+        : id == LauncherNavigation.BetaButtonId ? ToggleBeta()
+        : Updates.UpdateNowAsync();
+
+    // The helper keeps the switch on the data partition; the page shows what it saved.
+    private async Task ToggleBeta()
+    {
+        var want = !_betaOn;
+        var client = Services.GetService<IAppsClient>();
+        var result = client is null ? null : await client.SetIncludeBetaAsync(want);
+        if (result is { Ok: true })
+        {
+            _betaOn = want;
+        }
+
+        StateHasChanged();
+    }
+
+    private Task ClickBeta()
+    {
+        Nav.FocusSettingsButton(2);
+        return Press(LauncherNavigation.BetaButtonId);
+    }
 
     private Task ClickCheck()
     {
@@ -224,7 +258,7 @@
         }
 
         _focusedId = id;
-        await (id == "notes" ? _notes : id == LauncherNavigation.UpdateButtonId ? _update : _check).FocusAsync();
+        await (id == "notes" ? _notes : id == LauncherNavigation.BetaButtonId ? _beta : id == LauncherNavigation.UpdateButtonId ? _update : _check).FocusAsync();
     }
 
     public void Dispose()

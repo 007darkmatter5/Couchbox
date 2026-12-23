@@ -184,9 +184,20 @@ public sealed partial class AppsCore
 
     // ---- install ------------------------------------------------------------------------
 
-    public async Task<AppsResult> StartInstallAsync(string? id, CancellationToken ct = default, bool screensOnly = false)
+    public async Task<AppsResult> StartInstallAsync(string? id, CancellationToken ct = default, bool screensOnly = false, string? channel = null)
     {
         var app = Resolve(id);
+        // The beta build of an existing app (0.6.66): only while "Include beta apps" is on and the list has one. Everything else below is the same as for any piece update.
+        var betaBuild = channel == Catalog.BetaChannel;
+        if (betaBuild)
+        {
+            app = app is not null && !screensOnly && _catalog().BetaBuildOf(app) is not null ? app.AsBetaBuild() : null;
+        }
+        else if (channel is not null)
+        {
+            app = null;
+        }
+
         if (app is null)
         {
             return AppsResult.Fail(AppsCodes.Invalid, "Unknown request.");
@@ -294,7 +305,7 @@ public sealed partial class AppsCore
         SetStatus(new AppsJobStatus(AppsJobStates.Running, AppsJobKinds.Install, app.Id, AppsPhases.Downloading, 0));
         var packagesDirExisted = Directory.Exists(Path.Combine(_paths.PackagesDir, app.Id!));
         // A new app's screens are on disk only after the launcher restarts (it opens its apps at start), so it restarts once the job has ended.
-        var restartAfter = !updating && isFlatpak && (offer is not null || onDiskPiece is not null);
+        var restartAfter = isFlatpak && ((!updating && (offer is not null || onDiskPiece is not null)) || (betaBuild && updating && offer is not null));
         Work = Task.Run(() => RunJobAsync(AppsJobKinds.Install, app, async () =>
         {
             if (!packageOnly)

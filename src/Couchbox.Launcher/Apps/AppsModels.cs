@@ -31,6 +31,9 @@ public sealed record AppsPaths
     /// <summary>Optional root-owned override (FeedBase=...), for the test harness.</summary>
     public string StoreConfFile => Path.Combine(StoreDir, "store.conf");
 
+    /// <summary>The "Include beta apps" switch (0.6.66): the file is there when it is on. On the data partition, so it survives reboots and updates.</summary>
+    public string BetaFile => Path.Combine(StoreDir, "include-beta");
+
     /// <summary>Held while a feed refresh runs (the helper and the updater both take it).</summary>
     public string FeedLockFile => Path.Combine(RunDir, "feed.lock");
 
@@ -219,7 +222,7 @@ public sealed record AppsJobStatus(
 }
 
 /// <summary>One request line. Unknown fields are ignored; only "op" and "id" are ever read.</summary>
-public sealed record AppsRequest(string Op = "", string? Id = null, bool ScreensOnly = false);
+public sealed record AppsRequest(string Op = "", string? Id = null, bool ScreensOnly = false, string? Channel = null, bool On = false);
 
 /// <summary>Which Store list is in use: its serial, where it came from (builtin or feed) and how the last refresh went.</summary>
 public sealed record AppsFeedInfo(int Serial, string Source, string? LastResult);

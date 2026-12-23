@@ -356,5 +356,38 @@
         ]
       }
     }
+  ],
+  "betaApps": [
+    {
+      "id": "test-app",
+      "name": "Test App",
+      "short": "A tiny beta app for trying out installing and removing",
+      "kind": "piece",
+      "channel": "beta",
+      "architectures": [
+        "x86_64",
+        "aarch64"
+      ],
+      "size": "1 MB",
+      "download": "1 MB",
+      "needBytes": 10000000,
+      "note": "Only here to try installing and removing an app. It does nothing else.",
+      "tile": {
+        "accent": "#8a6fd1",
+        "icon": "bolt"
+      },
+      "package": {
+        "version": "1.0",
+        "compat": 3,
+        "testedWith": "0.6.66",
+        "needsCouchbox": "0.6.66",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/test-app-1.0/couchbox-app-test-app-1.0.tar.gz",
+        "size": 3094,
+        "sha256": "60bbc72ed78fd1bca62c7c8a7b1076ea414924efd602f2de4e9169cdcc34f1f4",
+        "notes": [
+          "New: Test App, a beta app for trying out installing and removing."
+        ]
+      }
+    }
   ]
 }

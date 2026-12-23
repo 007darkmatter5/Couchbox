@@ -89,7 +89,7 @@
 
     // Only a tile that has no bundled picture looks its catalog entry up (its "tile" hints draw the art).
     private CatalogApp? CatalogAppFor(string id) =>
-        TileArtResolver.BuiltInIds.Contains(id) ? null : (Services.GetService(typeof(ICatalogSource)) as ICatalogSource)?.Catalog.Find(id);
+        TileArtResolver.BuiltInIds.Contains(id) ? null : (Services.GetService(typeof(ICatalogSource)) as ICatalogSource)?.Catalog.FindAny(id);
 
     private void OnNavChanged() => _ = InvokeAsync(StateHasChanged);
 

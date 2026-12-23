@@ -27,7 +27,17 @@ else
         @switch (_vm.View)
         {
             case AppView.Details:
+                @if (_vm.Badge is { } badge)
+                {
+                    <p class="consent-text"><span class="app-badge">@badge</span></p>
+                }
+
                 <p class="consent-text">@_vm.Short</p>
+                @if (_vm.BetaLine is { } betaLine)
+                {
+                    <p class="consent-text">@betaLine</p>
+                }
+
                 @if (_vm.IsSystem && _vm.Installed)
                 {
                     <p class="consent-text">Installed</p>
@@ -102,7 +112,8 @@ else
         _vm = new AppPageViewModel(app, Client, Pins, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
             appRunning: () => (app.Id == AppsCore.PlexId && Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true })
                 || (app.Id == SteamApp.Id && Services.GetService(typeof(SteamPlayer)) is SteamPlayer { IsRunning: true }),
-            removeChoice: (Services.GetService(typeof(IEnumerable<IPieceRemoveChoice>)) as IEnumerable<IPieceRemoveChoice>)?.FirstOrDefault(c => c.AppId == app.Id));
+            removeChoice: (Services.GetService(typeof(IEnumerable<IPieceRemoveChoice>)) as IEnumerable<IPieceRemoveChoice>)?.FirstOrDefault(c => c.AppId == app.Id),
+            list: Source.Catalog);
         _vm.Changed += OnChanged;
         _vm.Removed += OnRemoved;
         _vm.OpenRequested += OnOpen;

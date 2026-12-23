@@ -18,6 +18,15 @@ public interface IAppsClient
     /// </summary>
     Task<AppsResult> InstallScreensAsync(string id, CancellationToken ct = default) => InstallAsync(id, ct);
 
+    /// <summary>Installs (or updates to) the beta build of an app the list offers one for (0.6.66).</summary>
+    Task<AppsResult> InstallBetaAsync(string id, CancellationToken ct = default) => Task.FromResult(AppsResult.Fail(AppsCodes.Failed, "Not available."));
+
+    /// <summary>"Go back to the stable version": puts the app on the stable version the list names and takes the newer (beta) copy away.</summary>
+    Task<AppsResult> ReturnToStableAsync(string id, CancellationToken ct = default) => Task.FromResult(AppsResult.Fail(AppsCodes.Failed, "Not available."));
+
+    /// <summary>Turns "Include beta apps" on or off (the helper keeps it on the data partition).</summary>
+    Task<AppsResult> SetIncludeBetaAsync(bool on, CancellationToken ct = default) => Task.FromResult(AppsResult.Fail(AppsCodes.Failed, "Not available."));
+
     Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default);
 
     /// <summary>Asks the helper to look for a newer Store list. Returns at once; the helper does it in the background.</summary>
@@ -62,6 +71,15 @@ public sealed class SocketAppsClient : IAppsClient, ITailscaleClient, IRebootCli
 
     public async Task<AppsResult> InstallAsync(string id, CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("install", id), TimeSpan.FromSeconds(40), ct) ?? Unavailable();
+
+    public async Task<AppsResult> InstallBetaAsync(string id, CancellationToken ct = default) =>
+        await CallAsync(new AppsRequest("install", id, Channel: Catalog.BetaChannel), TimeSpan.FromSeconds(40), ct) ?? Unavailable();
+
+    public async Task<AppsResult> ReturnToStableAsync(string id, CancellationToken ct = default) =>
+        await CallAsync(new AppsRequest("return-to-stable", id), TimeSpan.FromSeconds(40), ct) ?? Unavailable();
+
+    public async Task<AppsResult> SetIncludeBetaAsync(bool on, CancellationToken ct = default) =>
+        await CallAsync(new AppsRequest("beta-switch", On: on), TimeSpan.FromSeconds(10), ct) ?? Unavailable();
 
     public async Task<AppsResult> InstallScreensAsync(string id, CancellationToken ct = default) =>
         await CallAsync(new AppsRequest("install", id, ScreensOnly: true), TimeSpan.FromSeconds(40), ct) ?? Unavailable();
@@ -195,6 +213,39 @@ public sealed class MockAppsClient : IAppsClient, IRebootClient
     public Task<AppsResult> InstallAsync(string id, CancellationToken ct = default) => Begin(AppsJobKinds.Install, id, AppsPhases.Downloading);
 
     public Task<AppsResult> RemoveAsync(string id, CancellationToken ct = default) => Begin(AppsJobKinds.Remove, id, AppsPhases.Removing);
+
+    /// <summary>Ids asked for as a beta build, ids asked to go back to stable, and the last "Include beta apps" choice (0.6.66).</summary>
+    public List<string> InstalledBeta { get; } = [];
+
+    public List<string> ReturnedToStable { get; } = [];
+
+    public bool? IncludeBeta { get; private set; }
+
+    /// <summary>When set, "Include beta apps" is written here as the helper would (tests and the mock).</summary>
+    public AppsPaths? BetaPaths { get; set; }
+
+    public Task<AppsResult> InstallBetaAsync(string id, CancellationToken ct = default)
+    {
+        InstalledBeta.Add(id);
+        return Begin(AppsJobKinds.Install, id, AppsPhases.Downloading);
+    }
+
+    public Task<AppsResult> ReturnToStableAsync(string id, CancellationToken ct = default)
+    {
+        ReturnedToStable.Add(id);
+        return Begin(AppsJobKinds.Install, id, AppsPhases.Downloading);
+    }
+
+    public Task<AppsResult> SetIncludeBetaAsync(bool on, CancellationToken ct = default)
+    {
+        IncludeBeta = on;
+        if (BetaPaths is not null)
+        {
+            BetaSwitch.Set(BetaPaths, on);
+        }
+
+        return Task.FromResult(Unreachable ? AppsResult.Fail(AppsCodes.Failed, AppsSentences.Unavailable) : AppsResult.Success(_status));
+    }
 
     private Task<AppsResult> Begin(string job, string id, string phase)
     {
