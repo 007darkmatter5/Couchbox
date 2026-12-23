@@ -247,6 +247,9 @@ if [[ ${DISTRIBUTION_ARCHITECTURE:-} == amd64 || ${DISTRIBUTION_ARCHITECTURE:-} 
     command -v "$tool" >/dev/null || { echo "couchbox: missing $tool" >&2; exit 1; }
   done
   systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
+  # Sockets only: PipeWire starts when Steam (or anything) opens its socket, never at login. Started at login it came up before couchbox-sound had written
+  # the shared dmix, and got in the way of nothing but sound. (Enabling the sockets also links the services into default.target; take those links out.)
+  rm -f /etc/systemd/user/default.target.wants/pipewire.service /etc/systemd/user/default.target.wants/pipewire-pulse.service /etc/systemd/user/default.target.wants/filter-chain.service
   mkdir -p /mnt/steam-library
   # Boot counting: systemd-bless-boot marks a boot good once boot-complete.target is reached.
   test -n "$(find /usr -name systemd-bless-boot -type f -print -quit)"

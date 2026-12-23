@@ -31,12 +31,26 @@ internal sealed class FakeSteamWindows : ISteamWindows
     }
 }
 
+internal sealed class FakeFocusRestore : IFocusRestorer
+{
+    public int Restores { get; private set; }
+
+    public bool Result { get; set; } = true;
+
+    public bool Restore()
+    {
+        Restores++;
+        return Result;
+    }
+}
+
 public abstract class SteamTestBase : IDisposable
 {
     protected readonly DirectoryInfo Tmp = Directory.CreateTempSubdirectory("couchbox-steam-");
     internal readonly FakeGameRunner Runner = new();
     internal readonly FakePlexInput Input = new();
     internal readonly FakeSteamWindows Windows = new();
+    internal readonly FakeFocusRestore Focus = new();
     protected readonly GameClock Time = new();
     protected readonly List<string> Log = [];
     protected readonly List<string> Kills = [];
@@ -72,6 +86,9 @@ public abstract class SteamTestBase : IDisposable
 
     protected SteamDownloadState Downloads { get; set; } = SteamDownloadState.Idle;
 
+    /// <summary>Whether Steam counts as signed in (a signed-in Steam is asked to quit first; a signed-out one is stopped at once).</summary>
+    protected bool SignedIn { get; set; } = true;
+
     protected Func<CancellationToken, Task<bool>>? AppsBusy { get; set; }
 
     protected string[] Sockets { get; set; } = [];
@@ -105,7 +122,9 @@ public abstract class SteamTestBase : IDisposable
             return Task.CompletedTask;
         },
         downloads: () => Downloads,
-        libraryDir: Library);
+        libraryDir: Library,
+        focus: Focus,
+        signedIn: () => SignedIn);
 
     protected static async Task Until(Func<bool> done)
     {
@@ -454,6 +473,85 @@ public class SteamLeaveTests : SteamTestBase
         Input.Press();
         await Player.LastLeave;
         Assert.Equal(["hide :0", "show :0", "hide :0"], Windows.Calls);
+    }
+}
+
+public class SteamBackgroundFocusTests : SteamTestBase
+{
+    [Fact]
+    public async Task Hiding_steam_gives_the_keyboard_back_to_the_launcher_by_showing_a_window_for_a_blink()
+    {
+        await Player.LaunchAsync();
+        Downloads = new SteamDownloadState(true, false, []);
+        Input.Press();
+        await Player.LastLeave;
+        Assert.Equal(1, Focus.Restores);
+        Assert.True(Player.IsHidden);
+    }
+
+    [Fact]
+    public async Task A_restore_that_could_not_be_made_is_logged_and_steam_stays_hidden_all_the_same()
+    {
+        Focus.Result = false;
+        await Player.LaunchAsync();
+        Downloads = new SteamDownloadState(true, false, []);
+        Input.Press();
+        await Player.LastLeave;
+        Assert.Equal(1, Focus.Restores);
+        Assert.True(Player.IsHidden);
+        Assert.Contains(Log, l => l.Contains("could not give the keyboard back", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Stopping_steam_needs_no_restore_the_window_going_away_gives_the_focus_back_by_itself()
+    {
+        await Player.LaunchAsync();
+        Downloads = SteamDownloadState.Idle;
+        Input.Press();
+        await Player.LastLeave;
+        await Until(() => Kills.Count > 0);
+        Assert.Equal(0, Focus.Restores);
+    }
+
+    [Fact]
+    public async Task A_steam_nobody_signed_in_to_is_stopped_at_once_without_asking_it_to_quit_first()
+    {
+        SignedIn = false;
+        await Player.LaunchAsync();
+        Input.Press();
+        await Player.LastLeave;
+        await Until(() => Kills.Count > 0);
+        Assert.Single(Runner.Started);
+        Assert.Contains(Log, l => l.Contains("not signed in", StringComparison.Ordinal));
+        Assert.Equal(SteamApp.AppId, Kills[0]);
+    }
+
+    [Fact]
+    public async Task A_signed_in_steam_is_asked_to_quit_first_and_killed_only_if_it_stays()
+    {
+        SignedIn = true;
+        await Player.LaunchAsync();
+        Input.Press();
+        await Player.LastLeave;
+        await Until(() => Kills.Count > 0);
+        Assert.Equal(2, Runner.Started.Count);
+        Assert.Contains("-shutdown", Runner.Started[1].Args);
+    }
+
+    [Fact]
+    public void The_real_restorer_shows_a_dark_borderless_foot_window_for_a_blink_and_never_clicks()
+    {
+        var args = FootFocusRestore.Arguments();
+        Assert.Contains("--app-id=couchbox-refocus", args);
+        Assert.Contains("colors.background=07080c", args);
+        Assert.Contains("csd.preferred=none", args);
+        Assert.Equal(["/usr/bin/sleep", "30"], args[^2..]);
+        // A missing terminal: false, never an exception.
+        Assert.False(new FootFocusRestore(Tmp.FullName, foot: Path.Combine(Tmp.FullName, "no-foot")).Restore());
+        // No code anywhere makes a virtual mouse: a click while cage has no focused view crashes it.
+        var apps = Path.Combine(CollectorHarness.RepoRoot(), "src/Couchbox.Launcher/Apps");
+        Assert.DoesNotContain("BtnLeft", File.ReadAllText(Path.Combine(apps, "SteamFocus.cs")));
+        Assert.DoesNotContain("uinput", File.ReadAllText(Path.Combine(apps, "SteamPlayer.cs")), StringComparison.OrdinalIgnoreCase);
     }
 }
 

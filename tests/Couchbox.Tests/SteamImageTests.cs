@@ -69,6 +69,8 @@ public class SteamImageTests
         Assert.Contains("api.alsa.path    = \"couchbox_out\"", sink);
         Assert.Contains("media.class      = \"Audio/Sink\"", sink);
         Assert.Contains("node.pause-on-idle = true", sink);
+        // The daemon survives a missing dmix (no card, or the pick has not run yet).
+        Assert.Contains("flags = [ nofail ]", sink);
         var wp = Pc("etc/wireplumber/wireplumber.conf.d/50-couchbox-no-alsa-monitor.conf");
         Assert.Contains("monitor.alsa = disabled", wp);
         Assert.Contains("monitor.bluez = disabled", wp);
@@ -87,6 +89,9 @@ public class SteamImageTests
         Assert.DoesNotContain("pipewire", Read("image/mkosi.conf"), StringComparison.OrdinalIgnoreCase);
         var post = Read("image/mkosi.postinst.chroot");
         Assert.Contains("systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service", post);
+        // Started by its sockets, never at login: the links into default.target are taken out again.
+        Assert.Contains("rm -f /etc/systemd/user/default.target.wants/pipewire.service", post);
+        Assert.Contains("/etc/systemd/user/default.target.wants/pipewire-pulse.service", post);
         // That enabling is inside the PC-only block.
         Assert.True(post.IndexOf("pipewire.socket", StringComparison.Ordinal) > post.IndexOf("DISTRIBUTION_ARCHITECTURE:-} == amd64", StringComparison.Ordinal));
     }

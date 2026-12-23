@@ -62,6 +62,8 @@ public sealed class SteamPlayer : IDisposable
     private readonly IGameRunner _runner;
     private readonly IGameInput _input;
     private readonly ISteamWindows _windows;
+    private readonly IFocusRestorer _focus;
+    private readonly Func<bool> _signedIn;
     private readonly GamesPaths _games;
     private readonly AppsPaths _apps;
     private readonly RunGate? _gate;
@@ -115,8 +117,12 @@ public sealed class SteamPlayer : IDisposable
         Func<IEnumerable<string>>? x11Sockets = null,
         Func<string, Task>? kill = null,
         Func<SteamDownloadState>? downloads = null,
-        string? libraryDir = null)
+        string? libraryDir = null,
+        IFocusRestorer? focus = null,
+        Func<bool>? signedIn = null)
     {
+        _focus = focus ?? new NoFocusRestore();
+        _signedIn = signedIn ?? (() => SteamApp.IsSignedIn(apps ?? AppsPaths.Default));
         _runner = runner;
         _input = input;
         _windows = windows;
@@ -424,6 +430,12 @@ public sealed class SteamPlayer : IDisposable
                 _stamp = null;
                 _log("couchbox-steam: a download is running; Steam keeps going in the background");
                 Changed?.Invoke();
+                // cage leaves the keyboard on the hidden window; a window shown for a blink gives it back to the launcher (never a click: see IFocusRestorer).
+                if (!_focus.Restore())
+                {
+                    _log("couchbox-steam: could not give the keyboard back to the launcher");
+                }
+
                 return;
             }
 
@@ -478,29 +490,51 @@ public sealed class SteamPlayer : IDisposable
         _poll?.Dispose();
         _poll = null;
         Changed?.Invoke();
-        try
+        // A Steam nobody has signed in to ignores "-shutdown" (the 0.6.65 VM test and the S0 spike both saw it keep running), so it is stopped at once.
+        // A signed-in Steam is asked first and given ten seconds to save and go.
+        if (!SafeSignedIn())
         {
-            var setpriv = _fileExists(GameLaunch.SetprivBinary);
-            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, SteamApp.ShutdownArgs(), setpriv);
-            var asked = _runner.Start(file, args, environment);
-            if (asked is not null)
-            {
-                _ = asked.Exited.ContinueWith(_ => { }, TaskScheduler.Default);
-            }
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            _log($"couchbox-steam: could not ask Steam to quit ({e.GetType().Name})");
-        }
-
-        var gone = await Task.WhenAny(process.Exited, Task.Delay(_shutdownWait, _time));
-        if (gone != process.Exited)
-        {
-            _log("couchbox-steam: Steam did not quit by itself; stopping it");
+            _log("couchbox-steam: Steam is not signed in; stopping it at once");
             await SweepAsync();
+        }
+        else
+        {
+            try
+            {
+                var setpriv = _fileExists(GameLaunch.SetprivBinary);
+                var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, SteamApp.ShutdownArgs(), setpriv);
+                var asked = _runner.Start(file, args, environment);
+                if (asked is not null)
+                {
+                    _ = asked.Exited.ContinueWith(_ => { }, TaskScheduler.Default);
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _log($"couchbox-steam: could not ask Steam to quit ({e.GetType().Name})");
+            }
+
+            var gone = await Task.WhenAny(process.Exited, Task.Delay(_shutdownWait, _time));
+            if (gone != process.Exited)
+            {
+                _log("couchbox-steam: Steam did not quit by itself; stopping it");
+                await SweepAsync();
+            }
         }
 
         await Task.WhenAny(process.Exited, Task.Delay(KillWait, _time));
+    }
+
+    private bool SafeSignedIn()
+    {
+        try
+        {
+            return _signedIn();
+        }
+        catch (Exception)
+        {
+            return true;
+        }
     }
 
     private async Task WaitAsync(IRunningGame process, DateTimeOffset started)

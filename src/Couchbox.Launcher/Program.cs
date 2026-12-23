@@ -297,6 +297,7 @@ builder.Services.AddSingleton(sp => new SteamPlayer(
     sp.GetRequiredService<RunGate>(),
     log: Console.WriteLine,
     leave: sp.GetRequiredService<LeaveGameStore>(),
+    focus: new FootFocusRestore(GameEnvironment.RuntimeDir(sp.GetRequiredService<GamesPaths>()), log: Console.WriteLine),
     // Never start Steam while the Store helper installs, updates or removes it.
     appsBusy: async ct =>
     {
