@@ -7,6 +7,8 @@
 # Runs as root: at boot (couchbox-sound-pick.service), when a screen or sound card appears or goes
 # (udev rule 61-couchbox-sound.rules) and when Status > "Play test sound" asks (couchbox-sound-test.path).
 #
+# 0.6.65 (PC image): PipeWire is now there for Steam, but only as a user service whose single sink is the shared ALSA dmix this helper
+# writes (see pipewire_bin below). The rest of this note is how it was before, and is still true on the Pi images.
 # WHY PLAIN ALSA AND NOT PIPEWIRE. Nothing in the image needs a sound server today. Chromium (the apps)
 # falls back to ALSA's "default" device when there is no server, and this helper decides what that
 # device is. alsa-utils adds about 7 MB of packages (2.7 MB of tools plus the fftw and samplerate libraries it needs); PipeWire plus WirePlumber would add tens of MB and
@@ -52,6 +54,12 @@ choice_file=${COUCHBOX_SOUND_CHOICE:-/var/lib/couchbox/sound/choice}
 # interface being unplugged raises several udev events over a moment, and the ones that arrive while a pick runs start nothing.
 settle=${COUCHBOX_SOUND_SETTLE:-0}
 [[ $settle =~ ^[0-9]+$ ]] || settle=0
+# 0.6.65 (PC image): PipeWire (for Steam) is installed. Then ALSA's default is the shared dmix "couchbox_out" instead of the bare card, so
+# Steam (through PipeWire), Plex, RetroArch, the toast chime and the launcher's own sound all share the card and none finds it busy.
+# The Pi images have no PipeWire and keep the bare-card default exactly as before.
+pipewire_bin=${COUCHBOX_SOUND_PIPEWIRE:-/usr/bin/pipewire}
+pw_user=${COUCHBOX_SOUND_PW_USER:-couch}
+pw_runtime=${COUCHBOX_SOUND_PW_RUNTIME:-/run/user}
 cmd_timeout=${COUCHBOX_SOUND_TIMEOUT:-5}
 play_timeout=${COUCHBOX_SOUND_PLAY_TIMEOUT:-8}
 [[ $cmd_timeout =~ ^[0-9]+$ ]] || cmd_timeout=5
@@ -83,6 +91,51 @@ atomic_write() {
   chmod 644 "$tmp" 2>/dev/null
   mv -f "$tmp" "$run/$name" 2>/dev/null || { rm -f "$tmp"; return 1; }
   return 0
+}
+
+# dmix_profile KIND CARD: "RATE CHANNELS FORMAT" the shared dmix asks the card for. Must equal what the launcher writes into the
+# sandbox of Plex and RetroArch (PlexFiles.AsoundRc), because dmix clients that share one ipc_key must agree. HDMI/DisplayPort (and
+# anything unknown): 48000 2 S32_LE. Analog: 48000 2 S16_LE. USB: what the interface says it plays (first Playback entry of stream0).
+dmix_profile() {
+  local kind=$1 card=$2
+  case $kind in
+    analog | other) echo "48000 2 S16_LE"; return ;;
+    usb) usb_profile "$card" && return; echo "48000 2 S16_LE"; return ;;
+    *) echo "48000 2 S32_LE" ;;
+  esac
+}
+
+usb_profile() {
+  local f="$ROOT/proc/asound/$1/stream0" line in_pb=0 fmt="" ch=0 rates="" first rate
+  [[ -r $f ]] || return 1
+  while IFS= read -r line; do
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    if [[ $line == *: && $line != *" "* ]]; then
+      ((in_pb)) && break
+      [[ $line == "Playback:" ]] && in_pb=1
+      continue
+    fi
+    ((in_pb)) || continue
+    if [[ -z $fmt && $line == Format:* ]]; then
+      read -r first _ <<<"${line#Format:}"; first=${first%,}
+      [[ $first =~ ^[A-Z0-9_]{3,16}$ ]] && fmt=$first
+    elif ((ch == 0)) && [[ $line == Channels:* ]]; then
+      ch=${line#Channels:}; ch=${ch//[[:space:]]/}
+      [[ $ch =~ ^[0-9]+$ ]] || ch=0
+    elif [[ -z $rates && $line == Rates:* ]]; then
+      rates=${line#Rates:}; rates=${rates//,/ }
+    fi
+  done <"$f"
+  [[ -n $fmt && $ch -ge 1 && $ch -le 32 && -n ${rates// /} ]] || return 1
+  rate=""
+  for first in $rates; do
+    [[ $first =~ ^[0-9]+$ ]] || continue
+    [[ -z $rate ]] && rate=$first
+    [[ $first == 48000 ]] && rate=48000
+  done
+  [[ -n $rate ]] || return 1
+  echo "$rate $ch $fmt"
 }
 
 # ---- amixer -------------------------------------------------------------------------------------
@@ -575,10 +628,32 @@ do_pick() {
     [[ $choice_state == missing ]] && chosen_reason+=" The output chosen in Settings ($CHOICE) is not connected, so the automatic pick is used until it is."
     
     conf=$'# Written by couchbox-sound. /etc/asound.conf loads this file.\n'
-    conf+="pcm.!default {"$'\n'
-    conf+="    type plug"$'\n'
-    conf+="    slave.pcm \"hw:CARD=${c_card[0]},DEV=${c_dev[0]}\""$'\n'
-    conf+="}"$'\n'
+    if [[ -x $pipewire_bin ]]; then
+      local rate chans fmt
+      read -r rate chans fmt < <(dmix_profile "${c_kind[0]}" "${c_card[0]}")
+      conf+="pcm.couchbox_out {"$'\n'
+      conf+="    type dmix"$'\n'
+      conf+="    ipc_key 7340201"$'\n'
+      conf+="    ipc_perm 0666"$'\n'
+      conf+="    slave {"$'\n'
+      conf+="        pcm \"hw:CARD=${c_card[0]},DEV=${c_dev[0]}\""$'\n'
+      conf+="        rate $rate"$'\n'
+      conf+="        channels $chans"$'\n'
+      conf+="        format $fmt"$'\n'
+      conf+="        period_size 1024"$'\n'
+      conf+="        buffer_size 8192"$'\n'
+      conf+="    }"$'\n'
+      conf+="}"$'\n'
+      conf+="pcm.!default {"$'\n'
+      conf+="    type plug"$'\n'
+      conf+="    slave.pcm \"couchbox_out\""$'\n'
+      conf+="}"$'\n'
+    else
+      conf+="pcm.!default {"$'\n'
+      conf+="    type plug"$'\n'
+      conf+="    slave.pcm \"hw:CARD=${c_card[0]},DEV=${c_dev[0]}\""$'\n'
+      conf+="}"$'\n'
+    fi
     conf+="ctl.!default {"$'\n'
     conf+="    type hw"$'\n'
     conf+="    card \"${c_card[0]}\""$'\n'
@@ -622,8 +697,27 @@ do_pick() {
 
   # Order matters a little: the conf first, so a reader that sees the new "output" sees the new conf.
   atomic_write candidates.tsv "${tsv%$'\n'}"
+  local old_conf=""
+  [[ -r $run/asound.conf ]] && old_conf=$(<"$run/asound.conf")
   atomic_write asound.conf "$conf"
   atomic_write output "$out"
+  # 0.6.65: PipeWire's only sink is the dmix above, bound when PipeWire started. When the output changed (a new card, a choice in
+  # Settings, a TV plugged in) it is restarted for the launcher user so the sink rebinds. Never fails the pick; nothing happens
+  # when PipeWire is not installed, was not running (it starts by itself, on demand, with the new file) or the file did not change.
+  [[ -x $pipewire_bin && $old_conf != "$conf" ]] && restart_pipewire
+  return 0
+}
+
+# restart_pipewire: "systemctl --user try-restart" of the three PipeWire services, as the launcher user, with a time limit.
+restart_pipewire() {
+  local uid dir
+  uid=$(id -u "$pw_user" 2>/dev/null) || return 0
+  dir="$pw_runtime/$uid"
+  [[ -e $dir/bus ]] || return 0
+  have runuser || return 0
+  t 15 runuser -u "$pw_user" -- env "XDG_RUNTIME_DIR=$dir" "DBUS_SESSION_BUS_ADDRESS=unix:path=$dir/bus" \
+    systemctl --user try-restart pipewire.service wireplumber.service pipewire-pulse.service >/dev/null 2>&1 || true
+  return 0
 }
 
 # pick under the lock. Never fails.

@@ -24,5 +24,6 @@
     <ProjectReference Include="../../src/Couchbox.Apps.Weather/Couchbox.Apps.Weather.csproj" />
     <ProjectReference Include="../../src/Couchbox.Apps.Home/Couchbox.Apps.Home.csproj" />
     <ProjectReference Include="../../src/Couchbox.Apps.Media/Couchbox.Apps.Media.csproj" />
+    <ProjectReference Include="../../src/Couchbox.Apps.Steam/Couchbox.Apps.Steam.csproj" />
   </ItemGroup>
 </Project>

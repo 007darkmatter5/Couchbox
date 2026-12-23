@@ -1,0 +1,815 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Couchbox.Launcher.Network;
+using Couchbox.Launcher.Updates;
+
+namespace Couchbox.Launcher.Apps;
+
+public enum SteamOutcome
+{
+    Started,
+
+    /// <summary>Steam was hidden in the background and its window is back on screen.</summary>
+    Shown,
+
+    /// <summary>A game, Plex or Steam's own install, update or removal is running.</summary>
+    Busy,
+
+    /// <summary>Steam is not installed, or it could not be started.</summary>
+    Unavailable,
+}
+
+/// <summary>Hides and shows Steam's window on cage's Xwayland (plain Xlib: XUnmapWindow and XMapWindow), without ending Steam.</summary>
+public interface ISteamWindows
+{
+    /// <summary>Unmaps every viewable top-level window of Steam. The number hidden (0: none found, nothing changed). Never throws.</summary>
+    int Hide(string display);
+
+    /// <summary>Maps the windows <see cref="Hide"/> hid and are still there. The number shown. Never throws.</summary>
+    int Show(string display);
+}
+
+/// <summary>
+/// Runs Steam (the Flathub com.valvesoftware.Steam flatpak, Big Picture) as the launcher user, one app at a time, like Plex. While it is in
+/// front the launcher ignores every key and pad press. Guide stays Steam's (its side menu); Steam's own Power, Exit Steam ends it; the Home
+/// page key, F12 and the held leave buttons make the launcher take Steam away. Then:
+/// a download is running (the library's steamapps/appmanifest_*.acf say so) -> Steam's window is unmapped (XUnmapWindow) and Steam keeps
+/// running in the background; every 30 seconds the downloads are looked at again and Steam is stopped when they are done (-shutdown, ten
+/// seconds, then flatpak kill). No download -> Steam is stopped at once the same way. Choosing the Steam tile while it is hidden maps the window again
+/// (XMapWindow) instead of starting a second Steam. A hidden Steam gives the one-app gate back, so Plex and Retro Games can start meanwhile.
+/// </summary>
+public sealed class SteamPlayer : IDisposable
+{
+    public const string DidNotOpenText = "Steam didn't open. Try again.";
+    public const string OpeningText = "Opening Steam…";
+    public const string ClosingText = "Closing Steam…";
+    public const string BusyText = "Steam can't open while something else is installing or running. Try again in a little while.";
+
+    public static readonly TimeSpan IgnoreAfter = GamePlayer.IgnoreAfter;
+    public static readonly TimeSpan FailedWithin = GamePlayer.FailedWithin;
+    public static readonly TimeSpan DefaultDebounce = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often a hidden Steam's downloads are looked at.</summary>
+    public static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long "-shutdown" is given before the forced stop.</summary>
+    public static readonly TimeSpan ShutdownWait = TimeSpan.FromSeconds(10);
+
+    public static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(20);
+
+    private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(8);
+
+    private readonly IGameRunner _runner;
+    private readonly IGameInput _input;
+    private readonly ISteamWindows _windows;
+    private readonly GamesPaths _games;
+    private readonly AppsPaths _apps;
+    private readonly RunGate? _gate;
+    private readonly TimeProvider _time;
+    private readonly Action<string> _log;
+    private readonly TimeSpan _keepAlive;
+    private readonly TimeSpan _debounce;
+    private readonly TimeSpan _pollEvery;
+    private readonly TimeSpan _shutdownWait;
+    private readonly Func<string, bool> _fileExists;
+    private readonly LeaveGameStore? _leave;
+    private readonly Func<CancellationToken, Task<bool>>? _appsBusy;
+    private readonly Func<IEnumerable<string>> _x11Sockets;
+    private readonly Func<string, Task> _kill;
+    private readonly Func<SteamDownloadState> _downloads;
+    private readonly string _libraryDir;
+    private readonly object _lock = new();
+    private IRunningGame? _running;
+    private IDisposable? _watch;
+    private Timer? _stamp;
+    private ITimer? _poll;
+    private bool _claimed;
+    private bool _hidden;
+    private bool _leaving;
+    private bool _stopping;
+    private bool _exitRequested;
+    private bool _closing;
+    private string _display = ":0";
+    private string _runtime = "/run/user/0";
+    private IReadOnlyDictionary<string, string> _environment = new Dictionary<string, string>();
+    private DateTimeOffset? _startedAt;
+    private DateTimeOffset _ignoreUntil;
+    private DateTimeOffset _noTriggerUntil;
+
+    public SteamPlayer(
+        IGameRunner runner,
+        IGameInput input,
+        ISteamWindows windows,
+        GamesPaths? games = null,
+        AppsPaths? apps = null,
+        RunGate? gate = null,
+        TimeProvider? time = null,
+        Action<string>? log = null,
+        TimeSpan? keepAlive = null,
+        TimeSpan? debounce = null,
+        TimeSpan? pollEvery = null,
+        TimeSpan? shutdownWait = null,
+        Func<string, bool>? fileExists = null,
+        LeaveGameStore? leave = null,
+        Func<CancellationToken, Task<bool>>? appsBusy = null,
+        Func<IEnumerable<string>>? x11Sockets = null,
+        Func<string, Task>? kill = null,
+        Func<SteamDownloadState>? downloads = null,
+        string? libraryDir = null)
+    {
+        _runner = runner;
+        _input = input;
+        _windows = windows;
+        _games = games ?? GamesPaths.Default;
+        _apps = apps ?? AppsPaths.Default;
+        _gate = gate;
+        _time = time ?? TimeProvider.System;
+        _log = log ?? (line => Console.Error.WriteLine(line));
+        _keepAlive = keepAlive ?? TimeSpan.FromMinutes(1);
+        _debounce = debounce ?? DefaultDebounce;
+        _pollEvery = pollEvery ?? PollEvery;
+        _shutdownWait = shutdownWait ?? ShutdownWait;
+        _fileExists = fileExists ?? File.Exists;
+        _leave = leave;
+        _appsBusy = appsBusy;
+        _x11Sockets = x11Sockets ?? DefaultSockets;
+        _kill = kill ?? KillAsync;
+        _libraryDir = libraryDir ?? SteamApp.LibraryDir;
+        _downloads = downloads ?? (() => SteamDownloads.Read(SteamApp.SteamApps(_libraryDir)));
+    }
+
+    public event Action? Changed;
+
+    /// <summary>True while Steam's process is alive (in front, hidden or being stopped).</summary>
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _running is not null || _claimed;
+            }
+        }
+    }
+
+    /// <summary>Steam is running with its window hidden, finishing a download.</summary>
+    public bool IsHidden
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _hidden && _running is not null;
+            }
+        }
+    }
+
+    /// <summary>Steam is on screen (or starting): the launcher page behind it waits for it to end.</summary>
+    public bool IsInFront
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _claimed;
+            }
+        }
+    }
+
+    public bool Closing
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _closing;
+            }
+        }
+    }
+
+    public string CardText
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_closing || _leaving)
+                {
+                    return ClosingText;
+                }
+
+                return _startedAt is { } at && _time.GetUtcNow() - at >= OpeningWindow ? string.Empty : OpeningText;
+            }
+        }
+    }
+
+    public bool DidNotOpen { get; private set; }
+
+    /// <summary>The launcher ignores its keys and pad while Steam is in front and for a moment after. Never while it is hidden.</summary>
+    public bool IgnoreInput
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _claimed || _time.GetUtcNow() < _ignoreUntil;
+            }
+        }
+    }
+
+    /// <summary>The last leave decision (tests await it).</summary>
+    public Task LastLeave { get; private set; } = Task.CompletedTask;
+
+    public void ClearNotice() => DidNotOpen = false;
+
+    private static IEnumerable<string> DefaultSockets()
+    {
+        try
+        {
+            return Directory.Exists("/tmp/.X11-unix") ? Directory.EnumerateFileSystemEntries("/tmp/.X11-unix").Select(Path.GetFileName).OfType<string>().ToList() : [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    public async Task<SteamOutcome> LaunchAsync(CancellationToken ct = default)
+    {
+        lock (_lock)
+        {
+            if (_hidden && _running is not null && !_stopping)
+            {
+                // Hidden in the background: bring the same Steam back, never a second one.
+                if (_claimed || (_gate is not null && !_gate.TryEnter(RunGate.Steam)))
+                {
+                    return SteamOutcome.Busy;
+                }
+
+                _claimed = true;
+                _hidden = false;
+                _poll?.Dispose();
+                _poll = null;
+                _startedAt = DateTimeOffset.MinValue;
+            }
+            else if (_claimed || _running is not null || (_gate is not null && !_gate.TryEnter(RunGate.Steam)))
+            {
+                return SteamOutcome.Busy;
+            }
+            else
+            {
+                _claimed = true;
+                _closing = false;
+                _leaving = false;
+                _startedAt = _time.GetUtcNow();
+                DidNotOpen = false;
+                goto Fresh;
+            }
+        }
+
+        // The remap, outside the lock.
+        var shown = _windows.Show(_display);
+        _log($"couchbox-steam: Steam's window is back on screen ({shown})");
+        lock (_lock)
+        {
+            _noTriggerUntil = _time.GetUtcNow() + _debounce;
+        }
+
+        BeginFront();
+        Changed?.Invoke();
+        return SteamOutcome.Shown;
+
+    Fresh:
+        try
+        {
+            if (!InstalledStore.IsInstalled(_apps, SteamApp.Id))
+            {
+                Release();
+                return SteamOutcome.Unavailable;
+            }
+
+            if (_appsBusy is not null && await _appsBusy(ct))
+            {
+                Release();
+                return SteamOutcome.Busy;
+            }
+
+            _runtime = GameEnvironment.RuntimeDir(_games);
+            var display = PlexApp.PickDisplay(Safe(_x11Sockets));
+            var home = SteamApp.HomeDir(_apps);
+            Directory.CreateDirectory(home);
+            SteamApp.PreseedLibrary(_apps, _libraryDir, _log);
+            var software = GameEnvironment.IsSoftwareGraphics(_games);
+            var environment = new Dictionary<string, string>
+            {
+                ["HOME"] = home,
+                ["XDG_RUNTIME_DIR"] = _runtime,
+                ["DISPLAY"] = display,
+                ["DBUS_SESSION_BUS_ADDRESS"] = SteamApp.SessionBus(_runtime),
+            };
+            if (software)
+            {
+                environment["LIBGL_ALWAYS_SOFTWARE"] = "1";
+            }
+
+            var setpriv = _fileExists(GameLaunch.SetprivBinary);
+            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, SteamApp.FlatpakArgs(software), setpriv);
+            var started = _time.GetUtcNow();
+            var process = _runner.Start(file, args, environment);
+            if (process is null)
+            {
+                Release();
+                return SteamOutcome.Unavailable;
+            }
+
+            lock (_lock)
+            {
+                _running = process;
+                _exitRequested = false;
+                _display = display;
+                _environment = environment;
+                _noTriggerUntil = DateTimeOffset.MinValue;
+                _stopping = false;
+            }
+
+            _log("couchbox-steam: Steam started");
+            BeginFront();
+            _ = WaitAsync(process, started);
+            Changed?.Invoke();
+            return SteamOutcome.Started;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-steam: could not start Steam: {e.GetType().Name}");
+            Release();
+            return SteamOutcome.Unavailable;
+        }
+        catch (OperationCanceledException)
+        {
+            Release();
+            throw;
+        }
+    }
+
+    // Steam is in front: watch for the leave keys, and keep the box awake while someone plays.
+    private void BeginFront()
+    {
+        InputActivity.Touch();
+        _stamp?.Dispose();
+        _stamp = new Timer(_ => InputActivity.Touch(), null, _keepAlive, _keepAlive);
+        _watch?.Dispose();
+        // Read now, so a change in Settings applies to the next time. Home and F12 only: Guide, Back and Esc stay Steam's.
+        _watch = _input.Watch(OnLeaveKey, _leave?.Load() ?? LeaveGameSetting.Default, LeaveKeys.Steam);
+    }
+
+    private static IEnumerable<string> Safe(Func<IEnumerable<string>> source)
+    {
+        try
+        {
+            return source().ToList();
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    // A leave key or the held buttons. Runs on the input thread: it only decides, and works on another.
+    private void OnLeaveKey()
+    {
+        lock (_lock)
+        {
+            var now = _time.GetUtcNow();
+            if (_running is null || !_claimed || _leaving || now < _noTriggerUntil)
+            {
+                return;
+            }
+
+            _noTriggerUntil = now + _debounce;
+            _leaving = true;
+            _startedAt = DateTimeOffset.MinValue;
+        }
+
+        Changed?.Invoke();
+        LastLeave = Task.Run(LeaveAsync);
+    }
+
+    /// <summary>Takes Steam away from the screen: hidden while a download runs, stopped when nothing downloads.</summary>
+    public async Task LeaveAsync()
+    {
+        try
+        {
+            var state = _downloads();
+            if (state.Downloading && _windows.Hide(_display) > 0)
+            {
+                lock (_lock)
+                {
+                    if (_running is null)
+                    {
+                        return;
+                    }
+
+                    _hidden = true;
+                    _leaving = false;
+                    _claimed = false;
+                    _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
+                    _gate?.Exit(RunGate.Steam);
+                    _poll?.Dispose();
+                    _poll = _time.CreateTimer(_ => _ = PollAsync(), null, _pollEvery, _pollEvery);
+                }
+
+                _watch?.Dispose();
+                _watch = null;
+                _stamp?.Dispose();
+                _stamp = null;
+                _log("couchbox-steam: a download is running; Steam keeps going in the background");
+                Changed?.Invoke();
+                return;
+            }
+
+            _log("couchbox-steam: leaving Steam, nothing is downloading");
+            await StopAsync();
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-steam: leaving Steam failed ({e.GetType().Name})");
+            await StopAsync();
+        }
+    }
+
+    /// <summary>One look at a hidden Steam's downloads. When they are done Steam is stopped.</summary>
+    public async Task PollAsync()
+    {
+        lock (_lock)
+        {
+            if (!_hidden || _running is null || _stopping)
+            {
+                return;
+            }
+        }
+
+        if (_downloads().Downloading)
+        {
+            return;
+        }
+
+        _log("couchbox-steam: the download is done; stopping Steam");
+        await StopAsync();
+    }
+
+    /// <summary>Stops Steam: "-shutdown", up to ten seconds for it to go, then "flatpak kill". Does nothing when it is not running.</summary>
+    public async Task StopAsync()
+    {
+        IRunningGame? process;
+        Dictionary<string, string> environment;
+        lock (_lock)
+        {
+            process = _running;
+            if (process is null || _stopping)
+            {
+                return;
+            }
+
+            _stopping = true;
+            _exitRequested = true;
+            environment = new Dictionary<string, string>(_environment);
+        }
+
+        _poll?.Dispose();
+        _poll = null;
+        Changed?.Invoke();
+        try
+        {
+            var setpriv = _fileExists(GameLaunch.SetprivBinary);
+            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, SteamApp.ShutdownArgs(), setpriv);
+            var asked = _runner.Start(file, args, environment);
+            if (asked is not null)
+            {
+                _ = asked.Exited.ContinueWith(_ => { }, TaskScheduler.Default);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-steam: could not ask Steam to quit ({e.GetType().Name})");
+        }
+
+        var gone = await Task.WhenAny(process.Exited, Task.Delay(_shutdownWait, _time));
+        if (gone != process.Exited)
+        {
+            _log("couchbox-steam: Steam did not quit by itself; stopping it");
+            await SweepAsync();
+        }
+
+        await Task.WhenAny(process.Exited, Task.Delay(KillWait, _time));
+    }
+
+    private async Task WaitAsync(IRunningGame process, DateTimeOffset started)
+    {
+        var code = await process.Exited;
+        lock (_lock)
+        {
+            _closing = true;
+        }
+
+        Changed?.Invoke();
+        // Whatever Steam left running (its helpers, the sandbox) goes now; a no-op when it is all gone.
+        await SweepAsync();
+        _watch?.Dispose();
+        _watch = null;
+        _stamp?.Dispose();
+        _stamp = null;
+        _poll?.Dispose();
+        _poll = null;
+        var quick = _time.GetUtcNow() - started < FailedWithin;
+        lock (_lock)
+        {
+            DidNotOpen = quick && code != 0 && !_exitRequested;
+            _running = null;
+            _exitRequested = false;
+            _claimed = false;
+            _hidden = false;
+            _leaving = false;
+            _stopping = false;
+            _closing = false;
+            _startedAt = null;
+            _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
+            _gate?.Exit(RunGate.Steam);
+        }
+
+        _log($"couchbox-steam: Steam ended, exit={code}");
+        Changed?.Invoke();
+    }
+
+    private async Task SweepAsync()
+    {
+        try
+        {
+            await _kill(SteamApp.AppId).WaitAsync(KillWait);
+        }
+        catch (Exception e)
+        {
+            _log($"couchbox-steam: flatpak kill did not finish: {e.GetType().Name}");
+        }
+    }
+
+    private async Task KillAsync(string appId)
+    {
+        var info = new ProcessStartInfo(GamePlayer.FlatpakBinary)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add("kill");
+        info.ArgumentList.Add(appId);
+        info.Environment["XDG_RUNTIME_DIR"] = GameEnvironment.RuntimeDir(_games);
+        try
+        {
+            using var killer = Process.Start(info);
+            if (killer is null)
+            {
+                return;
+            }
+
+            _ = killer.StandardOutput.ReadToEndAsync();
+            _ = killer.StandardError.ReadToEndAsync();
+            using var limit = new CancellationTokenSource(KillWait);
+            await killer.WaitForExitAsync(limit.Token);
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or OperationCanceledException or InvalidOperationException)
+        {
+        }
+    }
+
+    private void Release()
+    {
+        lock (_lock)
+        {
+            _claimed = false;
+            _startedAt = null;
+            _gate?.Exit(RunGate.Steam);
+        }
+    }
+
+    public void Dispose()
+    {
+        bool running;
+        lock (_lock)
+        {
+            running = _running is not null;
+        }
+
+        _watch?.Dispose();
+        _stamp?.Dispose();
+        _poll?.Dispose();
+        if (running)
+        {
+            try
+            {
+                _kill(SteamApp.AppId).Wait(KillWait);
+            }
+            catch (Exception)
+            {
+                // Nothing more to do while shutting down.
+            }
+        }
+    }
+}
+
+/// <summary>Hides and shows Steam's windows through libX11 (the same library the Plex key injector uses). Never throws.</summary>
+public sealed class X11SteamWindows : ISteamWindows
+{
+    private const string X11 = "libX11.so.6";
+    private const int IsViewable = 2;
+
+    private readonly Action<string> _log;
+    private readonly object _lock = new();
+    private readonly List<nuint> _hidden = [];
+
+    public X11SteamWindows(Action<string>? log = null) => _log = log ?? (_ => { });
+
+    // An Xlib error (a window that is gone) would end the whole process by default; this ignores it.
+    private delegate int ErrorHandler(IntPtr display, IntPtr errorEvent);
+
+    private static readonly ErrorHandler Ignore = (_, _) => 0;
+
+    public int Hide(string display) => Work(display, hide: true);
+
+    public int Show(string display) => Work(display, hide: false);
+
+    private int Work(string name, bool hide)
+    {
+        var dpy = IntPtr.Zero;
+        try
+        {
+            dpy = XOpenDisplay(name);
+            if (dpy == IntPtr.Zero)
+            {
+                _log("couchbox-steam: could not reach the display to hide or show Steam");
+                return 0;
+            }
+
+            _ = XSetErrorHandler(Marshal.GetFunctionPointerForDelegate(Ignore));
+            var count = 0;
+            lock (_lock)
+            {
+                if (hide)
+                {
+                    _hidden.Clear();
+                    foreach (var window in SteamWindows(dpy))
+                    {
+                        _ = XUnmapWindow(dpy, window);
+                        _hidden.Add(window);
+                        count++;
+                    }
+                }
+                else
+                {
+                    foreach (var window in _hidden)
+                    {
+                        _ = XMapWindow(dpy, window);
+                        count++;
+                    }
+
+                    _hidden.Clear();
+                }
+            }
+
+            _ = XSync(dpy, 0);
+            return count;
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            _log($"couchbox-steam: the X libraries are not there ({e.GetType().Name})");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            _log($"couchbox-steam: hiding or showing Steam failed ({e.GetType().Name})");
+            return 0;
+        }
+        finally
+        {
+            if (dpy != IntPtr.Zero)
+            {
+                try
+                {
+                    _ = XCloseDisplay(dpy);
+                }
+                catch (Exception)
+                {
+                    // Nothing more to do.
+                }
+            }
+        }
+    }
+
+    // Viewable top-level windows that are not override-redirect and whose class says Steam (steamwebhelper/steam, Steam).
+    private static List<nuint> SteamWindows(IntPtr dpy)
+    {
+        var found = new List<nuint>();
+        var root = XDefaultRootWindow(dpy);
+        if (XQueryTree(dpy, root, out _, out _, out var children, out var count) == 0 || children == IntPtr.Zero)
+        {
+            return found;
+        }
+
+        try
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var window = (nuint)Marshal.ReadIntPtr(children, i * IntPtr.Size);
+                var attributes = new XWindowAttributes();
+                if (XGetWindowAttributes(dpy, window, ref attributes) == 0 || attributes.MapState != IsViewable || attributes.OverrideRedirect != 0)
+                {
+                    continue;
+                }
+
+                var hint = new XClassHint();
+                if (XGetClassHint(dpy, window, ref hint) == 0)
+                {
+                    continue;
+                }
+
+                var name = Marshal.PtrToStringUTF8(hint.ResName) ?? string.Empty;
+                var cls = Marshal.PtrToStringUTF8(hint.ResClass) ?? string.Empty;
+                if (hint.ResName != IntPtr.Zero)
+                {
+                    _ = XFree(hint.ResName);
+                }
+
+                if (hint.ResClass != IntPtr.Zero)
+                {
+                    _ = XFree(hint.ResClass);
+                }
+
+                if (name.Contains("steam", StringComparison.OrdinalIgnoreCase) || cls.Contains("steam", StringComparison.OrdinalIgnoreCase))
+                {
+                    found.Add(window);
+                }
+            }
+        }
+        finally
+        {
+            _ = XFree(children);
+        }
+
+        return found;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XWindowAttributes
+    {
+        public int X, Y, Width, Height, BorderWidth, Depth;
+        public IntPtr Visual;
+        public nuint Root;
+        public int Class, BitGravity, WinGravity, BackingStore;
+        public nuint BackingPlanes, BackingPixel;
+        public int SaveUnder;
+        public nuint Colormap;
+        public int MapInstalled, MapState;
+        public nint AllEventMasks, YourEventMask, DoNotPropagateMask;
+        public int OverrideRedirect;
+        public IntPtr Screen;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XClassHint
+    {
+        public IntPtr ResName;
+        public IntPtr ResClass;
+    }
+
+    [DllImport(X11)]
+    private static extern IntPtr XOpenDisplay([MarshalAs(UnmanagedType.LPUTF8Str)] string? name);
+
+    [DllImport(X11)]
+    private static extern int XCloseDisplay(IntPtr display);
+
+    [DllImport(X11)]
+    private static extern nuint XDefaultRootWindow(IntPtr display);
+
+    [DllImport(X11)]
+    private static extern int XQueryTree(IntPtr display, nuint window, out nuint root, out nuint parent, out IntPtr children, out uint count);
+
+    [DllImport(X11)]
+    private static extern int XGetWindowAttributes(IntPtr display, nuint window, ref XWindowAttributes attributes);
+
+    [DllImport(X11)]
+    private static extern int XGetClassHint(IntPtr display, nuint window, ref XClassHint hint);
+
+    [DllImport(X11)]
+    private static extern int XUnmapWindow(IntPtr display, nuint window);
+
+    [DllImport(X11)]
+    private static extern int XMapWindow(IntPtr display, nuint window);
+
+    [DllImport(X11)]
+    private static extern int XSync(IntPtr display, int discard);
+
+    [DllImport(X11)]
+    private static extern int XFree(IntPtr data);
+
+    [DllImport(X11)]
+    private static extern IntPtr XSetErrorHandler(IntPtr handler);
+}

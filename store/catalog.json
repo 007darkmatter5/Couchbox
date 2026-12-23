@@ -133,6 +133,30 @@
       }
     },
     {
+      "id": "steam",
+      "name": "Steam",
+      "short": "Play your Steam games on the TV with Steam Big Picture",
+      "kind": "flatpak",
+      "architectures": [
+        "x86_64"
+      ],
+      "size": "6 GB",
+      "download": "2 GB",
+      "needBytes": 6000000000,
+      "note": "Sign in once by scanning the QR code with the Steam app on your phone. Games are kept on this box, so make room for them. For children, use a Steam family or child account.",
+      "tile": {
+        "accent": "#2a475e",
+        "icon": "gamepad"
+      },
+      "flatpak": {
+        "ref": "app/com.valvesoftware.Steam/x86_64/stable",
+        "appId": "com.valvesoftware.Steam",
+        "remote": "flathub",
+        "commit": "e02cefb32ca349eb848d619d440ac74221e98dc310f0dc14e6540affb72c5b75",
+        "version": "1.0.0.87"
+      }
+    },
+    {
       "id": "recomps",
       "name": "Recomps",
       "short": "Play native PC recomps from your own Recomps folder",

@@ -228,6 +228,12 @@ public sealed class GamePlayer : IDisposable
 
             // An explicit ALSA device: inside the sandbox "default" is PulseAudio, which this box does not run.
             var audio = AppSound.Device(AppsCore.GamesId, _sound);
+            // 0.6.65 (PC image): RetroArch shares the box's dmix with Steam, Plex and the chime instead of taking the card for itself.
+            if (engine.Id == SharedSound.RetroArchEngineId)
+            {
+                audio = SharedSound.ForRetroArch(audio, _sound, _log);
+            }
+
             _log(audio is null ? "couchbox-games: no sound output chosen" : $"couchbox-games: game sound goes to {audio}");
             // The Loading card (a RetroArch overlay): any failure here just means no card, never a failed launch.
             var loading = engine.SupportsLoadingCard && await PrepareLoadingCardAsync(game);

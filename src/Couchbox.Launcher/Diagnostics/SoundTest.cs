@@ -17,6 +17,12 @@ public sealed record SoundPaths
 
     public string OutputFile => Path.Combine(SoundDir, "output");
 
+    /// <summary>What couchbox-sound wrote for ALSA's default. On the PC image (0.6.65) it holds the shared dmix "couchbox_out".</summary>
+    public string HostConfFile => Path.Combine(SoundDir, "asound.conf");
+
+    /// <summary>The launcher user's home: flatpak keeps each app's sandbox files under it (.var/app/ID).</summary>
+    public string HomeDir { get; init; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) is { Length: > 1 } home ? home : "/var/lib/couch";
+
     /// <summary>Every output the helper found (0.6.44), one per line: id, name, card, device, kind, connected.</summary>
     public string OutputsFile => Path.Combine(SoundDir, "outputs.tsv");
 

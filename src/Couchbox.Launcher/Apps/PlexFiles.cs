@@ -15,6 +15,7 @@ public sealed class RunGate
 {
     public const string Game = "game";
     public const string Plex = "plex";
+    public const string Steam = "steam";
 
     private readonly object _lock = new();
     private string? _owner;

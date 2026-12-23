@@ -31,8 +31,16 @@ public readonly record struct InputEvent(ushort Type, ushort Code, int Value)
     /// </summary>
     public bool LeavesPlex => Type == KeyType && Value == Down && Code is BtnMode or KeyHomepage or KeyF12;
 
+    /// <summary>Steam (0.6.65): the Home page key and F12 only. Guide stays Steam's own (it opens Steam's side menu), and so do Back and Esc.</summary>
+    public bool LeavesSteam => Type == KeyType && Value == Down && Code is KeyHomepage or KeyF12;
+
     /// <summary>Whether this event is a leave key for the app being watched.</summary>
-    public bool Leaves(LeaveKeys keys) => keys == LeaveKeys.Plex ? LeavesPlex : EndsGame;
+    public bool Leaves(LeaveKeys keys) => keys switch
+    {
+        LeaveKeys.Plex => LeavesPlex,
+        LeaveKeys.Steam => LeavesSteam,
+        _ => EndsGame,
+    };
 
     /// <summary>Reads the events in a buffer. A partial event at the end is left alone and its size is not counted.</summary>
     public static List<InputEvent> Parse(ReadOnlySpan<byte> buffer, out int consumed)
@@ -58,6 +66,9 @@ public enum LeaveKeys
 {
     Game,
     Plex,
+
+    /// <summary>Steam: Home and F12 (and the held leave buttons); never Guide.</summary>
+    Steam,
 }
 
 /// <summary>Watches for a key, or two held buttons, that end the game.</summary>

@@ -122,9 +122,9 @@ builder.Services.AddSingleton(sp => new UpdateService(
     apps: sp.GetRequiredService<IAppsClient>(),
     appReport: () => AppUpdates.Report(sp.GetRequiredService<ICatalogSource>(), sp.GetRequiredService<AppsPaths>(), Catalog.CurrentArch(), UpdateContext(sp)),
     // "Update now" never updates Plex while it is open.
-    appRunning: id => id == AppsCore.PlexId && sp.GetRequiredService<PlexPlayer>().IsRunning,
+    appRunning: id => (id == AppsCore.PlexId && sp.GetRequiredService<PlexPlayer>().IsRunning) || (id == SteamApp.Id && sp.GetRequiredService<SteamPlayer>().IsRunning),
     launcherStale: () => sp.GetRequiredService<AppRegistry>().IsStale(sp.GetRequiredService<AppsPaths>(), sp.GetRequiredService<AppState>())
-        && !sp.GetRequiredService<GamePlayer>().IsPlaying && !sp.GetRequiredService<PlexPlayer>().IsRunning,
+        && !sp.GetRequiredService<GamePlayer>().IsPlaying && !sp.GetRequiredService<PlexPlayer>().IsRunning && !sp.GetRequiredService<SteamPlayer>().IsRunning,
     refreshAppList: async ct =>
     {
         // Ask the helper to fetch the signed online list, then wait (a few seconds at most) for it to write down how it went.
@@ -237,7 +237,7 @@ builder.Services.AddSingleton(sp =>
 });
 builder.Services.AddHostedService(sp => new HardwareBootCheck(
     sp.GetRequiredService<HardwareService>(),
-    () => sp.GetRequiredService<GamePlayer>().IsPlaying || sp.GetRequiredService<PlexPlayer>().IsRunning));
+    () => sp.GetRequiredService<GamePlayer>().IsPlaying || sp.GetRequiredService<PlexPlayer>().IsRunning || sp.GetRequiredService<SteamPlayer>().IsInFront));
 builder.Services.AddSingleton(sp => new LeaveGameStore(sp.GetRequiredService<GamesPaths>()));
 builder.Services.AddSingleton(sp => new EvdevGameInput(sp.GetRequiredService<GamesPaths>().InputDir));
 builder.Services.AddSingleton<TidyGate>();
@@ -286,6 +286,23 @@ builder.Services.AddSingleton(sp => new PlexPlayer(
         var status = await sp.GetRequiredService<IAppsClient>().StatusAsync(ct);
         return status is { Running: true, Id: AppsCore.PlexId };
     }));
+// Steam (Flathub Steam from the Store, pc only, 0.6.65): Big Picture under cage like Plex. Home, F12 or the held leave buttons take it away from the
+// screen; it keeps running hidden while a download runs. Guide stays Steam's.
+builder.Services.AddSingleton(sp => new SteamPlayer(
+    new FlatpakGameRunner(log: Console.WriteLine),
+    sp.GetRequiredService<EvdevGameInput>(),
+    new X11SteamWindows(Console.WriteLine),
+    sp.GetRequiredService<GamesPaths>(),
+    sp.GetRequiredService<AppsPaths>(),
+    sp.GetRequiredService<RunGate>(),
+    log: Console.WriteLine,
+    leave: sp.GetRequiredService<LeaveGameStore>(),
+    // Never start Steam while the Store helper installs, updates or removes it.
+    appsBusy: async ct =>
+    {
+        var status = await sp.GetRequiredService<IAppsClient>().StatusAsync(ct);
+        return status is { Running: true, Id: SteamApp.Id };
+    }));
 // Retro Games > Settings > Test game sound: the chime through the same sandbox and device as a game (the stderr is kept for its reason).
 // Installed apps with something new (Retro Games after an OS update) are updated by themselves while nothing is playing:
 // shortly after the launcher starts (an OS update can bring new app parts), then only in the nightly window (02:50 to 03:50
@@ -297,7 +314,7 @@ builder.Services.AddHostedService(sp => new AutoAppUpdater(
     gameRunning: () => sp.GetRequiredService<GamePlayer>().IsPlaying,
     osUpdateBusy: () => sp.GetRequiredService<UpdateService>().Busy,
     lastInput: () => AutoAppUpdater.ReadLastInput(sp.GetRequiredService<UpdatePaths>()),
-    plexRunning: () => sp.GetRequiredService<PlexPlayer>().IsRunning,
+    plexRunning: () => sp.GetRequiredService<PlexPlayer>().IsRunning || sp.GetRequiredService<SteamPlayer>().IsRunning,
     context: () => UpdateContext(sp),
     // While Diagnostic mode is on, apps wait for the maintainer's OK like Couchbox does: nothing installs by itself.
     diagnosticOn: () =>

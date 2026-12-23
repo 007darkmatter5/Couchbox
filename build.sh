@@ -161,7 +161,7 @@ case "$target" in
   pc)
     publish linux-x64
     vaapi
-    rootfs x86-64 out/mkosi-x86-64 --extra-tree="$(pwd)/${vaapi_tree}"
+    rootfs x86-64 out/mkosi-x86-64 --extra-tree="$(pwd)/${vaapi_tree}" --extra-tree="$(pwd)/image/pc-extra"
     assemble pc linux-x64 out/mkosi-x86-64 --save-ext4 out/root-x86-64.img
     sudo chown "$(id -u):$(id -g)" out/root-x86-64.img
     compress "$(img pc)"
@@ -198,7 +198,7 @@ case "$target" in
     publish linux-x64
     publish linux-arm64
     vaapi
-    rootfs x86-64 out/mkosi-x86-64 --extra-tree="$(pwd)/${vaapi_tree}"
+    rootfs x86-64 out/mkosi-x86-64 --extra-tree="$(pwd)/${vaapi_tree}" --extra-tree="$(pwd)/image/pc-extra"
     rootfs arm64 out/mkosi-arm64
     assemble pc linux-x64 out/mkosi-x86-64 --save-ext4 out/root-x86-64.img
     sudo chown "$(id -u):$(id -g)" out/root-x86-64.img

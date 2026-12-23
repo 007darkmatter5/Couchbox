@@ -27,7 +27,11 @@ public class BtImageTests
         foreach (var file in new[] { "image/mkosi.conf", "image/mkosi.conf.d/10-pc.conf", "image/mkosi.conf.d/10-pi.conf", "image/mkosi.conf.d/20-bluetooth.conf" })
         {
             var packages = Code(Read(file));
-            foreach (var audio in new[] { "pipewire", "pulseaudio", "wireplumber", "bluez-alsa", "libspa" })
+            // 0.6.65: the PC image alone carries PipeWire and WirePlumber (for Steam, on the shared ALSA dmix); Bluetooth sound is still not offered.
+            var audioServers = file.EndsWith("10-pc.conf", StringComparison.Ordinal)
+                ? new[] { "pulseaudio", "bluez-alsa", "libspa" }
+                : new[] { "pipewire", "pulseaudio", "wireplumber", "bluez-alsa", "libspa" };
+            foreach (var audio in audioServers)
             {
                 Assert.DoesNotContain(audio, packages);
             }

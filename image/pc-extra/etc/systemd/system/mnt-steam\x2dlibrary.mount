@@ -1,0 +1,18 @@
+[Unit]
+Description=Steam library (bind mount of the folder on the data partition)
+Documentation=https://github.com/007darkmatter5/Couchbox
+# Safe when the data partition is not ready: it is ordered after the data mount, the mount point and the backing folder
+# must both exist, and nothing requires this unit, so a failure never holds a boot or the launcher.
+After=var-lib-couchbox.mount systemd-tmpfiles-setup.service
+ConditionPathIsDirectory=/var/lib/couchbox/steam-library
+ConditionPathIsDirectory=/mnt/steam-library
+
+[Mount]
+What=/var/lib/couchbox/steam-library
+Where=/mnt/steam-library
+Type=none
+# exec is the default for a bind mount; named here so nobody adds noexec: Steam's game container runs programs from it.
+Options=bind,exec
+
+[Install]
+WantedBy=multi-user.target

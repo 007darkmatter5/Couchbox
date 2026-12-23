@@ -1,0 +1,12 @@
+{
+  "id": "steam",
+  "name": "Steam",
+  "version": "1.0",
+  "compat": 3,
+  "assembly": "Couchbox.Apps.Steam.dll",
+  "module": "Couchbox.Apps.Steam.SteamApplication",
+  "routes": [
+    "/steam",
+    "/steam/settings"
+  ]
+}

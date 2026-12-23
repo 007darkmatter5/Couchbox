@@ -1,0 +1,158 @@
+@page "/steam"
+@inject LauncherNavigation Nav
+@inject NavigationManager Navigation
+@inject SteamPlayer Player
+@inject AppsPaths Paths
+@implements IDisposable
+
+<PageTitle>Steam</PageTitle>
+
+@if (_tip is { } tip)
+{
+    @* Before the first sign-in: one short screen, then Steam itself shows the QR code. *@
+    <h1 class="settings-title consent-title">@SteamPageModel.Title</h1>
+    <section class="settings-panel consent-panel" aria-label="@SteamPageModel.Title">
+        <p class="consent-text">@SteamPageModel.QrText</p>
+        <p class="consent-text consent-quiet">@SteamPageModel.AccountText</p>
+        <div class="settings-buttons">
+            @foreach (var button in tip.Buttons)
+            {
+                var id = button.Id;
+                <button type="button" @key="id"
+                        class="setting-button @(tip.FocusId == id ? "focused" : null)"
+                        @onclick="() => tip.Activate(id)">
+                    @button.Label
+                </button>
+            }
+        </div>
+    </section>
+}
+else
+{
+    @* The card behind Steam. It stays on screen the whole time Steam is open and goes away when Steam is over or hidden. *@
+    <p class="app-playing" role="status" aria-live="polite">@Player.CardText</p>
+}
+
+@code {
+    private SteamPageModel? _tip;
+    private readonly CancellationTokenSource _stop = new();
+
+    protected override void OnInitialized()
+    {
+        Player.Changed += OnPlayerChanged;
+        if (Player.IsInFront)
+        {
+            // A page that opens while Steam is in front (a reload of the page) just waits for the end.
+            return;
+        }
+
+        // Steam hidden in the background comes straight back; a signed-in Steam just opens; the first time shows the short tip.
+        if (Player.IsHidden || SteamApp.IsSignedIn(Paths))
+        {
+            _ = StartAsync();
+            return;
+        }
+
+        _tip = new SteamPageModel();
+        _tip.Changed += OnTipChanged;
+        _tip.OpenRequested += OnOpenRequested;
+        _tip.CancelRequested += OnCancelRequested;
+        Nav.Page = _tip;
+    }
+
+    private void OnTipChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnOpenRequested() => _ = InvokeAsync(async () =>
+    {
+        ClearTip();
+        await StartAsync();
+    });
+
+    private void OnCancelRequested() => _ = InvokeAsync(() =>
+    {
+        ClearTip();
+        Leave(null);
+    });
+
+    private void ClearTip()
+    {
+        if (_tip is null)
+        {
+            return;
+        }
+
+        _tip.Changed -= OnTipChanged;
+        _tip.OpenRequested -= OnOpenRequested;
+        _tip.CancelRequested -= OnCancelRequested;
+        if (ReferenceEquals(Nav.Page, _tip))
+        {
+            Nav.Page = null;
+        }
+
+        _tip = null;
+        StateHasChanged();
+    }
+
+    private async Task StartAsync()
+    {
+        var outcome = await Player.LaunchAsync(_stop.Token);
+        if (outcome is SteamOutcome.Started or SteamOutcome.Shown)
+        {
+            _ = RefreshAfterOpeningAsync();
+            return;
+        }
+
+        // Not started: back on Home with the Steam tile highlighted, and a plain line saying why.
+        Leave(outcome == SteamOutcome.Busy ? SteamPlayer.BusyText : SteamPlayer.DidNotOpenText);
+    }
+
+    // The card says "Opening Steam…" only for a while; draw it again when that time is over (Steam's window has long covered it).
+    private async Task RefreshAfterOpeningAsync()
+    {
+        try
+        {
+            await Task.Delay(SteamPlayer.OpeningWindow + TimeSpan.FromSeconds(1), _stop.Token);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private void OnPlayerChanged()
+    {
+        if (_tip is not null)
+        {
+            return;
+        }
+
+        if (Player.IsInFront)
+        {
+            // Still tidying up after Steam's window went: the card changes to "Closing Steam…".
+            _ = InvokeAsync(StateHasChanged);
+            return;
+        }
+
+        // Over, or hidden in the background: back to Home.
+        var notice = Player.DidNotOpen ? SteamPlayer.DidNotOpenText : null;
+        Player.ClearNotice();
+        Leave(notice);
+    }
+
+    private void Leave(string? notice) => _ = InvokeAsync(() =>
+    {
+        Nav.PieceAppClosed(SteamApp.Id, notice);
+        if (Nav.Screen == LauncherScreen.Home)
+        {
+            Navigation.NavigateTo(Nav.Path);
+        }
+    });
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        Player.Changed -= OnPlayerChanged;
+        ClearTip();
+    }
+}

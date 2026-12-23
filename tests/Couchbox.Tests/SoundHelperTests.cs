@@ -209,6 +209,8 @@ public sealed class SoundHarness : IDisposable
         info.Environment["COUCHBOX_SOUND_TIMEOUT"] = "5";
         info.Environment["COUCHBOX_SOUND_PLAY_TIMEOUT"] = "5";
         info.Environment["SOUND_FAKE_DATA"] = Data;
+        // 0.6.65: a box without PipeWire (the Pi images, and these tests unless one asks for it) keeps the bare-card default.
+        info.Environment["COUCHBOX_SOUND_PIPEWIRE"] = Path.Combine(_dir.FullName, "no-pipewire");
         info.Environment["TMPDIR"] = _dir.FullName;
         foreach (var (key, value) in ExtraEnv)
         {

@@ -100,14 +100,15 @@ else
         }
 
         _vm = new AppPageViewModel(app, Client, Pins, Paths, Couchbox.Launcher.Apps.Catalog.CurrentArch(),
-            appRunning: () => app.Id == AppsCore.PlexId && Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true },
+            appRunning: () => (app.Id == AppsCore.PlexId && Services.GetService(typeof(PlexPlayer)) is PlexPlayer { IsRunning: true })
+                || (app.Id == SteamApp.Id && Services.GetService(typeof(SteamPlayer)) is SteamPlayer { IsRunning: true }),
             removeChoice: (Services.GetService(typeof(IEnumerable<IPieceRemoveChoice>)) as IEnumerable<IPieceRemoveChoice>)?.FirstOrDefault(c => c.AppId == app.Id));
         _vm.Changed += OnChanged;
         _vm.Removed += OnRemoved;
         _vm.OpenRequested += OnOpen;
         _vm.SettingsRequested += OnSettings;
         // Back from Plex settings: the highlight returns to the Settings button.
-        if (Nav.TakePlexSettingsReturn() || Nav.TakeRecompsSettingsReturn())
+        if (Nav.TakePlexSettingsReturn() || Nav.TakeRecompsSettingsReturn() || Nav.TakeSteamSettingsReturn())
         {
             _vm.FocusButton(AppPageViewModel.SettingsId);
         }
@@ -147,7 +148,16 @@ else
     // Settings (Plex, Recomps): the app's settings, which ask for the PIN before they show.
     private void OnSettings() => _ = InvokeAsync(() =>
     {
-        Nav.Go(_vm?.SettingsScreen ?? LauncherScreen.PlexSettings);
+        if (_vm is { SettingsScreen: LauncherScreen.PieceAppSettings })
+        {
+            Nav.RefreshPieceApps();
+            Nav.OpenPieceAppSettings(_vm.AppId);
+        }
+        else
+        {
+            Nav.Go(_vm?.SettingsScreen ?? LauncherScreen.PlexSettings);
+        }
+
         Navigation.NavigateTo(Nav.Path);
     });
 

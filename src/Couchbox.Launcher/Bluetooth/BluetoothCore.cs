@@ -15,6 +15,8 @@ public sealed record BtList(bool AdapterReady, bool AudioReady, IReadOnlyList<Bt
 /// </summary>
 public sealed class BluetoothCore : IBtAgent
 {
+    public const string SteamOnlyPipeWireMarker = "/etc/wireplumber/wireplumber.conf.d/50-couchbox-no-alsa-monitor.conf";
+
     public static readonly TimeSpan SessionTimeout = TimeSpan.FromSeconds(120);
     public static readonly TimeSpan PollDrop = TimeSpan.FromSeconds(15);
     public const int MaxFound = 12;
@@ -34,7 +36,9 @@ public sealed class BluetoothCore : IBtAgent
     {
         _adapter = adapter;
         _clock = clock ?? new SystemBtClock();
-        _audioInstalled = audioInstalled ?? (() => File.Exists("/usr/bin/pipewire"));
+        // 0.6.65: the PC image has PipeWire for Steam only, with WirePlumber's Bluetooth and sound-card handling switched off (Couchbox's own
+        // dmix is its one output). That is not Bluetooth sound, so the check also needs that switch-off file to be absent.
+        _audioInstalled = audioInstalled ?? (() => File.Exists("/usr/bin/pipewire") && !File.Exists(SteamOnlyPipeWireMarker));
         _log = log ?? (line => Console.Error.WriteLine(line));
         _adapter.SetAgent(this);
     }

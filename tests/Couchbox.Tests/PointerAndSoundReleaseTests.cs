@@ -73,10 +73,10 @@ public class PointerAndSoundReleaseTests
         Assert.Contains("d /var/lib/couchbox/sound 0700 couch couch -", File.ReadAllText(RepoFile("image/mkosi.extra/etc/tmpfiles.d/couchbox.conf")));
         Assert.Contains("couchbox-sound-choice.path", File.ReadAllText(RepoFile("image/mkosi.postinst.chroot")));
         Assert.Contains("enable couchbox-sound-choice.path", File.ReadAllText(RepoFile("image/mkosi.extra/usr/lib/systemd/system-preset/80-couchbox.preset")));
-        // Plain ALSA still: nothing in the image adds a sound server or a layer between a game and the device.
-        var conf = File.ReadAllText(RepoFile("image/mkosi.conf")) + File.ReadAllText(RepoFile("image/mkosi.conf.d/10-pc.conf")) + File.ReadAllText(RepoFile("image/mkosi.conf.d/10-pi.conf"));
+        // Plain ALSA still on the shared list and the Pi images (0.6.65: only the PC image has PipeWire, for Steam, on top of the shared ALSA dmix).
+        var conf = File.ReadAllText(RepoFile("image/mkosi.conf")) + File.ReadAllText(RepoFile("image/mkosi.conf.d/10-pi.conf"));
         Assert.DoesNotContain("pipewire", conf, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("pulseaudio", conf, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("pulseaudio", File.ReadAllText(RepoFile("image/mkosi.conf.d/10-pc.conf")) + conf, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
