@@ -3,7 +3,12 @@ Description=Steam library (bind mount of the folder on the data partition)
 Documentation=https://github.com/007darkmatter5/Couchbox
 # Safe when the data partition is not ready: it is ordered after the data mount, the mount point and the backing folder
 # must both exist, and nothing requires this unit, so a failure never holds a boot or the launcher.
+# DefaultDependencies=no is essential: a mount unit by default is Before=local-fs.target, and systemd-tmpfiles-setup.service is After=local-fs.target,
+# so "After=systemd-tmpfiles-setup.service" would make an ordering loop that systemd breaks by dropping a job (the tmpfiles job was lost, so no /var/lib/couchbox/keys).
+DefaultDependencies=no
 After=var-lib-couchbox.mount systemd-tmpfiles-setup.service
+Conflicts=umount.target
+Before=umount.target
 ConditionPathIsDirectory=/var/lib/couchbox/steam-library
 ConditionPathIsDirectory=/mnt/steam-library
 

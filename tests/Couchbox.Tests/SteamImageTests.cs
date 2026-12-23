@@ -111,6 +111,10 @@ public class SteamImageTests
         Assert.Matches("Options=bind(,exec)?\\s", unit);
         Assert.DoesNotContain("noexec", unit.Replace("so nobody adds noexec", string.Empty, StringComparison.Ordinal));
         Assert.Contains("After=var-lib-couchbox.mount", unit);
+        // A mount unit is by default Before=local-fs.target, and tmpfiles-setup is After=local-fs.target: ordering the mount after tmpfiles
+        // without DefaultDependencies=no makes a loop, and systemd drops a job (CI saw /var/lib/couchbox/keys never made, the launcher in a crash loop).
+        Assert.Matches("(?m)^DefaultDependencies=no\\s*$", unit);
+        Assert.DoesNotContain("local-fs.target", string.Join('\n', unit.Split('\n').Where(l => !l.StartsWith('#'))));
         Assert.Contains("ConditionPathIsDirectory=/var/lib/couchbox/steam-library", unit);
         Assert.Contains("ConditionPathIsDirectory=/mnt/steam-library", unit);
         Assert.Contains("WantedBy=multi-user.target", unit);
