@@ -143,21 +143,23 @@ public sealed class VoxelValeTests : IDisposable
     }
 
     [Fact]
-    public void Prepare_runs_on_cages_wayland_socket_with_saves_in_a_folder_that_remove_keeps()
+    public void Prepare_runs_on_cages_wayland_socket_with_saves_in_a_data_folder_that_goes_with_the_app_on_remove()
     {
         var env = new VoxelValeEngine(_apps, _piece).Prepare(Request())!.Environment;
-        var keep = Path.Combine(VoxelValeEngine.AppDir(_apps), "keep");
+        var root = Path.Combine(VoxelValeEngine.AppDir(_apps), "data");
         Assert.Equal("wayland-0", env["WAYLAND_DISPLAY"]);
         Assert.Equal(_games.RuntimeDir, env["XDG_RUNTIME_DIR"]);
-        Assert.Equal(Path.Combine(keep, "data"), env["XDG_DATA_HOME"]);
-        Assert.Equal(Path.Combine(keep, "config"), env["XDG_CONFIG_HOME"]);
-        Assert.Equal(Path.Combine(keep, "cache"), env["XDG_CACHE_HOME"]);
-        Assert.Equal(Path.Combine(keep, "home"), env["HOME"]);
+        Assert.Equal(Path.Combine(root, "share"), env["XDG_DATA_HOME"]);
+        Assert.Equal(Path.Combine(root, "config"), env["XDG_CONFIG_HOME"]);
+        Assert.Equal(Path.Combine(root, "cache"), env["XDG_CACHE_HOME"]);
+        Assert.Equal(Path.Combine(root, "home"), env["HOME"]);
         Assert.Equal("wayland", env["SDL_VIDEODRIVER"]);
         Assert.False(env.ContainsKey("DISPLAY"));
         Assert.False(env.ContainsKey("LIBGL_ALWAYS_SOFTWARE"));
         Assert.True(Directory.Exists(env["XDG_DATA_HOME"]));
-        Assert.Equal(AppsCore.KeepFolderName, Path.GetFileName(keep));
+        // Not the "keep" folder: the Store's Remove question says saved settings are deleted, so they must not outlive the app.
+        Assert.NotEqual(AppsCore.KeepFolderName, Path.GetFileName(root));
+        Assert.DoesNotContain("/" + AppsCore.KeepFolderName + "/", env["XDG_DATA_HOME"] + "/");
     }
 
     [Fact]

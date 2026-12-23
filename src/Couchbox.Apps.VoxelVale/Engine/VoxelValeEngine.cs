@@ -8,8 +8,9 @@ namespace Couchbox.Apps.VoxelVale;
 /// Starts VoxelVale for the shared game session: <c>VoxelVale.x86_64 --fullscreen</c> on cage's Wayland socket (Godot's Wayland driver, OpenGL "gl_compatibility").
 /// A piece is unpacked without any execute bit, so the first start (and the first after an update) copies the program from the piece to
 /// <c>APPS/voxelvale/run/</c> and makes the copy executable, the same way Recomps runs a program from a network folder. The copy is checked
-/// against the checksum in the piece's app.json and made again if it differs. Saves and settings go to <c>APPS/voxelvale/keep/</c>
-/// (HOME and the XDG folders point there), which a Store Remove leaves alone, so saves survive updates, reboots and a reinstall.
+/// against the checksum in the piece's app.json and made again if it differs. Saves and settings go to <c>APPS/voxelvale/data/</c>
+/// (HOME and the XDG folders point there). That folder lasts through updates and reboots, and goes with the app on a Store Remove, as the
+/// Store's own question says ("Its saved settings on this box are deleted too").
 /// </summary>
 public sealed class VoxelValeEngine(AppsPaths apps, string? pieceFolder) : IGameEngine
 {
@@ -37,23 +38,24 @@ public sealed class VoxelValeEngine(AppsPaths apps, string? pieceFolder) : IGame
     /// <summary>Where the executable copy is made. Goes with the app on Remove.</summary>
     public static string RunDir(AppsPaths apps) => Path.Combine(AppDir(apps), "run");
 
-    /// <summary>Saves and settings: a "keep" folder, which Remove leaves in place.</summary>
-    public static string KeepDir(AppsPaths apps) => Path.Combine(AppDir(apps), "keep");
+    /// <summary>Everything VoxelVale writes (saves, settings, caches). Not the "keep" folder: Remove deletes it, as the Store's question promises.</summary>
+    public static string DataRoot(AppsPaths apps) => Path.Combine(AppDir(apps), "data");
 
-    public static string DataDir(AppsPaths apps) => Path.Combine(KeepDir(apps), "data");
+    /// <summary>XDG_DATA_HOME: where Godot puts the game's saves.</summary>
+    public static string DataDir(AppsPaths apps) => Path.Combine(DataRoot(apps), "share");
 
     /// <summary>The one "game" that stands for VoxelVale. Its folder (the app's own) is there as soon as the app is installed.</summary>
     public static GameEntry Entry(AppsPaths apps) =>
         new("VoxelVale", SystemId, "VoxelVale", AppDir(apps), Path.Combine(AppDir(apps), BinaryName), Engine: EngineId);
 
-    /// <summary>The environment VoxelVale starts with: its own home, data, config and cache folders under keep/ (made here); Wayland only.</summary>
+    /// <summary>The environment VoxelVale starts with: its own home, data, config and cache folders under data/ (made here); Wayland only.</summary>
     public static Dictionary<string, string> ProgramEnvironment(AppsPaths apps, IReadOnlyDictionary<string, string> baseEnvironment, bool softwareGraphics)
     {
-        var keep = KeepDir(apps);
-        var home = Path.Combine(keep, "home");
+        var root = DataRoot(apps);
+        var home = Path.Combine(root, "home");
         var data = DataDir(apps);
-        var config = Path.Combine(keep, "config");
-        var cache = Path.Combine(keep, "cache");
+        var config = Path.Combine(root, "config");
+        var cache = Path.Combine(root, "cache");
         foreach (var dir in new[] { home, data, config, cache })
         {
             Directory.CreateDirectory(dir);
