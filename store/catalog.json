@@ -154,6 +154,18 @@
         "remote": "flathub",
         "commit": "e02cefb32ca349eb848d619d440ac74221e98dc310f0dc14e6540affb72c5b75",
         "version": "1.0.0.87"
+      },
+      "package": {
+        "version": "1.0",
+        "compat": 3,
+        "testedWith": "0.6.65",
+        "needsCouchbox": "0.6.65",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/steam-1.0/couchbox-app-steam-1.0.tar.gz",
+        "size": 12368,
+        "sha256": "1a30ac4db142ca8511c1b8c1396b9ab843cb09f01900a467ba12e23ab2e09f67",
+        "notes": [
+          "New: play your Steam games on the TV with Steam Big Picture."
+        ]
       }
     },
     {

@@ -115,6 +115,26 @@ class ToolTests(unittest.TestCase):
             edit([a for a in cat["apps"] if a["id"] == "plex"][0])
             self.assertNotEqual([], tool.check_catalog(cat))
 
+    def test_steam_is_a_pc_only_flatpak_app_with_its_piece_pinned_for_0_6_65(self):
+        source = json.load(open(SOURCE))
+        steam = [a for a in source["apps"] if a["id"] == "steam"][0]
+        self.assertEqual("flatpak", steam["kind"])
+        self.assertEqual(["x86_64"], steam["architectures"])  # PC only: hidden on Pi 4 and Pi 5
+        self.assertNotIn("cores", steam)
+        self.assertEqual("app/com.valvesoftware.Steam/x86_64/stable", steam["flatpak"]["ref"])
+        self.assertRegex(steam["flatpak"]["commit"], "^[0-9a-f]{64}$")
+        self.assertEqual({"accent": "#2a475e", "icon": "gamepad"}, steam["tile"])
+        package = steam["package"]
+        self.assertEqual("1.0", package["version"])
+        self.assertEqual("0.6.65", package["testedWith"])
+        self.assertEqual("0.6.65", package["needsCouchbox"])
+        self.assertEqual("https://github.com/007darkmatter5/Couchbox/releases/download/steam-1.0/couchbox-app-steam-1.0.tar.gz", package["url"])
+        self.assertRegex(package["sha256"], "^[0-9a-f]{64}$")
+        self.assertGreater(package["size"], 1000)
+        self.assertEqual([], tool.check_catalog(source))
+        # Games, Plex and every other app are unchanged by adding it.
+        self.assertEqual(["games", "plex", "steam", "recomps", "tailscale", "weather", "home", "media"], [a["id"] for a in source["apps"]])
+
     def test_plex_extensions_are_checked_strictly_and_the_shipped_one_is_the_intel_vaapi_driver(self):
         source = json.load(open(SOURCE))
         builtin = json.load(open(os.path.join(ROOT, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")))
