@@ -161,8 +161,8 @@
         "testedWith": "0.6.65",
         "needsCouchbox": "0.6.65",
         "url": "https://github.com/007darkmatter5/Couchbox/releases/download/steam-1.0/couchbox-app-steam-1.0.tar.gz",
-        "size": 12368,
-        "sha256": "1a30ac4db142ca8511c1b8c1396b9ab843cb09f01900a467ba12e23ab2e09f67",
+        "size": 12274,
+        "sha256": "bbc12da7a314927b3103eecbfa252a78e9aff31976d7d1c41820bf33c67a4ef8",
         "notes": [
           "New: play your Steam games on the TV with Steam Big Picture."
         ]
