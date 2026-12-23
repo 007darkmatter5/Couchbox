@@ -281,7 +281,7 @@ public class BetaFeedTests
         Assert.Equal(json, File.ReadAllText(Path.Combine(root, "image/mkosi.extra/usr/lib/couchbox/store/catalog.json")));
         var node = JsonNode.Parse(json)!.AsObject();
         Assert.DoesNotContain(node["apps"]!.AsArray(), a => a!["id"]!.GetValue<string>() == "test-app");
-        var beta = Assert.Single(node["betaApps"]!.AsArray())!.AsObject();
+        var beta = node["betaApps"]!.AsArray()[0]!.AsObject();
         Assert.Equal("test-app", beta["id"]!.GetValue<string>());
         Assert.Equal("beta", beta["channel"]!.GetValue<string>());
         Assert.Equal("1.0", beta["package"]!["version"]!.GetValue<string>());
@@ -289,8 +289,8 @@ public class BetaFeedTests
         Assert.EndsWith("/test-app-1.0/couchbox-app-test-app-1.0.tar.gz", beta["package"]!["url"]!.GetValue<string>());
         var catalog = Catalog.Parse(json);
         Assert.Equal(["games", "plex", "steam", "recomps", "tailscale", "weather", "home", "media"], catalog.Apps.Select(a => a.Id));
-        Assert.Equal(["test-app"], catalog.BetaApps.Select(a => a.Id));
-        Assert.Equal(["games", "plex", "steam", "recomps", "tailscale", "weather", "home", "media", "test-app"], catalog.WithBeta(true).Apps.Select(a => a.Id));
+        Assert.Equal(["test-app", "voxelvale"], catalog.BetaApps.Select(a => a.Id));
+        Assert.Equal(["games", "plex", "steam", "recomps", "tailscale", "weather", "home", "media", "test-app", "voxelvale"], catalog.WithBeta(true).Apps.Select(a => a.Id));
     }
 }
 
@@ -985,7 +985,7 @@ public class TestAppTests
     public void The_list_entry_pins_a_piece_for_pcs_and_pis_that_needs_0_6_66()
     {
         var catalog = Catalog.Parse(File.ReadAllText(Path.Combine(Repo.Root(), "store", "catalog.json")));
-        var app = catalog.BetaApps.Single();
+        var app = catalog.BetaApps.Single(a => a.Id == "test-app");
         Assert.True(app.IsPiece);
         Assert.Equal("Test App", app.Name);
         Assert.Equal(["x86_64", "aarch64"], app.Architectures);

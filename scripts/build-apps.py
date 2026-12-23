@@ -6,6 +6,11 @@
                                     (id, version, compat, testedWith, size, sha256 of each package), for the Store list
   list    --out DIR                 print what would be built (id, version) without building
 
+An app whose app.src.json has a "payload" (VoxelVale: one 76 MB Godot program that is far too big for git) gets that file put into its piece
+from outside the repo. Where it comes from: --payload ID=PATH, else the environment variable the payload names ("env"). The file must match the
+size and sha256 pinned in app.src.json, or the build stops. With neither given the app is skipped (so CI, which does not have the file, still
+builds every other piece); --require-payloads makes that an error, which is what the release build uses.
+
 Reproducible: the same sources and the same dotnet SDK give the same bytes (deterministic compile, sorted tar,
 fixed times and owners, gzip without a time stamp). src/Couchbox.Apps.*/app.src.json is where an app's version lives.
 """
@@ -53,6 +58,27 @@ def read_source(proj):
     return src
 
 
+def payload_file(src, given, unpinned):
+    """The payload file for this app, checked against its pin; None when not given. Stops the build on a wrong file."""
+    spec = src.get("payload")
+    if spec is None:
+        return None
+    for key in ("name", "size", "sha256", "env"):
+        if key not in spec:
+            raise SystemExit(f"{src['id']}: payload needs {key}")
+    if not re.match(r"^[A-Za-z0-9._-]{1,100}$", spec["name"]) or spec["name"] in ("app.json", src["assembly"]) or not re.match(r"^[0-9a-f]{64}$", spec["sha256"]):
+        raise SystemExit(f"{src['id']}: bad payload name or sha256")
+    where = given.get(src["id"]) or os.environ.get(spec["env"])
+    if not where:
+        return None
+    path = Path(where)
+    if not path.is_file():
+        raise SystemExit(f"{src['id']}: payload {path} is not a file")
+    if not unpinned and (path.stat().st_size != spec["size"] or sha256(path) != spec["sha256"]):
+        raise SystemExit(f"{src['id']}: payload {path} does not match the size and sha256 pinned in app.src.json")
+    return path
+
+
 def build(proj):
     cmd = ["dotnet", "build", str(proj), "-c", "Release", "-p:ContinuousIntegrationBuild=true", "-p:Deterministic=true",
            "-p:DebugType=none", "-p:DebugSymbols=false", f"-p:PathMap={ROOT}=/src",
@@ -62,8 +88,14 @@ def build(proj):
     subprocess.run(cmd, check=True, stdout=sys.stderr)
 
 
-def stage_one(proj, out, tested_with):
+def stage_one(proj, out, tested_with, given=None, unpinned=False, require=False):
     src = read_source(proj)
+    payload = payload_file(src, given or {}, unpinned)
+    if src.get("payload") and payload is None:
+        if require:
+            raise SystemExit(f"{src['id']}: its payload is needed (--payload {src['id']}=PATH or ${src['payload']['env']})")
+        print(f"skipping {src['id']}: no payload given", file=sys.stderr)
+        return None
     build(proj)
     dll = proj / "bin" / "Release" / "net10.0" / src["assembly"]
     if not dll.is_file():
@@ -85,6 +117,10 @@ def stage_one(proj, out, tested_with):
         "routes": src["routes"],
         "files": [{"name": src["assembly"], "sha256": sha256(dest / src["assembly"])}],
     }
+    if payload is not None:
+        name = src["payload"]["name"]
+        shutil.copyfile(payload, dest / name)
+        manifest["files"].append({"name": name, "sha256": sha256(dest / name)})
     if src.get("webRoutes"):
         manifest["webRoutes"] = src["webRoutes"]
     # Programs the piece needs installed besides itself (a standalone emulator): the helper installs them with the piece (see AppEmulator).
@@ -126,7 +162,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["stage", "package", "list"])
     ap.add_argument("--out", required=True)
+    ap.add_argument("--payload", action="append", default=[], metavar="ID=PATH", help="the file for an app that has a payload")
+    ap.add_argument("--require-payloads", action="store_true", help="stop when an app's payload is not given instead of skipping the app")
+    ap.add_argument("--unpinned-payloads", action="store_true", help="tests only: do not compare a payload with its pinned size and sha256")
     args = ap.parse_args()
+    given = dict(item.split("=", 1) for item in args.payload if "=" in item)
     out = Path(args.out).resolve()
     if args.command == "list":
         for proj in APPS:
@@ -137,7 +177,10 @@ def main():
     tested = image_version()
     summary = []
     for proj in APPS:
-        manifest, stage_dir = stage_one(proj, out, tested)
+        staged = stage_one(proj, out, tested, given, args.unpinned_payloads, args.require_payloads)
+        if staged is None:
+            continue
+        manifest, stage_dir = staged
         if args.command == "package":
             summary.append(make_package(manifest, stage_dir, out))
     if args.command == "package":

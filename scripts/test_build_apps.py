@@ -37,6 +37,7 @@ class BuildApps(unittest.TestCase):
         self.assertIn("home 1.0", out)
         self.assertIn("media 1.2", out)
         self.assertIn("test-app 1.0", out)
+        self.assertIn("voxelvale 0.1.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
@@ -94,6 +95,51 @@ class BuildApps(unittest.TestCase):
                 self.assertEqual(manifest["routes"], ["/steam", "/steam/settings"])
             else:
                 self.assertNotIn("recomps", manifest["id"])
+
+    def test_without_its_payload_voxelvale_is_skipped_so_ci_needs_no_77_mb_file_in_git(self):
+        ids = [p["id"] for p in json.loads((Path(self.one.name) / "apps.json").read_text())]
+        self.assertNotIn("voxelvale", ids)
+        self.assertEqual(8, len(ids))  # the other pieces still build
+
+    def test_voxelvale_payload_is_pinned_and_never_in_the_repo(self):
+        src = json.loads((ROOT / "src" / "Couchbox.Apps.VoxelVale" / "app.src.json").read_text())
+        self.assertEqual((src["id"], src["version"], src["compat"]), ("voxelvale", "0.1.0", 3))
+        self.assertEqual(src["payload"]["name"], "VoxelVale.x86_64")
+        self.assertEqual(src["payload"]["size"], 75940064)
+        self.assertRegex(src["payload"]["sha256"], "^[0-9a-f]{64}$")
+        self.assertEqual(src["payload"]["env"], "VOXELVALE_BINARY")
+        self.assertEqual([], [p for p in (ROOT / "src" / "Couchbox.Apps.VoxelVale").rglob("*") if p.is_file() and p.stat().st_size > 1_000_000 and "bin" not in p.parts and "obj" not in p.parts])
+
+    def test_a_payload_that_is_not_the_pinned_file_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
+            fake = Path(tmp) / "VoxelVale.x86_64"
+            fake.write_bytes(b"\x7fELF not the real program")
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                subprocess.run([sys.executable, str(TOOL), "stage", "--out", out, "--payload", f"voxelvale={fake}"], check=True, capture_output=True, text=True)
+            self.assertIn("pinned", caught.exception.stderr)
+
+    def test_require_payloads_turns_a_missing_payload_into_an_error(self):
+        with tempfile.TemporaryDirectory() as out:
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                subprocess.run([sys.executable, str(TOOL), "stage", "--out", out, "--require-payloads"], check=True, capture_output=True, text=True, env={"PATH": __import__("os").environ["PATH"], "HOME": __import__("os").environ.get("HOME", "/")})
+            self.assertIn("payload is needed", caught.exception.stderr)
+
+    def test_a_voxelvale_piece_holds_the_program_next_to_its_dll_and_lists_both_checksums(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
+            fake = Path(tmp) / "VoxelVale.x86_64"
+            fake.write_bytes(b"\x7fELF" + bytes(range(256)) * 40)
+            run("package", "--out", out, "--payload", f"voxelvale={fake}", "--unpinned-payloads")
+            piece = next(p for p in json.loads((Path(out) / "apps.json").read_text()) if p["id"] == "voxelvale")
+            with tarfile.open(fileobj=io.BytesIO(gzip.decompress((Path(out) / piece["file"]).read_bytes()))) as tar:
+                self.assertEqual(sorted(tar.getnames()), ["Couchbox.Apps.VoxelVale.dll", "VoxelVale.x86_64", "app.json"])
+                manifest = json.loads(tar.extractfile("app.json").read())
+                listed = {f["name"]: f["sha256"] for f in manifest["files"]}
+                self.assertEqual(listed["VoxelVale.x86_64"], hashlib.sha256(fake.read_bytes()).hexdigest())
+                self.assertEqual(listed["Couchbox.Apps.VoxelVale.dll"], hashlib.sha256(tar.extractfile("Couchbox.Apps.VoxelVale.dll").read()).hexdigest())
+                self.assertEqual(tar.extractfile("VoxelVale.x86_64").read(), fake.read_bytes())
+            self.assertEqual(manifest["routes"], ["/voxelvale"])
+            self.assertEqual((manifest["name"], manifest["version"], manifest["compat"]), ("VoxelVale", "0.1.0", 3))
+            self.assertNotIn("emulators", manifest)
 
     def test_stage_writes_the_app_folders(self):
         with tempfile.TemporaryDirectory() as out:
