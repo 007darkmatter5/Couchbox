@@ -41,6 +41,28 @@ public sealed class SteamSoundPickerTests : IDisposable
     }
 
     [Fact]
+    public void S32_LE_only_HDMI_gets_a_plug_for_PipeWire_so_the_sink_never_falls_back_to_Dummy_Output()
+    {
+        // 0.6.67 (GEEKOM IT15, sofhdadsp DEV=3): "couchbox_outp: no format found (def:259) formats:S32_LE" left only a Dummy Output.
+        _h.Pick();
+        var conf = _h.AsoundConf;
+        Assert.Contains("format S32_LE", conf);
+        Assert.Contains("pcm.couchbox_pw {\n    type plug\n    slave.pcm \"couchbox_out\"\n}\n", conf);
+        var sink = File.ReadAllText(Path.Combine(Repo.Root(), "image/pc-extra/etc/pipewire/pipewire.conf.d/10-couchbox-dmix-sink.conf"));
+        Assert.Contains("api.alsa.path    = \"couchbox_pw\"", sink);
+        Assert.DoesNotContain("api.alsa.path    = \"couchbox_out\"", sink);
+        Assert.DoesNotContain("audio.format", sink);
+    }
+
+    [Fact]
+    public void Without_PipeWire_the_plug_for_PipeWire_is_not_written()
+    {
+        _h.ExtraEnv["COUCHBOX_SOUND_PIPEWIRE"] = Path.Combine(_h.Root, "missing");
+        _h.Pick();
+        Assert.DoesNotContain("couchbox_pw", _h.AsoundConf);
+    }
+
+    [Fact]
     public void Without_PipeWire_nothing_changes_the_default_is_the_bare_card_and_there_is_no_dmix()
     {
         _h.ExtraEnv["COUCHBOX_SOUND_PIPEWIRE"] = Path.Combine(_h.Root, "missing");

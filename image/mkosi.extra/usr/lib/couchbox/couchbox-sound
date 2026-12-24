@@ -648,6 +648,12 @@ do_pick() {
       conf+="    type plug"$'\n'
       conf+="    slave.pcm \"couchbox_out\""$'\n'
       conf+="}"$'\n'
+      # 0.6.67: PipeWire's sink opens this plug wrapper, never couchbox_out itself. The dmix is S32_LE on HDMI (S16_LE on analog), and a
+      # PipeWire sink that asks the dmix for another format fails with "no format found" and leaves only a silent Dummy Output.
+      conf+="pcm.couchbox_pw {"$'\n'
+      conf+="    type plug"$'\n'
+      conf+="    slave.pcm \"couchbox_out\""$'\n'
+      conf+="}"$'\n'
     else
       conf+="pcm.!default {"$'\n'
       conf+="    type plug"$'\n'

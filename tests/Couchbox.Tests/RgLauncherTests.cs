@@ -334,7 +334,7 @@ public class RetroGamesPieceMoveTests
     [Fact]
     public void The_release_is_0_6_50_with_retro_games_1_2_on_api_3_and_short_plain_notes()
     {
-        Assert.Contains("ImageVersion=0.6.66", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.67", File.ReadAllText(Path.Combine(CollectorHarness.RepoRoot(), "image/mkosi.conf")));
         var lines = File.ReadAllLines(Path.Combine(CollectorHarness.RepoRoot(), "whats-new/0.6.50.md")).Where(l => l.Trim().Length > 0).ToList();
         Assert.Equal(2, lines.Count);
         Assert.All(lines, l => { Assert.StartsWith("- ", l); Assert.True(l.Length < 200); });
