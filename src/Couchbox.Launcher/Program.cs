@@ -99,6 +99,8 @@ builder.Services.AddSingleton<SoundTestService>();
 builder.Services.AddSingleton<SoundChoiceStore>();
 builder.Services.AddSingleton(Couchbox.Launcher.Controls.ControlsPaths.Default);
 builder.Services.AddSingleton<Couchbox.Launcher.Controls.ControlsStore>();
+builder.Services.AddSingleton(Couchbox.Launcher.HomeTiles.HomeOrderPaths.Default);
+builder.Services.AddSingleton<Couchbox.Launcher.HomeTiles.HomeOrderStore>();
 builder.Services.AddSingleton(ShareChoicePaths.Default);
 builder.Services.AddSingleton<ShareChoiceService>();
 builder.Services.AddSingleton(Couchbox.Launcher.Look.LookPaths.Default);

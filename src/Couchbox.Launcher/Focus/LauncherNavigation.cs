@@ -1,3 +1,4 @@
+using Couchbox.Launcher.HomeTiles;
 using Couchbox.Launcher.Apps;
 using Couchbox.Launcher.Diagnostics;
 using Couchbox.Launcher.Install;
@@ -121,6 +122,7 @@ public sealed class LauncherNavigation
 
     public void RefreshPieceApps()
     {
+        LoadHomeOrder();
         _pieceApps = PieceAppsSource?.Invoke() ?? [];
         Index = Math.Clamp(Index, 0, Tiles.Count - 1);
     }
@@ -295,30 +297,116 @@ public sealed class LauncherNavigation
 
     public LauncherScreen Screen { get; private set; } = LauncherScreen.Home;
 
-    /// <summary>The home tiles, left to right: Store, Plex and Retro Games once they are installed, then Settings (always last).</summary>
-    public IReadOnlyList<string> Tiles
+    /// <summary>The tiles that exist now in their natural order: Store, Plex, Retro Games, Recomps, the piece apps, then Settings.</summary>
+    private List<string> NaturalTiles()
     {
-        get
+        var tiles = new List<string> { StoreId };
+        if (_plexInstalled)
         {
-            var tiles = new List<string> { StoreId };
-            if (_plexInstalled)
-            {
-                tiles.Add(PlexId);
-            }
+            tiles.Add(PlexId);
+        }
 
-            if (_gamesInstalled)
-            {
-                tiles.Add(GamesId);
-            }
+        if (_gamesInstalled)
+        {
+            tiles.Add(GamesId);
+        }
 
-            if (_recompsInstalled)
-            {
-                tiles.Add(RecompsId);
-            }
+        if (_recompsInstalled)
+        {
+            tiles.Add(RecompsId);
+        }
 
-            tiles.AddRange(_pieceApps.Select(a => a.Id));
-            tiles.Add(SettingsId);
-            return tiles;
+        tiles.AddRange(_pieceApps.Select(a => a.Id));
+        tiles.Add(SettingsId);
+        return tiles;
+    }
+
+    /// <summary>
+    /// The home tiles, left to right: the order the person saved (0.6.68, every tile can be moved), with new apps after it and
+    /// removed ones gone; without a saved order Store, Plex, Retro Games and Recomps, the piece apps, then Settings.
+    /// </summary>
+    public IReadOnlyList<string> Tiles => HomeOrder.Merge(_order, NaturalTiles());
+
+    private List<string> _order = [];
+
+    /// <summary>Reads the saved Home order (null means none; tests).</summary>
+    public Func<IReadOnlyList<string>>? HomeOrderSource { get; set; }
+
+    /// <summary>Saves the Home order when reorder mode ends (null means do not save; tests).</summary>
+    public Action<IReadOnlyList<string>>? HomeOrderSink { get; set; }
+
+    /// <summary>True while Home is in reorder mode (hold Select on a tile). Back or Home saves and leaves it.</summary>
+    public bool Reordering { get; private set; }
+
+    /// <summary>The tile that is lifted in reorder mode, or null when none is (dropped).</summary>
+    public string? GrabbedId { get; private set; }
+
+    /// <summary>Reorder mode on, with the focused tile lifted. Only on Home.</summary>
+    public void BeginReorder()
+    {
+        if (Screen != LauncherScreen.Home || Reordering)
+        {
+            return;
+        }
+
+        Reordering = true;
+        GrabbedId = FocusId;
+        Changed?.Invoke();
+    }
+
+    private void ReorderApply(NavCommand command)
+    {
+        switch (command)
+        {
+            case NavCommand.Left or NavCommand.Right or NavCommand.Up or NavCommand.Down:
+                if (GrabbedId is null)
+                {
+                    ApplyToTiles(command);
+                    break;
+                }
+
+                var tiles = Tiles.ToList();
+                var from = tiles.IndexOf(GrabbedId);
+                var to = HomeOrder.Target(from, tiles.Count, HomeColumns, command.ToString().ToLowerInvariant());
+                if (from >= 0 && to != from)
+                {
+                    HomeOrder.Move(tiles, from, to);
+                    _order = tiles;
+                }
+
+                Index = Math.Max(0, tiles.IndexOf(GrabbedId));
+                break;
+            case NavCommand.Select:
+                GrabbedId = GrabbedId is null ? FocusId : null;
+                break;
+            case NavCommand.Back or NavCommand.Home:
+                EndReorder();
+                break;
+        }
+    }
+
+    /// <summary>Drops a lifted tile where it is, saves the order and leaves reorder mode.</summary>
+    public void EndReorder()
+    {
+        if (!Reordering)
+        {
+            return;
+        }
+
+        var focus = GrabbedId ?? FocusId;
+        _order = Tiles.ToList();
+        Reordering = false;
+        GrabbedId = null;
+        Index = Math.Max(0, Tiles.ToList().IndexOf(focus));
+        HomeOrderSink?.Invoke(_order);
+        Changed?.Invoke();
+    }
+
+    private void LoadHomeOrder()
+    {
+        if (!Reordering)
+        {
+            _order = HomeOrderSource?.Invoke()?.ToList() ?? _order;
         }
     }
 
@@ -1023,6 +1111,18 @@ public sealed class LauncherNavigation
 
     public void Apply(NavCommand command)
     {
+        if (Reordering)
+        {
+            if (Screen == LauncherScreen.Home)
+            {
+                ReorderApply(command);
+                Changed?.Invoke();
+                return;
+            }
+
+            EndReorder();
+        }
+
         if (command is NavCommand.Home or NavCommand.OpenSettings && Page is IHoldsUserPage { HoldsUser: true })
         {
             return;

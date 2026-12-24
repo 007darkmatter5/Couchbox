@@ -59,6 +59,41 @@
     private DotNetObjectReference<MainLayout>? _self;
     private IJSObjectReference? _input;
     private bool _started;
+    // Long press of Select on a Home tile = reorder mode (0.6.68). A short press opens the tile when it is let go.
+    private Couchbox.Launcher.HomeTiles.SelectHold? _hold;
+
+    private Couchbox.Launcher.HomeTiles.SelectHold Hold => _hold ??= new(() => _ = InvokeAsync(() =>
+    {
+        Nav.BeginReorder();
+        StateHasChanged();
+    }));
+
+    // A pad Select on Home (not reordering, no corner card waiting for OK) waits for its release: tap opens, hold reorders.
+    // A keyboard or remote Select is timed in input.js, which sends OnKey when the key is let go early and OnHold when it is held.
+    private bool SelectIsHoldable(NavCommand command) =>
+        command == NavCommand.Select && Nav.Screen == LauncherScreen.Home && !Nav.Reordering && !Nav.NoticeShowing;
+
+    private Task Released(string source) =>
+        Hold.Release(source) == Couchbox.Launcher.HomeTiles.HoldResult.Tap ? Apply(NavCommand.Select) : Task.CompletedTask;
+
+    /// <summary>A keyboard/remote Select was held on Home (input.js times it): reorder mode, the focused tile lifted.</summary>
+    [JSInvokable]
+    public Task OnHold()
+    {
+        if (GameIsUsingInput() || Nav.NoticeShowing)
+        {
+            return Task.CompletedTask;
+        }
+
+        Nav.NoteInput();
+        InputActivity.Touch();
+        return InvokeAsync(() =>
+        {
+            Nav.BeginReorder();
+            StateHasChanged();
+        });
+    }
+
 
     protected override void OnParametersSet()
     {
@@ -66,6 +101,13 @@
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.GamesId);
         Nav.PlexInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.PlexId);
+        var orderStore = Services.GetService(typeof(Couchbox.Launcher.HomeTiles.HomeOrderStore)) as Couchbox.Launcher.HomeTiles.HomeOrderStore;
+        if (orderStore is not null)
+        {
+            Nav.HomeOrderSource ??= orderStore.Load;
+            Nav.HomeOrderSink ??= orderStore.Save;
+        }
+
         Nav.PieceNotices ??= Services.GetService(typeof(Couchbox.Launcher.Apps.Host.PieceNotifications)) as Couchbox.Launcher.Apps.Host.PieceNotifications;
         Nav.PieceAppsSource ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths piecePaths || Services.GetService(typeof(Couchbox.Launcher.Apps.Host.AppRegistry)) is not Couchbox.Launcher.Apps.Host.AppRegistry pieceRegistry
             ? []
@@ -230,6 +272,12 @@
             index,
             padId,
             (Services.GetService(typeof(Couchbox.Launcher.Controls.ControlsStore)) as Couchbox.Launcher.Controls.ControlsStore)?.Current);
+        if (command is not null && SelectIsHoldable(command.Value))
+        {
+            Hold.Press("pad:" + padId + ":" + index);
+            return Task.CompletedTask;
+        }
+
         return command is null ? Task.CompletedTask : Apply(command.Value);
     }
 
@@ -242,7 +290,7 @@
             (Services.GetService(typeof(Couchbox.Launcher.Controls.PadLights)) as Couchbox.Launcher.Controls.PadLights)?.Set(padId, index, down);
         }
 
-        return Task.CompletedTask;
+        return down ? Task.CompletedTask : Released("pad:" + padId + ":" + index);
     }
 
     [JSInvokable]
@@ -310,6 +358,7 @@
         {
         }
 
+        _hold?.Dispose();
         _self?.Dispose();
     }
 }
