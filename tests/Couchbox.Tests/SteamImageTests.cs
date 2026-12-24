@@ -18,7 +18,7 @@ public class SteamImageTests
     [Fact]
     public void The_version_is_0_6_65_and_the_notes_only_say_what_changed_in_plain_words()
     {
-        Assert.Contains("ImageVersion=0.6.66", Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.67", Read("image/mkosi.conf"));
         var lines = Read("whats-new/0.6.65.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.InRange(lines.Length, 2, 5);
         Assert.All(lines, l => Assert.StartsWith("- ", l));
@@ -66,7 +66,8 @@ public class SteamImageTests
     {
         var sink = Pc("etc/pipewire/pipewire.conf.d/10-couchbox-dmix-sink.conf");
         Assert.Contains("api.alsa.pcm.sink", sink);
-        Assert.Contains("api.alsa.path    = \"couchbox_out\"", sink);
+        Assert.Contains("api.alsa.path    = \"couchbox_pw\"", sink);
+        Assert.DoesNotContain("audio.format", sink);
         Assert.Contains("media.class      = \"Audio/Sink\"", sink);
         Assert.Contains("node.pause-on-idle = true", sink);
         // The daemon survives a missing dmix (no card, or the pick has not run yet).
