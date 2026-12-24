@@ -18,7 +18,7 @@ public class SteamImageTests
     [Fact]
     public void The_version_is_0_6_65_and_the_notes_only_say_what_changed_in_plain_words()
     {
-        Assert.Contains("ImageVersion=0.6.67", Read("image/mkosi.conf"));
+        Assert.Contains("ImageVersion=0.6.68", Read("image/mkosi.conf"));
         var lines = Read("whats-new/0.6.65.md").Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.InRange(lines.Length, 2, 5);
         Assert.All(lines, l => Assert.StartsWith("- ", l));

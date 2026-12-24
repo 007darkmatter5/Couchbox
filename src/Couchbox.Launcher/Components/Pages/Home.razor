@@ -14,19 +14,28 @@
     <div class="look-shade"></div>
 }
 
-<div class="tiles" role="list">
+<div class="tiles @(Nav.Reordering ? "reordering" : null)" role="list">
     @for (var i = 0; i < Nav.Tiles.Count; i++)
     {
         var index = i;
         var id = Nav.Tiles[i];
         <button type="button" @key="id" @ref="_refs[id]"
-                class="tile @(Nav.FocusId == id ? "focused" : null)"
+                class="tile @(Nav.FocusId == id ? "focused" : null) @(Nav.GrabbedId == id ? "grabbed" : null)"
                 @onclick="() => Open(index)">
             <TileArt Id="@id" App="@CatalogAppFor(id)" />
             <MudText Typo="Typo.h3">@Label(id)</MudText>
+            @if (Nav.GrabbedId == id)
+            {
+                <span class="move-mark" aria-hidden="true">&#8644; &#8645;</span>
+            }
         </button>
     }
 </div>
+
+@if (Nav.Reordering)
+{
+    <p class="reorder-hint" role="status">@(Nav.GrabbedId is null ? "Move focus with arrows · Select to pick up · Back to save" : "Move with arrows · Select to drop or pick up · Back to save")</p>
+}
 
 @if (Nav.Notice is { } notice)
 {

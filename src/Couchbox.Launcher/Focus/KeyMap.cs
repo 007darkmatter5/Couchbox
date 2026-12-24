@@ -17,7 +17,7 @@ public static class KeyMap
         "ArrowRight" => NavCommand.Right,
         "ArrowUp" => NavCommand.Up,
         "ArrowDown" => NavCommand.Down,
-        "Enter" or "NumpadEnter" => NavCommand.Select,
+        "Enter" or "NumpadEnter" or " " => NavCommand.Select, // Space only reaches here from Home (input.js)
         _ => null,
     };
 

@@ -8,6 +8,8 @@ window.couchboxInput = {
   // Mouse: how long the drawn pointer stays after the last movement, and how far the mouse must move to show it.
   POINTER_IDLE_MS: 3000,
   POINTER_MIN_MOVE: 2,
+  // How long Select must be held on a Home tile before reorder mode starts (ms).
+  HOLD_MS: 600,
   // DOM button number -> name used in the saved map (same words as ControlsStore).
   mouseButtonName(button) {
     return ["left", "middle", "right", "back", "forward"][button] || null;
@@ -211,7 +213,9 @@ window.couchboxInput = {
       "ChannelUp",
       "ChannelDown",
     ]);
-    const known = (k) => fixedKeys.has(k) || defaultKeys.has(k) || window.couchboxInput.remoteKeys.has(k);
+    // Space is OK on Home only (the Home tiles; hold it to reorder). Everywhere else it stays a typed space for the on-screen keyboard.
+    const onHome = () => !!document.querySelector(".tiles");
+    const known = (k) => fixedKeys.has(k) || defaultKeys.has(k) || window.couchboxInput.remoteKeys.has(k) || (k === " " && onHome());
     // Remote keys the launcher ignores and Chromium must not act on (search, forward, reload ...).
     // Must match KeyMap.IsSwallowed.
     const swallowed = new Set([
@@ -276,7 +280,52 @@ window.couchboxInput = {
       }
       event.preventDefault();
       event.stopPropagation();
+      if (holdable(key)) {
+        // Select on Home waits for the release (tap) or the timer (hold).
+        if (!event.repeat) {
+          state.startHold(key); // a fresh press always restarts it, even after a keyup that never came
+        }
+        return;
+      }
       state.dotNet.invokeMethodAsync("OnKey", key, event.repeat);
+    };
+
+    // Hold Select on a Home tile (0.6.68): a tap opens the tile when the key is let go; a hold of HOLD_MS starts reorder mode and
+    // the release then does nothing. Key repeat is swallowed while the press is pending, whether the key repeats or not (a
+    // remote without repeat is covered by the timer from the first press). Reorder mode itself (the .reordering class)
+    // sends Select at once, as it did before.
+    const hold = { key: null, timer: 0, fired: false };
+    const holdKeys = new Set(["Enter", "NumpadEnter", " "]);
+    const holdable = (key) => holdKeys.has(key) && !!document.querySelector(".tiles:not(.reordering)");
+    const clearHold = () => {
+      clearTimeout(hold.timer);
+      hold.key = null;
+      hold.fired = false;
+    };
+    state.startHold = (key) => {
+      clearHold();
+      hold.key = key;
+      hold.timer = setTimeout(() => {
+        hold.fired = true;
+        state.dotNet.invokeMethodAsync("OnHold");
+      }, window.couchboxInput.HOLD_MS);
+    };
+    state.onKeyUp = (event) => {
+      let key = event.key;
+      if (!known(key) && known(event.code)) {
+        key = event.code;
+      }
+      if (key === " " && hold.key === " ") {
+        event.preventDefault(); // Space would otherwise click the focused tile itself on release
+      }
+      if (hold.key === null || hold.key !== key) {
+        return;
+      }
+      const wasHeld = hold.fired;
+      clearHold();
+      if (!wasHeld) {
+        state.dotNet.invokeMethodAsync("OnKey", key, false);
+      }
     };
 
     // Which buttons we may forward. The launcher turns the page index into a logical
@@ -436,6 +485,7 @@ window.couchboxInput = {
     const mouseEvents = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "contextmenu"];
     window.addEventListener("keydown", state.onAnyKey, true);
     window.addEventListener("keydown", state.onKey, true);
+    window.addEventListener("keyup", state.onKeyUp, true);
     window.addEventListener("mousemove", state.onMove, true);
     mouseEvents.forEach((name) => window.addEventListener(name, state.onMouseButton, true));
     window.addEventListener("wheel", state.onWheel, { capture: true, passive: false });
@@ -446,12 +496,14 @@ window.couchboxInput = {
       stop() {
         window.removeEventListener("keydown", state.onAnyKey, true);
         window.removeEventListener("keydown", state.onKey, true);
+        window.removeEventListener("keyup", state.onKeyUp, true);
         window.removeEventListener("mousemove", state.onMove, true);
         mouseEvents.forEach((name) => window.removeEventListener(name, state.onMouseButton, true));
         window.removeEventListener("wheel", state.onWheel, true);
         window.removeEventListener("dragstart", state.stopEvent, true);
         window.removeEventListener("selectstart", state.stopEvent, true);
         clearTimeout(hideTimer);
+        clearHold();
         cancelAnimationFrame(state.raf);
       },
     };

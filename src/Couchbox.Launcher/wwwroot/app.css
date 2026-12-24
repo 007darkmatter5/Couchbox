@@ -1737,3 +1737,44 @@ img {
     color: #b7c0d0;
     margin: 0.6em 0 0;
 }
+
+/* Home tile reordering (0.6.68): hold Select on a tile, move it with the arrows, Back saves. */
+.tiles.reordering .tile:not(.grabbed) {
+  opacity: 0.72;
+}
+.tile.grabbed {
+  transform: translateY(-14px);
+  opacity: 1;
+  z-index: 2;
+  box-shadow: 0 26px 48px rgba(0, 0, 0, 0.6), 0 0 0 4px #ffd54a;
+  animation: tile-lift 1.1s ease-in-out infinite alternate;
+}
+.tile .move-mark {
+  z-index: 3;
+  content: "";
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  font-size: 1.6rem;
+  letter-spacing: 0.25em;
+  color: #ffd54a;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+}
+@keyframes tile-lift {
+  from { transform: translateY(-14px); }
+  to { transform: translateY(-22px); }
+}
+.reorder-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 3.2rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.7rem 1.6rem;
+  border-radius: 999px;
+  background: rgba(16, 19, 26, 0.92);
+  border: 2px solid #ffd54a;
+  color: #fff;
+  font-size: 1.4rem;
+  white-space: nowrap;
+}
