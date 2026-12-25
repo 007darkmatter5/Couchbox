@@ -483,8 +483,8 @@ class ToolTests(unittest.TestCase):
         app = self.cat["betaApps"][1]
         self.assertEqual(("VoxelVale", "piece", "beta", ["x86_64"]), (app["name"], app["kind"], app["channel"], app["architectures"]))
         package = app["package"]
-        self.assertEqual(("0.1.0", 3, "0.6.66", "0.6.66"), (package["version"], package["compat"], package["needsCouchbox"], package["testedWith"]))
-        self.assertEqual("https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.1.0/couchbox-app-voxelvale-0.1.0.tar.gz", package["url"])
+        self.assertEqual(("0.2.0", 3, "0.6.66", "0.6.66"), (package["version"], package["compat"], package["needsCouchbox"], package["testedWith"]))
+        self.assertEqual("https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.2.0/couchbox-app-voxelvale-0.2.0.tar.gz", package["url"])
         self.assertRegex(package["sha256"], "^[0-9a-f]{64}$")
         # The piece holds a 76 MB program: it must stay inside the 64 MiB limit of a package, with room to spare.
         self.assertLess(package["size"], 64 * 1024 * 1024)
