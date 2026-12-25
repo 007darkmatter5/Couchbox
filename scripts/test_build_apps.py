@@ -37,7 +37,7 @@ class BuildApps(unittest.TestCase):
         self.assertIn("home 1.0", out)
         self.assertIn("media 1.2", out)
         self.assertIn("test-app 1.0", out)
-        self.assertIn("voxelvale 0.1.0", out)
+        self.assertIn("voxelvale 0.2.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
@@ -103,9 +103,9 @@ class BuildApps(unittest.TestCase):
 
     def test_voxelvale_payload_is_pinned_and_never_in_the_repo(self):
         src = json.loads((ROOT / "src" / "Couchbox.Apps.VoxelVale" / "app.src.json").read_text())
-        self.assertEqual((src["id"], src["version"], src["compat"]), ("voxelvale", "0.1.0", 3))
+        self.assertEqual((src["id"], src["version"], src["compat"]), ("voxelvale", "0.2.0", 3))
         self.assertEqual(src["payload"]["name"], "VoxelVale.x86_64")
-        self.assertEqual(src["payload"]["size"], 75940064)
+        self.assertEqual(src["payload"]["size"], 76060584)
         self.assertRegex(src["payload"]["sha256"], "^[0-9a-f]{64}$")
         self.assertEqual(src["payload"]["env"], "VOXELVALE_BINARY")
         self.assertEqual([], [p for p in (ROOT / "src" / "Couchbox.Apps.VoxelVale").rglob("*") if p.is_file() and p.stat().st_size > 1_000_000 and "bin" not in p.parts and "obj" not in p.parts])
@@ -138,7 +138,7 @@ class BuildApps(unittest.TestCase):
                 self.assertEqual(listed["Couchbox.Apps.VoxelVale.dll"], hashlib.sha256(tar.extractfile("Couchbox.Apps.VoxelVale.dll").read()).hexdigest())
                 self.assertEqual(tar.extractfile("VoxelVale.x86_64").read(), fake.read_bytes())
             self.assertEqual(manifest["routes"], ["/voxelvale"])
-            self.assertEqual((manifest["name"], manifest["version"], manifest["compat"]), ("VoxelVale", "0.1.0", 3))
+            self.assertEqual((manifest["name"], manifest["version"], manifest["compat"]), ("VoxelVale", "0.2.0", 3))
             self.assertNotIn("emulators", manifest)
 
     def test_stage_writes_the_app_folders(self):

@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>VoxelVale 0.1.0 (beta-only Store app, PCs only): its piece metadata, how it starts VoxelVale.x86_64, and what its screen does.</summary>
+/// <summary>VoxelVale 0.2.0 (beta-only Store app, PCs only): its piece metadata, how it starts VoxelVale.x86_64, and what its screen does.</summary>
 public sealed class VoxelValeTests : IDisposable
 {
     private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-voxelvale-");
@@ -35,7 +35,7 @@ public sealed class VoxelValeTests : IDisposable
         File.WriteAllText(Path.Combine(_games.RuntimeDir!, "wayland-0"), string.Empty);
         // The Store makes the app's own folder when the app is installed.
         Directory.CreateDirectory(VoxelValeEngine.AppDir(_apps));
-        _piece = Path.Combine(_tmp.FullName, "pkgs", "voxelvale", "0.1.0");
+        _piece = Path.Combine(_tmp.FullName, "pkgs", "voxelvale", "0.2.0");
         Directory.CreateDirectory(_piece);
         _program = Elf(machine: 62);
         File.WriteAllBytes(Path.Combine(_piece, VoxelValeEngine.BinaryName), _program);
@@ -75,12 +75,12 @@ public sealed class VoxelValeTests : IDisposable
     // ---- metadata ----
 
     [Fact]
-    public void The_piece_is_voxelvale_0_1_0_with_one_route_a_pinned_payload_and_no_emulators()
+    public void The_piece_is_voxelvale_0_2_0_with_one_route_a_pinned_payload_and_no_emulators()
     {
         var src = Source();
         Assert.Equal("voxelvale", src["id"]!.GetValue<string>());
         Assert.Equal("VoxelVale", src["name"]!.GetValue<string>());
-        Assert.Equal("0.1.0", src["version"]!.GetValue<string>());
+        Assert.Equal("0.2.0", src["version"]!.GetValue<string>());
         Assert.Equal(3, src["compat"]!.GetValue<int>());
         Assert.Equal("Couchbox.Apps.VoxelVale.dll", src["assembly"]!.GetValue<string>());
         Assert.Equal(typeof(VoxelValeApp).FullName, src["module"]!.GetValue<string>());
@@ -89,7 +89,7 @@ public sealed class VoxelValeTests : IDisposable
         Assert.Null(src["emulators"]);
         var payload = src["payload"]!.AsObject();
         Assert.Equal(VoxelValeEngine.BinaryName, payload["name"]!.GetValue<string>());
-        Assert.Equal(75940064, payload["size"]!.GetValue<long>());
+        Assert.Equal(76060584, payload["size"]!.GetValue<long>());
         Assert.Matches("^[0-9a-f]{64}$", payload["sha256"]!.GetValue<string>());
     }
 
@@ -117,9 +117,9 @@ public sealed class VoxelValeTests : IDisposable
         Assert.Equal(["x86_64"], app.Architectures);
         Assert.Equal("0.6.66", app.Package!.NeedsCouchbox);
         Assert.Equal("0.6.66", app.Package.TestedWith);
-        Assert.Equal("0.1.0", app.Package.Version);
+        Assert.Equal("0.2.0", app.Package.Version);
         Assert.Equal(3, app.Package.Compat);
-        Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.1.0/", app.Package.Url);
+        Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.2.0/", app.Package.Url);
         Assert.InRange(app.Package.Size, 10_000_000, 64L * 1024 * 1024);
         Assert.NotNull(app.Tile);
         // Never offered when "Include beta apps" is off.
