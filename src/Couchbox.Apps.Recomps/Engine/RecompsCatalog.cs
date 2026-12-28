@@ -55,7 +55,7 @@ public sealed class RecompsCatalog
             entries = _entries;
         }
 
-        return Match(game, entries) is { } hit ? game with { Title = hit.Name, CatalogId = hit.Id, CoverUrl = hit.Cover, Origin = hit.Origin } : game;
+        return Match(game, entries) is { } hit ? game with { Title = hit.Name, CatalogId = hit.Id, CoverUrl = hit.Cover, Origin = hit.Origin is { Length: > 0 } ? hit.Origin : game.Origin } : game;
     }
 
     /// <summary>
