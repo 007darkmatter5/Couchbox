@@ -410,16 +410,17 @@
         "accent": "#4f9d3a"
       },
       "package": {
-        "version": "0.2.0",
+        "version": "0.3.0",
         "compat": 3,
         "testedWith": "0.6.66",
         "needsCouchbox": "0.6.66",
-        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.2.0/couchbox-app-voxelvale-0.2.0.tar.gz",
-        "size": 30470898,
-        "sha256": "b08581c73a946284c8f823456601da99453901b511c828f96c4ae212babcd9b9",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.3.0/couchbox-app-voxelvale-0.3.0.tar.gz",
+        "size": 30555780,
+        "sha256": "02998b44c6507aee5c8426403f66e269f0a8b39b5978a767451404b6858b01c5",
         "notes": [
-          "Seamless open-world chunk streaming across biomes, with sculpted miniature diorama terrain, faceted trees, boulders and grass, and pitched terracotta roofs.",
-          "A micro-voxel hooded adventurer with a brass lantern and fireflies, a telephoto living-diorama camera, and a bigger isometric Cozy Cottage interior."
+          "New: real-time action combat with a 3-hit sword combo, a stamina dodge roll, shield block and parry, a ranged lantern-spark bolt, and soft lock-on.",
+          "New: HP, stamina and target bars, and respawning at the Cozy Cottage hearth.",
+          "New: wildlife and monsters roam outside the safe Home Vale: Wild Boars, Timber Wolf packs, Mossy Skeleton archers, and elite Hollow Ruin Knights."
         ]
       }
     }
