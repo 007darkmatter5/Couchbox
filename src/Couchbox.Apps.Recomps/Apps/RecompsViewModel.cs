@@ -194,7 +194,7 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
         return catalog?.LocalArt(game) is { } file ? "/recomps-art/" + catalog.KeyFor(game, file) : null;
     }
 
-    public static string GroupName(string group) => group switch
+    public static string GroupName(string group) => (RecompsScanner.SystemKey(group) ?? group) switch
     {
         "n64" => "Nintendo 64",
         "gc" => "GameCube",
@@ -206,6 +206,18 @@ public sealed class RecompsViewModel : INavPage, IReadyToLeavePage
         "ds" => "DS",
         "gba" => "Game Boy Advance",
         "gb" or "gbc" => "Game Boy",
+        "psvita" => "PS Vita",
+        "sms" => "Master System",
+        "gg" => "Game Gear",
+        "sega32x" => "32X",
+        "segacd" => "Sega CD",
+        "pce" => "PC Engine",
+        "tg16" => "TurboGrafx-16",
+        "ngp" => "Neo Geo Pocket",
+        "neogeo" => "Neo Geo",
+        "virtualboy" => "Virtual Boy",
+        "wonderswan" => "WonderSwan",
+        "dos" => "DOS",
         "nes" => "NES",
         "snes" => "SNES",
         "genesis" => "Genesis",

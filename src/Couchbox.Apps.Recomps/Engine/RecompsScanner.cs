@@ -10,8 +10,8 @@ public sealed record RecompGame(string Id, string Title, string Folder, string P
     public const string SystemId = "recomps";
     public const string EngineId = "recomps";
 
-    /// <summary>The filter chip this recomp is under: its original console when the catalog knows it, else "Other".</summary>
-    public string Group => Origin is { Length: > 0 } o ? o.ToLowerInvariant() : OtherGroup;
+    /// <summary>The filter chip this recomp is under: its original console when the catalog or its <system> folder knows it ("SNES", "snes" and "sfc" are one chip), else "Other".</summary>
+    public string Group => Origin is { Length: > 0 } o ? RecompsScanner.SystemKey(o) ?? o.Trim().ToLowerInvariant() : OtherGroup;
 
     public const string OtherGroup = "other";
 
@@ -53,36 +53,187 @@ public static class RecompsScanner
     private static readonly string[] SkipWords = ["uninstall", "crashpad", "crashhandler", "updater", "setup", "installer", "unins", "dxsetup"];
     private static readonly string[] NotPrograms = [".so", ".dll", ".exe", ".json", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp", ".ini", ".cfg", ".dat", ".pak", ".bin", ".zip", ".xml", ".yml", ".yaml", ".toml", ".sha256", ".log"];
 
+    // Folder names that hold one console's recomps (ES-DE / Retro Games style), mapped to the chip key RecompsViewModel.GroupName knows
+    // (the same keys the catalog's "origin" uses), so a nested game files under the same chip as a catalog-known one.
+    private static readonly Dictionary<string, string> Systems = BuildSystems();
+
+    // Subfolders of a game that hold its runtime or data, never a game of their own.
+    private static readonly HashSet<string> RuntimeDirs = new(["bin", "lib", "lib64", "x86_64", "amd64", "linux", "data", "assets"], StringComparer.OrdinalIgnoreCase);
+
+    private static Dictionary<string, string> BuildSystems()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string key, params string[] names)
+        {
+            map[key] = key;
+            foreach (var n in names)
+            {
+                map[n] = key;
+            }
+        }
+
+        Add("nes", "famicom", "fds");
+        Add("snes", "sfc", "superfamicom", "supernintendo");
+        Add("n64");
+        Add("gc", "gamecube");
+        Add("wii");
+        Add("wiiu");
+        Add("switch");
+        Add("switch2");
+        Add("gb", "gbc");
+        Add("gba");
+        Add("ds", "nds");
+        Add("3ds", "n3ds");
+        Add("ps1", "psx", "playstation");
+        Add("ps2");
+        Add("ps3");
+        Add("psp");
+        Add("psvita", "vita");
+        Add("genesis", "megadrive", "md");
+        Add("sms", "mastersystem");
+        Add("gg", "gamegear");
+        Add("sega32x", "32x");
+        Add("segacd", "megacd");
+        Add("saturn");
+        Add("dc", "dreamcast");
+        Add("arcade");
+        Add("mame");
+        Add("fbneo");
+        Add("neogeo");
+        Add("atari2600");
+        Add("atari5200");
+        Add("atari7800");
+        Add("lynx");
+        Add("jaguar");
+        Add("pce", "pcengine");
+        Add("tg16", "turbografx16");
+        Add("xbox");
+        Add("x360", "xbox360");
+        Add("pc");
+        Add("dos");
+        Add("amiga");
+        Add("c64");
+        Add("msx");
+        Add("coleco", "colecovision");
+        Add("intellivision");
+        Add("wonderswan");
+        Add("ngp");
+        Add("virtualboy");
+        Add("3do");
+        Add("cdi");
+        return map;
+    }
+
+    /// <summary>The chip key for a console folder name ("SNES" and "sfc" are "snes", "psx" is "ps1"), or null when the name is not a known console.</summary>
+    public static string? SystemKey(string folderName) => Systems.TryGetValue(folderName.Trim(), out var key) ? key : null;
+
     public static IReadOnlyList<RecompGame> Scan(string root, CancellationToken ct = default)
     {
-        var games = new List<RecompGame>();
-        var used = new HashSet<string>(StringComparer.Ordinal);
+        var flat = new List<(DirectoryInfo Dir, string Program)>();
+        var containers = new List<(DirectoryInfo Dir, string? Origin)>();
         var rootInfo = new DirectoryInfo(root);
         foreach (var dir in SafeDirs(rootInfo).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
         {
             ct.ThrowIfCancellationRequested();
-            if (games.Count >= MaxGames)
+            if (NamedByManifest(dir) is { } named)
             {
-                break;
+                flat.Add((dir, named));
             }
+            else if (SystemKey(dir.Name) is { } system)
+            {
+                // A console folder is always a container, even with one game in it (loose programs in it are not games, except AppImages).
+                containers.Add((dir, system));
+            }
+            else if (HasOwnProgram(dir) && FindProgram(dir) is { } own)
+            {
+                flat.Add((dir, own));
+            }
+            else if (GameFolders(dir).Count >= 2)
+            {
+                containers.Add((dir, null));
+            }
+            else if (FindProgram(dir) is { } deep)
+            {
+                // 1.3 layout: a game whose program sits one folder down (Game/bin/game).
+                flat.Add((dir, deep));
+            }
+        }
 
-            if (FindProgram(dir) is { } program)
+        // Flat games take their ids first, so a nested game of the same name never takes an id a 1.3 game already has.
+        var games = new List<RecompGame>();
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (dir, program) in flat)
+        {
+            if (games.Count < MaxGames)
             {
                 games.Add(Make(dir.FullName, dir.Name, program, used));
             }
         }
 
+        foreach (var (dir, origin) in containers)
+        {
+            ct.ThrowIfCancellationRequested();
+            foreach (var (sub, program) in GameFolders(dir))
+            {
+                if (games.Count < MaxGames)
+                {
+                    games.Add(Make(sub.FullName, sub.Name, program, used) with { Origin = origin });
+                }
+            }
+
+            if (origin is not null)
+            {
+                AddAppImages(dir, origin, games, used, ct);
+            }
+        }
+
         // A lone AppImage kept directly in the folder is a recomp of its own.
-        foreach (var file in SafeFiles(rootInfo).Where(f => f.Name.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+        AddAppImages(rootInfo, null, games, used, ct);
+        return games.OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static void AddAppImages(DirectoryInfo dir, string? origin, List<RecompGame> games, HashSet<string> used, CancellationToken ct)
+    {
+        foreach (var file in SafeFiles(dir).Where(f => f.Name.EndsWith(".AppImage", StringComparison.OrdinalIgnoreCase) && f.LinkTarget is null).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
         {
             ct.ThrowIfCancellationRequested();
             if (games.Count < MaxGames)
             {
-                games.Add(Make(root, Path.GetFileNameWithoutExtension(file.Name), file.Name, used));
+                games.Add(Make(dir.FullName, Path.GetFileNameWithoutExtension(file.Name), file.Name, used) with { Origin = origin });
+            }
+        }
+    }
+
+    // The subfolders of a container that hold a native Linux program (runtime/build folders are never games).
+    private static List<(DirectoryInfo Dir, string Program)> GameFolders(DirectoryInfo dir)
+    {
+        var list = new List<(DirectoryInfo, string)>();
+        foreach (var sub in SafeDirs(dir).Where(d => !RuntimeDirs.Contains(d.Name)).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            if (FindProgram(sub) is { } program)
+            {
+                list.Add((sub, program));
             }
         }
 
-        return games.OrderBy(g => g.Title, StringComparer.OrdinalIgnoreCase).ToList();
+        return list;
+    }
+
+    // A manifest that names a program, or a program directly in the folder: the folder is a game itself, not a container.
+    private static bool HasOwnProgram(DirectoryInfo dir)
+    {
+        if (NamedByManifest(dir) is not null)
+        {
+            return true;
+        }
+
+        var found = new List<(string, int)>();
+        foreach (var file in SafeFiles(dir))
+        {
+            AddIfProgram(file, file.Name, 0, found);
+        }
+
+        return found.Count > 0;
     }
 
     private static RecompGame Make(string folder, string folderName, string programRelative, HashSet<string> used)
