@@ -43,7 +43,7 @@ public static class SteamApp
     /// "flatpak run --installation=couchbox [pointer env] [software GL] com.valvesoftware.Steam -gamepadui": Steam's Big Picture, full screen.
     /// Run like Plex: as the launcher user, own HOME, DISPLAY of cage's Xwayland, blank pointer, caps dropped by setpriv (see <see cref="SteamPlayer"/>).
     /// </summary>
-    public static string[] FlatpakArgs(bool softwareGraphics)
+    public static string[] FlatpakArgs(bool softwareGraphics, string? gameAppId = null, bool background = false)
     {
         var args = new List<string> { "run", FlatpakCommands.Installation };
         args.AddRange(GameEnvironment.PointerArgs);
@@ -53,9 +53,33 @@ public static class SteamApp
         }
 
         args.Add(AppId);
-        args.Add("-gamepadui");
+        if (background)
+        {
+            // Kept running hidden (0.6.70): no window, no Big Picture.
+            args.Add("-silent");
+        }
+        else if (gameAppId is not null && IsGameId(gameAppId))
+        {
+            // A game tile (0.6.70): Steam starts without a window and is asked to run the game.
+            args.Add("-silent");
+            args.Add("steam://rungameid/" + gameAppId);
+        }
+        else
+        {
+            args.Add("-gamepadui");
+        }
+
         return [.. args];
     }
+
+    /// <summary>A Steam app id: digits only (it goes into a command line).</summary>
+    public static bool IsGameId(string? id) => id is { Length: > 0 and <= 12 } && id.All(char.IsAsciiDigit);
+
+    /// <summary>Asks a Steam that is already running to run a game (a second "flatpak run" hands the address to the first).</summary>
+    public static string[] RunGameArgs(string gameAppId) => ["run", FlatpakCommands.Installation, AppId, "steam://rungameid/" + gameAppId];
+
+    /// <summary>Asks a Steam that is already running (hidden, no window) to open Big Picture.</summary>
+    public static string[] OpenUiArgs() => ["run", FlatpakCommands.Installation, AppId, "-gamepadui"];
 
     /// <summary>The same command with another Steam switch ("-shutdown"): asks a running Steam to quit.</summary>
     public static string[] ShutdownArgs() => ["run", FlatpakCommands.Installation, AppId, "-shutdown"];

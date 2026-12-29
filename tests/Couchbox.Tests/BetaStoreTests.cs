@@ -1011,7 +1011,7 @@ public class BetaReleaseTests
     [Fact]
     public void The_image_is_0_6_67()
     {
-        Assert.Contains("ImageVersion=0.6.69", File.ReadAllText(Path.Combine(Repo.Root(), "image/mkosi.conf")));
+        Assert.Contains("ImageVersion=0.6.70", File.ReadAllText(Path.Combine(Repo.Root(), "image/mkosi.conf")));
     }
 
     [Fact]

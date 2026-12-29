@@ -1778,3 +1778,73 @@ img {
   font-size: 1.4rem;
   white-space: nowrap;
 }
+
+/* App tiles (0.6.70, Steam games): Steam's own cover picture whole, on a dimmed copy of itself (no blur filter: Pi friendly). */
+.tile .tile-art-game,
+.tile .tile-art-plain {
+    background: #10131a;
+    overflow: hidden;
+}
+
+.tile .tile-art-game img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.tile .tile-art-backdrop {
+    object-fit: cover;
+    opacity: 0.55;
+}
+
+.tile .tile-art-cover {
+    object-fit: contain;
+}
+
+.tile .tile-art-plain {
+    background: linear-gradient(135deg, #2a3350, #151a28);
+}
+
+/* "Remove from Home?" (0.6.70): a small question over the bottom of Home. */
+.remove-card {
+    position: fixed;
+    left: 50%;
+    bottom: 0.8rem;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 80vw;
+    padding: 1.4vh 3vw;
+    border-radius: 18px;
+    background: #171c27;
+    box-shadow: 0 0 0 3px #8eb6ff, 0 14px 28px rgba(0, 0, 0, 0.55);
+    text-align: center;
+}
+
+.remove-title {
+    margin: 0 0 1vh;
+    font-size: clamp(1.4rem, 2.4vw, 3rem);
+    font-weight: 700;
+}
+
+.remove-note {
+    margin: 0 0 2vh;
+    font-size: clamp(1rem, 1.6vw, 2rem);
+    color: #b7c0d0;
+}
+
+.remove-card .setting-button {
+    background: #262f45;
+}
+
+.remove-card .settings-buttons {
+    flex-direction: row;
+    justify-content: center;
+    gap: 2vw;
+}
+
+/* Steam's settings: the line that explains the highlighted choice sits clear of the buttons. */
+.steam-settings-note {
+    margin-top: 1.4rem;
+}

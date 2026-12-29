@@ -4,6 +4,7 @@
 @inject IServiceProvider Services
 @inject LookStore Look
 @inject UpdateService Updates
+@using Couchbox.Launcher.Apps.Host
 @implements IDisposable
 
 <PageTitle>Couchbox</PageTitle>
@@ -22,7 +23,25 @@
         <button type="button" @key="id" @ref="_refs[id]"
                 class="tile @(Nav.FocusId == id ? "focused" : null) @(Nav.GrabbedId == id ? "grabbed" : null)"
                 @onclick="() => Open(index)">
-            <TileArt Id="@id" App="@CatalogAppFor(id)" />
+            @if (Nav.AppTileOf(id) is { } appTile)
+            {
+                @* A tile an app brought (a Steam game): the app's own picture, else a plain tile with the title. *@
+                @if (appTile.ArtUrl is { } artUrl)
+                {
+                    <div class="tile-art tile-art-game" aria-hidden="true">
+                        <img class="tile-art-backdrop" src="@artUrl" alt="" draggable="false" loading="eager">
+                        <img class="tile-art-cover" src="@artUrl" alt="" draggable="false" loading="eager">
+                    </div>
+                }
+                else
+                {
+                    <div class="tile-art tile-art-plain" aria-hidden="true"></div>
+                }
+            }
+            else
+            {
+                <TileArt Id="@id" App="@CatalogAppFor(id)" />
+            }
             <MudText Typo="Typo.h3">@Label(id)</MudText>
             @if (Nav.GrabbedId == id)
             {
@@ -32,9 +51,24 @@
     }
 </div>
 
-@if (Nav.Reordering)
+@if (Nav.RemovePromptId is { } removeId)
 {
-    <p class="reorder-hint" role="status">@(Nav.GrabbedId is null ? "Move focus with arrows · Select to pick up · Back to save" : "Move with arrows · Select to drop or pick up · Back to save")</p>
+    <div class="remove-card" role="alertdialog" aria-label="@Label(removeId)">
+        <h2 class="remove-title">@RemoveTitle(removeId)</h2>
+        <p class="remove-note">@LauncherNavigation.RemoveNote</p>
+        <div class="settings-buttons">
+            <button type="button" class="setting-button @(Nav.RemovePromptIndex == 0 ? "focused" : null)" @onclick="() => Nav.ChooseRemovePrompt(0)">@LauncherNavigation.RemoveLabel</button>
+            <button type="button" class="setting-button @(Nav.RemovePromptIndex == 1 ? "focused" : null)" @onclick="() => Nav.ChooseRemovePrompt(1)">@LauncherNavigation.KeepLabel</button>
+        </div>
+    </div>
+}
+else if (Nav.Reordering)
+{
+    <p class="reorder-hint" role="status">@(Nav.GrabbedId is null ? "Move focus with arrows · Select to pick up · Back to save" : "Move with arrows · Select to drop or pick up · Back to save")@(Nav.AppTileOf(Nav.GrabbedId ?? Nav.FocusId) is { Removable: true } ? " · Menu to remove" : "")</p>
+}
+else if (Nav.AppTileOf(Nav.FocusId) is { Removable: true })
+{
+    <p class="reorder-hint" role="status">Menu: Remove from Home</p>
 }
 
 @if (Nav.Notice is { } notice)
@@ -60,6 +94,11 @@
     {
         Nav.Changed += OnNavChanged;
         Look.Changed += OnLookChanged;
+        foreach (var provider in Services.GetServices<IHomeTileProvider>())
+        {
+            provider.Changed += OnTilesChanged;
+        }
+
         // Games has a tile only once installed.json lists it. Read again on every visit to Home (a small file).
         var installed = Services.GetService(typeof(AppsPaths)) is AppsPaths paths && InstalledStore.IsInstalled(paths, AppsCore.GamesId);
         Nav.SetGamesInstalled(installed);
@@ -86,6 +125,8 @@
         _credit = _picture is null ? null : Look.Credit;
     }
 
+    private string RemoveTitle(string id) => "Remove " + Label(id) + " from Home?";
+
     private string Label(string id) => id switch
     {
         LauncherNavigation.SettingsId => "Settings",
@@ -93,7 +134,7 @@
         LauncherNavigation.PlexId => "Plex",
         LauncherNavigation.GamesId => "Retro Games",
         LauncherNavigation.RecompsId => "Recomps",
-        _ => Nav.PieceApps.FirstOrDefault(a => a.Id == id)?.Name ?? id,
+        _ => Nav.AppTileOf(id)?.Name ?? Nav.PieceApps.FirstOrDefault(a => a.Id == id)?.Name ?? id,
     };
 
     // Only a tile that has no bundled picture looks its catalog entry up (its "tile" hints draw the art).
@@ -128,10 +169,26 @@
         }
     }
 
+    // An app's tiles changed (a game installed or removed): read them again and redraw.
+    private void OnTilesChanged() => _ = InvokeAsync(() =>
+    {
+        if (Nav.Screen == LauncherScreen.Home && !Nav.Reordering)
+        {
+            Nav.RefreshPieceApps();
+        }
+
+        StateHasChanged();
+    });
+
     public void Dispose()
     {
         Nav.Changed -= OnNavChanged;
         Look.Changed -= OnLookChanged;
+        foreach (var provider in Services.GetServices<IHomeTileProvider>())
+        {
+            provider.Changed -= OnTilesChanged;
+        }
+
     }
 
     private void Open(int index)

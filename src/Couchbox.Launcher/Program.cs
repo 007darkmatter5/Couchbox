@@ -290,6 +290,8 @@ builder.Services.AddSingleton(sp => new PlexPlayer(
     }));
 // Steam (Flathub Steam from the Store, pc only, 0.6.65): Big Picture under cage like Plex. Home, F12 or the held leave buttons take it away from the
 // screen; it keeps running hidden while a download runs. Guide stays Steam's.
+builder.Services.AddSingleton(sp => new SteamPrefs(sp.GetRequiredService<AppsPaths>()));
+builder.Services.AddHostedService(sp => new SteamBackground(sp.GetRequiredService<SteamPlayer>(), sp.GetRequiredService<SteamPrefs>()));
 builder.Services.AddSingleton(sp => new SteamPlayer(
     new FlatpakGameRunner(log: Console.WriteLine),
     sp.GetRequiredService<EvdevGameInput>(),
@@ -300,6 +302,7 @@ builder.Services.AddSingleton(sp => new SteamPlayer(
     log: Console.WriteLine,
     leave: sp.GetRequiredService<LeaveGameStore>(),
     focus: new FootFocusRestore(GameEnvironment.RuntimeDir(sp.GetRequiredService<GamesPaths>()), log: Console.WriteLine),
+    prefs: sp.GetRequiredService<SteamPrefs>(),
     // Never start Steam while the Store helper installs, updates or removes it.
     appsBusy: async ct =>
     {

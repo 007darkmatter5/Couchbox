@@ -124,7 +124,88 @@ public sealed class LauncherNavigation
     {
         LoadHomeOrder();
         _pieceApps = PieceAppsSource?.Invoke() ?? [];
+        _appTiles = (AppTilesSource?.Invoke() ?? []).Where(t => t.IsValid() && _pieceApps.Any(a => a.Id == t.AppId)).DistinctBy(t => t.Id).ToList();
         Index = Math.Clamp(Index, 0, Tiles.Count - 1);
+    }
+
+    private IReadOnlyList<Apps.Host.AppHomeTile> _appTiles = [];
+
+    /// <summary>Lists the Home tiles installed apps bring (Steam's games, 0.6.70). Null means none (tests).</summary>
+    public Func<IReadOnlyList<Apps.Host.AppHomeTile>>? AppTilesSource { get; set; }
+
+    /// <summary>Told which app tile was pressed, just before its app opens.</summary>
+    public Action<string>? AppTileOpened { get; set; }
+
+    /// <summary>Told when "Remove from Home" is chosen for an app tile.</summary>
+    public Action<string>? AppTileRemoved { get; set; }
+
+    /// <summary>The tiles apps bring, as of the last <see cref="RefreshPieceApps"/>.</summary>
+    public IReadOnlyList<Apps.Host.AppHomeTile> AppTiles => _appTiles;
+
+    public Apps.Host.AppHomeTile? AppTileOf(string id) => _appTiles.FirstOrDefault(t => t.Id == id);
+
+    /// <summary>The tile whose "Remove from Home" question is on screen, or null.</summary>
+    public string? RemovePromptId { get; private set; }
+
+    /// <summary>0: Remove from Home, 1: Keep.</summary>
+    public int RemovePromptIndex { get; private set; }
+
+    public const string RemoveLabel = "Remove from Home";
+    public const string KeepLabel = "Keep";
+    public const string RemoveNote = "The game stays installed. You can put it back in Steam's settings.";
+
+    /// <summary>Asks "Remove from Home?" for the focused tile when it can be removed. True when the question opened.</summary>
+    public bool BeginRemovePrompt()
+    {
+        if (Screen != LauncherScreen.Home || AppTileOf(FocusId) is not { Removable: true })
+        {
+            return false;
+        }
+
+        RemovePromptId = FocusId;
+        RemovePromptIndex = 1;
+        Changed?.Invoke();
+        return true;
+    }
+
+    private void ApplyRemovePrompt(NavCommand command)
+    {
+        switch (command)
+        {
+            case NavCommand.Left or NavCommand.Up:
+                RemovePromptIndex = 0;
+                break;
+            case NavCommand.Right or NavCommand.Down:
+                RemovePromptIndex = 1;
+                break;
+            case NavCommand.Select:
+                var id = RemovePromptId!;
+                var remove = RemovePromptIndex == 0;
+                RemovePromptId = null;
+                if (remove)
+                {
+                    AppTileRemoved?.Invoke(id);
+                    RefreshPieceApps();
+                }
+
+                break;
+            case NavCommand.Back or NavCommand.Home or NavCommand.OpenSettings:
+                RemovePromptId = null;
+                break;
+        }
+    }
+
+    /// <summary>A mouse click on one of the two buttons of the question.</summary>
+    public void ChooseRemovePrompt(int index)
+    {
+        if (RemovePromptId is null)
+        {
+            return;
+        }
+
+        RemovePromptIndex = Math.Clamp(index, 0, 1);
+        ApplyRemovePrompt(NavCommand.Select);
+        Changed?.Invoke();
     }
 
     /// <summary>Open a piece app's own screens (the Store's Open, or its Home tile).</summary>
@@ -318,6 +399,8 @@ public sealed class LauncherNavigation
 
         tiles.AddRange(_pieceApps.Select(a => a.Id));
         tiles.Add(SettingsId);
+        // Tiles apps bring (Steam's games) land at the very end, and move like any other tile.
+        tiles.AddRange(_appTiles.Select(t => t.Id));
         return tiles;
     }
 
@@ -440,7 +523,7 @@ public sealed class LauncherNavigation
     /// A piece app that ran full screen (Steam) is over, or hidden in the background: back to Home with its tile highlighted, and (when it did not
     /// open) a plain line there. Only acts while that app's page is the screen, so a person who already went elsewhere is not pulled back.
     /// </summary>
-    public void PieceAppClosed(string id, string? notice)
+    public void PieceAppClosed(string id, string? notice, string? tileId = null)
     {
         if (Screen != LauncherScreen.PieceApp || PieceAppId != id)
         {
@@ -450,7 +533,7 @@ public sealed class LauncherNavigation
         Screen = LauncherScreen.Home;
         Page = null;
         RefreshPieceApps();
-        var index = Tiles.ToList().IndexOf(id);
+        var index = Tiles.ToList().IndexOf(tileId is not null && AppTileOf(tileId) is not null ? tileId : id);
         if (index >= 0)
         {
             Index = index;
@@ -1111,6 +1194,33 @@ public sealed class LauncherNavigation
 
     public void Apply(NavCommand command)
     {
+        if (RemovePromptId is not null)
+        {
+            if (Screen == LauncherScreen.Home)
+            {
+                ApplyRemovePrompt(command);
+                Changed?.Invoke();
+                return;
+            }
+
+            RemovePromptId = null;
+        }
+
+        // The Menu key on a game tile asks "Remove from Home?" (also while moving tiles). Anywhere else it is Settings, as always.
+        if (command == NavCommand.OpenSettings && Screen == LauncherScreen.Home && AppTileOf(GrabbedId ?? FocusId) is { Removable: true } removable)
+        {
+            if (Reordering)
+            {
+                EndReorder();
+            }
+
+            Index = Math.Max(0, Tiles.ToList().IndexOf(removable.Id));
+            if (BeginRemovePrompt())
+            {
+                return;
+            }
+        }
+
         if (Reordering)
         {
             if (Screen == LauncherScreen.Home)
@@ -1733,11 +1843,20 @@ public sealed class LauncherNavigation
                         GamesId => LauncherScreen.Games,
                         RecompsId => LauncherScreen.Recomps,
                         _ when _pieceApps.Any(a => a.Id == FocusId) => LauncherScreen.PieceApp,
+                        _ when AppTileOf(FocusId) is not null => LauncherScreen.PieceApp,
                         _ => LauncherScreen.Home,
                     };
                     if (Screen == LauncherScreen.PieceApp)
                     {
-                        PieceAppId = FocusId;
+                        if (AppTileOf(FocusId) is { } appTile)
+                        {
+                            PieceAppId = appTile.AppId;
+                            AppTileOpened?.Invoke(appTile.Id);
+                        }
+                        else
+                        {
+                            PieceAppId = FocusId;
+                        }
                     }
 
                     MenuIndex = 0;
