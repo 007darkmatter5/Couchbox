@@ -148,7 +148,8 @@ public abstract class SteamTestBase : IDisposable
             return Task.CompletedTask;
         },
         gameTick: TimeSpan.FromHours(1),
-        gameStartWait: TimeSpan.FromSeconds(90));
+        gameStartWait: TimeSpan.FromSeconds(90),
+        sentinelEvery: TimeSpan.FromHours(1));
 
     protected static async Task Until(Func<bool> done)
     {

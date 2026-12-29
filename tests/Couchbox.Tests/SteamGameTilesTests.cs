@@ -294,6 +294,43 @@ public class SteamGameTilesProviderTests : SteamTreeBase
     }
 
     [Fact]
+    public void A_game_installed_later_goes_last_even_when_its_name_sorts_first_and_the_order_survives_a_restart()
+    {
+        Game(Library, "620", "Portal 2");
+        Game(Library, "730", "Counter-Strike 2");
+        using (var tiles = NewTiles())
+        {
+            Assert.Equal(["Counter-Strike 2", "Portal 2"], tiles.Tiles().Select(t => t.Name));
+            Game(Library, "777", "Alpha Game");
+            tiles.RefreshNow();
+            Assert.Equal(["Counter-Strike 2", "Portal 2", "Alpha Game"], tiles.Tiles().Select(t => t.Name));
+            Assert.Equal(["Alpha Game", "Counter-Strike 2", "Portal 2"], tiles.AllGames().Select(g => g.Name));
+        }
+
+        using var again = new SteamGameTiles(Apps, new SteamPrefs(Apps), libraryDir: Library, watch: false);
+        Assert.Equal(["Counter-Strike 2", "Portal 2", "Alpha Game"], again.Tiles().Select(t => t.Name));
+        Assert.Equal(["730", "620", "777"], new SteamPrefs(Apps).GameOrder);
+    }
+
+    [Fact]
+    public void A_game_uninstalled_and_installed_again_goes_last_and_saving_the_order_does_not_announce_a_change()
+    {
+        Game(Library, "620", "Portal 2");
+        Game(Library, "730", "Counter-Strike 2");
+        var announced = 0;
+        Prefs.Changed += () => announced++;
+        using var tiles = NewTiles();
+        Assert.Equal(["Counter-Strike 2", "Portal 2"], tiles.Tiles().Select(t => t.Name));
+        Assert.Equal(0, announced);
+        File.Delete(Path.Combine(Library, "steamapps", "appmanifest_730.acf"));
+        tiles.RefreshNow();
+        Assert.Equal(["Portal 2"], tiles.Tiles().Select(t => t.Name));
+        Game(Library, "730", "Counter-Strike 2");
+        tiles.RefreshNow();
+        Assert.Equal(["Portal 2", "Counter-Strike 2"], tiles.Tiles().Select(t => t.Name));
+    }
+
+    [Fact]
     public void A_removed_game_that_is_uninstalled_and_installed_again_stays_off_Home_until_shown()
     {
         Game(Library, "620", "Portal 2");

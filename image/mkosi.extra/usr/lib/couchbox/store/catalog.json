@@ -161,8 +161,8 @@
         "testedWith": "0.6.70",
         "needsCouchbox": "0.6.70",
         "url": "https://github.com/007darkmatter5/Couchbox/releases/download/steam-1.1/couchbox-app-steam-1.1.tar.gz",
-        "size": 24394,
-        "sha256": "8bac3f08de55678b6c2b1c195e376eb2269a846a590f2b270aa8287a0969dbcc",
+        "size": 24892,
+        "sha256": "dbd08cc33a95f3bcc4916b15e00b40d54173bb4f7bd8fae00f8823a36d217b3c",
         "notes": [
           "New: every game you install in Steam gets its own tile on Home, with Steam's own picture. Pick a game's tile to play it.",
           "New: press Menu on a game's tile to take it off Home. The game stays installed, and Steam's settings can put it back.",

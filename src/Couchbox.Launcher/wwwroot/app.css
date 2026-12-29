@@ -1796,7 +1796,7 @@ img {
 
 .tile .tile-art-backdrop {
     object-fit: cover;
-    opacity: 0.28;
+    opacity: 0.55;
 }
 
 .tile .tile-art-cover {
@@ -1811,11 +1811,11 @@ img {
 .remove-card {
     position: fixed;
     left: 50%;
-    bottom: 3rem;
+    bottom: 0.8rem;
     transform: translateX(-50%);
     width: max-content;
     max-width: 80vw;
-    padding: 2.4vh 3vw;
+    padding: 1.4vh 3vw;
     border-radius: 18px;
     background: #171c27;
     box-shadow: 0 0 0 3px #8eb6ff, 0 14px 28px rgba(0, 0, 0, 0.55);
@@ -1834,8 +1834,17 @@ img {
     color: #b7c0d0;
 }
 
+.remove-card .setting-button {
+    background: #262f45;
+}
+
 .remove-card .settings-buttons {
     flex-direction: row;
     justify-content: center;
     gap: 2vw;
+}
+
+/* Steam's settings: the line that explains the highlighted choice sits clear of the buttons. */
+.steam-settings-note {
+    margin-top: 1.4rem;
 }

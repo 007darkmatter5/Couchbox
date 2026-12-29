@@ -256,10 +256,10 @@ public class SteamUiTests : SteamTestBase
         layout.WaitForAssertion(() => Assert.Equal(3, layout.FindAll(".setting-button").Count));
         ClickWhenFresh(layout, 2);
         layout.WaitForAssertion(() => Assert.Equal(2, layout.FindAll(".setting-button").Count));
-        Assert.Equal(["Portal 2: Not on Home", "Team Fortress 2: On Home"], layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()));
+        Assert.Equal(["Portal 2 · Show on Home: No", "Team Fortress 2 · Show on Home: Yes"], layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()));
         layout.WaitForState(() => layout.FindAll(".setting-button").Count == 2);
         ClickWhenFresh(layout, 0);
-        layout.WaitForAssertion(() => Assert.Equal("Portal 2: On Home", layout.FindAll(".setting-button")[0].TextContent.Trim()));
+        layout.WaitForAssertion(() => Assert.Equal("Portal 2 · Show on Home: Yes", layout.FindAll(".setting-button")[0].TextContent.Trim()));
         Assert.Equal(["Portal 2", "Team Fortress 2"], GameTiles.Tiles().Select(t => t.Name));
     }
 

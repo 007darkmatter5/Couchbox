@@ -222,6 +222,47 @@ public class SteamKeepRunningTests : SteamTestBase
     }
 
     [Fact]
+    public async Task A_background_Steam_that_shows_a_window_anyway_gets_it_hidden_again_and_the_keyboard_back()
+    {
+        await Player.StartBackgroundAsync();
+        Windows.Calls.Clear();
+        Windows.HideResult = 0;
+        Player.SentinelTick();
+        Assert.Equal(["hide :0"], Windows.Calls);
+        Assert.Equal(0, Focus.Restores);
+        Windows.HideResult = 1;
+        Player.SentinelTick();
+        Assert.Equal(1, Focus.Restores);
+        Assert.Contains(Log, l => l.Contains("showed a window"));
+    }
+
+    [Fact]
+    public async Task The_sentinel_does_nothing_for_a_Steam_that_is_in_front_stopped_or_not_running()
+    {
+        Player.SentinelTick();
+        Assert.Empty(Windows.Calls);
+        await Player.LaunchAsync();
+        Player.SentinelTick();
+        Assert.Empty(Windows.Calls);
+    }
+
+    [Fact]
+    public async Task Leaving_with_the_choice_on_starts_the_sentinel_and_picking_Steam_again_stops_it()
+    {
+        Prefs.SetKeepRunning(true);
+        await Player.LaunchAsync();
+        Input.Press();
+        await Player.LastLeave;
+        Windows.Calls.Clear();
+        Player.SentinelTick();
+        Assert.Equal(["hide :0"], Windows.Calls);
+        await Player.LaunchAsync();
+        Windows.Calls.Clear();
+        Player.SentinelTick();
+        Assert.Empty(Windows.Calls);
+    }
+
+    [Fact]
     public async Task Turned_off_a_hidden_Steam_is_stopped_but_one_that_is_downloading_is_left_to_finish()
     {
         await Player.StartBackgroundAsync();

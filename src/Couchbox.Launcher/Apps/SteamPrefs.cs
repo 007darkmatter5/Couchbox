@@ -20,6 +20,12 @@ public sealed class SteamPrefs(AppsPaths apps)
 
     public IReadOnlyCollection<string> HiddenGames => Load().HiddenGames;
 
+    /// <summary>The order the games were first seen in (a game installed later goes last), so a new game's tile lands at the end of Home.</summary>
+    public IReadOnlyList<string> GameOrder => Load().GameOrder;
+
+    /// <summary>Saves the order without telling anyone (it only follows what is installed).</summary>
+    public void SetGameOrder(IReadOnlyList<string> order) => Update(p => p with { GameOrder = order.ToList() }, notify: false);
+
     public bool IsHidden(string appId) => Load().HiddenGames.Contains(appId, StringComparer.Ordinal);
 
     public void SetKeepRunning(bool on) => Update(p => p with { KeepRunning = on });
@@ -36,7 +42,7 @@ public sealed class SteamPrefs(AppsPaths apps)
         return p with { HiddenGames = list };
     });
 
-    private void Update(Func<Data, Data> change)
+    private void Update(Func<Data, Data> change, bool notify = true)
     {
         lock (_lock)
         {
@@ -45,7 +51,7 @@ public sealed class SteamPrefs(AppsPaths apps)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(File)!);
                 var temp = File + ".tmp";
-                System.IO.File.WriteAllText(temp, JsonSerializer.Serialize(new { keepRunning = next.KeepRunning, hiddenGames = next.HiddenGames }, Json));
+                System.IO.File.WriteAllText(temp, JsonSerializer.Serialize(new { keepRunning = next.KeepRunning, hiddenGames = next.HiddenGames, gameOrder = next.GameOrder }, Json));
                 System.IO.File.Move(temp, File, overwrite: true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -55,7 +61,10 @@ public sealed class SteamPrefs(AppsPaths apps)
             }
         }
 
-        Changed?.Invoke();
+        if (notify)
+        {
+            Changed?.Invoke();
+        }
     }
 
     private Data Load()
@@ -81,7 +90,13 @@ public sealed class SteamPrefs(AppsPaths apps)
                 hidden.AddRange(h.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).Where(s => s.Length is > 0 and <= 12 && s.All(char.IsAsciiDigit)).Distinct());
             }
 
-            return new Data(keep, hidden);
+            var order = new List<string>();
+            if (doc.RootElement.TryGetProperty("gameOrder", out var o) && o.ValueKind == JsonValueKind.Array)
+            {
+                order.AddRange(o.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).Where(s => s.Length is > 0 and <= 12 && s.All(char.IsAsciiDigit)).Distinct().Take(5000));
+            }
+
+            return new Data(keep, hidden, order);
         }
         catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -89,8 +104,8 @@ public sealed class SteamPrefs(AppsPaths apps)
         }
     }
 
-    private sealed record Data(bool KeepRunning, List<string> HiddenGames)
+    private sealed record Data(bool KeepRunning, List<string> HiddenGames, List<string> GameOrder)
     {
-        public static Data Default => new(false, []);
+        public static Data Default => new(false, [], []);
     }
 }

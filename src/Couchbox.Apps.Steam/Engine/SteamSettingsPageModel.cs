@@ -18,10 +18,10 @@ public sealed class SteamSettingsPageModel : INavPage
     public const string GamesId = "games";
     public const string GamesLabel = "Games on Home";
     public const string KeepNote = "Off: Steam starts only when a game or Steam is opened. On: Steam waits hidden in the background.";
-    public const string GamesNote = "Press OK on a game to show it on Home or take it off. A game that is taken off stays installed.";
+    public const string GamesNote = "Press OK on a game to change Show on Home. A game that is taken off Home stays installed.";
     public const string NoGamesText = "No games are installed yet.";
-    public const string ShownText = "On Home";
-    public const string HiddenText = "Not on Home";
+    public const string ShownText = "Show on Home: Yes";
+    public const string HiddenText = "Show on Home: No";
     public const int RowsShown = 6;
     public const string GameIdPrefix = "g:";
 
@@ -90,7 +90,7 @@ public sealed class SteamSettingsPageModel : INavPage
             if (_listing)
             {
                 var all = _games();
-                return all.Skip(_top).Take(RowsShown).Select(g => new AppButton(GameIdPrefix + g.AppId, g.Name + ": " + (_isShown(g.AppId) ? ShownText : HiddenText))).ToList();
+                return all.Skip(_top).Take(RowsShown).Select(g => new AppButton(GameIdPrefix + g.AppId, g.Name + " · " + (_isShown(g.AppId) ? ShownText : HiddenText))).ToList();
             }
 
             return

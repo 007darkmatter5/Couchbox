@@ -57,6 +57,9 @@ public sealed class SteamPlayer : IDisposable
 
     public static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(20);
 
+    /// <summary>How often a Steam that is meant to stay hidden (kept running by choice) is looked at for a window it showed anyway (a sign-in window).</summary>
+    public static readonly TimeSpan SentinelPeriod = TimeSpan.FromSeconds(3);
+
     /// <summary>How long Steam is given to start a game before its window is shown (so a login or an error can be seen).</summary>
     public static readonly TimeSpan GameStartWait = TimeSpan.FromSeconds(90);
 
@@ -96,6 +99,8 @@ public sealed class SteamPlayer : IDisposable
     private bool _silent;
     private DateTimeOffset _gameStartedAt;
     private ITimer? _gameWatch;
+    private ITimer? _sentinel;
+    private readonly TimeSpan _sentinelEvery;
     private IRunningGame? _running;
     private IDisposable? _watch;
     private Timer? _stamp;
@@ -139,8 +144,10 @@ public sealed class SteamPlayer : IDisposable
         Func<string, bool>? gameRunning = null,
         Func<string, Task>? killGame = null,
         TimeSpan? gameTick = null,
-        TimeSpan? gameStartWait = null)
+        TimeSpan? gameStartWait = null,
+        TimeSpan? sentinelEvery = null)
     {
+        _sentinelEvery = sentinelEvery ?? SentinelPeriod;
         _prefs = prefs;
         _gameRunning = gameRunning ?? SteamGameProcesses.IsRunning;
         _killGame = killGame ?? SteamGameProcesses.KillAsync;
@@ -312,6 +319,8 @@ public sealed class SteamPlayer : IDisposable
                 wasHidden = true;
                 _poll?.Dispose();
                 _poll = null;
+                _sentinel?.Dispose();
+                _sentinel = null;
                 _startedAt = gameAppId is null ? DateTimeOffset.MinValue : _time.GetUtcNow();
                 _leaving = false;
                 _closing = false;
@@ -537,6 +546,10 @@ public sealed class SteamPlayer : IDisposable
                     _gate?.Exit(RunGate.Steam);
                     _poll?.Dispose();
                     _poll = keep ? null : _time.CreateTimer(_ => _ = PollAsync(), null, _pollEvery, _pollEvery);
+                    if (keep || silent)
+                    {
+                        StartSentinelLocked();
+                    }
                 }
 
                 _watch?.Dispose();
@@ -604,6 +617,7 @@ public sealed class SteamPlayer : IDisposable
 
         _poll?.Dispose();
         _poll = null;
+        StopSentinel();
         Changed?.Invoke();
         // A Steam nobody has signed in to ignores "-shutdown" (the 0.6.65 VM test and the S0 spike both saw it keep running), so it is stopped at once.
         // A signed-in Steam is asked first and given ten seconds to save and go.
@@ -666,6 +680,53 @@ public sealed class SteamPlayer : IDisposable
     {
         _gameWatch?.Dispose();
         _gameWatch = _time.CreateTimer(_ => _ = GameTickAsync(), null, _gameTick, _gameTick);
+    }
+
+    // Under the lock.
+    private void StartSentinelLocked()
+    {
+        _sentinel?.Dispose();
+        _sentinel = _time.CreateTimer(_ => SentinelTick(), null, _sentinelEvery, _sentinelEvery);
+    }
+
+    private void StopSentinel()
+    {
+        ITimer? timer;
+        lock (_lock)
+        {
+            timer = _sentinel;
+            _sentinel = null;
+        }
+
+        timer?.Dispose();
+    }
+
+    /// <summary>
+    /// One look at a Steam that should be hidden: a window it showed anyway (its sign-in window when the sign-in has lapsed, an update dialog) is hidden
+    /// again and the keyboard is given back to the launcher, so the remote never goes dead behind a window nobody can see past.
+    /// </summary>
+    public void SentinelTick()
+    {
+        string display;
+        lock (_lock)
+        {
+            if (!_hidden || _running is null || _claimed || _stopping)
+            {
+                return;
+            }
+
+            display = _display;
+        }
+
+        var hidden = _windows.Hide(display);
+        if (hidden > 0)
+        {
+            _log($"couchbox-steam: a hidden Steam showed a window ({hidden}); hidden again");
+            if (!_focus.Restore())
+            {
+                _log("couchbox-steam: could not give the keyboard back to the launcher");
+            }
+        }
     }
 
     private void StopGameWatch()
@@ -863,6 +924,7 @@ public sealed class SteamPlayer : IDisposable
                 _stopping = false;
                 _silent = true;
                 _hidden = true;
+                StartSentinelLocked();
             }
 
             _log("couchbox-steam: Steam started in the background (kept running by choice)");
@@ -961,6 +1023,7 @@ public sealed class SteamPlayer : IDisposable
         }
 
         StopGameWatch();
+        StopSentinel();
         _log($"couchbox-steam: Steam ended, exit={code}");
         Changed?.Invoke();
     }
@@ -1031,6 +1094,7 @@ public sealed class SteamPlayer : IDisposable
         _stamp?.Dispose();
         _poll?.Dispose();
         _gameWatch?.Dispose();
+        _sentinel?.Dispose();
         if (running)
         {
             try
@@ -1084,11 +1148,15 @@ public sealed class X11SteamWindows : ISteamWindows
             {
                 if (hide)
                 {
-                    _hidden.Clear();
+                    // Windows hidden earlier are kept in the list (a later look finds only new ones), so Show brings every one back.
                     foreach (var window in SteamWindows(dpy))
                     {
                         _ = XUnmapWindow(dpy, window);
-                        _hidden.Add(window);
+                        if (!_hidden.Contains(window))
+                        {
+                            _hidden.Add(window);
+                        }
+
                         count++;
                     }
                 }

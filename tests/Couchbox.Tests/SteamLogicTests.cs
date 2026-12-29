@@ -575,7 +575,7 @@ public class SteamSettingsGamesListTests
         Assert.True(model.Handle(NavCommand.Select));
         Assert.True(model.ShowingGames);
         Assert.Equal(SteamSettingsPageModel.RowsShown, model.Buttons.Count);
-        Assert.Equal("Game 1: On Home", model.Buttons[0].Label);
+        Assert.Equal("Game 1 · Show on Home: Yes", model.Buttons[0].Label);
         for (var i = 0; i < 8; i++)
         {
             model.Handle(NavCommand.Down);
@@ -586,7 +586,7 @@ public class SteamSettingsGamesListTests
         Assert.Contains(model.Buttons, b => b.Id == "g:9");
         model.Handle(NavCommand.Select);
         Assert.False(shown["9"]);
-        Assert.Contains(model.Buttons, b => b.Label == "Game 9: Not on Home");
+        Assert.Contains(model.Buttons, b => b.Label == "Game 9 · Show on Home: No");
         Assert.True(model.Handle(NavCommand.Back));
         Assert.False(model.ShowingGames);
         Assert.Equal(SteamSettingsPageModel.GamesId, model.FocusId);

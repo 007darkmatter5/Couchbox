@@ -73,8 +73,25 @@ public sealed class SteamGameTiles : IHomeTileProvider, IDisposable
 
     public bool IsShown(string appId) => !_prefs.IsHidden(appId);
 
+    // The games in the order they were first seen (a new game goes last); the first batch is alphabetical. Saved, so it survives restarts.
+    // A game that is gone is forgotten, so one installed again lands at the end too.
+    private IReadOnlyList<SteamGame> InSeenOrder(IReadOnlyList<SteamGame> games)
+    {
+        var saved = _prefs.GameOrder;
+        var byId = games.ToDictionary(g => g.AppId, StringComparer.Ordinal);
+        var ordered = saved.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+        ordered.AddRange(games.Where(g => !saved.Contains(g.AppId)));
+        var ids = ordered.Select(g => g.AppId).ToList();
+        if (!ids.SequenceEqual(saved))
+        {
+            _prefs.SetGameOrder(ids);
+        }
+
+        return ordered;
+    }
+
     public IReadOnlyList<AppHomeTile> Tiles() =>
-        AllGames().Where(g => !_prefs.IsHidden(g.AppId))
+        InSeenOrder(AllGames()).Where(g => !_prefs.IsHidden(g.AppId))
             .Select(g => new AppHomeTile(TileId(g.AppId), g.Name, SteamApp.Id, g.ArtFile is null ? null : "/steam/art/" + g.AppId + "?v=" + Stamp(g.ArtFile), Removable: true))
             .ToList();
 
