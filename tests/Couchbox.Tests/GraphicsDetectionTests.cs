@@ -332,6 +332,7 @@ public sealed class GraphicsDetectionTests : IDisposable
         var root = CollectorHarness.RepoRoot();
         Assert.Contains("ImageVersion=0.6.69", File.ReadAllText(Path.Combine(root, "image/mkosi.conf")));
         var notes = File.ReadAllText(Path.Combine(root, "whats-new/0.6.69.md"));
-        Assert.Contains("Settings → Status now shows which graphics card Couchbox is using.", notes);
+        // The update-list tool only reads lines that start with "- " (whats-new/README.md), so check that exact shape.
+        Assert.Contains("- Settings → Status now shows which graphics card Couchbox is using.", notes.Split('\n'));
     }
 }
