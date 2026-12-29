@@ -479,7 +479,7 @@ class ToolTests(unittest.TestCase):
 
     def test_the_shipped_catalog_lists_voxelvale_only_as_a_beta_only_pc_app(self):
         self.assertNotIn("voxelvale", [a["id"] for a in self.cat["apps"]])
-        self.assertEqual(["test-app", "voxelvale"], [a["id"] for a in self.cat["betaApps"]])
+        self.assertEqual(["test-app", "voxelvale", "emberhold"], [a["id"] for a in self.cat["betaApps"]])
         app = self.cat["betaApps"][1]
         self.assertEqual(("VoxelVale", "piece", "beta", ["x86_64"]), (app["name"], app["kind"], app["channel"], app["architectures"]))
         package = app["package"]
@@ -493,6 +493,22 @@ class ToolTests(unittest.TestCase):
         self.assertEqual([], tool.check_catalog(self.cat))
         # A box without Beta Store support never sees it: the field is unknown to it, and the stable list is the same eight apps.
         self.assertEqual(8, len(self.cat["apps"]))
+
+    def test_the_shipped_catalog_lists_emberhold_only_as_a_beta_only_pc_app(self):
+        self.assertNotIn("emberhold", [a["id"] for a in self.cat["apps"]])
+        app = next(a for a in self.cat["betaApps"] if a["id"] == "emberhold")
+        self.assertEqual(("Emberhold", "piece", "beta", ["x86_64"]), (app["name"], app["kind"], app["channel"], app["architectures"]))
+        package = app["package"]
+        # The catalog only takes plain numbers, so 0.1.0-beta.1 is shown as 0.1.0 (the notes say "0.1.0-beta.1").
+        self.assertEqual(("0.1.0", 3, "0.6.66", "0.6.66"), (package["version"], package["compat"], package["needsCouchbox"], package["testedWith"]))
+        self.assertEqual("https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.1.0/couchbox-app-emberhold-0.1.0.tar.gz", package["url"])
+        self.assertRegex(package["sha256"], "^[0-9a-f]{64}$")
+        self.assertLess(package["size"], 64 * 1024 * 1024)
+        self.assertGreater(package["size"], 1000000)
+        self.assertTrue(all(len(n) <= 200 for n in package["notes"]))
+        self.assertRegex(app["tile"]["accent"], "^#[0-9a-f]{6}$")
+        self.assertIn("does not save yet", app["note"])
+        self.assertEqual([], tool.check_catalog(self.cat))
 
     def test_voxelvale_is_a_pc_only_piece_the_checker_would_stop_on_a_wrong_pin(self):
         def errors(change):
@@ -542,7 +558,7 @@ class ToolTests(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(0, tool.main(["check", path]))
-        self.assertIn("2 beta-only app(s): test-app, voxelvale; beta builds: weather 1.1", out.getvalue())
+        self.assertIn("3 beta-only app(s): test-app, voxelvale, emberhold; beta builds: weather 1.1", out.getvalue())
 
     def test_pins_include_the_beta_build_and_the_beta_only_packages(self):
         cat, _ = self.beta_cat()
