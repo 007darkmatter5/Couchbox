@@ -99,7 +99,7 @@ public sealed class StatusReportModel : INavPage
     /// <summary>Show what is on disk. Does not collect anything.</summary>
     public void Load()
     {
-        var read = _reports.ReadLatest();
+        var read = _reports.ReadLatestForStatus();
         switch (read.Kind)
         {
             case ReportReadKind.Ok:
@@ -171,7 +171,7 @@ public sealed class StatusReportModel : INavPage
         if (status is not null && status.At >= _startedAt && status.State == "done")
         {
             Collecting = false;
-            var read = _reports.ReadLatest();
+            var read = _reports.ReadLatestForStatus();
             if (read.Kind == ReportReadKind.Ok)
             {
                 Text = read.Text;

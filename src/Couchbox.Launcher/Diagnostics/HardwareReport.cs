@@ -16,6 +16,9 @@ public sealed record DiagnosticsPaths
 
     public string LatestFile => Path.Combine(ReportDir, "latest.txt");
 
+    /// <summary>What the kiosk script wrote at start: the renderer line and the graphics card lines (0.6.69).</summary>
+    public string GraphicsFile { get; init; } = "/run/couchbox/graphics";
+
     public string RequestFile => Path.Combine(RunDir, "diag-request");
 
     public string StatusFile => Path.Combine(StatusDir, "status");
@@ -48,6 +51,26 @@ public sealed class HardwareReportService
     private readonly DiagnosticsPaths _paths;
 
     public HardwareReportService(DiagnosticsPaths paths) => _paths = paths;
+
+    /// <summary>The report as the Status page shows it: <see cref="ReadLatest"/> plus the Graphics line and details (0.6.69).</summary>
+    public ReportRead ReadLatestForStatus()
+    {
+        var read = ReadLatest();
+        if (read.Kind != ReportReadKind.Ok || read.Text is null)
+        {
+            return read;
+        }
+
+        try
+        {
+            var graphics = File.Exists(_paths.GraphicsFile) ? File.ReadAllText(_paths.GraphicsFile) : null;
+            return read with { Text = GraphicsStatus.Decorate(read.Text, graphics) };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return read;
+        }
+    }
 
     /// <summary>Reads the report that is already on disk. Never runs the collector.</summary>
     public ReportRead ReadLatest()
