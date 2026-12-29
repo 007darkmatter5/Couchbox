@@ -27,11 +27,11 @@ class BuildApps(unittest.TestCase):
         run("package", "--out", cls.one.name)
         run("package", "--out", cls.two.name)
 
-    def test_lists_retro_games_1_8_plex_1_0_steam_1_0_recomps_1_4_weather_1_0_home_1_0_and_media_1_2(self):
+    def test_lists_retro_games_1_8_plex_1_0_steam_1_1_recomps_1_4_weather_1_0_home_1_0_and_media_1_2(self):
         out = run("list", "--out", self.one.name).stdout.split("\n")
         self.assertIn("games 1.8", out)
         self.assertIn("plex 1.0", out)
-        self.assertIn("steam 1.0", out)
+        self.assertIn("steam 1.1", out)
         self.assertIn("recomps 1.4", out)
         self.assertIn("weather 1.0", out)
         self.assertIn("home 1.0", out)

@@ -57,6 +57,9 @@ public sealed class SteamPlayer : IDisposable
 
     public static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(20);
 
+    /// <summary>How long Steam is given to start a game before its window is shown (so a login or an error can be seen).</summary>
+    public static readonly TimeSpan GameStartWait = TimeSpan.FromSeconds(90);
+
     private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(8);
 
     private readonly IGameRunner _runner;
@@ -80,7 +83,19 @@ public sealed class SteamPlayer : IDisposable
     private readonly Func<string, Task> _kill;
     private readonly Func<SteamDownloadState> _downloads;
     private readonly string _libraryDir;
+    private readonly SteamPrefs? _prefs;
+    private readonly Func<string, bool> _gameRunning;
+    private readonly Func<string, Task> _killGame;
+    private readonly TimeSpan _gameTick;
+    private readonly TimeSpan _gameStartWait;
     private readonly object _lock = new();
+    private string? _game;
+    private string? _gameName;
+    private bool _gameSeen;
+    private int _gameMissing;
+    private bool _silent;
+    private DateTimeOffset _gameStartedAt;
+    private ITimer? _gameWatch;
     private IRunningGame? _running;
     private IDisposable? _watch;
     private Timer? _stamp;
@@ -119,8 +134,18 @@ public sealed class SteamPlayer : IDisposable
         Func<SteamDownloadState>? downloads = null,
         string? libraryDir = null,
         IFocusRestorer? focus = null,
-        Func<bool>? signedIn = null)
+        Func<bool>? signedIn = null,
+        SteamPrefs? prefs = null,
+        Func<string, bool>? gameRunning = null,
+        Func<string, Task>? killGame = null,
+        TimeSpan? gameTick = null,
+        TimeSpan? gameStartWait = null)
     {
+        _prefs = prefs;
+        _gameRunning = gameRunning ?? SteamGameProcesses.IsRunning;
+        _killGame = killGame ?? SteamGameProcesses.KillAsync;
+        _gameTick = gameTick ?? TimeSpan.FromSeconds(2);
+        _gameStartWait = gameStartWait ?? GameStartWait;
         _focus = focus ?? new NoFocusRestore();
         _signedIn = signedIn ?? (() => SteamApp.IsSignedIn(apps ?? AppsPaths.Default));
         _runner = runner;
@@ -204,7 +229,9 @@ public sealed class SteamPlayer : IDisposable
                     return ClosingText;
                 }
 
-                return _startedAt is { } at && _time.GetUtcNow() - at >= OpeningWindow ? string.Empty : OpeningText;
+                var opening = _gameName is { Length: > 0 } name ? "Opening " + name + "…" : OpeningText;
+                // A game gets a card for as long as it is starting; Steam's own window (or the game) covers it after that.
+                return _startedAt is { } at && _time.GetUtcNow() - at >= OpeningWindow ? string.Empty : opening;
             }
         }
     }
@@ -240,8 +267,30 @@ public sealed class SteamPlayer : IDisposable
         }
     }
 
-    public async Task<SteamOutcome> LaunchAsync(CancellationToken ct = default)
+    /// <summary>The game being played or started (a Steam app id), or null.</summary>
+    public string? CurrentGame
     {
+        get
+        {
+            lock (_lock)
+            {
+                return _game;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Opens Steam: Big Picture, or (a game tile, <paramref name="gameAppId"/>) Steam without a window asked to run that game. When the game quits the
+    /// launcher takes the screen back.
+    /// </summary>
+    public async Task<SteamOutcome> LaunchAsync(CancellationToken ct = default, string? gameAppId = null, string? gameName = null)
+    {
+        if (gameAppId is not null && !SteamApp.IsGameId(gameAppId))
+        {
+            return SteamOutcome.Unavailable;
+        }
+
+        var wasHidden = false;
         lock (_lock)
         {
             if (_hidden && _running is not null && !_stopping)
@@ -254,9 +303,14 @@ public sealed class SteamPlayer : IDisposable
 
                 _claimed = true;
                 _hidden = false;
+                wasHidden = true;
                 _poll?.Dispose();
                 _poll = null;
-                _startedAt = DateTimeOffset.MinValue;
+                _startedAt = gameAppId is null ? DateTimeOffset.MinValue : _time.GetUtcNow();
+                _leaving = false;
+                _closing = false;
+                DidNotOpen = false;
+                SetGame(gameAppId, gameName);
             }
             else if (_claimed || _running is not null || (_gate is not null && !_gate.TryEnter(RunGate.Steam)))
             {
@@ -269,19 +323,39 @@ public sealed class SteamPlayer : IDisposable
                 _leaving = false;
                 _startedAt = _time.GetUtcNow();
                 DidNotOpen = false;
+                SetGame(gameAppId, gameName);
                 goto Fresh;
             }
         }
 
-        // The remap, outside the lock.
-        var shown = _windows.Show(_display);
-        _log($"couchbox-steam: Steam's window is back on screen ({shown})");
+        // The remap, outside the lock. A game tile leaves Steam's window hidden and only asks it to run the game.
+        if (gameAppId is not null)
+        {
+            _log($"couchbox-steam: game {gameAppId} requested from the Steam that is running in the background");
+            AskRunning(SteamApp.RunGameArgs(gameAppId));
+        }
+        else
+        {
+            var shown = _windows.Show(_display);
+            _log($"couchbox-steam: Steam's window is back on screen ({shown})");
+            if (shown == 0 && _silent)
+            {
+                // A Steam kept running without a window has none to map: it is asked to open Big Picture.
+                AskRunning(SteamApp.OpenUiArgs());
+            }
+        }
+
         lock (_lock)
         {
             _noTriggerUntil = _time.GetUtcNow() + _debounce;
         }
 
         BeginFront();
+        if (gameAppId is not null)
+        {
+            BeginGameWatch();
+        }
+
         Changed?.Invoke();
         return SteamOutcome.Shown;
 
@@ -319,7 +393,7 @@ public sealed class SteamPlayer : IDisposable
             }
 
             var setpriv = _fileExists(GameLaunch.SetprivBinary);
-            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, SteamApp.FlatpakArgs(software), setpriv);
+            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, SteamApp.FlatpakArgs(software, gameAppId), setpriv);
             var started = _time.GetUtcNow();
             var process = _runner.Start(file, args, environment);
             if (process is null)
@@ -338,8 +412,18 @@ public sealed class SteamPlayer : IDisposable
                 _stopping = false;
             }
 
-            _log("couchbox-steam: Steam started");
+            _log(gameAppId is null ? "couchbox-steam: Steam started" : $"couchbox-steam: Steam started without a window to run game {gameAppId} (steam://rungameid/{gameAppId})");
+            lock (_lock)
+            {
+                _silent = gameAppId is not null;
+            }
+
             BeginFront();
+            if (gameAppId is not null)
+            {
+                BeginGameWatch();
+            }
+
             _ = WaitAsync(process, started);
             Changed?.Invoke();
             return SteamOutcome.Started;
@@ -406,8 +490,32 @@ public sealed class SteamPlayer : IDisposable
         try
         {
             var state = _downloads();
-            if (state.Downloading && _windows.Hide(_display) > 0)
+            var keep = KeepRunning();
+            string? game;
+            bool silent;
+            lock (_lock)
             {
+                game = _game;
+                silent = _silent;
+                _game = null;
+                _gameName = null;
+            }
+
+            StopGameWatch();
+            if (game is not null && (state.Downloading || keep))
+            {
+                // Only the game ends; Steam stays (the game's window is gone before Steam's are hidden).
+                await SafeKillGameAsync(game);
+            }
+
+            // Kept running (the person's choice) or finishing a download: hidden, never stopped here. A Steam started without a window has none to hide.
+            if (keep || (state.Downloading && (_windows.Hide(_display) > 0 || silent)))
+            {
+                if (keep)
+                {
+                    _ = _windows.Hide(_display);
+                }
+
                 lock (_lock)
                 {
                     if (_running is null)
@@ -418,17 +526,18 @@ public sealed class SteamPlayer : IDisposable
                     _hidden = true;
                     _leaving = false;
                     _claimed = false;
+                    _startedAt = null;
                     _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
                     _gate?.Exit(RunGate.Steam);
                     _poll?.Dispose();
-                    _poll = _time.CreateTimer(_ => _ = PollAsync(), null, _pollEvery, _pollEvery);
+                    _poll = keep ? null : _time.CreateTimer(_ => _ = PollAsync(), null, _pollEvery, _pollEvery);
                 }
 
                 _watch?.Dispose();
                 _watch = null;
                 _stamp?.Dispose();
                 _stamp = null;
-                _log("couchbox-steam: a download is running; Steam keeps going in the background");
+                _log(keep ? "couchbox-steam: Steam is kept running in the background (the person's choice)" : "couchbox-steam: a download is running; Steam keeps going in the background");
                 Changed?.Invoke();
                 // cage leaves the keyboard on the hidden window; a window shown for a blink gives it back to the launcher (never a click: see IFocusRestorer).
                 if (!_focus.Restore())
@@ -460,7 +569,7 @@ public sealed class SteamPlayer : IDisposable
             }
         }
 
-        if (_downloads().Downloading)
+        if (_downloads().Downloading || KeepRunning())
         {
             return;
         }
@@ -525,6 +634,278 @@ public sealed class SteamPlayer : IDisposable
         await Task.WhenAny(process.Exited, Task.Delay(KillWait, _time));
     }
 
+    private bool KeepRunning()
+    {
+        try
+        {
+            return _prefs?.KeepRunning ?? false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    // Under the lock.
+    private void SetGame(string? id, string? name)
+    {
+        _game = id;
+        _gameName = id is null ? null : name;
+        _gameSeen = false;
+        _gameMissing = 0;
+        _gameStartedAt = _time.GetUtcNow();
+    }
+
+    private void BeginGameWatch()
+    {
+        _gameWatch?.Dispose();
+        _gameWatch = _time.CreateTimer(_ => _ = GameTickAsync(), null, _gameTick, _gameTick);
+    }
+
+    private void StopGameWatch()
+    {
+        _gameWatch?.Dispose();
+        _gameWatch = null;
+    }
+
+    private async Task SafeKillGameAsync(string game)
+    {
+        try
+        {
+            await _killGame(game).WaitAsync(KillWait);
+        }
+        catch (Exception e)
+        {
+            _log($"couchbox-steam: ending game {game} did not finish: {e.GetType().Name}");
+        }
+    }
+
+    // A second "flatpak run" hands its address or switch to the Steam that is already running. Fire and forget.
+    private void AskRunning(string[] flatpakArgs)
+    {
+        try
+        {
+            Dictionary<string, string> environment;
+            lock (_lock)
+            {
+                environment = new Dictionary<string, string>(_environment);
+            }
+
+            if (environment.Count == 0)
+            {
+                environment = new Dictionary<string, string>
+                {
+                    ["HOME"] = SteamApp.HomeDir(_apps),
+                    ["XDG_RUNTIME_DIR"] = GameEnvironment.RuntimeDir(_games),
+                    ["DBUS_SESSION_BUS_ADDRESS"] = SteamApp.SessionBus(GameEnvironment.RuntimeDir(_games)),
+                    ["DISPLAY"] = _display,
+                };
+            }
+
+            var setpriv = _fileExists(GameLaunch.SetprivBinary);
+            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, flatpakArgs, setpriv);
+            var asked = _runner.Start(file, args, environment);
+            if (asked is not null)
+            {
+                _ = asked.Exited.ContinueWith(_ => { }, TaskScheduler.Default);
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-steam: could not pass a request to the running Steam ({e.GetType().Name})");
+        }
+    }
+
+    /// <summary>One look at the game that was asked for: when it has run and is gone, the screen goes back to Home; when it never starts, Steam's window is shown.</summary>
+    public async Task GameTickAsync()
+    {
+        string? game;
+        lock (_lock)
+        {
+            game = _claimed && !_leaving && !_stopping ? _game : null;
+        }
+
+        if (game is null)
+        {
+            return;
+        }
+
+        bool running;
+        try
+        {
+            running = _gameRunning(game);
+        }
+        catch (Exception)
+        {
+            running = false;
+        }
+
+        bool ended = false, gaveUp = false;
+        lock (_lock)
+        {
+            if (_game != game)
+            {
+                return;
+            }
+
+            if (running)
+            {
+                _gameSeen = true;
+                _gameMissing = 0;
+                return;
+            }
+
+            if (_gameSeen)
+            {
+                _gameMissing++;
+                ended = _gameMissing >= 2;
+            }
+            else
+            {
+                gaveUp = _time.GetUtcNow() - _gameStartedAt >= _gameStartWait;
+            }
+
+            if (ended)
+            {
+                _leaving = true;
+                _startedAt = DateTimeOffset.MinValue;
+            }
+            else if (gaveUp)
+            {
+                _game = null;
+                _gameName = null;
+                _startedAt = DateTimeOffset.MinValue;
+            }
+        }
+
+        if (ended)
+        {
+            _log($"couchbox-steam: game {game} ended");
+            Changed?.Invoke();
+            await LeaveAsync();
+        }
+        else if (gaveUp)
+        {
+            StopGameWatch();
+            var shown = _windows.Show(_display);
+            if (shown == 0)
+            {
+                AskRunning(SteamApp.OpenUiArgs());
+            }
+
+            _log($"couchbox-steam: game {game} did not start; Steam's window is shown");
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// "Keep Steam running for faster game launches" (0.6.70): starts Steam without a window and leaves it running hidden. Does nothing when Steam
+    /// is already running, not installed, not signed in or something else is installing it. Never throws.
+    /// </summary>
+    public async Task<bool> StartBackgroundAsync(CancellationToken ct = default)
+    {
+        lock (_lock)
+        {
+            if (_claimed || _running is not null || (_gate is not null && !_gate.TryEnter(RunGate.Steam)))
+            {
+                return false;
+            }
+
+            _claimed = true;
+        }
+
+        try
+        {
+            if (!InstalledStore.IsInstalled(_apps, SteamApp.Id) || !SafeSignedIn() || (_appsBusy is not null && await _appsBusy(ct)))
+            {
+                return false;
+            }
+
+            _runtime = GameEnvironment.RuntimeDir(_games);
+            var display = PlexApp.PickDisplay(Safe(_x11Sockets));
+            var home = SteamApp.HomeDir(_apps);
+            Directory.CreateDirectory(home);
+            SteamApp.PreseedLibrary(_apps, _libraryDir, _log);
+            var software = GameEnvironment.IsSoftwareGraphics(_games);
+            var environment = new Dictionary<string, string>
+            {
+                ["HOME"] = home,
+                ["XDG_RUNTIME_DIR"] = _runtime,
+                ["DISPLAY"] = display,
+                ["DBUS_SESSION_BUS_ADDRESS"] = SteamApp.SessionBus(_runtime),
+            };
+            if (software)
+            {
+                environment["LIBGL_ALWAYS_SOFTWARE"] = "1";
+            }
+
+            var setpriv = _fileExists(GameLaunch.SetprivBinary);
+            var (file, args) = GameLaunch.Command(GamePlayer.FlatpakBinary, SteamApp.FlatpakArgs(software, background: true), setpriv);
+            var started = _time.GetUtcNow();
+            var process = _runner.Start(file, args, environment);
+            if (process is null)
+            {
+                return false;
+            }
+
+            lock (_lock)
+            {
+                _running = process;
+                _exitRequested = false;
+                _display = display;
+                _environment = environment;
+                _stopping = false;
+                _silent = true;
+                _hidden = true;
+            }
+
+            _log("couchbox-steam: Steam started in the background (kept running by choice)");
+            _ = WaitAsync(process, started);
+            Changed?.Invoke();
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log($"couchbox-steam: could not start Steam in the background: {e.GetType().Name}");
+            return false;
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _claimed = false;
+                _gate?.Exit(RunGate.Steam);
+            }
+        }
+    }
+
+    /// <summary>The choice was changed in Steam's settings: on starts Steam hidden, off lets a hidden Steam go (after a download, if one runs).</summary>
+    public async Task ApplyKeepRunningAsync(bool on)
+    {
+        if (on)
+        {
+            _ = await StartBackgroundAsync();
+            return;
+        }
+
+        if (!IsHidden)
+        {
+            return;
+        }
+
+        if (_downloads().Downloading)
+        {
+            lock (_lock)
+            {
+                _poll ??= _time.CreateTimer(_ => _ = PollAsync(), null, _pollEvery, _pollEvery);
+            }
+
+            return;
+        }
+
+        await StopAsync();
+    }
+
     private bool SafeSignedIn()
     {
         try
@@ -566,10 +947,14 @@ public sealed class SteamPlayer : IDisposable
             _stopping = false;
             _closing = false;
             _startedAt = null;
+            _game = null;
+            _gameName = null;
+            _silent = false;
             _ignoreUntil = _time.GetUtcNow() + IgnoreAfter;
             _gate?.Exit(RunGate.Steam);
         }
 
+        StopGameWatch();
         _log($"couchbox-steam: Steam ended, exit={code}");
         Changed?.Invoke();
     }
@@ -617,10 +1002,13 @@ public sealed class SteamPlayer : IDisposable
 
     private void Release()
     {
+        StopGameWatch();
         lock (_lock)
         {
             _claimed = false;
             _startedAt = null;
+            _game = null;
+            _gameName = null;
             _gate?.Exit(RunGate.Steam);
         }
     }
@@ -636,6 +1024,7 @@ public sealed class SteamPlayer : IDisposable
         _watch?.Dispose();
         _stamp?.Dispose();
         _poll?.Dispose();
+        _gameWatch?.Dispose();
         if (running)
         {
             try
@@ -846,4 +1235,70 @@ public sealed class X11SteamWindows : ISteamWindows
 
     [DllImport(X11)]
     private static extern IntPtr XSetErrorHandler(IntPtr handler);
+}
+
+/// <summary>Finds and ends the process of a running Steam game: Steam starts every game as "reaper SteamLaunch AppId=NNN -- ...".</summary>
+public static class SteamGameProcesses
+{
+    /// <summary>The process ids whose command line is Steam's launch of this app id.</summary>
+    public static IReadOnlyList<int> Find(string appId, string procRoot = "/proc")
+    {
+        var found = new List<int>();
+        if (!SteamApp.IsGameId(appId))
+        {
+            return found;
+        }
+
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(procRoot))
+            {
+                if (!int.TryParse(Path.GetFileName(dir), out var pid))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var parts = File.ReadAllText(Path.Combine(dir, "cmdline")).Split('\0');
+                    if (parts.Contains("SteamLaunch") && parts.Contains("AppId=" + appId))
+                    {
+                        found.Add(pid);
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A process that is gone, or not ours.
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return found;
+    }
+
+    public static bool IsRunning(string appId) => Find(appId).Count > 0;
+
+    /// <summary>Ends the game (and what it started). Steam itself is not touched.</summary>
+    public static async Task KillAsync(string appId)
+    {
+        foreach (var pid in Find(appId))
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+            }
+        }
+
+        for (var i = 0; i < 25 && IsRunning(appId); i++)
+        {
+            await Task.Delay(200);
+        }
+    }
 }

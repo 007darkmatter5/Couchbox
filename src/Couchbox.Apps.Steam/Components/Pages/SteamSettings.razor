@@ -4,11 +4,13 @@
 @inject ICatalogSource Source
 @inject AppsPaths Paths
 @inject AppRegistry AppPieces
+@inject SteamPrefs Prefs
+@inject SteamGameTiles Games
 @implements IDisposable
 
 <PageTitle>@SteamSettingsPageModel.Title</PageTitle>
 
-<h1 class="settings-title consent-title">@SteamSettingsPageModel.Title</h1>
+<h1 class="settings-title consent-title">@_model.Heading</h1>
 @if (AppPieces.VersionOf("steam") is { } pieceVersion)
 {
     <p class="settings-version">Steam @pieceVersion</p>
@@ -31,6 +33,10 @@
             </button>
         }
     </div>
+    @if (_model.Note is { } note)
+    {
+        <p class="consent-text">@note</p>
+    }
 </section>
 
 @code {
@@ -39,12 +45,16 @@
 
     protected override void OnInitialized()
     {
-        _model = new SteamSettingsPageModel(pendingUpdate: PendingSteamUpdate);
+        _model = new SteamSettingsPageModel(pendingUpdate: PendingSteamUpdate,
+            keepRunning: () => Prefs.KeepRunning, setKeepRunning: Prefs.SetKeepRunning,
+            games: Games.AllGames, isShown: Games.IsShown, setShown: Games.SetShown);
         _model.Changed += OnChanged;
         _model.UpdatesRequested += OnUpdates;
         Nav.Page = _model;
         // The count of what the library holds runs in the background; the free-space line is there at once.
         _ = _model.LoadAsync(_stop.Token);
+        // The list of games is looked at again as the page opens (a game may have been installed or removed since).
+        _ = Task.Run(Games.RefreshNow);
     }
 
     private PendingAppUpdate? PendingSteamUpdate() =>

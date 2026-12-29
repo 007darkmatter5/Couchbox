@@ -8,6 +8,8 @@ internal sealed class FakeSteamWindows : ISteamWindows
 {
     public int HideResult { get; set; } = 1;
 
+    public int ShowResult { get; set; } = 1;
+
     public List<string> Calls { get; } = [];
 
     public int Hide(string display)
@@ -27,7 +29,7 @@ internal sealed class FakeSteamWindows : ISteamWindows
             Calls.Add("show " + display);
         }
 
-        return 1;
+        return ShowResult;
     }
 }
 
@@ -56,6 +58,7 @@ public abstract class SteamTestBase : IDisposable
     protected readonly List<string> Kills = [];
     protected readonly RunGate Gate = new();
     protected readonly List<FakeGame> Games_ = [];
+    protected readonly List<string> GameKills = [];
 
     protected SteamTestBase()
     {
@@ -85,6 +88,13 @@ public abstract class SteamTestBase : IDisposable
     protected SteamPlayer Player { get; }
 
     protected SteamDownloadState Downloads { get; set; } = SteamDownloadState.Idle;
+
+    internal SteamPrefs Prefs => _prefs ??= new SteamPrefs(Apps);
+
+    private SteamPrefs? _prefs;
+
+    /// <summary>Which game ids count as running (the fake of Steam's "reaper SteamLaunch AppId=N").</summary>
+    protected HashSet<string> RunningGames { get; } = [];
 
     /// <summary>Whether Steam counts as signed in (a signed-in Steam is asked to quit first; a signed-out one is stopped at once).</summary>
     protected bool SignedIn { get; set; } = true;
@@ -124,7 +134,21 @@ public abstract class SteamTestBase : IDisposable
         downloads: () => Downloads,
         libraryDir: Library,
         focus: Focus,
-        signedIn: () => SignedIn);
+        signedIn: () => SignedIn,
+        prefs: Prefs,
+        gameRunning: id => RunningGames.Contains(id),
+        killGame: id =>
+        {
+            lock (GameKills)
+            {
+                GameKills.Add(id);
+            }
+
+            RunningGames.Remove(id);
+            return Task.CompletedTask;
+        },
+        gameTick: TimeSpan.FromHours(1),
+        gameStartWait: TimeSpan.FromSeconds(90));
 
     protected static async Task Until(Func<bool> done)
     {

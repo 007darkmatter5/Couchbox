@@ -117,6 +117,10 @@
                 .Where(sel => sel is { Loaded: true } && sel.Routes.Count > 0)
                 .Select(sel => new Couchbox.Launcher.Focus.LauncherNavigation.PieceAppInfo(sel!.Id, sel.Name, sel.Routes[0]))
                 .ToList();
+        // Tiles installed apps bring (Steam's games, 0.6.70): from every IHomeTileProvider an app registered.
+        Nav.AppTilesSource ??= () => Services.GetServices<Couchbox.Launcher.Apps.Host.IHomeTileProvider>().SelectMany(p => p.Tiles()).ToList();
+        Nav.AppTileOpened ??= id => Services.GetServices<Couchbox.Launcher.Apps.Host.IHomeTileProvider>().FirstOrDefault(p => p.Tiles().Any(t => t.Id == id))?.Opened(id);
+        Nav.AppTileRemoved ??= id => Services.GetServices<Couchbox.Launcher.Apps.Host.IHomeTileProvider>().FirstOrDefault(p => p.Tiles().Any(t => t.Id == id))?.Remove(id);
         Nav.RecompsInstalledCheck ??= () => Services.GetService(typeof(Couchbox.Launcher.Apps.AppsPaths)) is not Couchbox.Launcher.Apps.AppsPaths paths
             || Couchbox.Launcher.Apps.InstalledStore.IsInstalled(paths, Couchbox.Launcher.Apps.AppsCore.RecompsId);
         Nav.SyncFromPath(Navigation.ToAbsoluteUri(Navigation.Uri).AbsolutePath);

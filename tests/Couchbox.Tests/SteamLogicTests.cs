@@ -305,11 +305,11 @@ public class SteamPagesTests
     }
 
     [Fact]
-    public void The_settings_page_is_just_free_space_using_the_folder_and_the_updates_row()
+    public void The_settings_page_is_free_space_using_the_folder_the_updates_row_and_the_two_1_1_choices()
     {
         var model = new SteamSettingsPageModel(() => new SteamStorageInfo(40_000_000_000, 58_000_000_000, 7_000_000_000, true), libraryDir: "/mnt/steam-library");
         Assert.Equal(3, model.Lines.Count);
-        Assert.Equal(["Updates: Up to date"], model.Buttons.Select(b => b.Label));
+        Assert.Equal(["Updates: Up to date", "Keep Steam running for faster game launches: Off", "Games on Home"], model.Buttons.Select(b => b.Label));
         Assert.Equal("Steam is using: checking…", model.Lines[1]);
         Assert.Equal("Games are kept in /mnt/steam-library", model.Lines[2]);
     }
@@ -547,10 +547,73 @@ public class SteamStoreTests
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "src/Couchbox.Apps.Steam/app.src.json")));
         var json = doc.RootElement;
         Assert.Equal("steam", json.GetProperty("id").GetString());
-        Assert.Equal("1.0", json.GetProperty("version").GetString());
+        Assert.Equal("1.1", json.GetProperty("version").GetString());
         Assert.Equal(["/steam", "/steam/settings"], json.GetProperty("routes").EnumerateArray().Select(e => e.GetString()).ToArray());
         Assert.True(json.GetProperty("compat").GetInt32() <= AppApiNumber);
     }
 
     private static int AppApiNumber => Couchbox.Launcher.Apps.Host.AppApi.Current;
+}
+
+public class SteamSettingsGamesListTests
+{
+    private static SteamGame G(string id, string name) => new(id, name, "/mnt/steam-library", null);
+
+    [Fact]
+    public void The_games_list_is_opened_from_its_row_scrolls_toggles_and_Back_returns_to_the_row()
+    {
+        var shown = new Dictionary<string, bool>();
+        var games = Enumerable.Range(1, 10).Select(i => G(i.ToString(), "Game " + i)).ToList();
+        var model = new SteamSettingsPageModel(() => new SteamStorageInfo(1, 2, 0, true), libraryDir: "/mnt/steam-library", games: () => games,
+            isShown: id => shown.GetValueOrDefault(id, true), setShown: (id, on) => shown[id] = on);
+        Assert.Equal(SteamSettingsPageModel.UpdatesId, model.FocusId);
+        Assert.True(model.Handle(NavCommand.Down));
+        Assert.Equal(SteamSettingsPageModel.KeepId, model.FocusId);
+        Assert.Equal(SteamSettingsPageModel.KeepNote, model.Note);
+        Assert.True(model.Handle(NavCommand.Down));
+        Assert.Equal(SteamSettingsPageModel.GamesId, model.FocusId);
+        Assert.True(model.Handle(NavCommand.Select));
+        Assert.True(model.ShowingGames);
+        Assert.Equal(SteamSettingsPageModel.RowsShown, model.Buttons.Count);
+        Assert.Equal("Game 1: On Home", model.Buttons[0].Label);
+        for (var i = 0; i < 8; i++)
+        {
+            model.Handle(NavCommand.Down);
+        }
+
+        Assert.Equal("g:9", model.FocusId);
+        Assert.Contains("9 of 10", model.Lines);
+        Assert.Contains(model.Buttons, b => b.Id == "g:9");
+        model.Handle(NavCommand.Select);
+        Assert.False(shown["9"]);
+        Assert.Contains(model.Buttons, b => b.Label == "Game 9: Not on Home");
+        Assert.True(model.Handle(NavCommand.Back));
+        Assert.False(model.ShowingGames);
+        Assert.Equal(SteamSettingsPageModel.GamesId, model.FocusId);
+        Assert.False(model.Handle(NavCommand.Back));
+    }
+
+    [Fact]
+    public void With_no_games_the_list_says_so_in_plain_words_and_Back_still_returns()
+    {
+        var model = new SteamSettingsPageModel(() => new SteamStorageInfo(1, 2, 0, true), libraryDir: "/mnt/steam-library");
+        model.Activate(SteamSettingsPageModel.GamesId);
+        Assert.True(model.ShowingGames);
+        Assert.Equal([SteamSettingsPageModel.NoGamesText], model.Lines);
+        Assert.Empty(model.Buttons);
+        Assert.True(model.Handle(NavCommand.Select));
+        Assert.True(model.Handle(NavCommand.Back));
+        Assert.False(model.ShowingGames);
+    }
+
+    [Fact]
+    public void The_keep_running_row_reads_On_or_Off_and_pressing_it_flips_the_choice()
+    {
+        var on = false;
+        var model = new SteamSettingsPageModel(() => new SteamStorageInfo(1, 2, 0, true), libraryDir: "/mnt/steam-library", keepRunning: () => on, setKeepRunning: v => on = v);
+        Assert.Equal("Keep Steam running for faster game launches: Off", model.Buttons[1].Label);
+        model.Activate(SteamSettingsPageModel.KeepId);
+        Assert.True(on);
+        Assert.Equal("Keep Steam running for faster game launches: On", model.Buttons[1].Label);
+    }
 }

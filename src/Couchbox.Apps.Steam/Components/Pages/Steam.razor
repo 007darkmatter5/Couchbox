@@ -3,6 +3,7 @@
 @inject NavigationManager Navigation
 @inject SteamPlayer Player
 @inject AppsPaths Paths
+@inject SteamGameTiles Tiles
 @implements IDisposable
 
 <PageTitle>Steam</PageTitle>
@@ -35,6 +36,7 @@ else
 
 @code {
     private SteamPageModel? _tip;
+    private string? _tileToShow;
     private readonly CancellationTokenSource _stop = new();
 
     protected override void OnInitialized()
@@ -46,8 +48,22 @@ else
             return;
         }
 
+        // A game tile (0.6.70) was pressed: the game is started by itself, Steam's own screens stay hidden. Not signed in: the normal Steam flow (the tip).
+        var game = Tiles.TakePressedGame();
+        _tileToShow = Tiles.TileToHighlight;
+        if (game is not null && SteamApp.IsSignedIn(Paths))
+        {
+            _ = StartAsync(game);
+            return;
+        }
+
+        if (game is not null)
+        {
+            Console.Error.WriteLine($"couchbox-steam: game {game.AppId} requested but Steam is not signed in; showing the sign-in tip");
+        }
+
         // Steam hidden in the background comes straight back; a signed-in Steam just opens; the first time shows the short tip.
-        if (Player.IsHidden || SteamApp.IsSignedIn(Paths))
+        if (game is null && (Player.IsHidden || SteamApp.IsSignedIn(Paths)))
         {
             _ = StartAsync();
             return;
@@ -93,9 +109,9 @@ else
         StateHasChanged();
     }
 
-    private async Task StartAsync()
+    private async Task StartAsync(SteamGame? game = null)
     {
-        var outcome = await Player.LaunchAsync(_stop.Token);
+        var outcome = await Player.LaunchAsync(_stop.Token, game?.AppId, game?.Name);
         if (outcome is SteamOutcome.Started or SteamOutcome.Shown)
         {
             _ = RefreshAfterOpeningAsync();
@@ -141,7 +157,7 @@ else
 
     private void Leave(string? notice) => _ = InvokeAsync(() =>
     {
-        Nav.PieceAppClosed(SteamApp.Id, notice);
+        Nav.PieceAppClosed(SteamApp.Id, notice, _tileToShow);
         if (Nav.Screen == LauncherScreen.Home)
         {
             Navigation.NavigateTo(Nav.Path);

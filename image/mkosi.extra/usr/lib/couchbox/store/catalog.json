@@ -156,15 +156,17 @@
         "version": "1.0.0.87"
       },
       "package": {
-        "version": "1.0",
+        "version": "1.1",
         "compat": 3,
-        "testedWith": "0.6.65",
-        "needsCouchbox": "0.6.65",
-        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/steam-1.0/couchbox-app-steam-1.0.tar.gz",
-        "size": 12274,
-        "sha256": "bbc12da7a314927b3103eecbfa252a78e9aff31976d7d1c41820bf33c67a4ef8",
+        "testedWith": "0.6.70",
+        "needsCouchbox": "0.6.70",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/steam-1.1/couchbox-app-steam-1.1.tar.gz",
+        "size": 24394,
+        "sha256": "8bac3f08de55678b6c2b1c195e376eb2269a846a590f2b270aa8287a0969dbcc",
         "notes": [
-          "New: play your Steam games on the TV with Steam Big Picture."
+          "New: every game you install in Steam gets its own tile on Home, with Steam's own picture. Pick a game's tile to play it.",
+          "New: press Menu on a game's tile to take it off Home. The game stays installed, and Steam's settings can put it back.",
+          "New: Steam's settings can keep Steam running in the background so games start faster."
         ]
       }
     },
