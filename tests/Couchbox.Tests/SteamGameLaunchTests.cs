@@ -21,6 +21,17 @@ public class SteamGameLaunchTests : SteamTestBase
         Assert.True(Player.IsInFront);
     }
 
+    [Fact]
+    public async Task The_game_card_stays_while_the_game_is_starting_even_after_a_long_wait_and_goes_when_the_game_is_up()
+    {
+        await Player.LaunchAsync(default, "620", "Portal 2");
+        Time.Advance(TimeSpan.FromSeconds(60));
+        Assert.Equal("Opening Portal 2…", Player.CardText);
+        RunningGames.Add("620");
+        await Player.GameTickAsync();
+        Assert.Equal(string.Empty, Player.CardText);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("62 0")]

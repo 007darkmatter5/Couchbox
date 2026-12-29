@@ -230,7 +230,13 @@ public sealed class SteamPlayer : IDisposable
                 }
 
                 var opening = _gameName is { Length: > 0 } name ? "Opening " + name + "…" : OpeningText;
-                // A game gets a card for as long as it is starting; Steam's own window (or the game) covers it after that.
+                if (_game is not null && _startedAt is not null && _startedAt != DateTimeOffset.MinValue)
+                {
+                    // A game's card stays until the game's own window is up (nothing of Steam's is on screen meanwhile).
+                    return _gameSeen ? string.Empty : opening;
+                }
+
+                // Steam's own window covers the card after a while.
                 return _startedAt is { } at && _time.GetUtcNow() - at >= OpeningWindow ? string.Empty : opening;
             }
         }

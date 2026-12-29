@@ -239,24 +239,11 @@ public class SteamUiTests : SteamTestBase
         Assert.Single(GameTiles.AllGames().Where(g => g.AppId == "620"));
     }
 
-    // The page redraws on its own once the library count is in; a click on an element of the old draw is simply tried again.
+    // The page redraws on its own once the library count is in; finding and clicking inside the renderer's own turn means no redraw can come between the two.
     private static void ClickWhenFresh<T>(IRenderedComponent<T> layout, int index)
         where T : IComponent
     {
-        for (var i = 0; i < 20; i++)
-        {
-            try
-            {
-                layout.FindAll(".setting-button")[index].Click();
-                return;
-            }
-            catch (Bunit.Rendering.UnknownEventHandlerIdException)
-            {
-                Thread.Sleep(25);
-            }
-        }
-
-        Assert.Fail("could not click the row");
+        layout.InvokeAsync(() => layout.FindAll(".setting-button")[index].Click()).GetAwaiter().GetResult();
     }
 
     [Fact]
@@ -267,7 +254,7 @@ public class SteamUiTests : SteamTestBase
         GameTiles.Remove("steam-game-620");
         var layout = Render<SteamSettingsPage>("/steam/settings");
         layout.WaitForAssertion(() => Assert.Equal(3, layout.FindAll(".setting-button").Count));
-        layout.FindAll(".setting-button")[2].Click();
+        ClickWhenFresh(layout, 2);
         layout.WaitForAssertion(() => Assert.Equal(2, layout.FindAll(".setting-button").Count));
         Assert.Equal(["Portal 2: Not on Home", "Team Fortress 2: On Home"], layout.FindAll(".setting-button").Select(b => b.TextContent.Trim()));
         layout.WaitForState(() => layout.FindAll(".setting-button").Count == 2);
@@ -282,10 +269,10 @@ public class SteamUiTests : SteamTestBase
         var layout = Render<SteamSettingsPage>("/steam/settings");
         layout.WaitForAssertion(() => Assert.Equal(3, layout.FindAll(".setting-button").Count));
         Assert.False(Prefs.KeepRunning);
-        layout.FindAll(".setting-button")[1].Click();
+        ClickWhenFresh(layout, 1);
         layout.WaitForAssertion(() => Assert.Equal("Keep Steam running for faster game launches: On", layout.FindAll(".setting-button")[1].TextContent.Trim()));
         Assert.True(Prefs.KeepRunning);
-        layout.FindAll(".setting-button")[1].Click();
+        ClickWhenFresh(layout, 1);
         layout.WaitForAssertion(() => Assert.Equal("Keep Steam running for faster game launches: Off", layout.FindAll(".setting-button")[1].TextContent.Trim()));
         Assert.False(Prefs.KeepRunning);
     }
