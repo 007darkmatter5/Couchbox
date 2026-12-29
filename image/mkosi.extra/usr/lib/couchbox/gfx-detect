@@ -1,0 +1,169 @@
+#!/bin/bash
+# Graphics card detection (0.6.69). Read-only: it only reads sysfs and prints "gfx.*=value" lines.
+# It never loads or unloads anything and never changes a rendering decision; /usr/lib/couchbox/kiosk
+# appends its output to /run/couchbox/graphics after the renderer line, and Settings > Status shows it.
+#
+# Cards: PCI class 0x0300 (VGA), 0x0302 (3D) and 0x0380 (other display) from Intel (8086), AMD (1002) and
+# NVIDIA (10de). Other display cards (virtio, QEMU, VMware ...) count as "virtual" or "other". Audio functions
+# (class 0x0403, e.g. the NVIDIA HDMI audio device) are never display cards.
+# The card for the TV: the card that has a connected connector under /sys/class/drm (status "connected", or
+# status "unknown" with a non-empty EDID); laptop panels (eDP, LVDS, DSI) do not count as a TV. With several
+# such cards: a dedicated card (NVIDIA, or any card not on PCI bus 00), then the card the firmware started
+# with (boot_vga), then the lowest PCI address. With no connected TV: boot_vga, then dedicated, then first.
+#
+# COUCHBOX_GFX_SYSFS points at a fake /sys for the tests; systemd never sets it.
+sysfs=${COUCHBOX_GFX_SYSFS:-/sys}
+
+read_line() { [[ -r $1 ]] && head -n 1 "$1" 2>/dev/null | tr -d '\r\n'; }
+
+# Friendly names for common cards (vendor:device). Anything else gets the generic name for its vendor.
+friendly_name() {
+  case "$1" in
+    10de:2504|10de:2503) echo "NVIDIA GeForce RTX 3060" ;;
+    10de:2486) echo "NVIDIA GeForce RTX 3060 Ti" ;;
+    10de:2484) echo "NVIDIA GeForce RTX 3070" ;;
+    10de:2482) echo "NVIDIA GeForce RTX 3070 Ti" ;;
+    10de:2206) echo "NVIDIA GeForce RTX 3080" ;;
+    10de:2204) echo "NVIDIA GeForce RTX 3090" ;;
+    10de:2684) echo "NVIDIA GeForce RTX 4090" ;;
+    10de:2782) echo "NVIDIA GeForce RTX 4070 Ti" ;;
+    10de:2786) echo "NVIDIA GeForce RTX 4070" ;;
+    10de:2882) echo "NVIDIA GeForce RTX 4060" ;;
+    10de:1f08) echo "NVIDIA GeForce RTX 2060" ;;
+    10de:1f02) echo "NVIDIA GeForce RTX 2070" ;;
+    10de:1e87) echo "NVIDIA GeForce RTX 2080" ;;
+    10de:2184) echo "NVIDIA GeForce GTX 1660" ;;
+    10de:1f82) echo "NVIDIA GeForce GTX 1650" ;;
+    10de:1c03) echo "NVIDIA GeForce GTX 1060" ;;
+    10de:1b81) echo "NVIDIA GeForce GTX 1070" ;;
+    10de:1b80) echo "NVIDIA GeForce GTX 1080" ;;
+    10de:1380) echo "NVIDIA GeForce GTX 750 Ti" ;;
+    10de:1381) echo "NVIDIA GeForce GTX 750" ;;
+    8086:56a*|8086:569*) echo "Intel Arc graphics" ;;
+    8086:*) echo "Intel graphics" ;;
+    1002:*) echo "AMD graphics" ;;
+    10de:*) echo "NVIDIA graphics card" ;;
+    1af4:*|1b36:*) echo "Virtual graphics (virtio/QEMU)" ;;
+    1234:*) echo "Virtual graphics (QEMU)" ;;
+    15ad:*) echo "Virtual graphics (VMware)" ;;
+    *) echo "Graphics card" ;;
+  esac
+}
+
+vendor_family() {
+  case "$1" in
+    8086) echo intel ;;
+    1002) echo amd ;;
+    10de) echo nvidia ;;
+    1af4|1b36|1234|15ad|1013) echo virtual ;;
+    *) echo other ;;
+  esac
+}
+
+# The PCI address (0000:01:00.0) in a path, the last one: on virtio machines the DRM device sits below it.
+slot_of_path() {
+  local p=$1 part slot=""
+  local IFS=/
+  for part in $p; do
+    [[ $part =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-9a-f]$ ]] && slot=$part
+  done
+  printf '%s' "$slot"
+}
+
+declare -a slots=() vendors=() devices=() modules=() fams=() boots=() tvs=() renders=() dedicated=()
+
+for dev in "$sysfs"/bus/pci/devices/*; do
+  [[ -r $dev/class ]] || continue
+  cls=$(read_line "$dev/class")
+  cls=${cls#0x}
+  case "${cls:0:4}" in 0300|0302|0380) ;; *) continue ;; esac
+  ven=$(read_line "$dev/vendor"); ven=${ven#0x}; ven=${ven,,}
+  did=$(read_line "$dev/device"); did=${did#0x}; did=${did,,}
+  [[ -n $ven && -n $did ]] || continue
+  slot=$(basename "$dev")
+  mod=none
+  if [[ -e $dev/driver ]]; then
+    mod=$(basename "$(readlink -f "$dev/driver" 2>/dev/null)")
+    if [[ $mod == virtio-pci ]]; then
+      for v in "$dev"/virtio*/driver; do
+        d=$(readlink -f "$v" 2>/dev/null) || continue
+        [[ -n $(basename "$d") && -e $v ]] && { mod=$(basename "$d"); break; }
+      done
+    fi
+  fi
+  fam=$(vendor_family "$ven")
+  bus=${slot:5:2}
+  ded=0
+  [[ $fam == nvidia || ( $bus != 00 && $fam != virtual ) ]] && ded=1
+  boot=0
+  [[ $(read_line "$dev/boot_vga") == 1 ]] && boot=1
+  slots+=("$slot"); vendors+=("$ven"); devices+=("$did"); modules+=("$mod"); fams+=("$fam")
+  boots+=("$boot"); tvs+=(0); renders+=(0); dedicated+=("$ded")
+done
+
+n=${#slots[@]}
+
+# Which card has a TV connected, and which has a render node.
+for card in "$sysfs"/class/drm/card[0-9]*; do
+  name=$(basename "$card")
+  [[ $name =~ ^card[0-9]+$ ]] || continue
+  slot=$(slot_of_path "$(readlink -f "$card/device" 2>/dev/null)")
+  [[ -n $slot ]] || continue
+  for ((i = 0; i < n; i++)); do
+    [[ ${slots[i]} == "$slot" ]] || continue
+    for conn in "$sysfs"/class/drm/"$name"-*; do
+      [[ -e $conn/status ]] || continue
+      case "$(basename "$conn")" in *eDP*|*LVDS*|*DSI*) continue ;; esac
+      st=$(read_line "$conn/status")
+      if [[ $st == connected ]] || { [[ $st == unknown ]] && [[ -s $conn/edid ]]; }; then tvs[i]=1; fi
+    done
+  done
+done
+for node in "$sysfs"/class/drm/renderD[0-9]*; do
+  slot=$(slot_of_path "$(readlink -f "$node/device" 2>/dev/null)")
+  [[ -n $slot ]] || continue
+  for ((i = 0; i < n; i++)); do [[ ${slots[i]} == "$slot" ]] && renders[i]=1; done
+done
+
+if (( n == 0 )); then
+  echo "gfx.count=0"
+  echo "gfx.family=none"
+  echo "gfx.name=No graphics card found"
+  echo "gfx.tv=none"
+  exit 0
+fi
+
+# Pick the card for the TV. With a TV on some card only those cards compete (dedicated first, then the boot
+# card); with no TV the boot card wins, then a dedicated one. Ties: the lowest PCI address.
+anytv=0
+for ((i = 0; i < n; i++)); do (( tvs[i] )) && anytv=1; done
+best=0; best_score=-1
+for ((i = 0; i < n; i++)); do
+  s=0
+  if (( anytv )); then
+    (( tvs[i] )) && s=$((8 + 4 * dedicated[i] + 2 * boots[i]))
+  else
+    s=$((4 * boots[i] + 2 * dedicated[i]))
+  fi
+  if (( s > best_score )); then best_score=$s; best=$i; fi
+done
+
+pci="${vendors[best]}:${devices[best]}"
+mod=${modules[best]}
+echo "gfx.count=$n"
+echo "gfx.family=${fams[best]}"
+echo "gfx.name=$(friendly_name "$pci")"
+echo "gfx.pci=$pci"
+echo "gfx.slot=${slots[best]}"
+echo "gfx.module=$mod"
+ver=$(read_line "$sysfs/module/$mod/version")
+[[ $mod != none && -n $ver ]] && echo "gfx.version=$ver"
+echo "gfx.render=${renders[best]}"
+if (( anytv )); then echo "gfx.tv=connected"; else echo "gfx.tv=none"; fi
+others=""
+for ((i = 0; i < n; i++)); do
+  (( i == best )) && continue
+  others+="${others:+; }$(friendly_name "${vendors[i]}:${devices[i]}") (${vendors[i]}:${devices[i]}, ${slots[i]}, driver ${modules[i]})"
+done
+[[ -n $others ]] && echo "gfx.others=$others"
+exit 0

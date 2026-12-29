@@ -148,6 +148,7 @@ public class KioskGraphicsTests : IDisposable
         ["COUCHBOX_RUN_DIR"] = _b.P("run/couchbox"),
         ["COUCHBOX_DRM_DIR"] = _b.P("drm"),
         ["COUCHBOX_GPU_STATE"] = GpuState,
+        ["COUCHBOX_GFX_DETECT"] = _b.P("no-such-gfx-detect"),
         ["COUCHBOX_OS_RELEASE"] = _b.P("os-release"),
         ["COUCHBOX_PAGE_SHOWN"] = _b.P("run/couchbox/page-shown"),
         ["COUCHBOX_GPU_PAGE_TIMEOUT"] = "5",
@@ -182,7 +183,7 @@ public class KioskGraphicsTests : IDisposable
         var decided = File.ReadAllText(_b.P("decision"));
         // A GPU cage that ends well after its page was shown makes the script exit non-zero on purpose.
         Assert.Equal(decided.TrimEnd().EndsWith("GPU=1") ? 1 : 0, exit);
-        return (File.ReadAllText(_b.P("decision")), File.ReadAllText(_b.P("run/couchbox/graphics")).TrimEnd(), err);
+        return (File.ReadAllText(_b.P("decision")), File.ReadAllLines(_b.P("run/couchbox/graphics"))[0], err);
     }
 
     private static int Starts(string calls) => calls.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
@@ -1556,7 +1557,7 @@ public class SplashPageTests
     {
         var conf = File.ReadAllText(ScriptBox.Image("mkosi.conf"));
         Assert.Matches(@"(?m)^\s+foot$", conf);
-        Assert.Contains("ImageVersion=0.6.68", conf);
+        Assert.Contains("ImageVersion=0.6.69", conf);
         Assert.DoesNotContain("plymouth", conf);
         var postinst = File.ReadAllText(ScriptBox.Image("mkosi.postinst.chroot"));
         Assert.Matches(@"chmod 755[^#]*/usr/lib/couchbox/couchbox-splash", postinst.Replace("\\\n", " "));
