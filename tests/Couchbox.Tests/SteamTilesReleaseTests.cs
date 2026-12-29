@@ -49,4 +49,14 @@ public class SteamTilesReleaseTests
         Assert.Contains("Keep Steam running for faster game launches", readme);
         Assert.Contains("IHomeTileProvider", readme);
     }
+
+    [Fact]
+    public void F12_never_reaches_Chromiums_blocked_DevTools_notice_while_the_launcher_page_is_in_front_of_a_starting_game()
+    {
+        var js = File.ReadAllText(RepoFile("src/Couchbox.Launcher/wwwroot/js/input.js"));
+        Assert.Contains("state.onF12 = (event) => {", js);
+        Assert.Contains("event.key === \"F12\"", js);
+        Assert.Contains("window.addEventListener(\"keydown\", state.onF12, true);", js);
+        Assert.Contains("window.removeEventListener(\"keydown\", state.onF12, true);", js);
+    }
 }

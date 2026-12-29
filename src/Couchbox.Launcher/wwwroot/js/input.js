@@ -483,6 +483,14 @@ window.couchboxInput = {
     state.stopEvent = (event) => event.preventDefault();
 
     const mouseEvents = ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "auxclick", "contextmenu"];
+    // F12 is one of the keys that take a full-screen program (Steam, a game) away from the screen. While the launcher page itself is in front
+    // (the "Opening ..." card behind a starting game) Chromium must not answer it with its blocked-DevTools notice.
+    state.onF12 = (event) => {
+      if (event.key === "F12") {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", state.onF12, true);
     window.addEventListener("keydown", state.onAnyKey, true);
     window.addEventListener("keydown", state.onKey, true);
     window.addEventListener("keyup", state.onKeyUp, true);
@@ -494,6 +502,7 @@ window.couchboxInput = {
     state.raf = requestAnimationFrame(state.poll);
     return {
       stop() {
+        window.removeEventListener("keydown", state.onF12, true);
         window.removeEventListener("keydown", state.onAnyKey, true);
         window.removeEventListener("keydown", state.onKey, true);
         window.removeEventListener("keyup", state.onKeyUp, true);
