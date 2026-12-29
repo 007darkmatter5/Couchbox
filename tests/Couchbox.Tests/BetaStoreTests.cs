@@ -289,8 +289,8 @@ public class BetaFeedTests
         Assert.EndsWith("/test-app-1.0/couchbox-app-test-app-1.0.tar.gz", beta["package"]!["url"]!.GetValue<string>());
         var catalog = Catalog.Parse(json);
         Assert.Equal(["games", "plex", "steam", "recomps", "tailscale", "weather", "home", "media"], catalog.Apps.Select(a => a.Id));
-        Assert.Equal(["test-app", "voxelvale"], catalog.BetaApps.Select(a => a.Id));
-        Assert.Equal(["games", "plex", "steam", "recomps", "tailscale", "weather", "home", "media", "test-app", "voxelvale"], catalog.WithBeta(true).Apps.Select(a => a.Id));
+        Assert.Equal(["test-app", "voxelvale", "emberhold"], catalog.BetaApps.Select(a => a.Id));
+        Assert.Equal(["games", "plex", "steam", "recomps", "tailscale", "weather", "home", "media", "test-app", "voxelvale", "emberhold"], catalog.WithBeta(true).Apps.Select(a => a.Id));
     }
 }
 

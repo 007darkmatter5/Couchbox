@@ -38,6 +38,7 @@ class BuildApps(unittest.TestCase):
         self.assertIn("media 1.2", out)
         self.assertIn("test-app 1.0", out)
         self.assertIn("voxelvale 0.4.0", out)
+        self.assertIn("emberhold 0.1.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
@@ -99,6 +100,7 @@ class BuildApps(unittest.TestCase):
     def test_without_its_payload_voxelvale_is_skipped_so_ci_needs_no_77_mb_file_in_git(self):
         ids = [p["id"] for p in json.loads((Path(self.one.name) / "apps.json").read_text())]
         self.assertNotIn("voxelvale", ids)
+        self.assertNotIn("emberhold", ids)
         self.assertEqual(8, len(ids))  # the other pieces still build
 
     def test_voxelvale_payload_is_pinned_and_never_in_the_repo(self):
@@ -109,6 +111,15 @@ class BuildApps(unittest.TestCase):
         self.assertRegex(src["payload"]["sha256"], "^[0-9a-f]{64}$")
         self.assertEqual(src["payload"]["env"], "VOXELVALE_BINARY")
         self.assertEqual([], [p for p in (ROOT / "src" / "Couchbox.Apps.VoxelVale").rglob("*") if p.is_file() and p.stat().st_size > 1_000_000 and "bin" not in p.parts and "obj" not in p.parts])
+
+    def test_emberhold_payload_is_pinned_and_never_in_the_repo(self):
+        src = json.loads((ROOT / "src" / "Couchbox.Apps.Emberhold" / "app.src.json").read_text())
+        self.assertEqual((src["id"], src["version"], src["compat"]), ("emberhold", "0.1.0", 3))
+        self.assertEqual(src["payload"]["name"], "Emberhold.x86_64")
+        self.assertEqual(src["payload"]["size"], 80495128)
+        self.assertEqual(src["payload"]["sha256"], "10461d0e08aac34d255a3d6322cc81605c293b54510f4c02ea4aac47135f90d6")
+        self.assertEqual(src["payload"]["env"], "EMBERHOLD_BINARY")
+        self.assertEqual([], [p for p in (ROOT / "src" / "Couchbox.Apps.Emberhold").rglob("*") if p.is_file() and p.stat().st_size > 1_000_000 and "bin" not in p.parts and "obj" not in p.parts])
 
     def test_a_payload_that_is_not_the_pinned_file_stops_the_build(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
