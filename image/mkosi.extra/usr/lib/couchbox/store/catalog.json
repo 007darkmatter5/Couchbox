@@ -407,22 +407,24 @@
       "size": "160 MB",
       "download": "30 MB",
       "needBytes": 400000000,
-      "note": "Beta for PCs. Play with a controller or keyboard. Start or Esc opens a Resume or Quit menu. Your saves stay on this box until you remove the app.",
+      "note": "Beta for PCs. Play with a controller or keyboard. Start or Esc opens a Resume or Quit menu. Progress does not save yet: your inventory and felled trees reset when you quit.",
       "tile": {
         "accent": "#4f9d3a"
       },
       "package": {
-        "version": "0.3.0",
+        "version": "0.4.0",
         "compat": 3,
         "testedWith": "0.6.66",
         "needsCouchbox": "0.6.66",
-        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.3.0/couchbox-app-voxelvale-0.3.0.tar.gz",
-        "size": 30555780,
-        "sha256": "02998b44c6507aee5c8426403f66e269f0a8b39b5978a767451404b6858b01c5",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/voxelvale-0.4.0/couchbox-app-voxelvale-0.4.0.tar.gz",
+        "size": 30631786,
+        "sha256": "351bc0ac9dbd37cddc446f45f0180cd605c995bf8ffda75ef84c0a1371784ac5",
         "notes": [
-          "New: real-time action combat with a 3-hit sword combo, a stamina dodge roll, shield block and parry, a ranged lantern-spark bolt, and soft lock-on.",
-          "New: HP, stamina and target bars, and respawning at the Cozy Cottage hearth.",
-          "New: wildlife and monsters roam outside the safe Home Vale: Wild Boars, Timber Wolf packs, Mossy Skeleton archers, and elite Hollow Ruin Knights."
+          "New: tiered axe crafting. Flint, Iron and Verdigris axes are crafted at Cozy Cottage workbenches.",
+          "New: woodcutting. Pines and birches, oaks and giant Ancient Elder trees need the right axe tier; trees fall, leave stumps and regrow.",
+          "New: forage sticks and flint. Monsters and ruin caches drop iron scrap and Verdigris Cores.",
+          "New: an inventory strip and a crafting menu you can use with a controller.",
+          "Fixed: axe blades were turned the wrong way."
         ]
       }
     }
