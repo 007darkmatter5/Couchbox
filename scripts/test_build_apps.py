@@ -38,7 +38,7 @@ class BuildApps(unittest.TestCase):
         self.assertIn("media 1.2", out)
         self.assertIn("test-app 1.0", out)
         self.assertIn("voxelvale 0.4.0", out)
-        self.assertIn("emberhold 0.1.0", out)
+        self.assertIn("emberhold 0.2.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
@@ -114,10 +114,10 @@ class BuildApps(unittest.TestCase):
 
     def test_emberhold_payload_is_pinned_and_never_in_the_repo(self):
         src = json.loads((ROOT / "src" / "Couchbox.Apps.Emberhold" / "app.src.json").read_text())
-        self.assertEqual((src["id"], src["version"], src["compat"]), ("emberhold", "0.1.0", 3))
+        self.assertEqual((src["id"], src["version"], src["compat"]), ("emberhold", "0.2.0", 3))
         self.assertEqual(src["payload"]["name"], "Emberhold.x86_64")
-        self.assertEqual(src["payload"]["size"], 80495128)
-        self.assertEqual(src["payload"]["sha256"], "10461d0e08aac34d255a3d6322cc81605c293b54510f4c02ea4aac47135f90d6")
+        self.assertEqual(src["payload"]["size"], 80887616)
+        self.assertEqual(src["payload"]["sha256"], "49c22e8f96a04779e309602d61ac8a5aca1550a714c367a2a9fec855a607086c")
         self.assertEqual(src["payload"]["env"], "EMBERHOLD_BINARY")
         self.assertEqual([], [p for p in (ROOT / "src" / "Couchbox.Apps.Emberhold").rglob("*") if p.is_file() and p.stat().st_size > 1_000_000 and "bin" not in p.parts and "obj" not in p.parts])
 

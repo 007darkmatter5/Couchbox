@@ -190,6 +190,21 @@ public sealed class EmberholdEngine(AppsPaths apps, string? pieceFolder) : IGame
 
         var env = ProgramEnvironment(request.Apps, request.Environment, request.SoftwareGraphics);
         request.Log("couchbox-games: emberhold is starting");
+        // Through a small start script that turns the session's TERM (Home, Power menu, leave-game combination) into the game's own
+        // "Save & Quit". Without bash or a place to write it the game starts directly, as before.
+        if (File.Exists(EmberholdQuit.Shell))
+        {
+            try
+            {
+                var script = EmberholdQuit.Write(RunDir(request.Apps));
+                return new GameCommand(EmberholdQuit.Shell, [script, program, FullscreenArg], env);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                request.Log("couchbox-games: emberhold: no save-on-Home start script (" + e.Message + "); starting the game directly");
+            }
+        }
+
         return new GameCommand(program, [FullscreenArg], env);
     }
 }

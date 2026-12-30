@@ -1,7 +1,7 @@
 {
   "id": "emberhold",
   "name": "Emberhold",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "compat": 3,
   "assembly": "Couchbox.Apps.Emberhold.dll",
   "module": "Couchbox.Apps.Emberhold.EmberholdApp",
@@ -10,8 +10,8 @@
   ],
   "payload": {
     "name": "Emberhold.x86_64",
-    "size": 80495128,
-    "sha256": "10461d0e08aac34d255a3d6322cc81605c293b54510f4c02ea4aac47135f90d6",
+    "size": 80887616,
+    "sha256": "49c22e8f96a04779e309602d61ac8a5aca1550a714c367a2a9fec855a607086c",
     "env": "EMBERHOLD_BINARY"
   }
 }
