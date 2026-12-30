@@ -1,7 +1,7 @@
 {
   "id": "emberhold",
   "name": "Emberhold",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "compat": 3,
   "assembly": "Couchbox.Apps.Emberhold.dll",
   "module": "Couchbox.Apps.Emberhold.EmberholdApp",
@@ -9,9 +9,16 @@
     "/emberhold"
   ],
   "payload": {
-    "name": "Emberhold.x86_64",
-    "size": 80887616,
-    "sha256": "49c22e8f96a04779e309602d61ac8a5aca1550a714c367a2a9fec855a607086c",
-    "env": "EMBERHOLD_BINARY"
+    "name": "emberhold.x86_64",
+    "size": 81032464,
+    "sha256": "0527d14d71fbe005df94c02b2f08322b2d17a63633ccafbda90c3362f4a35392",
+    "env": "EMBERHOLD_BINARY",
+    "extras": [
+      {
+        "name": "libsigterm.linux.x86_64.so",
+        "size": 16168,
+        "sha256": "ab6644813081a78f59dfa66231d6a60ab742e6b1cc803ea636a14c8c24a9f314"
+      }
+    ]
   }
 }
