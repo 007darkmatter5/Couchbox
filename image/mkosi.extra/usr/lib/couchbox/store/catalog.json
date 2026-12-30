@@ -440,24 +440,24 @@
       "size": "170 MB",
       "download": "35 MB",
       "needBytes": 400000000,
-      "note": "Beta 0.2.0-beta.1 for PCs: early 3D game. Explore the town, gather, build, defend the hearth on Gloam nights, reclaim fogged districts. Saves supported. No music yet. Farming, survivors, biomes next.",
+      "note": "Beta 0.3.0-beta.1: a new opening, plus farming, crafting, cooking and your first two survivors. Saves on Home. No music yet.",
       "tile": {
         "accent": "#d9692b",
         "icon": "gamepad"
       },
       "package": {
-        "version": "0.2.0",
+        "version": "0.3.0",
         "compat": 3,
-        "testedWith": "0.6.66",
+        "testedWith": "0.6.70",
         "needsCouchbox": "0.6.66",
-        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.2.0/couchbox-app-emberhold-0.2.0.tar.gz",
-        "size": 35280837,
-        "sha256": "6c4e5198d87a8fdd165b835c5d98af2867172f5d29ad3f1a04c818c615620219",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.3.0/couchbox-app-emberhold-0.3.0.tar.gz",
+        "size": 35423614,
+        "sha256": "3a971c4c48c1a9419297f7b8c93203159a0a981b2575136fc52d59822b2d6da2",
         "notes": [
-          "New: Emberhold is now a 3D game, replacing the 2D beta.",
-          "New: gather, build and defend the hearth on Gloam nights.",
-          "New: reclaim fogged districts.",
-          "New: your progress now saves (at dawn and when you quit)."
+          "New: a new opening at a cold hearth: clear the plaza Gloam, light the hearth, gather by hand, craft a crude axe and pickaxe.",
+          "New: farming, workbench crafting and a cooking pot.",
+          "New: two survivors, Wren and Bram, and ember-spark hit effects.",
+          "New controls: R3 eats the best dish; A also gathers, lights the hearth, tills, plants, harvests, opens the workbench and pot, and talks to survivors."
         ]
       }
     }

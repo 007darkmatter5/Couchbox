@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>Emberhold 0.2.0 (beta-only Store app, PCs only): its piece metadata, how it starts Emberhold.x86_64, and what its screen does.</summary>
+/// <summary>Emberhold 0.3.0 (beta-only Store app, PCs only): its piece metadata, how it starts emberhold.x86_64 with libsigterm next to it, and what its screen does.</summary>
 public sealed class EmberholdTests : IDisposable
 {
     private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-emberhold-");
@@ -17,6 +17,7 @@ public sealed class EmberholdTests : IDisposable
     private readonly GamesPaths _games;
     private readonly string _piece;
     private readonly byte[] _program;
+    private readonly byte[] _lib = [1, 2, 3, 4, 5, 6, 7, 8];
     private readonly List<string> _log = [];
 
     public EmberholdTests()
@@ -35,12 +36,15 @@ public sealed class EmberholdTests : IDisposable
         File.WriteAllText(Path.Combine(_games.RuntimeDir!, "wayland-0"), string.Empty);
         // The Store makes the app's own folder when the app is installed.
         Directory.CreateDirectory(EmberholdEngine.AppDir(_apps));
-        _piece = Path.Combine(_tmp.FullName, "pkgs", "emberhold", "0.2.0");
+        _piece = Path.Combine(_tmp.FullName, "pkgs", "emberhold", "0.3.0");
         Directory.CreateDirectory(_piece);
         _program = Elf(machine: 62);
         File.WriteAllBytes(Path.Combine(_piece, EmberholdEngine.BinaryName), _program);
+        File.WriteAllBytes(Path.Combine(_piece, EmberholdEngine.SigtermLibName), _lib);
         WriteManifest(_program);
     }
+
+    private static string Sha(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
     public void Dispose() => _tmp.Delete(true);
 
@@ -58,19 +62,20 @@ public sealed class EmberholdTests : IDisposable
         return bytes;
     }
 
-    private void WriteManifest(byte[] program, string? sha = null) =>
+    private void WriteManifest(byte[] program, string? sha = null, string? libSha = null) =>
         File.WriteAllText(Path.Combine(_piece, "app.json"), new JsonObject
         {
             ["id"] = "emberhold",
             ["files"] = new JsonArray(
                 new JsonObject { ["name"] = "Couchbox.Apps.Emberhold.dll", ["sha256"] = new string('a', 64) },
-                new JsonObject { ["name"] = EmberholdEngine.BinaryName, ["sha256"] = sha ?? Convert.ToHexString(SHA256.HashData(program)).ToLowerInvariant() }),
+                new JsonObject { ["name"] = EmberholdEngine.BinaryName, ["sha256"] = sha ?? Sha(program) },
+                new JsonObject { ["name"] = EmberholdEngine.SigtermLibName, ["sha256"] = libSha ?? Sha(_lib) }),
         }.ToJsonString());
 
     private static JsonObject Source() => JsonNode.Parse(File.ReadAllText(Path.Combine(Repo.Root(), "src/Couchbox.Apps.Emberhold/app.src.json")))!.AsObject();
 
-    /// <summary>The game program a start command runs: the second argument of the start script.</summary>
-    private static string Program(GameCommand command) => command.Args[1];
+    /// <summary>The game program a start command runs.</summary>
+    private static string Program(GameCommand command) => command.File;
 
     private GameLaunchRequest Request(bool software = false) =>
         new(EmberholdEngine.Entry(_apps), _games, _apps, null, false, software, false, null, GameEnvironment.For(GameEnvironment.RuntimeDir(_games)), false, _log.Add);
@@ -78,12 +83,12 @@ public sealed class EmberholdTests : IDisposable
     // ---- metadata ----
 
     [Fact]
-    public void The_piece_is_emberhold_0_3_0_with_one_route_a_pinned_payload_and_no_emulators()
+    public void The_piece_is_emberhold_0_3_0_with_one_route_a_pinned_payload_with_its_sigterm_library_and_no_emulators()
     {
         var src = Source();
         Assert.Equal("emberhold", src["id"]!.GetValue<string>());
         Assert.Equal("Emberhold", src["name"]!.GetValue<string>());
-        Assert.Equal("0.2.0", src["version"]!.GetValue<string>());
+        Assert.Equal("0.3.0", src["version"]!.GetValue<string>());
         Assert.Equal(3, src["compat"]!.GetValue<int>());
         Assert.Equal("Couchbox.Apps.Emberhold.dll", src["assembly"]!.GetValue<string>());
         Assert.Equal(typeof(EmberholdApp).FullName, src["module"]!.GetValue<string>());
@@ -92,8 +97,12 @@ public sealed class EmberholdTests : IDisposable
         Assert.Null(src["emulators"]);
         var payload = src["payload"]!.AsObject();
         Assert.Equal(EmberholdEngine.BinaryName, payload["name"]!.GetValue<string>());
-        Assert.Equal(80887616, payload["size"]!.GetValue<long>());
+        Assert.Equal(81032464, payload["size"]!.GetValue<long>());
         Assert.Matches("^[0-9a-f]{64}$", payload["sha256"]!.GetValue<string>());
+        var extra = Assert.Single(payload["extras"]!.AsArray()).AsObject();
+        Assert.Equal(EmberholdEngine.SigtermLibName, extra["name"]!.GetValue<string>());
+        Assert.Equal(16168, extra["size"]!.GetValue<long>());
+        Assert.Matches("^[0-9a-f]{64}$", extra["sha256"]!.GetValue<string>());
     }
 
     [Fact]
@@ -119,10 +128,10 @@ public sealed class EmberholdTests : IDisposable
         Assert.Equal("Emberhold", app.Name);
         Assert.Equal(["x86_64"], app.Architectures);
         Assert.Equal("0.6.66", app.Package!.NeedsCouchbox);
-        Assert.Equal("0.6.66", app.Package.TestedWith);
-        Assert.Equal("0.2.0", app.Package.Version);
+        Assert.Equal("0.6.70", app.Package.TestedWith);
+        Assert.Equal("0.3.0", app.Package.Version);
         Assert.Equal(3, app.Package.Compat);
-        Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.2.0/", app.Package.Url);
+        Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.3.0/", app.Package.Url);
         Assert.InRange(app.Package.Size, 10_000_000, 64L * 1024 * 1024);
         Assert.NotNull(app.Tile);
         // Never offered when "Include beta apps" is off.
@@ -136,10 +145,9 @@ public sealed class EmberholdTests : IDisposable
     public void Prepare_copies_the_program_makes_it_executable_and_starts_it_full_screen()
     {
         var command = new EmberholdEngine(_apps, _piece).Prepare(Request())!;
-        // Through the start script (so Home saves the game), which starts the run copy full screen.
-        var program = Path.Combine(EmberholdEngine.RunDir(_apps), "Emberhold.x86_64");
-        Assert.Equal(EmberholdQuit.Shell, command.File);
-        Assert.Equal([Path.Combine(EmberholdEngine.RunDir(_apps), EmberholdQuit.ScriptName), program, "--fullscreen"], command.Args);
+        var program = Path.Combine(EmberholdEngine.RunDir(_apps), "emberhold.x86_64");
+        Assert.Equal(program, command.File);
+        Assert.Equal(["--fullscreen"], command.Args);
         Assert.Equal(_program, File.ReadAllBytes(program));
         Assert.True(File.GetUnixFileMode(program).HasFlag(UnixFileMode.UserExecute | UnixFileMode.OtherExecute));
         // The piece's own file stays as it was (no execute bit is needed there).
@@ -239,105 +247,56 @@ public sealed class EmberholdTests : IDisposable
     }
 
     [Fact]
-    public void Prepare_writes_the_start_script_and_the_quit_helper_into_the_run_folder_and_they_go_with_the_app()
+    public void Prepare_copies_the_sigterm_library_next_to_the_program_and_pins_both()
     {
         new EmberholdEngine(_apps, _piece).Prepare(Request());
         var run = EmberholdEngine.RunDir(_apps);
-        Assert.Equal(EmberholdQuit.StartScript, File.ReadAllText(Path.Combine(run, EmberholdQuit.ScriptName)));
-        Assert.Equal(EmberholdQuit.QuitHelper, File.ReadAllText(Path.Combine(run, EmberholdQuit.HelperName)));
+        Assert.Equal(_program, File.ReadAllBytes(Path.Combine(run, EmberholdEngine.BinaryName)));
+        Assert.Equal(_lib, File.ReadAllBytes(Path.Combine(run, EmberholdEngine.SigtermLibName)));
         Assert.StartsWith(EmberholdEngine.AppDir(_apps), run);
+        // the program is executable, the library is only readable (dlopen needs no execute bit)
+        Assert.True(File.GetUnixFileMode(Path.Combine(run, EmberholdEngine.BinaryName)).HasFlag(UnixFileMode.UserExecute));
+        Assert.False(File.GetUnixFileMode(Path.Combine(run, EmberholdEngine.SigtermLibName)).HasFlag(UnixFileMode.UserExecute));
         Assert.DoesNotContain(".part", string.Concat(Directory.GetFiles(run)));
-        // It presses the game's own keys on a virtual keyboard (not a pad: a second pad confuses the Home screen's gamepad list): Esc, Up, Enter.
-        Assert.Matches("(?s)tap\\(fd, KEY_ESC.*tap\\(fd, KEY_UP.*tap\\(fd, KEY_ENTER", EmberholdQuit.QuitHelper);
-        Assert.DoesNotContain("Microsoft X-Box", EmberholdQuit.QuitHelper);
-        Assert.DoesNotContain("ABS_", EmberholdQuit.QuitHelper);
+        // Both are checked against the checksums the piece lists: a changed library is copied again, a wrong one stops the start.
+        var newer = new byte[] { 9, 9, 9, 9 };
+        File.WriteAllBytes(Path.Combine(_piece, EmberholdEngine.SigtermLibName), newer);
+        WriteManifest(_program, libSha: Sha(newer));
+        new EmberholdEngine(_apps, _piece).Prepare(Request());
+        Assert.Equal(newer, File.ReadAllBytes(Path.Combine(run, EmberholdEngine.SigtermLibName)));
+        WriteManifest(_program, libSha: new string('0', 64));
+        File.WriteAllBytes(Path.Combine(_piece, EmberholdEngine.SigtermLibName), [1, 2, 3]);
+        Assert.Null(new EmberholdEngine(_apps, _piece).Prepare(Request()));
+        Assert.Contains("could not be made ready", string.Join('\n', _log));
     }
 
-    private static (int Exit, string Output) Bash(string script, params string[] args)
+    [Fact]
+    public void A_piece_without_the_sigterm_library_is_a_clean_no_and_old_020_files_are_tidied_away()
     {
-        var info = new System.Diagnostics.ProcessStartInfo(EmberholdQuit.Shell) { RedirectStandardOutput = true, UseShellExecute = false };
-        info.ArgumentList.Add(script);
-        foreach (var a in args)
+        File.Delete(Path.Combine(_piece, EmberholdEngine.SigtermLibName));
+        Assert.Null(new EmberholdEngine(_apps, _piece).Prepare(Request()));
+        Assert.Contains("sigterm library", string.Join('\n', _log));
+        File.WriteAllBytes(Path.Combine(_piece, EmberholdEngine.SigtermLibName), _lib);
+        // What 0.2.0 left behind in run/ (a big program under its old name and the Home-exit workaround) is removed at the next start.
+        var run = EmberholdEngine.RunDir(_apps);
+        Directory.CreateDirectory(run);
+        foreach (var old in EmberholdEngine.LegacyRunFiles)
         {
-            info.ArgumentList.Add(a);
+            File.WriteAllText(Path.Combine(run, old), "old");
         }
 
-        using var process = System.Diagnostics.Process.Start(info)!;
-        var output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output);
+        Assert.NotNull(new EmberholdEngine(_apps, _piece).Prepare(Request()));
+        Assert.All(EmberholdEngine.LegacyRunFiles, old => Assert.False(File.Exists(Path.Combine(run, old)), old));
     }
 
     [Fact]
-    public void The_start_script_passes_the_games_arguments_and_exit_code_through()
+    public void Home_needs_no_workaround_the_game_is_started_directly_and_handles_SIGTERM_itself()
     {
-        var script = EmberholdQuit.Write(Path.Combine(_tmp.FullName, "s1"));
-        var fake = Path.Combine(_tmp.FullName, "fake-game.sh");
-        File.WriteAllText(fake, "#!/bin/bash\necho \"args: $*\"\nexit 3\n");
-        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var (exit, output) = Bash(script, fake, "--fullscreen");
-        Assert.Equal(3, exit);
-        Assert.Equal("args: --fullscreen", output.Trim());
+        var command = new EmberholdEngine(_apps, _piece).Prepare(Request())!;
+        Assert.Equal(Path.Combine(EmberholdEngine.RunDir(_apps), EmberholdEngine.BinaryName), command.File);
+        Assert.Equal(["--fullscreen"], command.Args);
     }
 
-    [Fact]
-    public async Task On_TERM_the_game_ignores_it_and_the_script_stops_it_at_once_when_the_helper_cannot_run()
-    {
-        // No python3 helper next to the script (a box without it): the old behaviour, the game ends right away. Here the game
-        // would run for a minute, and ignoring TERM is what the script arranges.
-        var run = Path.Combine(_tmp.FullName, "s2");
-        var script = EmberholdQuit.Write(run);
-        File.Delete(Path.Combine(run, EmberholdQuit.HelperName));
-        var fake = Path.Combine(_tmp.FullName, "slow-game.sh");
-        File.WriteAllText(fake, "#!/bin/bash\ngrep SigIgn /proc/$$/status > \"$1\"\nexec sleep 60\n");
-        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var marker = Path.Combine(_tmp.FullName, "sigign.txt");
-        var info = new System.Diagnostics.ProcessStartInfo(EmberholdQuit.Shell) { UseShellExecute = false };
-        info.ArgumentList.Add(script);
-        info.ArgumentList.Add(fake);
-        info.ArgumentList.Add(marker);
-        info.Environment["HOME"] = Path.Combine(_tmp.FullName, "home");
-        Directory.CreateDirectory(info.Environment["HOME"]!);
-        using var process = System.Diagnostics.Process.Start(info)!;
-        await Until(() => File.Exists(marker) && new FileInfo(marker).Length > 0);
-        // SIGTERM is signal 15: bit 14 of the SigIgn mask is set in the game.
-        var mask = Convert.ToUInt64(File.ReadAllText(marker).Split(':')[1].Trim(), 16);
-        Assert.NotEqual(0UL, mask & (1UL << 14));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        Assert.Equal(0, kill(process.Id, 15));
-        Assert.True(process.WaitForExit(8000), "the script did not end after TERM");
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(6), "took " + watch.Elapsed);
-        Assert.Contains("TERM", File.ReadAllText(Path.Combine(_tmp.FullName, "quit.log")));
-    }
-
-    [Fact]
-    public async Task On_TERM_a_game_that_leaves_on_its_own_after_the_helper_acted_ends_the_script_with_the_games_exit_status()
-    {
-        // A stand-in helper (the real one needs /dev/uinput) that "presses the quit button": it tells the fake game to leave with status 0.
-        var run = Path.Combine(_tmp.FullName, "s3");
-        var script = EmberholdQuit.Write(run);
-        File.WriteAllText(Path.Combine(run, EmberholdQuit.HelperName), "import os, signal, time\ntime.sleep(0.3)\nos.kill(int(__import__('sys').argv[1]), signal.SIGUSR1)\n");
-        var fake = Path.Combine(_tmp.FullName, "polite-game.sh");
-        File.WriteAllText(fake, "#!/bin/bash\ntrap 'exit 0' USR1\necho up > \"$1\"\nwhile true; do sleep 0.1; done\n");
-        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var marker = Path.Combine(_tmp.FullName, "up.txt");
-        var info = new System.Diagnostics.ProcessStartInfo(EmberholdQuit.Shell) { UseShellExecute = false };
-        info.ArgumentList.Add(script);
-        info.ArgumentList.Add(fake);
-        info.ArgumentList.Add(marker);
-        info.Environment["HOME"] = Path.Combine(_tmp.FullName, "home3");
-        Directory.CreateDirectory(info.Environment["HOME"]!);
-        using var process = System.Diagnostics.Process.Start(info)!;
-        await Until(() => File.Exists(marker));
-        await Task.Delay(300);
-        Assert.Equal(0, kill(process.Id, 15));
-        Assert.True(process.WaitForExit(8000), "the script did not end after TERM");
-        Assert.Equal(0, process.ExitCode);
-        Assert.Contains("the game has ended", File.ReadAllText(Path.Combine(_tmp.FullName, "quit.log")));
-    }
-
-    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
-    private static extern int kill(int pid, int signal);
 
     // ---- the screen ----
 
@@ -371,10 +330,8 @@ public sealed class EmberholdTests : IDisposable
         Assert.Equal(EmberholdState.Playing, page.State);
         Assert.Equal(EmberholdPageModel.PlayingText, page.CardText);
         var started = Assert.Single(runner.Started);
-        Assert.Equal(EmberholdQuit.Shell, started.File);
-        Assert.EndsWith("/run/emberhold-start.sh", started.Args[0]);
-        Assert.EndsWith("/run/Emberhold.x86_64", started.Args[1]);
-        Assert.Equal("--fullscreen", started.Args[2]);
+        Assert.EndsWith("/run/emberhold.x86_64", started.File);
+        Assert.Equal(["--fullscreen"], started.Args);
         Assert.Equal(0, left);
 
         runner.Last!.Exit(0); // Quit in the pause panel: get_tree().quit()

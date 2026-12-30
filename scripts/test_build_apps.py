@@ -38,7 +38,7 @@ class BuildApps(unittest.TestCase):
         self.assertIn("media 1.2", out)
         self.assertIn("test-app 1.0", out)
         self.assertIn("voxelvale 0.4.0", out)
-        self.assertIn("emberhold 0.2.0", out)
+        self.assertIn("emberhold 0.3.0", out)
 
     def test_the_same_sources_give_the_same_bytes(self):
         a = json.loads((Path(self.one.name) / "apps.json").read_text())
@@ -114,10 +114,11 @@ class BuildApps(unittest.TestCase):
 
     def test_emberhold_payload_is_pinned_and_never_in_the_repo(self):
         src = json.loads((ROOT / "src" / "Couchbox.Apps.Emberhold" / "app.src.json").read_text())
-        self.assertEqual((src["id"], src["version"], src["compat"]), ("emberhold", "0.2.0", 3))
-        self.assertEqual(src["payload"]["name"], "Emberhold.x86_64")
-        self.assertEqual(src["payload"]["size"], 80887616)
-        self.assertEqual(src["payload"]["sha256"], "49c22e8f96a04779e309602d61ac8a5aca1550a714c367a2a9fec855a607086c")
+        self.assertEqual((src["id"], src["version"], src["compat"]), ("emberhold", "0.3.0", 3))
+        self.assertEqual(src["payload"]["name"], "emberhold.x86_64")
+        self.assertEqual(src["payload"]["size"], 81032464)
+        self.assertEqual(src["payload"]["sha256"], "0527d14d71fbe005df94c02b2f08322b2d17a63633ccafbda90c3362f4a35392")
+        self.assertEqual(src["payload"]["extras"], [{"name": "libsigterm.linux.x86_64.so", "size": 16168, "sha256": "ab6644813081a78f59dfa66231d6a60ab742e6b1cc803ea636a14c8c24a9f314"}])
         self.assertEqual(src["payload"]["env"], "EMBERHOLD_BINARY")
         self.assertEqual([], [p for p in (ROOT / "src" / "Couchbox.Apps.Emberhold").rglob("*") if p.is_file() and p.stat().st_size > 1_000_000 and "bin" not in p.parts and "obj" not in p.parts])
 
@@ -151,6 +152,28 @@ class BuildApps(unittest.TestCase):
             self.assertEqual(manifest["routes"], ["/voxelvale"])
             self.assertEqual((manifest["name"], manifest["version"], manifest["compat"]), ("VoxelVale", "0.4.0", 3))
             self.assertNotIn("emulators", manifest)
+
+    def test_an_emberhold_piece_holds_the_program_and_its_sigterm_library_and_lists_both_checksums(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
+            program, lib = Path(tmp) / "emberhold.x86_64", Path(tmp) / "libsigterm.linux.x86_64.so"
+            program.write_bytes(b"\x7fELF" + bytes(range(256)) * 40)
+            lib.write_bytes(b"\x7fELF lib" + bytes(range(100)))
+            run("package", "--out", out, "--payload", f"emberhold={program}", "--unpinned-payloads")
+            piece = next(p for p in json.loads((Path(out) / "apps.json").read_text()) if p["id"] == "emberhold")
+            with tarfile.open(fileobj=io.BytesIO(gzip.decompress((Path(out) / piece["file"]).read_bytes()))) as tar:
+                self.assertEqual(sorted(tar.getnames()), ["Couchbox.Apps.Emberhold.dll", "app.json", "emberhold.x86_64", "libsigterm.linux.x86_64.so"])
+                listed = {f["name"]: f["sha256"] for f in json.loads(tar.extractfile("app.json").read())["files"]}
+                self.assertEqual(listed["emberhold.x86_64"], hashlib.sha256(program.read_bytes()).hexdigest())
+                self.assertEqual(listed["libsigterm.linux.x86_64.so"], hashlib.sha256(lib.read_bytes()).hexdigest())
+                self.assertEqual(tar.extractfile("libsigterm.linux.x86_64.so").read(), lib.read_bytes())
+
+    def test_a_missing_sigterm_library_stops_the_emberhold_build(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as out:
+            program = Path(tmp) / "emberhold.x86_64"
+            program.write_bytes(b"\x7fELF" + bytes(range(256)) * 40)
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                subprocess.run([sys.executable, str(TOOL), "stage", "--out", out, "--payload", f"emberhold={program}", "--unpinned-payloads"], check=True, capture_output=True, text=True)
+            self.assertIn("payload extra", caught.exception.stderr)
 
     def test_stage_writes_the_app_folders(self):
         with tempfile.TemporaryDirectory() as out:

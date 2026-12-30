@@ -499,16 +499,16 @@ class ToolTests(unittest.TestCase):
         app = next(a for a in self.cat["betaApps"] if a["id"] == "emberhold")
         self.assertEqual(("Emberhold", "piece", "beta", ["x86_64"]), (app["name"], app["kind"], app["channel"], app["architectures"]))
         package = app["package"]
-        # The catalog only takes plain numbers, so 0.2.0-beta.1 is shown as 0.2.0 (the notes say "0.2.0-beta.1").
-        self.assertEqual(("0.2.0", 3, "0.6.66", "0.6.66"), (package["version"], package["compat"], package["needsCouchbox"], package["testedWith"]))
-        self.assertEqual("https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.2.0/couchbox-app-emberhold-0.2.0.tar.gz", package["url"])
+        # The catalog only takes plain numbers, so 0.3.0-beta.1 is shown as 0.3.0 (the note says "0.3.0-beta.1").
+        self.assertEqual(("0.3.0", 3, "0.6.66", "0.6.70"), (package["version"], package["compat"], package["needsCouchbox"], package["testedWith"]))
+        self.assertEqual("https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.3.0/couchbox-app-emberhold-0.3.0.tar.gz", package["url"])
         self.assertRegex(package["sha256"], "^[0-9a-f]{64}$")
         self.assertLess(package["size"], 64 * 1024 * 1024)
         self.assertGreater(package["size"], 1000000)
         self.assertTrue(all(len(n) <= 200 for n in package["notes"]))
         self.assertRegex(app["tile"]["accent"], "^#[0-9a-f]{6}$")
-        self.assertIn("0.2.0-beta.1", app["note"])
-        self.assertIn("Saves supported", app["note"])
+        self.assertIn("0.3.0-beta.1", app["note"])
+        self.assertIn("Saves on Home", app["note"])
         self.assertLessEqual(len(app["note"]), 200)
         self.assertEqual([], tool.check_catalog(self.cat))
 

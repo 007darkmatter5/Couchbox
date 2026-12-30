@@ -5,9 +5,9 @@ using Couchbox.Launcher.Apps;
 namespace Couchbox.Apps.Emberhold;
 
 /// <summary>
-/// Starts Emberhold for the shared game session: <c>Emberhold.x86_64 --fullscreen</c> on cage's Wayland socket (Godot's Wayland driver, OpenGL "gl_compatibility").
-/// A piece is unpacked without any execute bit, so the first start (and the first after an update) copies the program from the piece to
-/// <c>APPS/emberhold/run/</c> and makes the copy executable, the same way Recomps runs a program from a network folder. The copy is checked
+/// Starts Emberhold for the shared game session: <c>emberhold.x86_64 --fullscreen</c> on cage's Wayland socket (Godot's Wayland driver, OpenGL "gl_compatibility").
+/// A piece is unpacked without any execute bit, so the first start (and the first after an update) copies the program and its libsigterm library (both must sit in the same folder) from the piece to
+/// <c>APPS/emberhold/run/</c> and makes the program executable, the same way Recomps runs a program from a network folder. The copy is checked
 /// against the checksum in the piece's app.json and made again if it differs. Saves and settings go to <c>APPS/emberhold/data/</c>
 /// (HOME and the XDG folders point there). That folder lasts through updates and reboots, and goes with the app on a Store Remove, as the
 /// Store's own question says ("Its saved settings on this box are deleted too").
@@ -15,8 +15,18 @@ namespace Couchbox.Apps.Emberhold;
 public sealed class EmberholdEngine(AppsPaths apps, string? pieceFolder) : IGameEngine
 {
     public const string EngineId = "emberhold";
-    public const string BinaryName = "Emberhold.x86_64";
+    public const string BinaryName = "emberhold.x86_64";
     public const string MarkerName = BinaryName + ".sha256";
+
+    /// <summary>The game's SIGTERM handler (a Godot GDExtension). Godot looks for it next to the program, so it is copied into run/ with it.
+    /// With it present, Home's TERM makes the game save the active game and exit 0 by itself.</summary>
+    public const string SigtermLibName = "libsigterm.linux.x86_64.so";
+
+    /// <summary>Every file of the piece that must sit in run/ together, the program first.</summary>
+    public static readonly string[] RunFiles = [BinaryName, SigtermLibName];
+
+    /// <summary>Files an earlier version (0.2.0) left in run/ (an 80 MB program under its old name, its marker, the Home-exit workaround): removed so they do not pile up.</summary>
+    public static readonly string[] LegacyRunFiles = ["Emberhold.x86_64", "Emberhold.x86_64.sha256", "emberhold-start.sh", "emberhold-quit.py"];
     public const string FullscreenArg = "--fullscreen";
     public const string SystemId = "emberhold";
 
@@ -80,14 +90,14 @@ public sealed class EmberholdEngine(AppsPaths apps, string? pieceFolder) : IGame
     }
 
     /// <summary>The checksum the piece's app.json lists for the program, or null.</summary>
-    public static string? ListedSha256(string pieceFolder)
+    public static string? ListedSha256(string pieceFolder, string name = BinaryName)
     {
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(pieceFolder, "app.json")));
             foreach (var file in doc.RootElement.GetProperty("files").EnumerateArray())
             {
-                if (file.GetProperty("name").GetString() == BinaryName && file.GetProperty("sha256").GetString() is { Length: 64 } sha)
+                if (file.GetProperty("name").GetString() == name && file.GetProperty("sha256").GetString() is { Length: 64 } sha)
                 {
                     return sha.ToLowerInvariant();
                 }
@@ -122,25 +132,52 @@ public sealed class EmberholdEngine(AppsPaths apps, string? pieceFolder) : IGame
     }
 
     /// <summary>
-    /// Makes sure an executable copy of the piece's program is in the run folder and returns its path. Copies through a temp file and a rename,
+    /// Makes sure an executable copy of the piece's program (and the library that must sit next to it) is in the run folder and returns its path. Copies through a temp file and a rename,
     /// so a power cut never leaves half a program that looks done. Throws <see cref="IOException"/> when it cannot (disk full, folder not writable).
     /// </summary>
     public static string PrepareCopy(AppsPaths apps, string pieceFolder)
     {
-        var source = Path.Combine(pieceFolder, BinaryName);
-        var listed = ListedSha256(pieceFolder) ?? throw new IOException("the piece does not list the program");
         var runDir = RunDir(apps);
         Directory.CreateDirectory(runDir);
-        var target = Path.Combine(runDir, BinaryName);
-        var marker = Path.Combine(runDir, MarkerName);
-        var executable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
-            | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        foreach (var old in LegacyRunFiles)
+        {
+            try
+            {
+                File.Delete(Path.Combine(runDir, old));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        var program = string.Empty;
+        foreach (var name in RunFiles)
+        {
+            var path = PrepareOne(runDir, pieceFolder, name, executable: name == BinaryName);
+            program = name == BinaryName ? path : program;
+        }
+
+        return program;
+    }
+
+    private static string PrepareOne(string runDir, string pieceFolder, string name, bool executable)
+    {
+        var source = Path.Combine(pieceFolder, name);
+        var listed = ListedSha256(pieceFolder, name) ?? throw new IOException("the piece does not list " + name);
+        var target = Path.Combine(runDir, name);
+        var marker = Path.Combine(runDir, name + ".sha256");
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+        if (executable)
+        {
+            mode |= UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        }
+
         if (File.Exists(target) && File.Exists(marker) && File.ReadAllText(marker).Trim() == listed
             && new FileInfo(target).Length == new FileInfo(source).Length)
         {
-            if ((File.GetUnixFileMode(target) & UnixFileMode.UserExecute) == 0)
+            if (executable && (File.GetUnixFileMode(target) & UnixFileMode.UserExecute) == 0)
             {
-                File.SetUnixFileMode(target, executable);
+                File.SetUnixFileMode(target, mode);
             }
 
             return target;
@@ -153,11 +190,11 @@ public sealed class EmberholdEngine(AppsPaths apps, string? pieceFolder) : IGame
             if (!string.Equals(Convert.ToHexString(SHA256.HashData(stream)), listed, StringComparison.OrdinalIgnoreCase))
             {
                 File.Delete(temp);
-                throw new IOException("the program does not match its checksum");
+                throw new IOException(name + " does not match its checksum");
             }
         }
 
-        File.SetUnixFileMode(temp, executable);
+        File.SetUnixFileMode(temp, mode);
         File.Move(temp, target, overwrite: true);
         File.WriteAllText(marker, listed + "\n");
         return target;
@@ -165,9 +202,9 @@ public sealed class EmberholdEngine(AppsPaths apps, string? pieceFolder) : IGame
 
     public GameCommand? Prepare(GameLaunchRequest request)
     {
-        if (pieceFolder is null || !File.Exists(Path.Combine(pieceFolder, BinaryName)))
+        if (pieceFolder is null || RunFiles.Any(name => !File.Exists(Path.Combine(pieceFolder, name))))
         {
-            request.Log("couchbox-games: emberhold: the program is not in the app piece");
+            request.Log("couchbox-games: emberhold: the program (or its sigterm library) is not in the app piece");
             return null;
         }
 
@@ -190,21 +227,7 @@ public sealed class EmberholdEngine(AppsPaths apps, string? pieceFolder) : IGame
 
         var env = ProgramEnvironment(request.Apps, request.Environment, request.SoftwareGraphics);
         request.Log("couchbox-games: emberhold is starting");
-        // Through a small start script that turns the session's TERM (Home, Power menu, leave-game combination) into the game's own
-        // "Save & Quit". Without bash or a place to write it the game starts directly, as before.
-        if (File.Exists(EmberholdQuit.Shell))
-        {
-            try
-            {
-                var script = EmberholdQuit.Write(RunDir(request.Apps));
-                return new GameCommand(EmberholdQuit.Shell, [script, program, FullscreenArg], env);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                request.Log("couchbox-games: emberhold: no save-on-Home start script (" + e.Message + "); starting the game directly");
-            }
-        }
-
+        // Straight to the game: its own SIGTERM handler (libsigterm next to it) saves and quits when Home ends the session.
         return new GameCommand(program, [FullscreenArg], env);
     }
 }

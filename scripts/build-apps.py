@@ -76,6 +76,18 @@ def payload_file(src, given, unpinned):
         raise SystemExit(f"{src['id']}: payload {path} is not a file")
     if not unpinned and (path.stat().st_size != spec["size"] or sha256(path) != spec["sha256"]):
         raise SystemExit(f"{src['id']}: payload {path} does not match the size and sha256 pinned in app.src.json")
+    # Extra files that must sit next to the program (Emberhold's libsigterm .so): looked up in the same folder as the program, each pinned.
+    for extra in spec.get("extras", []):
+        for key in ("name", "size", "sha256"):
+            if key not in extra:
+                raise SystemExit(f"{src['id']}: payload extra needs {key}")
+        if not re.match(r"^[A-Za-z0-9._-]{1,100}$", extra["name"]) or extra["name"] in ("app.json", src["assembly"], spec["name"]) or not re.match(r"^[0-9a-f]{64}$", extra["sha256"]):
+            raise SystemExit(f"{src['id']}: bad payload extra name or sha256")
+        epath = path.parent / extra["name"]
+        if not epath.is_file():
+            raise SystemExit(f"{src['id']}: payload extra {epath} is not a file")
+        if not unpinned and (epath.stat().st_size != extra["size"] or sha256(epath) != extra["sha256"]):
+            raise SystemExit(f"{src['id']}: payload extra {epath} does not match the size and sha256 pinned in app.src.json")
     return path
 
 
@@ -121,6 +133,9 @@ def stage_one(proj, out, tested_with, given=None, unpinned=False, require=False)
         name = src["payload"]["name"]
         shutil.copyfile(payload, dest / name)
         manifest["files"].append({"name": name, "sha256": sha256(dest / name)})
+        for extra in src["payload"].get("extras", []):
+            shutil.copyfile(payload.parent / extra["name"], dest / extra["name"])
+            manifest["files"].append({"name": extra["name"], "sha256": sha256(dest / extra["name"])})
     if src.get("webRoutes"):
         manifest["webRoutes"] = src["webRoutes"]
     # Programs the piece needs installed besides itself (a standalone emulator): the helper installs them with the piece (see AppEmulator).
