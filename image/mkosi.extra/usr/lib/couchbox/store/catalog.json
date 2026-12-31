@@ -431,7 +431,7 @@
     {
       "id": "emberhold",
       "name": "Emberhold",
-      "short": "Build by day, survive the night. Explore the valley town, gather, build, defend the hearth on Gloam nights, and reclaim fogged districts.",
+      "short": "Light the hearth, farm, craft and cook, and hold the valley against the Gloam. Grow the hearth, explore the Hollow Pinewood and face the Rootbound.",
       "kind": "piece",
       "channel": "beta",
       "architectures": [
@@ -440,24 +440,24 @@
       "size": "170 MB",
       "download": "35 MB",
       "needBytes": 400000000,
-      "note": "Beta 0.3.0-beta.1: a new opening, plus farming, crafting, cooking and your first two survivors. Saves on Home. No music yet.",
+      "note": "Beta 0.4.0-beta.1: the hearth grows with blessings, the Hollow Pinewood opens, the Rootbound boss and iron tools arrive. Saves on Home. No music yet.",
       "tile": {
         "accent": "#d9692b",
         "icon": "gamepad"
       },
       "package": {
-        "version": "0.3.0",
+        "version": "0.4.0",
         "compat": 3,
         "testedWith": "0.6.70",
         "needsCouchbox": "0.6.66",
-        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.3.0/couchbox-app-emberhold-0.3.0.tar.gz",
-        "size": 35423614,
-        "sha256": "3a971c4c48c1a9419297f7b8c93203159a0a981b2575136fc52d59822b2d6da2",
+        "url": "https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.4.0/couchbox-app-emberhold-0.4.0.tar.gz",
+        "size": 35659450,
+        "sha256": "83f26ead936f2ec1b5af9eac41d7f6847bce0713934f43eeed065cb2a5a3853a",
         "notes": [
-          "New: a new opening at a cold hearth: clear the plaza Gloam, light the hearth, gather by hand, craft a crude axe and pickaxe.",
-          "New: farming, workbench crafting and a cooking pot.",
-          "New: two survivors, Wren and Bram, and ember-spark hit effects.",
-          "New controls: R3 eats the best dish; A also gathers, lights the hearth, tills, plants, harvests, opens the workbench and pot, and talks to survivors."
+          "New: the hearth grows in stages with blessings.",
+          "New: the Hollow Pinewood biome.",
+          "New: the Rootbound boss and a beacon, and iron tools.",
+          "Changed: Gloam nights now come every third night. Existing saves carry over."
         ]
       }
     }
