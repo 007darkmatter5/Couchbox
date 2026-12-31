@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Couchbox.Tests;
 
-/// <summary>Emberhold 0.3.0 (beta-only Store app, PCs only): its piece metadata, how it starts emberhold.x86_64 with libsigterm next to it, and what its screen does.</summary>
+/// <summary>Emberhold 0.4.0 (beta-only Store app, PCs only): its piece metadata, how it starts emberhold.x86_64 with libsigterm next to it, and what its screen does.</summary>
 public sealed class EmberholdTests : IDisposable
 {
     private readonly DirectoryInfo _tmp = Directory.CreateTempSubdirectory("couchbox-emberhold-");
@@ -36,7 +36,7 @@ public sealed class EmberholdTests : IDisposable
         File.WriteAllText(Path.Combine(_games.RuntimeDir!, "wayland-0"), string.Empty);
         // The Store makes the app's own folder when the app is installed.
         Directory.CreateDirectory(EmberholdEngine.AppDir(_apps));
-        _piece = Path.Combine(_tmp.FullName, "pkgs", "emberhold", "0.3.0");
+        _piece = Path.Combine(_tmp.FullName, "pkgs", "emberhold", "0.4.0");
         Directory.CreateDirectory(_piece);
         _program = Elf(machine: 62);
         File.WriteAllBytes(Path.Combine(_piece, EmberholdEngine.BinaryName), _program);
@@ -88,7 +88,7 @@ public sealed class EmberholdTests : IDisposable
         var src = Source();
         Assert.Equal("emberhold", src["id"]!.GetValue<string>());
         Assert.Equal("Emberhold", src["name"]!.GetValue<string>());
-        Assert.Equal("0.3.0", src["version"]!.GetValue<string>());
+        Assert.Equal("0.4.0", src["version"]!.GetValue<string>());
         Assert.Equal(3, src["compat"]!.GetValue<int>());
         Assert.Equal("Couchbox.Apps.Emberhold.dll", src["assembly"]!.GetValue<string>());
         Assert.Equal(typeof(EmberholdApp).FullName, src["module"]!.GetValue<string>());
@@ -97,7 +97,7 @@ public sealed class EmberholdTests : IDisposable
         Assert.Null(src["emulators"]);
         var payload = src["payload"]!.AsObject();
         Assert.Equal(EmberholdEngine.BinaryName, payload["name"]!.GetValue<string>());
-        Assert.Equal(81032464, payload["size"]!.GetValue<long>());
+        Assert.Equal(81280536, payload["size"]!.GetValue<long>());
         Assert.Matches("^[0-9a-f]{64}$", payload["sha256"]!.GetValue<string>());
         var extra = Assert.Single(payload["extras"]!.AsArray()).AsObject();
         Assert.Equal(EmberholdEngine.SigtermLibName, extra["name"]!.GetValue<string>());
@@ -129,9 +129,9 @@ public sealed class EmberholdTests : IDisposable
         Assert.Equal(["x86_64"], app.Architectures);
         Assert.Equal("0.6.66", app.Package!.NeedsCouchbox);
         Assert.Equal("0.6.70", app.Package.TestedWith);
-        Assert.Equal("0.3.0", app.Package.Version);
+        Assert.Equal("0.4.0", app.Package.Version);
         Assert.Equal(3, app.Package.Compat);
-        Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.3.0/", app.Package.Url);
+        Assert.StartsWith("https://github.com/007darkmatter5/Couchbox/releases/download/emberhold-0.4.0/", app.Package.Url);
         Assert.InRange(app.Package.Size, 10_000_000, 64L * 1024 * 1024);
         Assert.NotNull(app.Tile);
         // Never offered when "Include beta apps" is off.
